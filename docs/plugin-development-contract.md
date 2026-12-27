@@ -272,7 +272,6 @@ meow_plugin_action(*const u8, u64) -> MeowExtractResponse
 发布前同步更新：
 
 - `docs/parser-support-matrix.md` 的对应 family 与插件形态备注；
-- `testdata/governance/v2-verification-catalog.json` 的验证链路（若该插件进入治理）；
 - `docs/expected-json-contract.md` 的 guaranteed/bestEffort/notGuaranteed 字段；
 - `docs/known-unsupported-formats.md` 的格式缺口；
 - 外部插件的发布清单和签名/校验记录。

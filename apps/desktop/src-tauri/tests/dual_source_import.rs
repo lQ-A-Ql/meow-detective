@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::import::StructureRunCapabilityPort;
-use domain::analysis_query::ReleaseGateStatusDto;
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use import_core::processing::ImportAnalysisMode;
@@ -529,7 +528,7 @@ fn assert_source_scoped_analysis_ids(
     assert_source_contributes_analysis("Linux", &linux);
     assert_source_analysis_is_visible(case_conn, case_root, case_id, windows_ds, &windows);
     assert_source_analysis_is_visible(case_conn, case_root, case_id, linux_ds, &linux);
-    assert_platform_integrity_gate(case_conn, case_root, case_id, &windows, &linux);
+    assert_platform_coverage(case_conn, case_root, case_id, &windows, &linux);
 
     let correlation = app_services::analysis::get_correlation_snapshot_read_only_for_case(
         case_conn, case_root, case_id,
@@ -702,28 +701,18 @@ fn assert_source_analysis_is_visible(
     );
 }
 
-fn assert_platform_integrity_gate(
+fn assert_platform_coverage(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     windows: &SourceAnalysisBaseline,
     linux: &SourceAnalysisBaseline,
 ) {
-    let snapshot =
-        app_services::analysis::get_case_governance_snapshot(case_conn, case_root, &case_id.0)
-            .expect("build source-aware V3 governance snapshot");
-    let gate = snapshot
-        .v2
-        .release_gates
-        .iter()
-        .find(|gate| gate.gate_id == "source-platform-artifact-integrity")
-        .expect("source-platform integrity release gate");
-    assert_eq!(
-        gate.status,
-        ReleaseGateStatusDto::Passed,
-        "source-platform integrity gate failed: {}",
-        gate.evidence
-    );
+    let snapshot = app_services::analysis::get_case_overview_snapshot_for_case_read_only(
+        case_conn, case_root, &case_id.0,
+    )
+    .expect("build case overview");
+    assert!(snapshot.platform_coverage.unknown_families.is_empty());
     assert_eq!(
         snapshot.platform_coverage.cross_platform_artifact_families,
         0
@@ -743,19 +732,19 @@ fn assert_platform_integrity_gate(
         .keys()
         .cloned()
         .collect::<BTreeSet<_>>();
-    let governed_windows = snapshot
+    let covered_windows = snapshot
         .platform_coverage
         .windows_families
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let governed_linux = snapshot
+    let covered_linux = snapshot
         .platform_coverage
         .linux_families
         .into_iter()
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(observed_windows, governed_windows);
-    assert_eq!(observed_linux, governed_linux);
+    assert_eq!(observed_windows, covered_windows);
+    assert_eq!(observed_linux, covered_linux);
     assert!(observed_windows.is_disjoint(&observed_linux));
 }
 

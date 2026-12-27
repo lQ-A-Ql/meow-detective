@@ -129,13 +129,6 @@ response!(
     PluginFamilyEntries
 );
 response!(
-    governance_snapshot,
-    model::V3GovernanceSnapshotDto,
-    GovernanceSnapshotResponse,
-    governance_snapshot_response,
-    GovernanceSnapshot
-);
-response!(
     case_overview,
     model::CaseOverviewSnapshotDto,
     CaseOverviewResponse,

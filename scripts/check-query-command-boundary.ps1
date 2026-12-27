@@ -87,8 +87,7 @@ $policies = [ordered]@{
     "list_plugin_modules",
     "get_plugin_family_entries"
   )
-  "analysis_commands/governance.rs" = @(
-    "get_v3_governance_snapshot",
+  "analysis_commands/case_overview.rs" = @(
     "get_case_overview_snapshot"
   )
   "infrastructure_commands.rs" = @("get_infrastructure_graph")

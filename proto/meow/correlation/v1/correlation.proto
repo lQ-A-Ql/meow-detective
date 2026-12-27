@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package meow.correlation.v1;
 
-import "meow/analysis/v1/governance.proto";
+import "meow/analysis/v1/coverage.proto";
 import "meow/evidence/v1/reference.proto";
 
 enum Confidence {

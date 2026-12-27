@@ -197,7 +197,6 @@ plugins:
       - flat_output_dir=true
       - boxed=.meow.artifacts.v1.GetArtifactByIdResponse.result.value
       - boxed=.meow.timeline.v1.GetTimelineEventByIdResponse.result.value
-      - boxed=.meow.analysis.v1.GovernanceSnapshotResponse.result.value
       - boxed=.meow.analysis.v1.LinuxArtifactSummaryResponse.result.value
       - boxed=.meow.analysis.v1.RegistryStructuredSummaryResponse.result.value
       - boxed=.meow.analysis.v1.SystemInfoResponse.result.value

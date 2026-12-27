@@ -41,7 +41,7 @@ When an advisory cannot be resolved within its SLA:
 
 3. **Expire**: The `check-deny-exceptions.ps1` guard script fails CI when any exception date has passed. Expired exceptions must be removed or renewed with an updated justification and expiry date. Renewal of a Critical/High exception requires a new review.
 
-4. **Track**: All active exceptions are visible in `deny.toml`. The governance JSON snapshot at `testdata/governance/v2-security-taxonomy.json` records the dependency-security category for audit purposes.
+4. Track active exceptions in `deny.toml` and verify them with `scripts/check-deny-exceptions.ps1`.
 
 ## Review Cadence
 
@@ -62,4 +62,3 @@ The monthly audit produces a brief summary appended to the governance snapshot, 
 | `deny.toml` | Configuration and exception registry |
 | `scripts/check-dependency-security.ps1` | CI runner that executes all four `cargo deny check` categories and emits a structured JSON report |
 | `scripts/check-deny-exceptions.ps1` | Validates exception format (owner, expires, reason) and enforces expiry dates |
-| `testdata/governance/v2-security-taxonomy.json` | Governance snapshot with dependency-security category |

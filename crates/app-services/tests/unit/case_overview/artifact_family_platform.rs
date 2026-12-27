@@ -1,4 +1,4 @@
-use super::*;
+use super::{classify_artifact_family, ArtifactFamilyPlatform};
 
 #[test]
 fn all_production_linux_families_are_classified_as_linux() {

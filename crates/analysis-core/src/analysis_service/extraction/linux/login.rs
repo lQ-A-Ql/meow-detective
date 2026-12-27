@@ -281,15 +281,9 @@ fn event_title(record: &artifacts_linux::LoginRecord, is_btmp: bool) -> (&'stati
 
 /// Extract `/var/log/lastlog` per-UID last-login records.
 ///
-/// Artifact-type tradeoff: lastlog records reuse the `LinuxWtmp` family (the
-/// login family) instead of a new `LinuxLastlog` type. A new type would
-/// require a new transport DTO, summary mapping, frontend model + panel, and
-/// governance-catalog entries, while the existing `LinuxLoginRecordDto`
-/// already surfaces the fields that matter (terminal, host, loginTime). The
-/// UID rides in the `uid` attribute and `recordKind = "lastlog"` keeps the
-/// source unambiguous. Usernames are not resolved here — that needs a passwd
-/// cross-reference the extraction layer does not have; the UID is the
-/// authoritative key.
+/// The `LinuxWtmp` family carries lastlog terminal, host and login time.
+/// `recordKind = "lastlog"` distinguishes the source. The UID is the
+/// authoritative key until the account is resolved against passwd.
 pub(super) fn extract_lastlog(
     candidate: &EvidenceCandidate,
     bytes: &[u8],

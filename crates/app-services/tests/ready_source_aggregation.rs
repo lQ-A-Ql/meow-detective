@@ -1,7 +1,7 @@
 use app_services::analysis as artifact_service;
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
-use app_services::analysis as governance_snapshot;
+use app_services::analysis::get_case_overview_snapshot_for_case_read_only;
 use app_services::graph as graph_service;
 use app_services::investigation::ReportError;
 use app_services::search as search_service;
@@ -359,21 +359,13 @@ fn ready_source_errors_keep_public_service_categories() {
                 ErrorCategory::Unsupported
             ));
 
-            let governance_error =
-                governance_snapshot::CaseGovernanceSnapshotError::from(graph_error);
+            let overview_error = app_services::analysis::CaseOverviewError::from(
+                artifact_service::ArtifactServiceError::from(unsupported_ready_source_error(
+                    case_conn, &active, &source_id,
+                )),
+            );
             assert!(matches!(
-                governance_error.category(),
-                ErrorCategory::Unsupported
-            ));
-
-            let governance_error = governance_snapshot::get_case_governance_snapshot(
-                case_conn,
-                &active.case_root,
-                &active.meta.id.0,
-            )
-            .expect_err("governance must reject unsupported ready sources");
-            assert!(matches!(
-                governance_error.category(),
+                overview_error.category(),
                 ErrorCategory::Unsupported
             ));
 
@@ -397,7 +389,7 @@ fn ready_source_errors_keep_public_service_categories() {
 }
 
 #[test]
-fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
+fn case_overview_aggregates_ready_source_facts() {
     let temp = tempfile::TempDir::new().expect("create case parent");
     let active = app_services::cases::create_case(
         temp.path(),
@@ -465,7 +457,7 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
             )?;
             publish_source(&source_conn, &source_id);
 
-            let overview = governance_snapshot::get_case_overview_snapshot_for_case(
+            let overview = get_case_overview_snapshot_for_case_read_only(
                 case_conn,
                 &active.case_root,
                 &active.meta.id.0,

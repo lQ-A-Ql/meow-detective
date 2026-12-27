@@ -2,7 +2,7 @@
 //!
 //! This crate orchestrates backend business logic: case management, evidence
 //! ingestion, filesystem enumeration, artifact/timeline/search analysis,
-//! correlation, reporting, and governance snapshots. It sits between the Tauri
+//! correlation, reporting, and case overviews. It sits between the Tauri
 //! command layer and the domain/infrastructure crates, and owns the SQLite
 //! case database schema through `persistence-sqlite`.
 
@@ -14,6 +14,7 @@ pub(crate) mod artifact_service;
 pub mod bitlocker_service;
 pub(crate) mod capability_service;
 pub(crate) mod carving_service;
+mod case_overview;
 pub(crate) mod case_projection_service;
 pub(crate) mod case_service;
 pub(crate) mod content_index_service;
@@ -21,7 +22,6 @@ pub(crate) mod correlation;
 pub(crate) mod entity_resolution;
 pub mod evidence;
 pub(crate) mod evidence_tasks;
-pub(crate) mod governance;
 pub(crate) mod graph_service;
 pub mod import;
 pub(crate) mod infrastructure_graph_service;

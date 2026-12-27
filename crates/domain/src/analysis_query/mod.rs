@@ -13,16 +13,19 @@ mod analysis_linux_events;
 mod analysis_plugin;
 mod analysis_registry;
 mod analysis_system;
+mod case_overview;
 mod correlation;
-mod governance;
+pub use case_overview::{
+    BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto, PlatformCoverageDto,
+};
 pub use correlation::{
-    CorrelationCluster, CorrelationConfidence, CorrelationEdge, CorrelationEdgeKind,
-    CorrelationJumpTarget, CorrelationLead, CorrelationNode, CorrelationNodeKind,
-    CorrelationProvenance, CorrelationSnapshot,
+    CorrelationCluster, CorrelationConfidence, CorrelationCoverageStatusDto, CorrelationEdge,
+    CorrelationEdgeKind, CorrelationFamilyCoverageDto, CorrelationJumpTarget, CorrelationLead,
+    CorrelationNode, CorrelationNodeKind, CorrelationProvenance, CorrelationSnapshot,
+    VerificationGuaranteeLevelDto,
 };
 mod registry;
 pub mod requests;
-mod v3_governance;
 
 pub use self::analysis_android::{
     AndroidAnalysisRunDto, AndroidDeviceFactDto, AndroidDeviceInfoDto, AndroidPackageDto,
@@ -76,22 +79,10 @@ pub use self::analysis_registry::{
 pub use self::analysis_system::{
     AnalysisBootRecordDto, AnalysisNetworkAdapterDto, AnalysisSystemInfoDto,
 };
-pub use self::governance::{
-    BenchmarkRequiredCheckDto, BenchmarkRequirementStatusDto, BenchmarkSnapshotDto,
-    BenchmarkSummaryDto, CorrelationCoverageStatusDto, CorrelationFamilyCoverageDto,
-    ErrorTaxonomyEntryDto, GovernanceFactSourceDto, GovernanceRuntimeCheckDto,
-    GovernanceRuntimeResultsDto, GovernanceRuntimeSignalsDto, GovernanceRuntimeSubcheckDto,
-    KnownLimitationDto, KnownLimitationStatusDto, ParserSupportMatrixEntryDto,
-    ParserSupportMatrixSummaryDto, ReleaseGateEntryDto, ReleaseGateStatusDto,
-    ReleaseScoreBreakdownEntryDto, ReleaseScorecardDto, SecurityAuditEntryDto,
-    SecurityAuditSummaryDto, SupportMaturityDto, V2GovernanceSnapshotDto,
-    VerificationChainStatusDto, VerificationGuaranteeLevelDto, VerificationResultDto,
-};
 pub use analysis_linux::LinuxSystemConfigPageDto;
 pub use analysis_linux_cluster::*;
 pub use analysis_linux_events::LinuxEvidenceEventDto;
 pub use registry::RegistryRunKeyDto;
-pub use v3_governance::*;
 
 #[cfg(test)]
 #[path = "../../tests/unit/analysis_query/analysis.rs"]

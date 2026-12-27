@@ -1,6 +1,34 @@
 use serde::{Deserialize, Serialize};
 
-use super::{CorrelationFamilyCoverageDto, VerificationGuaranteeLevelDto};
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum VerificationGuaranteeLevelDto {
+    Guaranteed,
+    BestEffort,
+    Experimental,
+    NotGuaranteed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CorrelationCoverageStatusDto {
+    Covered,
+    Review,
+    Missing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrelationFamilyCoverageDto {
+    pub family: String,
+    pub display_name: String,
+    pub status: CorrelationCoverageStatusDto,
+    pub lead_count: u32,
+    pub high_confidence_lead_count: u32,
+    pub review_lead_count: u32,
+    pub cluster_count: u32,
+    pub sample_signals: Vec<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]

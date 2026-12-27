@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+enum GuaranteeLevel {
+  GUARANTEE_LEVEL_UNSPECIFIED = 0; GUARANTEE_LEVEL_GUARANTEED = 1; GUARANTEE_LEVEL_BEST_EFFORT = 2;
+  GUARANTEE_LEVEL_EXPERIMENTAL = 3; GUARANTEE_LEVEL_NOT_GUARANTEED = 4;
+}
+enum CorrelationCoverageStatus {
+  CORRELATION_COVERAGE_STATUS_UNSPECIFIED = 0; CORRELATION_COVERAGE_STATUS_COVERED = 1;
+  CORRELATION_COVERAGE_STATUS_REVIEW = 2; CORRELATION_COVERAGE_STATUS_MISSING = 3;
+}
+message CorrelationFamilyCoverage {
+  string family = 1; string display_name = 2; CorrelationCoverageStatus status = 3;
+  uint32 lead_count = 4; uint32 high_confidence_lead_count = 5; uint32 review_lead_count = 6;
+  uint32 cluster_count = 7; repeated string sample_signals = 8;
+}

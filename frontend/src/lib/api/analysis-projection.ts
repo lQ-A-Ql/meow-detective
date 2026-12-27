@@ -27,14 +27,7 @@ export type ParseStatusName =
 const REQUIRED_MESSAGE_FIELDS = [
   'provenance',
   'totals',
-  'runtimeResults',
-  'supportMatrix',
   'attrs',
-  'benchmark',
-  'security',
-  'releaseScorecard',
-  'runtimeSignals',
-  'graphStatistics',
   'platformCoverage',
   'batchStatus',
   'correlationStatistics',
@@ -49,7 +42,7 @@ const requiredFields = new Set<string>([
   'eventTime',
 ]);
 const requiredTimestampMessages = new Set(['BootRecord', 'EvtxBootEvent', 'EvtxSecurityEvent', 'EvtxApplicationEvent']);
-const requiredCreationTimeMessages = new Set(['RegistryValue', 'PluginArtifactEntry', 'SecurityAuditEntry']);
+const requiredCreationTimeMessages = new Set(['RegistryValue', 'PluginArtifactEntry']);
 
 function requiresField(message: string, field: string): boolean {
   return (
@@ -67,7 +60,7 @@ type FieldValue<Name extends string, Key, Value> = Key extends
       ? Exclude<Value, undefined>
       : Value
     : Key extends 'createdAt'
-      ? Name extends `meow.analysis.v1.${'RegistryValue' | 'PluginArtifactEntry' | 'SecurityAuditEntry'}`
+      ? Name extends `meow.analysis.v1.${'RegistryValue' | 'PluginArtifactEntry'}`
         ? Exclude<Value, undefined>
         : Value
       : Key extends 'shutdownTime'
@@ -86,7 +79,7 @@ type RequiredKey<Name extends string, Key> = Key extends
       ? Key
       : never
     : Key extends 'createdAt'
-      ? Name extends `meow.analysis.v1.${'RegistryValue' | 'PluginArtifactEntry' | 'SecurityAuditEntry'}`
+      ? Name extends `meow.analysis.v1.${'RegistryValue' | 'PluginArtifactEntry'}`
         ? Key
         : never
       : Key extends 'shutdownTime'
@@ -116,24 +109,12 @@ type EnumProjection<Name extends string, Key, Value> = Key extends 'publication'
   : Key extends 'status'
     ? Name extends `meow.analysis.v1.${ParseMessage}`
       ? ParseStatusName
-      : Name extends 'meow.analysis.v1.KnownLimitation'
-        ? 'partial' | 'unsupported' | 'notGuaranteed'
-        : Name extends 'meow.analysis.v1.BenchmarkRequiredCheck'
-          ? 'covered' | 'missing' | 'exceeded'
-          : Name extends 'meow.analysis.v1.CorrelationFamilyCoverage'
-            ? 'covered' | 'review' | 'missing'
-            : Name extends `meow.analysis.v1.${'ReleaseGateEntry' | 'GovernanceRuntimeCheck' | 'GovernanceRuntimeSubcheck'}`
-              ? 'passed' | 'warning' | 'blocked'
-              : Value
-    : Key extends 'maturity'
-      ? 'ga' | 'beta' | 'experimental' | 'unsupported'
-      : Key extends 'guaranteeLevel'
-        ? 'guaranteed' | 'bestEffort' | 'experimental' | 'notGuaranteed'
-        : Key extends 'result'
-          ? Name extends 'meow.analysis.v1.VerificationChainStatus'
-            ? 'passed' | 'partial' | 'pending' | 'failed'
-            : Value
-          : Projected<Value>;
+      : Name extends 'meow.analysis.v1.CorrelationFamilyCoverage'
+        ? 'covered' | 'review' | 'missing'
+        : Value
+    : Key extends 'guaranteeLevel'
+      ? 'guaranteed' | 'bestEffort' | 'experimental' | 'notGuaranteed'
+      : Projected<Value>;
 
 export type Projected<Value> = Value extends EvidenceTime
   ? string

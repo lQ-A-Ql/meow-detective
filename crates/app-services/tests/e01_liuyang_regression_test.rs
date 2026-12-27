@@ -1,7 +1,6 @@
 use analysis_core::analysis_service;
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
-use app_services::analysis as governance;
 use app_services::cases as case_service;
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::datasource_service;
@@ -632,11 +631,11 @@ fn assert_honest_display_name(name: &str) {
     );
 }
 
-// ── V2: Correlation + Governance from real sample ────────────────────────
+// Correlation from the imported case.
 
 #[test]
 #[ignore = "requires FORENSICS_LIUYANG_E01_FIXTURE real sample"]
-fn liuyang_e01_correlation_snapshot_and_governance() {
+fn liuyang_e01_correlation_snapshot() {
     let fixture_path = sample_path();
     let expected_fragment = expected_path_fragment();
     let start = Instant::now();
@@ -748,38 +747,6 @@ fn liuyang_e01_correlation_snapshot_and_governance() {
                 .count();
             eprintln!("families with leads: {}/{}", covered, snapshot.family_coverage.len());
 
-            // Run governance snapshot
-            let gov_start = Instant::now();
-            let governance = governance::get_case_governance_baseline_read_only(case_connection, &active.case_root, &case_id.0)
-                .unwrap();
-            let gov_elapsed = gov_start.elapsed();
-            eprintln!(
-                "[BENCH-OUTPUT] scenario=governance_snapshot dataset_level=large p95_ms={}",
-                gov_elapsed.as_millis()
-            );
-
-            let gates_passing = governance.release_gates.iter()
-                .filter(|g| g.status == domain::analysis_query::ReleaseGateStatusDto::Passed)
-                .count();
-            eprintln!(
-                "governance: score={}/{} grade={} gates={}/{}",
-                governance.release_scorecard.total_score,
-                100,
-                governance.release_scorecard.grade,
-                gates_passing,
-                governance.release_gates.len()
-            );
-            eprintln!(
-                "governance correlation signals: snapshot_avail={} leads={} high_conf={} review={} clusters={} families={}/{}",
-                governance.runtime_signals.correlation_snapshot_available,
-                governance.runtime_signals.correlation_lead_count,
-                governance.runtime_signals.correlation_high_confidence_lead_count,
-                governance.runtime_signals.correlation_review_lead_count,
-                governance.runtime_signals.correlation_cluster_count,
-                governance.runtime_signals.correlation_covered_family_count,
-                governance.runtime_signals.correlation_rule_family_count
-            );
-
             let total_elapsed = start.elapsed();
             eprintln!("=== V2 full pipeline (liuyang_pc.E01) complete in {total_elapsed:?} ===");
 
@@ -826,20 +793,19 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
-                &persistence_source::control::source_storage(&data_source_id.0, Some("windows"), None),
+                &persistence_source::control::source_storage(
+                    &data_source_id.0,
+                    Some("windows"),
+                    None,
+                ),
             )?;
             let case_connection = &*conn;
             let mut source = source_connection::open(case_connection, &active, &data_source_id);
             let conn = &mut source;
 
             // Step 1: Import MFT
-            let stats = ntfs_catalog::enumerate(
-                conn,
-                &data_source_id,
-                &fixture_path,
-                ntfs.offset,
-                0,
-            )?;
+            let stats =
+                ntfs_catalog::enumerate(conn, &data_source_id, &fixture_path, ntfs.offset, 0)?;
             eprintln!(
                 "[BENCH-OUTPUT] scenario=import_mft dataset_level=large p95_ms={} file_count={}",
                 start.elapsed().as_millis(),
@@ -847,8 +813,7 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             );
 
             // Step 2: Open E01 FS reader + extractor registry, extract known artifacts
-            let boxed: Box<dyn EvidenceReader> =
-                Box::new(E01Reader::open(&fixture_path).unwrap());
+            let boxed: Box<dyn EvidenceReader> = Box::new(E01Reader::open(&fixture_path).unwrap());
             let fs = fs_ntfs::NtfsReader::open(boxed, ntfs.offset).unwrap();
             let mut sink = artifacts_core::VecSink::new();
             let registry_paths = [
@@ -858,10 +823,18 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             for path in &registry_paths {
                 let bytes = read_fs_file(&fs, path);
                 let candidate = sample_artifacts::candidate(
-                    conn, &data_source_id, 0, path, "Registry", "registry.hive", &bytes,
+                    conn,
+                    &data_source_id,
+                    0,
+                    path,
+                    "Registry",
+                    "registry.hive",
+                    &bytes,
                 )?;
                 sample_artifacts::append(
-                    analysis_service::extract_registry_candidate(&candidate, &bytes, None, None, None),
+                    analysis_service::extract_registry_candidate(
+                        &candidate, &bytes, None, None, None,
+                    ),
                     &mut sink,
                 );
             }
@@ -869,7 +842,13 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             let evtx_path = "Windows/System32/winevt/Logs/System.evtx";
             let bytes = read_fs_file(&fs, evtx_path);
             let candidate = sample_artifacts::candidate(
-                conn, &data_source_id, 0, evtx_path, "EventLogs", "evtx.structured", &bytes,
+                conn,
+                &data_source_id,
+                0,
+                evtx_path,
+                "EventLogs",
+                "evtx.structured",
+                &bytes,
             )?;
             sample_artifacts::append(
                 analysis_service::extract_evtx_candidate(&candidate, &bytes).unwrap(),
@@ -877,13 +856,23 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             );
 
             if !sink.artifacts.is_empty() {
-                ArtifactRepo::new(conn).insert_batch(&sink.artifacts, &case_id.0, &data_source_id.0).unwrap();
-                eprintln!("  stored {} artifacts (Registry + EVTX)", sink.artifacts.len());
+                ArtifactRepo::new(conn)
+                    .insert_batch(&sink.artifacts, &case_id.0, &data_source_id.0)
+                    .unwrap();
+                eprintln!(
+                    "  stored {} artifacts (Registry + EVTX)",
+                    sink.artifacts.len()
+                );
             }
 
             // Step 4: Build timeline from MACB
             source_generation::seal(conn, &data_source_id);
-            structure_runtime::runs::materialize_file_activity(conn, domain::DataSourcePlatform::Unknown, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+            structure_runtime::runs::materialize_file_activity(
+                conn,
+                domain::DataSourcePlatform::Unknown,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
             let tl_items = timeline_service::query_timeline(conn, 0, 100)
                 .map(|r| r.items.len())
                 .unwrap_or(0);
@@ -898,52 +887,44 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             );
             eprintln!(
                 "correlation: nodes={} edges={} clusters={} leads={}",
-                snapshot.node_count, snapshot.edge_count,
-                snapshot.cluster_count, snapshot.lead_count
+                snapshot.node_count,
+                snapshot.edge_count,
+                snapshot.cluster_count,
+                snapshot.lead_count
             );
 
             // Step 6: Verify family-rule leads are now produced
             for fc in &snapshot.family_coverage {
                 eprintln!(
                     "  family {}: status={:?} leads={} high_conf={} review={}",
-                    fc.family, fc.status, fc.lead_count,
-                    fc.high_confidence_lead_count, fc.review_lead_count
+                    fc.family,
+                    fc.status,
+                    fc.lead_count,
+                    fc.high_confidence_lead_count,
+                    fc.review_lead_count
                 );
             }
-            let covered_families: Vec<_> = snapshot.family_coverage.iter()
+            let covered_families: Vec<_> = snapshot
+                .family_coverage
+                .iter()
                 .filter(|fc| fc.lead_count > 0)
                 .map(|fc| fc.family.as_str())
                 .collect();
             eprintln!("families with leads: {:?}", covered_families);
 
             // At least some families should now have leads from artifact extraction
-            assert!(!snapshot.leads.is_empty() || !snapshot.nodes.is_empty(), "Correlation should produce at least some output");
+            assert!(
+                !snapshot.leads.is_empty() || !snapshot.nodes.is_empty(),
+                "Correlation should produce at least some output"
+            );
 
             // For each covered family, verify provenance
             for lead in snapshot.leads.iter().take(5) {
                 eprintln!(
                     "  lead [{}] {} confidence={:?} families={:?} signals={:?}",
-                    lead.id,
-                    lead.title,
-                    lead.confidence,
-                    lead.families,
-                    lead.match_signals
+                    lead.id, lead.title, lead.confidence, lead.families, lead.match_signals
                 );
             }
-
-            // Step 7: Run governance snapshot
-            let governance =
-                governance::get_case_governance_baseline_read_only(case_connection, &active.case_root, &case_id.0).unwrap();
-            eprintln!(
-                "governance: score={}/100 grade={} gates={}/{} correlation_leads={} correlation_families={}/{}",
-                governance.release_scorecard.total_score,
-                governance.release_scorecard.grade,
-                governance.release_gates.iter().filter(|g| g.status == domain::analysis_query::ReleaseGateStatusDto::Passed).count(),
-                governance.release_gates.len(),
-                governance.runtime_signals.correlation_lead_count,
-                governance.runtime_signals.correlation_covered_family_count,
-                governance.runtime_signals.correlation_rule_family_count
-            );
 
             let total_elapsed = start.elapsed();
             eprintln!("=== V2 artifact extraction pipeline complete in {total_elapsed:?} ===");

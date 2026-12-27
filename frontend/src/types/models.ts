@@ -15,7 +15,7 @@ export * from './eventLog';
 export * from './linuxArtifacts';
 export * from './linuxCluster';
 export * from './pluginArtifacts';
-export * from './governance';
+export * from './caseOverview';
 export * from './files';
 export * from './digest';
 export * from './recovery';

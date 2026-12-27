@@ -36,9 +36,6 @@ macro_rules! field {
     (status, $value:expr) => {
         super::parse_status($value) as i32
     };
-    (governance_enum, $value:expr) => {
-        super::governance::GovernanceEnum::wire($value)
-    };
     (attrs, $value:expr) => {
         Some(crate::proto::meow::common::v1::AttributeObject {
             fields: crate::attributes::fields($value.into_iter().collect())?,
@@ -88,10 +85,10 @@ macro_rules! collection {
 }
 
 mod browser;
+mod case_overview;
 mod cluster;
 mod email;
 mod events;
-mod governance;
 mod linux;
 pub mod mcp;
 mod plugin;

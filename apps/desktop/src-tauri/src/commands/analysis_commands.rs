@@ -1,20 +1,20 @@
 //! Data source analysis command facade.
 
+mod case_overview;
 mod classification;
 mod extraction;
-mod governance;
 mod linux_cluster;
 mod linux_events;
 mod queries;
 mod support;
 
+pub use case_overview::get_case_overview_snapshot;
 pub use classification::get_file_classification_board;
 pub use extraction::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_linux_artifact_summary, get_plugin_family_entries, get_registry_extraction_summary,
     get_registry_structured_summary, list_plugin_modules, run_plugin_extraction,
 };
-pub use governance::{get_case_overview_snapshot, get_v3_governance_snapshot};
 pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 pub use linux_events::get_linux_evidence_events;
 pub use queries::{

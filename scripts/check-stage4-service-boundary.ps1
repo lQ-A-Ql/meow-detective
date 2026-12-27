@@ -211,7 +211,7 @@ $facades = @(
   'crates/analysis-core/src/analysis_service/extraction/summary/linux.rs',
   'crates/analysis-core/src/analysis_service/extraction/summary/registry.rs',
   'crates/evidence-access/src/datasource_service/lvm.rs',
-  'crates/app-services/src/governance/scoring.rs',
+  'crates/app-services/src/case_overview/mod.rs',
   'crates/import-core/src/import_analysis/mod.rs',
   'crates/app-services/src/report/mod.rs'
 )
@@ -449,7 +449,6 @@ foreach ($relativePath in @(
   'crates/app-services/src/emulation_fs_repair.rs',
   'crates/app-services/src/emulation_linux_bypass.rs',
   'crates/app-services/src/emulation_osdata.rs',
-  'crates/app-services/src/v2_governance_service.rs',
   'crates/source-kernel/src/storage_runtime.rs'
 )) {
   if (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath)) {

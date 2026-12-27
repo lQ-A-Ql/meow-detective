@@ -173,7 +173,6 @@ flat VMDK 的 manifest digest 是由 descriptor 与 FLAT extent 的长度和 SHA
 - `docs/parser-support-matrix.md`
 - `docs/known-unsupported-formats.md`
 - `docs/validation-trust-framework.md`
-- `testdata/governance/v2-verification-catalog.json`
 - 私有真实样本不进入 Git；样本执行入口和结果摘要必须与
   `docs/parser-support-matrix.md` 的支持等级保持一致
 

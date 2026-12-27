@@ -24,7 +24,7 @@ import * as Email from '@/gen/proto/meow/analysis/v1/email_pb';
 import * as Events from '@/gen/proto/meow/analysis/v1/events_pb';
 import * as Linux from '@/gen/proto/meow/analysis/v1/linux_pb';
 import * as Cluster from '@/gen/proto/meow/analysis/v1/cluster_pb';
-import * as Governance from '@/gen/proto/meow/analysis/v1/governance_pb';
+import * as Overview from '@/gen/proto/meow/analysis/v1/case_overview_pb';
 import * as Plugin from '@/gen/proto/meow/analysis/v1/plugin_pb';
 import {
   GetFileClassificationBoardRequestSchema,
@@ -205,11 +205,11 @@ export async function getCaseOverviewSnapshot(caseId: string) {
     COMMANDS.analysis.GET_CASE_OVERVIEW_SNAPSHOT,
     CaseRequestSchema,
     { caseId },
-    Governance.CaseOverviewResponseSchema,
+    Overview.CaseOverviewResponseSchema,
   );
   const value = protobufValue(response.result);
   return {
-    ...analysisProjection(Governance.CaseOverviewSchema, value),
+    ...analysisProjection(Overview.CaseOverviewSchema, value),
     dataSources: value.dataSources.map(sourceSummary),
   };
 }

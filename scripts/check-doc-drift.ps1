@@ -269,6 +269,19 @@ foreach ($item in $knownLimitationsFact.items) {
   Assert-Contains $knownUnsupportedDoc $item.summary "known-unsupported-formats.md is missing summary: $($item.summary)"
 }
 
+$btrfs = @($knownLimitationsFact.items | Where-Object { $_.item -eq 'Btrfs 全部设备profile、feature与组合' })
+$md = @($knownLimitationsFact.items | Where-Object { $_.category -eq 'Linux MD' })
+Assert-Equals $btrfs.Count 1 'Expected one Btrfs profile limitation'
+Assert-Equals $md.Count 1 'Expected one Linux MD limitation'
+Assert-Equals $btrfs[0].status 'partial' 'Unexpected Btrfs support status'
+Assert-Equals $md[0].status 'partial' 'Unexpected Linux MD support status'
+foreach ($profile in @('SINGLE', 'RAID0', 'RAID1', 'RAID10', 'RAID1C3/1C4', 'RAID5/6', '缺失设备、降级池及其它组合保持未准入')) {
+  Assert-Contains $btrfs[0].summary $profile "Btrfs scope is missing $profile"
+}
+foreach ($composition in @('GPT→EXT4', 'LVM linear→EXT4', '直接XFS', '单设备Btrfs', '其它组合继续独立准入')) {
+  Assert-Contains $md[0].summary $composition "Linux MD scope is missing $composition"
+}
+
 # ── Benchmark baseline structural validation ─────────────────────
 Assert-Contains $benchmarkBaseline.hostProfile 'Windows' 'benchmark-baseline hostProfile is missing Windows'
 if ([string]::IsNullOrWhiteSpace($benchmarkBaseline.baselineVersion)) {

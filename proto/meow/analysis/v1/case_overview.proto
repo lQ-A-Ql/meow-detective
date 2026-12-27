@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package meow.analysis.v1;
+
+import "meow/analysis/v1/common.proto";
+import "meow/analysis/v1/coverage.proto";
+import "meow/common/v1/error.proto";
+import "meow/sources/v1/sources.proto";
+
+message PlatformCoverage {
+  uint32 windows_artifact_families = 1; uint32 linux_artifact_families = 2;
+  uint32 cross_platform_artifact_families = 3; uint32 unknown_artifact_families = 4; uint32 total_families = 5;
+  repeated string windows_families = 6; repeated string linux_families = 7;
+  repeated string cross_platform_families = 8; repeated string unknown_families = 9;
+}
+message BatchStatus {
+  uint32 active_jobs = 1; uint32 completed_jobs = 2; uint32 failed_jobs = 3;
+  uint32 queued_jobs = 4; uint32 total_jobs = 5;
+}
+message FamilyCount { string family = 1; uint64 count = 2; }
+message CorrelationOverview {
+  uint32 node_count = 1; uint32 edge_count = 2; uint32 cluster_count = 3;
+  uint32 lead_count = 4; repeated CorrelationFamilyCoverage family_coverage = 5;
+}
+message CaseOverview {
+  EvidenceTime generated_at = 1; repeated meow.sources.v1.DataSourceSummary data_sources = 2;
+  uint64 timeline_event_count = 3; repeated FamilyCount artifact_family_counts = 4;
+  CorrelationOverview correlation_statistics = 5; PlatformCoverage platform_coverage = 6; BatchStatus batch_status = 7;
+}
+message CaseOverviewResponse {
+  oneof result { CaseOverview value = 1; meow.common.v1.RpcError error = 2; }
+}

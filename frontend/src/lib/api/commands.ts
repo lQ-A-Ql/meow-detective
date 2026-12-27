@@ -177,7 +177,6 @@ export const COMMANDS = {
     GET_EMAIL_EXTRACTION_SUMMARY: 'get_email_extraction_summary',
     GET_EVTX_EVENT_SUMMARY: 'get_evtx_event_summary',
     GET_LINUX_ARTIFACT_SUMMARY: 'get_linux_artifact_summary',
-    GET_V3_GOVERNANCE_SNAPSHOT: 'get_v3_governance_snapshot',
     GET_CASE_OVERVIEW_SNAPSHOT: 'get_case_overview_snapshot',
     LIST_PLUGIN_MODULES: 'list_plugin_modules',
     GET_PLUGIN_FAMILY_ENTRIES: 'get_plugin_family_entries',

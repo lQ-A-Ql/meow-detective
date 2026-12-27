@@ -14,13 +14,7 @@ use structure_runtime::runs::OwnedRunSchedule;
 use structure_runtime::runs::RunTaskDispatch;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
-pub use crate::governance::{
-    get_case_governance_baseline_read_only,
-    get_case_governance_snapshot_read_only as get_case_governance_snapshot,
-    get_case_governance_snapshot_read_only,
-    get_case_overview_snapshot_for_case_read_only as get_case_overview_snapshot_for_case,
-    get_case_overview_snapshot_for_case_read_only, CaseGovernanceSnapshotError,
-};
+pub use crate::case_overview::{get_case_overview_snapshot_for_case_read_only, CaseOverviewError};
 pub use analysis_core::analysis_service::{
     get_source_browser_summary, get_source_email_summary, get_source_evtx_summary,
     get_source_linux_summary, get_source_plugin_family_entries, get_source_plugin_modules,

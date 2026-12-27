@@ -1,7 +1,7 @@
 use domain::analysis_query as model;
 
 use crate::{
-    proto::meow::{analysis::v1 as governance, correlation::v1 as wire},
+    proto::meow::{analysis::v1 as analysis, correlation::v1 as wire},
     CommandError,
 };
 
@@ -38,16 +38,16 @@ fn provenance(value: model::CorrelationProvenance) -> wire::Provenance {
         producer_version: value.producer_version,
         guarantee_level: match value.guarantee_level {
             model::VerificationGuaranteeLevelDto::Guaranteed => {
-                governance::GuaranteeLevel::Guaranteed
+                analysis::GuaranteeLevel::Guaranteed
             }
             model::VerificationGuaranteeLevelDto::BestEffort => {
-                governance::GuaranteeLevel::BestEffort
+                analysis::GuaranteeLevel::BestEffort
             }
             model::VerificationGuaranteeLevelDto::Experimental => {
-                governance::GuaranteeLevel::Experimental
+                analysis::GuaranteeLevel::Experimental
             }
             model::VerificationGuaranteeLevelDto::NotGuaranteed => {
-                governance::GuaranteeLevel::NotGuaranteed
+                analysis::GuaranteeLevel::NotGuaranteed
             }
         } as i32,
         warning_summary: value.warning_summary,

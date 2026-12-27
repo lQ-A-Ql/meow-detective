@@ -404,17 +404,7 @@ PVE 集群测试通过 `FORENSICS_PVE_CLUSTER_ROOT` 等环境变量 opt-in，默
 | Firefox History | Experimental | 同上 |
 | Email extraction | Experimental | 已有抽取建模，公开样本与基准待补 |
 
-治理服务通过以下字段表达验证状态：
-
-- `verificationChains`
-- `supportMatrixEntries`
-- `releaseGates`
-
-从 2026-06-13 起，这里的 `verificationChains` / `supportMatrixEntries` 不再只写死在 Rust 代码中，而是优先由仓库治理事实源 `testdata/governance/v2-verification-catalog.json` 提供。
-
-其中 `releaseGates.core-fixture-regression` 已开始直接读取核心链路的验证状态，不再是假定“统一通过”。
-
-从 2026-06-13 起，`knownLimitations` 与 `supportMatrix.documentedLimitCount` 也开始由独立事实源 `testdata/governance/v2-known-limitations.json` 提供，不再继续由 Rust 侧手工维护一份并与 `docs/known-unsupported-formats.md` 漂移。
+各解析器的支持等级由 `docs/parser-support-matrix.md` 记录，验证依据为对应的测试、预期结果和执行记录。`scripts/check-doc-drift.ps1` 核对 `testdata/governance/v2-known-limitations.json` 与 `docs/known-unsupported-formats.md` 中的限制条目及数量。
 
 ## 6. 字段承诺分级
 
@@ -478,5 +468,4 @@ PVE 集群测试通过 `FORENSICS_PVE_CLUSTER_ROOT` 等环境变量 opt-in，默
 - expected JSON 断言结构：`docs/expected-json-contract.md`
 - 当前支持等级：`docs/parser-support-matrix.md`
 - 当前已知不承诺边界：`docs/known-unsupported-formats.md`
-- 治理事实源与技术文档入口：`docs/documentation-index.md`
-- 验证链路事实源：`testdata/governance/v2-verification-catalog.json`
+- 工程检查与技术文档入口见 `docs/documentation-index.md`。

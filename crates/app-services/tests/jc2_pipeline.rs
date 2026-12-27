@@ -5,7 +5,6 @@
 use analysis_core::analysis_service::{extract_evtx_candidate, extract_registry_candidate};
 use app_services::analysis as correlation;
 use app_services::analysis as timeline_service;
-use app_services::analysis as governance;
 use app_services::cases as case_service;
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::datasource_service;
@@ -351,16 +350,6 @@ fn jc2_full_pipeline() {
             let report_size_kb = report.as_ref().ok().and_then(|report| report.file_size).unwrap_or(0) / 1024;
             println!(
                 "[BENCH-OUTPUT] scenario=report_export dataset_level=large p95_ms={report_ms} rss_mb={rss_final} report_size_kb={report_size_kb}"
-            );
-
-            // Phase 9: Governance
-            let t4 = Instant::now();
-            let gov = governance::get_case_governance_baseline_read_only(&*case_connection, &active.case_root, &case_id.0).unwrap();
-            let gov_ms = t4.elapsed().as_millis();
-            println!(
-                "[BENCH-OUTPUT] scenario=governance_snapshot dataset_level=large p95_ms={gov_ms} rss_mb={rss_final} score={} grade={}",
-                gov.release_scorecard.total_score,
-                gov.release_scorecard.grade
             );
 
             // ── Summary ──

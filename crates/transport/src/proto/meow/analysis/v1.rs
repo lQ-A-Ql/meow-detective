@@ -344,6 +344,178 @@ pub mod browser_history_summary_response {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CorrelationFamilyCoverage {
+    #[prost(string, tag = "1")]
+    pub family: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub display_name: ::prost::alloc::string::String,
+    #[prost(enumeration = "CorrelationCoverageStatus", tag = "3")]
+    pub status: i32,
+    #[prost(uint32, tag = "4")]
+    pub lead_count: u32,
+    #[prost(uint32, tag = "5")]
+    pub high_confidence_lead_count: u32,
+    #[prost(uint32, tag = "6")]
+    pub review_lead_count: u32,
+    #[prost(uint32, tag = "7")]
+    pub cluster_count: u32,
+    #[prost(string, repeated, tag = "8")]
+    pub sample_signals: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GuaranteeLevel {
+    Unspecified = 0,
+    Guaranteed = 1,
+    BestEffort = 2,
+    Experimental = 3,
+    NotGuaranteed = 4,
+}
+impl GuaranteeLevel {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GUARANTEE_LEVEL_UNSPECIFIED",
+            Self::Guaranteed => "GUARANTEE_LEVEL_GUARANTEED",
+            Self::BestEffort => "GUARANTEE_LEVEL_BEST_EFFORT",
+            Self::Experimental => "GUARANTEE_LEVEL_EXPERIMENTAL",
+            Self::NotGuaranteed => "GUARANTEE_LEVEL_NOT_GUARANTEED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GUARANTEE_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
+            "GUARANTEE_LEVEL_GUARANTEED" => Some(Self::Guaranteed),
+            "GUARANTEE_LEVEL_BEST_EFFORT" => Some(Self::BestEffort),
+            "GUARANTEE_LEVEL_EXPERIMENTAL" => Some(Self::Experimental),
+            "GUARANTEE_LEVEL_NOT_GUARANTEED" => Some(Self::NotGuaranteed),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CorrelationCoverageStatus {
+    Unspecified = 0,
+    Covered = 1,
+    Review = 2,
+    Missing = 3,
+}
+impl CorrelationCoverageStatus {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CORRELATION_COVERAGE_STATUS_UNSPECIFIED",
+            Self::Covered => "CORRELATION_COVERAGE_STATUS_COVERED",
+            Self::Review => "CORRELATION_COVERAGE_STATUS_REVIEW",
+            Self::Missing => "CORRELATION_COVERAGE_STATUS_MISSING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CORRELATION_COVERAGE_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
+            "CORRELATION_COVERAGE_STATUS_COVERED" => Some(Self::Covered),
+            "CORRELATION_COVERAGE_STATUS_REVIEW" => Some(Self::Review),
+            "CORRELATION_COVERAGE_STATUS_MISSING" => Some(Self::Missing),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PlatformCoverage {
+    #[prost(uint32, tag = "1")]
+    pub windows_artifact_families: u32,
+    #[prost(uint32, tag = "2")]
+    pub linux_artifact_families: u32,
+    #[prost(uint32, tag = "3")]
+    pub cross_platform_artifact_families: u32,
+    #[prost(uint32, tag = "4")]
+    pub unknown_artifact_families: u32,
+    #[prost(uint32, tag = "5")]
+    pub total_families: u32,
+    #[prost(string, repeated, tag = "6")]
+    pub windows_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "7")]
+    pub linux_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "8")]
+    pub cross_platform_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "9")]
+    pub unknown_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BatchStatus {
+    #[prost(uint32, tag = "1")]
+    pub active_jobs: u32,
+    #[prost(uint32, tag = "2")]
+    pub completed_jobs: u32,
+    #[prost(uint32, tag = "3")]
+    pub failed_jobs: u32,
+    #[prost(uint32, tag = "4")]
+    pub queued_jobs: u32,
+    #[prost(uint32, tag = "5")]
+    pub total_jobs: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FamilyCount {
+    #[prost(string, tag = "1")]
+    pub family: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub count: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CorrelationOverview {
+    #[prost(uint32, tag = "1")]
+    pub node_count: u32,
+    #[prost(uint32, tag = "2")]
+    pub edge_count: u32,
+    #[prost(uint32, tag = "3")]
+    pub cluster_count: u32,
+    #[prost(uint32, tag = "4")]
+    pub lead_count: u32,
+    #[prost(message, repeated, tag = "5")]
+    pub family_coverage: ::prost::alloc::vec::Vec<CorrelationFamilyCoverage>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CaseOverview {
+    #[prost(message, optional, tag = "1")]
+    pub generated_at: ::core::option::Option<EvidenceTime>,
+    #[prost(message, repeated, tag = "2")]
+    pub data_sources: ::prost::alloc::vec::Vec<super::super::sources::v1::DataSourceSummary>,
+    #[prost(uint64, tag = "3")]
+    pub timeline_event_count: u64,
+    #[prost(message, repeated, tag = "4")]
+    pub artifact_family_counts: ::prost::alloc::vec::Vec<FamilyCount>,
+    #[prost(message, optional, tag = "5")]
+    pub correlation_statistics: ::core::option::Option<CorrelationOverview>,
+    #[prost(message, optional, tag = "6")]
+    pub platform_coverage: ::core::option::Option<PlatformCoverage>,
+    #[prost(message, optional, tag = "7")]
+    pub batch_status: ::core::option::Option<BatchStatus>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CaseOverviewResponse {
+    #[prost(oneof = "case_overview_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<case_overview_response::Result>,
+}
+/// Nested message and enum types in `CaseOverviewResponse`.
+pub mod case_overview_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::CaseOverview),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct KubernetesSourceRequest {
     #[prost(string, tag = "1")]
     pub case_id: ::prost::alloc::string::String,
@@ -1082,709 +1254,6 @@ impl EvtxEventView {
             "EVTX_EVENT_VIEW_PROCESS" => Some(Self::Process),
             "EVTX_EVENT_VIEW_ACCOUNT" => Some(Self::Account),
             "EVTX_EVENT_VIEW_APPLICATION" => Some(Self::Application),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct VerificationChainStatus {
-    #[prost(string, tag = "1")]
-    pub chain: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub display_name: ::prost::alloc::string::String,
-    #[prost(enumeration = "SupportMaturity", tag = "3")]
-    pub maturity: i32,
-    #[prost(enumeration = "GuaranteeLevel", tag = "4")]
-    pub guarantee_level: i32,
-    #[prost(string, tag = "5")]
-    pub fixture_tier: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub expected_json_version: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "7")]
-    pub verified_sample_count: u32,
-    #[prost(enumeration = "VerificationResult", tag = "8")]
-    pub result: i32,
-    #[prost(string, repeated, tag = "9")]
-    pub notes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ParserSupportMatrixSummary {
-    #[prost(uint32, tag = "1")]
-    pub ga_count: u32,
-    #[prost(uint32, tag = "2")]
-    pub beta_count: u32,
-    #[prost(uint32, tag = "3")]
-    pub experimental_count: u32,
-    #[prost(uint32, tag = "4")]
-    pub unsupported_count: u32,
-    #[prost(uint32, tag = "5")]
-    pub documented_limit_count: u32,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ParserSupportMatrixEntry {
-    #[prost(string, tag = "1")]
-    pub chain: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub platform: ::prost::alloc::string::String,
-    #[prost(enumeration = "SupportMaturity", tag = "3")]
-    pub maturity: i32,
-    #[prost(string, repeated, tag = "4")]
-    pub verified_samples: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, tag = "5")]
-    pub baseline: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub guarantee_summary: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "7")]
-    pub notes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct KnownLimitation {
-    #[prost(string, tag = "1")]
-    pub category: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub item: ::prost::alloc::string::String,
-    #[prost(enumeration = "LimitationStatus", tag = "3")]
-    pub status: i32,
-    #[prost(string, tag = "4")]
-    pub summary: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "5")]
-    pub affected_chains: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, tag = "6")]
-    pub source_doc: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BenchmarkSnapshot {
-    #[prost(string, tag = "1")]
-    pub dataset_level: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub scenario: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub p95_ms: u32,
-    #[prost(uint32, optional, tag = "4")]
-    pub memory_peak_mb: ::core::option::Option<u32>,
-    #[prost(string, tag = "5")]
-    pub baseline_version: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BenchmarkRequiredCheck {
-    #[prost(string, tag = "1")]
-    pub dataset_level: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub scenario: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub threshold_p95_ms: u32,
-    #[prost(uint32, optional, tag = "4")]
-    pub measured_p95_ms: ::core::option::Option<u32>,
-    #[prost(enumeration = "BenchmarkRequirementStatus", tag = "5")]
-    pub status: i32,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct BenchmarkSummary {
-    #[prost(string, tag = "1")]
-    pub host_profile: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub baseline_version: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "3")]
-    pub last_verified_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "4")]
-    pub scenarios: ::prost::alloc::vec::Vec<BenchmarkSnapshot>,
-    #[prost(message, repeated, tag = "5")]
-    pub required_checks: ::prost::alloc::vec::Vec<BenchmarkRequiredCheck>,
-    #[prost(uint32, tag = "6")]
-    pub covered_required_count: u32,
-    #[prost(uint32, tag = "7")]
-    pub missing_required_count: u32,
-    #[prost(uint32, tag = "8")]
-    pub exceeded_required_count: u32,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SecurityAuditEntry {
-    #[prost(string, tag = "1")]
-    pub action: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub resource_type: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "3")]
-    pub resource_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "4")]
-    pub created_at: ::core::option::Option<EvidenceTime>,
-    #[prost(string, optional, tag = "5")]
-    pub summary: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, tag = "6")]
-    pub sensitive: bool,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SecurityAuditSummary {
-    #[prost(bool, tag = "1")]
-    pub export_overwrite_default: bool,
-    #[prost(bool, tag = "2")]
-    pub export_path_guard_enabled: bool,
-    #[prost(bool, tag = "3")]
-    pub stdio_command_whitelist_enforced: bool,
-    #[prost(bool, tag = "4")]
-    pub sse_https_only: bool,
-    #[prost(bool, tag = "5")]
-    pub embedded_credentials_blocked: bool,
-    #[prost(bool, tag = "6")]
-    pub media_handle_scoped: bool,
-    #[prost(bool, tag = "7")]
-    pub error_redaction_enabled: bool,
-    #[prost(bool, tag = "8")]
-    pub audit_log_required: bool,
-    #[prost(uint32, tag = "9")]
-    pub audit_event_count: u32,
-    #[prost(uint32, tag = "10")]
-    pub sensitive_audit_event_count: u32,
-    #[prost(message, repeated, tag = "11")]
-    pub recent_audit_entries: ::prost::alloc::vec::Vec<SecurityAuditEntry>,
-    #[prost(string, repeated, tag = "12")]
-    pub notes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ErrorTaxonomyEntry {
-    #[prost(string, tag = "1")]
-    pub category: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub severity: ::prost::alloc::string::String,
-    #[prost(bool, tag = "3")]
-    pub recoverable: bool,
-    #[prost(string, repeated, tag = "4")]
-    pub examples: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, tag = "5")]
-    pub redaction_rule: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "6")]
-    pub notes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ReleaseGateEntry {
-    #[prost(string, tag = "1")]
-    pub gate_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(enumeration = "ReleaseGateStatus", tag = "3")]
-    pub status: i32,
-    #[prost(string, tag = "4")]
-    pub evidence: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub detail: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ReleaseScoreBreakdownEntry {
-    #[prost(string, tag = "1")]
-    pub dimension: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "2")]
-    pub max_score: u32,
-    #[prost(uint32, tag = "3")]
-    pub actual_score: u32,
-    #[prost(string, repeated, tag = "4")]
-    pub deductions: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ReleaseScorecard {
-    #[prost(uint32, tag = "1")]
-    pub total_score: u32,
-    #[prost(string, tag = "2")]
-    pub grade: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub verification_score: u32,
-    #[prost(uint32, tag = "4")]
-    pub correlation_score: u32,
-    #[prost(uint32, tag = "5")]
-    pub performance_score: u32,
-    #[prost(uint32, tag = "6")]
-    pub security_score: u32,
-    #[prost(message, repeated, tag = "7")]
-    pub breakdown: ::prost::alloc::vec::Vec<ReleaseScoreBreakdownEntry>,
-    #[prost(string, repeated, tag = "8")]
-    pub blockers: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "9")]
-    pub residual_risks: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CorrelationFamilyCoverage {
-    #[prost(string, tag = "1")]
-    pub family: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub display_name: ::prost::alloc::string::String,
-    #[prost(enumeration = "CorrelationCoverageStatus", tag = "3")]
-    pub status: i32,
-    #[prost(uint32, tag = "4")]
-    pub lead_count: u32,
-    #[prost(uint32, tag = "5")]
-    pub high_confidence_lead_count: u32,
-    #[prost(uint32, tag = "6")]
-    pub review_lead_count: u32,
-    #[prost(uint32, tag = "7")]
-    pub cluster_count: u32,
-    #[prost(string, repeated, tag = "8")]
-    pub sample_signals: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GovernanceRuntimeSignals {
-    #[prost(uint32, tag = "1")]
-    pub data_source_count: u32,
-    #[prost(uint32, tag = "2")]
-    pub hashed_data_source_count: u32,
-    #[prost(uint32, tag = "3")]
-    pub pending_hash_data_source_count: u32,
-    #[prost(uint32, tag = "4")]
-    pub warning_data_source_count: u32,
-    #[prost(uint32, tag = "5")]
-    pub running_job_count: u32,
-    #[prost(uint32, tag = "6")]
-    pub partial_job_count: u32,
-    #[prost(uint32, tag = "7")]
-    pub failed_job_count: u32,
-    #[prost(uint32, tag = "8")]
-    pub report_count: u32,
-    #[prost(bool, tag = "9")]
-    pub correlation_snapshot_available: bool,
-    #[prost(uint32, tag = "10")]
-    pub correlation_lead_count: u32,
-    #[prost(uint32, tag = "11")]
-    pub correlation_high_confidence_lead_count: u32,
-    #[prost(uint32, tag = "12")]
-    pub correlation_review_lead_count: u32,
-    #[prost(uint32, tag = "13")]
-    pub correlation_cluster_count: u32,
-    #[prost(uint32, tag = "14")]
-    pub correlation_rule_family_count: u32,
-    #[prost(uint32, tag = "15")]
-    pub correlation_covered_family_count: u32,
-    #[prost(uint32, tag = "16")]
-    pub correlation_high_confidence_family_count: u32,
-    #[prost(message, repeated, tag = "17")]
-    pub correlation_family_coverage: ::prost::alloc::vec::Vec<CorrelationFamilyCoverage>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct GovernanceFactSource {
-    #[prost(string, tag = "1")]
-    pub area: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub fact_file: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub fact_kind: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "4")]
-    pub derived_outputs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "5")]
-    pub last_verified_at: ::core::option::Option<EvidenceTime>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct GovernanceRuntimeSubcheck {
-    #[prost(string, tag = "1")]
-    pub check_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(enumeration = "ReleaseGateStatus", tag = "3")]
-    pub status: i32,
-    #[prost(string, tag = "4")]
-    pub evidence: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub detail: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GovernanceRuntimeCheck {
-    #[prost(string, tag = "1")]
-    pub check_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(enumeration = "ReleaseGateStatus", tag = "3")]
-    pub status: i32,
-    #[prost(string, tag = "4")]
-    pub evidence: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub detail: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "6")]
-    pub checked_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "7")]
-    pub sub_checks: ::prost::alloc::vec::Vec<GovernanceRuntimeSubcheck>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GovernanceRuntimeResults {
-    #[prost(message, optional, tag = "1")]
-    pub checked_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "2")]
-    pub checks: ::prost::alloc::vec::Vec<GovernanceRuntimeCheck>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GovernanceSnapshot {
-    #[prost(message, optional, tag = "1")]
-    pub generated_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "2")]
-    pub fact_sources: ::prost::alloc::vec::Vec<GovernanceFactSource>,
-    #[prost(message, optional, tag = "3")]
-    pub runtime_results: ::core::option::Option<GovernanceRuntimeResults>,
-    #[prost(message, repeated, tag = "4")]
-    pub verification_chains: ::prost::alloc::vec::Vec<VerificationChainStatus>,
-    #[prost(message, optional, tag = "5")]
-    pub support_matrix: ::core::option::Option<ParserSupportMatrixSummary>,
-    #[prost(message, repeated, tag = "6")]
-    pub support_matrix_entries: ::prost::alloc::vec::Vec<ParserSupportMatrixEntry>,
-    #[prost(message, repeated, tag = "7")]
-    pub known_limitations: ::prost::alloc::vec::Vec<KnownLimitation>,
-    #[prost(message, optional, tag = "8")]
-    pub benchmark: ::core::option::Option<BenchmarkSummary>,
-    #[prost(message, optional, tag = "9")]
-    pub security: ::core::option::Option<SecurityAuditSummary>,
-    #[prost(message, repeated, tag = "10")]
-    pub error_taxonomy_entries: ::prost::alloc::vec::Vec<ErrorTaxonomyEntry>,
-    #[prost(message, repeated, tag = "11")]
-    pub release_gates: ::prost::alloc::vec::Vec<ReleaseGateEntry>,
-    #[prost(message, optional, tag = "12")]
-    pub release_scorecard: ::core::option::Option<ReleaseScorecard>,
-    #[prost(message, optional, tag = "13")]
-    pub runtime_signals: ::core::option::Option<GovernanceRuntimeSignals>,
-    #[prost(message, optional, tag = "14")]
-    pub graph_statistics: ::core::option::Option<GraphStatistics>,
-    #[prost(message, optional, tag = "15")]
-    pub platform_coverage: ::core::option::Option<PlatformCoverage>,
-    #[prost(message, optional, tag = "16")]
-    pub batch_status: ::core::option::Option<BatchStatus>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GraphStatistics {
-    #[prost(map = "string, uint64", tag = "1")]
-    pub node_count_by_type: ::std::collections::HashMap<::prost::alloc::string::String, u64>,
-    #[prost(map = "string, uint64", tag = "2")]
-    pub edge_count_by_type: ::std::collections::HashMap<::prost::alloc::string::String, u64>,
-    #[prost(uint64, tag = "3")]
-    pub total_nodes: u64,
-    #[prost(uint64, tag = "4")]
-    pub total_edges: u64,
-    #[prost(double, tag = "5")]
-    pub density: f64,
-    #[prost(uint64, tag = "6")]
-    pub largest_component_size: u64,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PlatformCoverage {
-    #[prost(uint32, tag = "1")]
-    pub windows_artifact_families: u32,
-    #[prost(uint32, tag = "2")]
-    pub linux_artifact_families: u32,
-    #[prost(uint32, tag = "3")]
-    pub cross_platform_artifact_families: u32,
-    #[prost(uint32, tag = "4")]
-    pub unknown_artifact_families: u32,
-    #[prost(uint32, tag = "5")]
-    pub total_families: u32,
-    #[prost(string, repeated, tag = "6")]
-    pub windows_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "7")]
-    pub linux_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "8")]
-    pub cross_platform_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "9")]
-    pub unknown_families: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BatchStatus {
-    #[prost(uint32, tag = "1")]
-    pub active_jobs: u32,
-    #[prost(uint32, tag = "2")]
-    pub completed_jobs: u32,
-    #[prost(uint32, tag = "3")]
-    pub failed_jobs: u32,
-    #[prost(uint32, tag = "4")]
-    pub queued_jobs: u32,
-    #[prost(uint32, tag = "5")]
-    pub total_jobs: u32,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FamilyCount {
-    #[prost(string, tag = "1")]
-    pub family: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub count: u64,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CorrelationOverview {
-    #[prost(uint32, tag = "1")]
-    pub node_count: u32,
-    #[prost(uint32, tag = "2")]
-    pub edge_count: u32,
-    #[prost(uint32, tag = "3")]
-    pub cluster_count: u32,
-    #[prost(uint32, tag = "4")]
-    pub lead_count: u32,
-    #[prost(message, repeated, tag = "5")]
-    pub family_coverage: ::prost::alloc::vec::Vec<CorrelationFamilyCoverage>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CaseOverview {
-    #[prost(message, optional, tag = "1")]
-    pub generated_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "2")]
-    pub data_sources: ::prost::alloc::vec::Vec<super::super::sources::v1::DataSourceSummary>,
-    #[prost(uint64, tag = "3")]
-    pub timeline_event_count: u64,
-    #[prost(message, repeated, tag = "4")]
-    pub artifact_family_counts: ::prost::alloc::vec::Vec<FamilyCount>,
-    #[prost(message, optional, tag = "5")]
-    pub correlation_statistics: ::core::option::Option<CorrelationOverview>,
-    #[prost(message, optional, tag = "6")]
-    pub platform_coverage: ::core::option::Option<PlatformCoverage>,
-    #[prost(message, optional, tag = "7")]
-    pub batch_status: ::core::option::Option<BatchStatus>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GovernanceSnapshotResponse {
-    #[prost(oneof = "governance_snapshot_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<governance_snapshot_response::Result>,
-}
-/// Nested message and enum types in `GovernanceSnapshotResponse`.
-pub mod governance_snapshot_response {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Result {
-        #[prost(message, tag = "1")]
-        Value(::prost::alloc::boxed::Box<super::GovernanceSnapshot>),
-        #[prost(message, tag = "2")]
-        Error(super::super::super::common::v1::RpcError),
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CaseOverviewResponse {
-    #[prost(oneof = "case_overview_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<case_overview_response::Result>,
-}
-/// Nested message and enum types in `CaseOverviewResponse`.
-pub mod case_overview_response {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Result {
-        #[prost(message, tag = "1")]
-        Value(super::CaseOverview),
-        #[prost(message, tag = "2")]
-        Error(super::super::super::common::v1::RpcError),
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum GuaranteeLevel {
-    Unspecified = 0,
-    Guaranteed = 1,
-    BestEffort = 2,
-    Experimental = 3,
-    NotGuaranteed = 4,
-}
-impl GuaranteeLevel {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "GUARANTEE_LEVEL_UNSPECIFIED",
-            Self::Guaranteed => "GUARANTEE_LEVEL_GUARANTEED",
-            Self::BestEffort => "GUARANTEE_LEVEL_BEST_EFFORT",
-            Self::Experimental => "GUARANTEE_LEVEL_EXPERIMENTAL",
-            Self::NotGuaranteed => "GUARANTEE_LEVEL_NOT_GUARANTEED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "GUARANTEE_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
-            "GUARANTEE_LEVEL_GUARANTEED" => Some(Self::Guaranteed),
-            "GUARANTEE_LEVEL_BEST_EFFORT" => Some(Self::BestEffort),
-            "GUARANTEE_LEVEL_EXPERIMENTAL" => Some(Self::Experimental),
-            "GUARANTEE_LEVEL_NOT_GUARANTEED" => Some(Self::NotGuaranteed),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SupportMaturity {
-    Unspecified = 0,
-    Ga = 1,
-    Beta = 2,
-    Experimental = 3,
-    Unsupported = 4,
-}
-impl SupportMaturity {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SUPPORT_MATURITY_UNSPECIFIED",
-            Self::Ga => "SUPPORT_MATURITY_GA",
-            Self::Beta => "SUPPORT_MATURITY_BETA",
-            Self::Experimental => "SUPPORT_MATURITY_EXPERIMENTAL",
-            Self::Unsupported => "SUPPORT_MATURITY_UNSUPPORTED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SUPPORT_MATURITY_UNSPECIFIED" => Some(Self::Unspecified),
-            "SUPPORT_MATURITY_GA" => Some(Self::Ga),
-            "SUPPORT_MATURITY_BETA" => Some(Self::Beta),
-            "SUPPORT_MATURITY_EXPERIMENTAL" => Some(Self::Experimental),
-            "SUPPORT_MATURITY_UNSUPPORTED" => Some(Self::Unsupported),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum LimitationStatus {
-    Unspecified = 0,
-    Partial = 1,
-    Unsupported = 2,
-    NotGuaranteed = 3,
-}
-impl LimitationStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "LIMITATION_STATUS_UNSPECIFIED",
-            Self::Partial => "LIMITATION_STATUS_PARTIAL",
-            Self::Unsupported => "LIMITATION_STATUS_UNSUPPORTED",
-            Self::NotGuaranteed => "LIMITATION_STATUS_NOT_GUARANTEED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "LIMITATION_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "LIMITATION_STATUS_PARTIAL" => Some(Self::Partial),
-            "LIMITATION_STATUS_UNSUPPORTED" => Some(Self::Unsupported),
-            "LIMITATION_STATUS_NOT_GUARANTEED" => Some(Self::NotGuaranteed),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum VerificationResult {
-    Unspecified = 0,
-    Passed = 1,
-    Partial = 2,
-    Pending = 3,
-    Failed = 4,
-}
-impl VerificationResult {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "VERIFICATION_RESULT_UNSPECIFIED",
-            Self::Passed => "VERIFICATION_RESULT_PASSED",
-            Self::Partial => "VERIFICATION_RESULT_PARTIAL",
-            Self::Pending => "VERIFICATION_RESULT_PENDING",
-            Self::Failed => "VERIFICATION_RESULT_FAILED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "VERIFICATION_RESULT_UNSPECIFIED" => Some(Self::Unspecified),
-            "VERIFICATION_RESULT_PASSED" => Some(Self::Passed),
-            "VERIFICATION_RESULT_PARTIAL" => Some(Self::Partial),
-            "VERIFICATION_RESULT_PENDING" => Some(Self::Pending),
-            "VERIFICATION_RESULT_FAILED" => Some(Self::Failed),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum BenchmarkRequirementStatus {
-    Unspecified = 0,
-    Covered = 1,
-    Missing = 2,
-    Exceeded = 3,
-}
-impl BenchmarkRequirementStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "BENCHMARK_REQUIREMENT_STATUS_UNSPECIFIED",
-            Self::Covered => "BENCHMARK_REQUIREMENT_STATUS_COVERED",
-            Self::Missing => "BENCHMARK_REQUIREMENT_STATUS_MISSING",
-            Self::Exceeded => "BENCHMARK_REQUIREMENT_STATUS_EXCEEDED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "BENCHMARK_REQUIREMENT_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "BENCHMARK_REQUIREMENT_STATUS_COVERED" => Some(Self::Covered),
-            "BENCHMARK_REQUIREMENT_STATUS_MISSING" => Some(Self::Missing),
-            "BENCHMARK_REQUIREMENT_STATUS_EXCEEDED" => Some(Self::Exceeded),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ReleaseGateStatus {
-    Unspecified = 0,
-    Passed = 1,
-    Warning = 2,
-    Blocked = 3,
-}
-impl ReleaseGateStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "RELEASE_GATE_STATUS_UNSPECIFIED",
-            Self::Passed => "RELEASE_GATE_STATUS_PASSED",
-            Self::Warning => "RELEASE_GATE_STATUS_WARNING",
-            Self::Blocked => "RELEASE_GATE_STATUS_BLOCKED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "RELEASE_GATE_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "RELEASE_GATE_STATUS_PASSED" => Some(Self::Passed),
-            "RELEASE_GATE_STATUS_WARNING" => Some(Self::Warning),
-            "RELEASE_GATE_STATUS_BLOCKED" => Some(Self::Blocked),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum CorrelationCoverageStatus {
-    Unspecified = 0,
-    Covered = 1,
-    Review = 2,
-    Missing = 3,
-}
-impl CorrelationCoverageStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "CORRELATION_COVERAGE_STATUS_UNSPECIFIED",
-            Self::Covered => "CORRELATION_COVERAGE_STATUS_COVERED",
-            Self::Review => "CORRELATION_COVERAGE_STATUS_REVIEW",
-            Self::Missing => "CORRELATION_COVERAGE_STATUS_MISSING",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "CORRELATION_COVERAGE_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "CORRELATION_COVERAGE_STATUS_COVERED" => Some(Self::Covered),
-            "CORRELATION_COVERAGE_STATUS_REVIEW" => Some(Self::Review),
-            "CORRELATION_COVERAGE_STATUS_MISSING" => Some(Self::Missing),
             _ => None,
         }
     }

@@ -2,45 +2,40 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::Utc;
-use domain::analysis_query::{CaseOverviewSnapshotDto, CorrelationOverviewDto};
+use domain::analysis_query::{BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto};
 use domain::artifact_query::FamilyCount;
 use domain::CaseId;
 use persistence_sqlite::CaseReadAccess;
 
-use super::platform_coverage::assess_source_artifact_counts;
-use super::snapshot::build_batch_status;
-use super::CaseGovernanceSnapshotError;
+use super::platform_coverage::platform_coverage;
+use super::CaseOverviewError;
 
 pub fn get_case_overview_snapshot_for_case_read_only(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &str,
-) -> Result<CaseOverviewSnapshotDto, CaseGovernanceSnapshotError> {
+) -> Result<CaseOverviewSnapshotDto, CaseOverviewError> {
     let case_id = CaseId(case_id.to_string());
     let data_sources =
         evidence_access::file_service::get_data_sources_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                CaseGovernanceSnapshotError::Other(format!("load overview data sources: {error}"))
+                CaseOverviewError::Other(format!("load overview data sources: {error}"))
             })?;
     let timeline_event_count =
         crate::timeline_service::count_timeline_events_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                CaseGovernanceSnapshotError::Other(format!(
-                    "count overview timeline events: {error}"
-                ))
+                CaseOverviewError::Other(format!("count overview timeline events: {error}"))
             })?;
     let source_counts =
         crate::artifact_service::get_source_attributed_artifact_family_counts_for_case(
             conn, case_root, &case_id,
         )?;
     let artifact_family_counts = aggregate_artifact_family_counts(&source_counts);
-    let platform_coverage = assess_source_artifact_counts(source_counts).coverage;
+    let platform_coverage = platform_coverage(source_counts);
     let correlation =
         crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, &case_id)
             .map_err(|error| {
-                CaseGovernanceSnapshotError::Other(format!(
-                    "load overview correlation statistics: {error}"
-                ))
+                CaseOverviewError::Other(format!("load overview correlation statistics: {error}"))
             })?;
 
     Ok(CaseOverviewSnapshotDto {
@@ -57,6 +52,22 @@ pub fn get_case_overview_snapshot_for_case_read_only(
         },
         platform_coverage,
         batch_status: build_batch_status(conn, &case_id.0)?,
+    })
+}
+
+fn build_batch_status(
+    conn: &(impl CaseReadAccess + ?Sized),
+    case_id: &str,
+) -> Result<BatchStatusDto, CaseOverviewError> {
+    let counts = persistence_sqlite::repositories::BatchRepo::new(conn)
+        .count_jobs_by_status(case_id)
+        .map_err(|error| CaseOverviewError::Other(format!("count batch jobs: {error}")))?;
+    Ok(BatchStatusDto {
+        active_jobs: counts.active_jobs,
+        completed_jobs: counts.completed_jobs,
+        failed_jobs: counts.failed_jobs,
+        queued_jobs: counts.queued_jobs,
+        total_jobs: counts.total_jobs,
     })
 }
 

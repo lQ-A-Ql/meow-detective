@@ -26,7 +26,8 @@ import { BrowserHistorySummaryResponseSchema } from '@/gen/proto/meow/analysis/v
 import { EmailExtractionSummaryResponseSchema } from '@/gen/proto/meow/analysis/v1/email_pb';
 import { EvtxEventSummaryResponseSchema } from '@/gen/proto/meow/analysis/v1/events_pb';
 import { LinuxArtifactSummaryResponseSchema } from '@/gen/proto/meow/analysis/v1/linux_pb';
-import { CaseOverviewResponseSchema, CorrelationCoverageStatus } from '@/gen/proto/meow/analysis/v1/governance_pb';
+import { CaseOverviewResponseSchema } from '@/gen/proto/meow/analysis/v1/case_overview_pb';
+import { CorrelationCoverageStatus } from '@/gen/proto/meow/analysis/v1/coverage_pb';
 import { PluginFamilyEntriesResponseSchema, PluginModulesResponseSchema } from '@/gen/proto/meow/analysis/v1/plugin_pb';
 import { asBigInt, evTime, fileRef, MOCK_CASE_ID, ok, type MockHandler } from '../proto-util';
 
