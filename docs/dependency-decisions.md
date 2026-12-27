@@ -6,7 +6,7 @@ This document records non-trivial dependency license and sourcing decisions for 
 
 ### moka — emulation preflight result reuse
 
-`source-reconstruction` uses `moka 0.12.16` with the `sync` feature and
+`emulation-services` uses `moka 0.12.16` with the `sync` feature and
 default features disabled. Distribution selects MIT. Its notice is retained
 in `crates/source-reconstruction/THIRD-PARTY-NOTICES`.
 
@@ -308,3 +308,68 @@ fingerprint from registration. Structure run query versions use
 BLAKE3, while the persisted request SHA-256 remains part of the binding.
 Fjall batch receipts and the recovery paths consuming them retain the
 existing SHA-256 contract.
+
+## Vendored source register — 2026-12-27
+
+The registry archives below were compared with the local sources. Commit IDs
+come from each archive's `.cargo_vcs_info.json`; archive digests identify the
+unmodified published input. Skia uses its separately pinned source file.
+Every listed license text remains beside its local source. A dependency
+update reviewer from the owning crate maintains the corresponding patches.
+
+| Local source | Upstream version and commit | Retained license | Owner |
+|---|---|---|---|
+| `crates/evtx-patched` | EVTX 0.11.2 · `6adfa185789842d8d57f3542648563c0e96c11b8` | MIT and Apache-2.0 | `artifacts-windows` |
+| `vendor/bbolt-rs` | bbolt-rs 1.3.10 · `d51d0bc2f2f01a229187d48eb7e8440c127cf917` | MIT, including the bbolt and object-pool notices in `LICENSE` | `containers-bolt` |
+| `vendor/fjall-3.1.13` | Fjall 3.1.13 · `cfcdce3ef8425c1877e45e9b3ab88ed667132d92` | MIT and Apache-2.0 | `persistence-fjall` |
+| `vendor/gif-0.14.2` | gif 0.14.2 · `a0127e2acbef333398414bb61d097c19c1b09d8a` | MIT and Apache-2.0 | `evidence-access` |
+| `vendor/ico-0.6.0` | ico 0.6.0 · `436291282e1a23954b69fcfe65d87c39928e76fa` | MIT | `evidence-access` |
+| `vendor/image-webp-0.2.4` | image-webp 0.2.4 · `08b57d473c90148dd4b37a075df365afc3dfcc2b` | MIT and Apache-2.0 | `evidence-access` |
+| `vendor/iscsi-target` | iscsi-target 1.0.0 · `500000eddf97d8df83ec82e9f40f9050769466b0` | MIT and Apache-2.0 | `physical-mount` |
+| `vendor/jpeg-decoder-0.3.2` | jpeg-decoder 0.3.2 · `eb2d7c0f6a2d0298aba7a7f8b9ca1440353e8f8c` | MIT and Apache-2.0 | `evidence-access` |
+| `vendor/kamadak-exif-0.6.1` | kamadak-exif 0.6.1 · `ba531e6bb523bf7c01849cf8e679beff4ef960b0` | BSD-2-Clause | `evidence-access` |
+| `vendor/rust-fs-btrfs` | rust-fs-btrfs 0.10.2 · `6d7a1dbeb5b95d7e9f2713dc37c4f68875dce7c5` | MIT | `fs-btrfs` |
+| `vendor/skia-jpeg-scanner` | Skia · `5dac00a4477109740abe5c69150db2beb4379d8d` | BSD-3-Clause | `evidence-access` |
+| `vendor/tar-0.4.46` | tar 0.4.46 · `fc459c149f83bf4daceaa52e17d351989002e1a9` | MIT and Apache-2.0 | `evidence-core` |
+| `vendor/tinybmp-0.7.0` | tinybmp 0.7.0 · `4b307a814d5b97a08d9d9ca6d2b98c4778446ae5` | MIT and Apache-2.0 | `evidence-access` |
+
+| Published archive | SHA-256 |
+|---|---|
+| evtx 0.11.2 | `775d27b3ad8889149c6b72e6101347a11b935b82049c40dd08fac06e777542c6` |
+| bbolt-rs 1.3.10 | `68560a833d007384929c38298ebf024937fd7665495b9bbb1b0a8d46ec8f7475` |
+| fjall 3.1.13 | `6e98f7212d748b723dcfbd43d5f166958945ad2c05ad4537fb99bcda42ad8a96` |
+| gif 0.14.2 | `ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159` |
+| ico 0.6.0 | `d75e94d66081e4d8dcd098bd8dc5254800fea14a26389b298410158d834de167` |
+| image-webp 0.2.4 | `525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3` |
+| iscsi-target 1.0.0 | `7cb6539807113901fe4ec599f9c9fc01ad155f9966fb0725c0176b01b54e0f71` |
+| jpeg-decoder 0.3.2 | `00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07` |
+| kamadak-exif 0.6.1 | `1130d80c7374efad55a117d715a3af9368f0fa7a2c54573afc15a188cd984837` |
+| rust-fs-btrfs 0.10.2 | `c1a86855a12541025d706b2fac6042601877591fbeec66b45f10baef8629c943` |
+| tar 0.4.46 | `3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840` |
+| tinybmp 0.7.0 | `acb540c3e6f049f914d9c3eaf86ca415e264cf42d2b25bb5c24241af1a1e3aea` |
+
+The Skia input is `experimental/rust_jpeg/ffi/jpeg_segment_scan.rs` at the
+listed commit. Its source SHA-256 is
+`c68fe5460aa067ab1a80b49718438b36990c77b89189db447421580adef4ae8f`;
+the packaged `src/lib.rs` has the same bytes. `UPSTREAM.md` records the source.
+
+| Source | Maintained patch surface and replacement condition | Owner regression |
+|---|---|---|
+| EVTX | Strict `encoding_rs`, source-I/O identity, cancellable header/chunk reads, absolute chunk numbering, string preservation and array-expansion guard; library packaging and public-fixture tests. Replace after upstream supplies these behaviors. The full boundaries are in `docs/evtx-dependency-decision.md`. | `evtx --test serialized_records`; `artifacts-windows --lib evtx`; `app-services --lib seekable_evtx` |
+| bbolt-rs | Windows mmap/locking cfg, FNV provider substitution, owned read-only file opening and NoFreelistSync handling; associated borrow/lifetime and lint adjustments. Replace when upstream supports the same Windows and owned-file paths and preserves metadata/checksum rejection. See `PLATFORM.md`. | `containers-bolt --test go_bbolt --test opened_file --test worker_protocol` |
+| Fjall | Native atomic batches with optimistic conflict tracking, bounded journal buffers, batch preallocation, history cleanup and worker joining on shutdown. Replace when upstream has these APIs and releases Windows handles before publication. See `MEOW-PATCHES.md` and `LOCAL-PATCH.md`. | `persistence-fjall --test native_write_session --test concurrent_analysis_outputs --test process_recovery` |
+| gif | Public streaming-decoder options for bounded structural inspection. Replace when the upstream public API exposes the same block events without pixel decoding. See `LOCAL-PATCH.md`. | `evidence-access --lib gif_native` |
+| ico | Shared directory/metadata entry point, count admission and payload-range checks. Replace when upstream exposes bounded metadata inspection with the same spans. See `LOCAL-PATCH.md`. | `evidence-access --lib ico_native` |
+| image-webp | Native RIFF inspection, shared dimensions, declared-end scanning, wide odd-length arithmetic and VP8L boundary handling. Replace when upstream provides equivalent inspection and boundary behavior. See `LOCAL-PATCH.md`. | `evidence-access --lib webp_native` |
+| iscsi-target | Write protection, pre-bound listener, Data-In residual/status handling and connection-error reporting. Replace after equivalent upstream protocol behavior passes the Microsoft Initiator check. See `MEOW_PATCH.md`. | `physical-mount --test iscsi_pdu_compatibility`; opt-in `windows_integration` |
+| jpeg-decoder | Shared SOF dimension inspection, exposed marker classification and target-cfg adjustments. Replace when the upstream public metadata API preserves these checks without raster decoding. See `LOCAL-PATCH.md`. | `evidence-access --lib jpeg_native` |
+| kamadak-exif | Native TIFF/EXIF allocation limits and visited storage end, with associated syntax updates. Replace when upstream exposes the same limits and source extents. See `LOCAL-PATCH.md`. | `evidence-access --lib tiff_native` |
+| rust-fs-btrfs | Committed-generation read-only mounting with an unreplayed-log limitation, bounded node/block caches, manifest adjustments and unused-constant removal. Replace when upstream exposes equivalent committed-state mounting and memory limits while preserving the limitation report. | `fs-btrfs` affected read-only and pool tests; retain private Btrfs oracles |
+| Skia scanner | Unmodified pinned Rust scanner with a local Cargo wrapper. Replace when a maintained package supplies the same incremental scanner and source-range behavior under the retained license. | `evidence-access --lib jpeg_native` |
+| tar | Entry-allocation admission for GNU long names/links, local PAX and sparse maps; library packaging. Replace when upstream supplies equivalent allocation hooks and keeps ordinary iteration unchanged. See `MEOW-PATCH.md`. | `evidence-core --test archive_test` |
+| tinybmp | Shared native header inspection, palette/plane checks and image extent calculation. Replace when upstream exposes equivalent bounded header metadata. See `LOCAL-PATCH.md`. | `evidence-access --lib image_structure` BMP cases |
+
+The named tests are update gates. Hardware and private-sample entries remain
+opt-in and require their documented fixtures. A source replacement must retain
+the notices, update the workspace source mapping and this register, and pass
+the affected owner gates before the local copy is removed.

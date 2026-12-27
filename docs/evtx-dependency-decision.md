@@ -1,7 +1,7 @@
 # EVTX Dependency Decision
 
-**Updated**: 2026-07-26
-**Owner**: Codex  
+**Updated**: 2026-12-27
+**Owner**: `artifacts-windows` maintainers
 **Scope**: `artifacts-windows::evtx` structured-event adapter and local EVTX fork
 
 ## Resolved Decision
@@ -64,7 +64,39 @@ package excludes the referenced EVTX files. The parser and README doctests use t
 workspace's committed public `system.evtx` fixture. The `artifacts-windows` tests also
 exercise that fixture through the production parser path.
 
-## Evidence
+## Source provenance and patch boundaries
+
+The base is the registry release `evtx 0.11.2`, published from upstream commit
+`6adfa185789842d8d57f3542648563c0e96c11b8`. The original registry archive has
+SHA-256 `775d27b3ad8889149c6b72e6101347a11b935b82049c40dd08fac06e777542c6`.
+Both upstream license texts remain in `crates/evtx-patched/LICENSE-MIT` and
+`LICENSE-APACHE`. Source paths and packaging remain at `crates/evtx-patched`.
+
+Compared with that release, the functional patch surface is:
+
+- `src/lib.rs`, `src/binxml/{ir,tokens,value_variant}.rs` and
+  `src/evtx_parser.rs`: `encoding_rs` and strict ANSI conversion.
+- `src/err.rs`, `src/evtx_file_header.rs` and `src/evtx_parser.rs`: preserved
+  source I/O identity, bounded header/chunk reads, cancellation propagation,
+  physical chunk identity across parallel batches, and later-chunk salvage.
+- `src/utils/{byte_cursor,utf16}.rs`: shared UTF-16 handling, preservation of
+  string whitespace and removal of unused conversion helpers.
+- `src/binxml/array_expand.rs`: the existing array-expansion output guard.
+- `Cargo.toml`, README and test configuration: library-only packaging, public
+  fixture examples and the explicit `serialized_records` integration target.
+
+The registry comparison also includes formatting and lint changes in the
+`wevt_templates` modules and removal of upstream package files outside the
+retained library. These files do not introduce another event-decoding path.
+The complete vendor source register is in `docs/dependency-decisions.md`.
+
+Remove this fork when a maintained upstream release provides the required
+encoding, source-I/O, cancellation, chunk-identity and string-preservation
+behavior, and the byte/stream regressions below pass through the same
+`artifacts-windows` adapter. Replacing the source requires retaining both
+license notices and reviewing every functional patch above.
+
+## Validation entry points
 
 - `cargo tree -p artifacts-windows -i encoding` reports no package named
   `encoding`; Cargo only suggests `encoding_rs`.
@@ -73,10 +105,8 @@ exercise that fixture through the production parser path.
 - `cargo tree -p artifacts-windows | Select-String -Pattern
   "encoding|evtx|encoding_rs"` shows `evtx` through the local path and
   `encoding_rs`.
-- `cargo audit` exits 0 and now reports 19 warning-class advisories; the
-  previous `RUSTSEC-2021-0153` warning is absent.
-- `cargo deny check advisories bans licenses sources` passes with existing
-  duplicate dependency warnings only.
+- `cargo audit` and `cargo deny check advisories bans licenses sources` check
+  the current advisory and license policy. Their results belong to each run.
 - `cargo test -p artifacts-windows evtx` covers the real public EVTX fixture,
   buffered limits, seekable full-stream parsing, malformed input, and curated
   event projection.
@@ -85,7 +115,7 @@ exercise that fixture through the production parser path.
 - `cargo test -p app-services seekable_evtx --lib` covers checkpoint replay and
   rollback of an injected persistence failure.
 - `cargo clippy -p evtx -p artifacts-windows --all-targets -- -D warnings`
-  passes.
+  checks the parser and adapter targets.
 
 ## Follow-Up
 
