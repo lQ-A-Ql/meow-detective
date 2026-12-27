@@ -52,7 +52,8 @@ pub(super) async fn call_with_binding(
     };
     let actor = if case.is_some() { "http" } else { "desktop" }.into();
     let invocation = match Invocation::new(
-        &state,
+        &state.case_session_reader(),
+        &state.mcp_host().execution_cancel,
         case,
         cancel,
         matches!(

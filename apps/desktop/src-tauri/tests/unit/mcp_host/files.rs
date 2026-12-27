@@ -389,9 +389,14 @@ async fn invocation_drop_closes_unpublished_file_sessions() {
     let state = AppState::new(temporary.path().to_owned());
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
-    let invocation =
-        crate::mcp_host::invocation::Invocation::new(&state, None, CancellationToken::new(), true)
-            .unwrap();
+    let invocation = crate::mcp_host::invocation::Invocation::new(
+        &state.case_session_reader(),
+        &state.mcp_host().execution_cancel,
+        None,
+        CancellationToken::new(),
+        true,
+    )
+    .unwrap();
     invocation
         .track_file_session(
             EvidenceService::new(
@@ -424,8 +429,14 @@ async fn cancelled_invocation_cannot_publish_its_new_file_session() {
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
     let cancel = CancellationToken::new();
-    let invocation =
-        crate::mcp_host::invocation::Invocation::new(&state, None, cancel.clone(), true).unwrap();
+    let invocation = crate::mcp_host::invocation::Invocation::new(
+        &state.case_session_reader(),
+        &state.mcp_host().execution_cancel,
+        None,
+        cancel.clone(),
+        true,
+    )
+    .unwrap();
     invocation
         .track_file_session(
             EvidenceService::new(
@@ -462,9 +473,14 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
     let state = AppState::new(temporary.path().to_owned());
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
-    let invocation =
-        crate::mcp_host::invocation::Invocation::new(&state, None, CancellationToken::new(), true)
-            .unwrap();
+    let invocation = crate::mcp_host::invocation::Invocation::new(
+        &state.case_session_reader(),
+        &state.mcp_host().execution_cancel,
+        None,
+        CancellationToken::new(),
+        true,
+    )
+    .unwrap();
     invocation
         .track_file_session(
             EvidenceService::new(

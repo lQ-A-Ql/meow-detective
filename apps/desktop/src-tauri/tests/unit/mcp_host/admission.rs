@@ -203,7 +203,14 @@ async fn cancellation_interrupts_sql() {
         app_services::cases::create_case(temporary.path(), "SQL cancellation", None).unwrap(),
     ));
     let cancel = CancellationToken::new();
-    let invocation = Invocation::new(&state, None, cancel.clone(), false).unwrap();
+    let invocation = Invocation::new(
+        &state.case_session_reader(),
+        &state.mcp_host().execution_cancel,
+        None,
+        cancel.clone(),
+        false,
+    )
+    .unwrap();
     let (ready, started) = tokio::sync::oneshot::channel();
     let task = tokio::task::spawn_blocking(move || {
         let mut conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();

@@ -1,5 +1,5 @@
 use super::context::CaseContext;
-use crate::state::AppState;
+use crate::state::CaseSessionReader;
 use app_services::cases::CaseReadAccess;
 use app_services::cases::ReadCancellation;
 use app_services::cases::ReadStopReason;
@@ -44,12 +44,13 @@ impl Drop for SqlInterruption {
 
 impl Invocation {
     pub(super) fn new(
-        state: &AppState,
+        cases: &CaseSessionReader,
+        shutdown: &Mutex<CancellationToken>,
         case: Option<CaseContext>,
         request_cancel: CancellationToken,
         content: bool,
     ) -> Result<Self, CommandError> {
-        let active = crate::state::require_active_case(state)?;
+        let active = cases.snapshot()?.ok_or_else(CommandError::no_active_case)?;
         let (case_id, session_id) = (active.case_id, active.session_id);
         if case
             .as_ref()
@@ -59,9 +60,7 @@ impl Invocation {
         }
         let http = case.is_some();
         let actor = if http { "http" } else { "desktop" }.into();
-        let shutdown = state
-            .mcp_host()
-            .execution_cancel
+        let shutdown = shutdown
             .lock()
             .map_err(|_| CommandError::internal("MCP 状态不可用"))?
             .clone();
