@@ -1,13 +1,12 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{LazyLock, Mutex},
 };
 
 use chrono::Utc;
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use once_cell::sync::Lazy;
 use persistence_source::repositories::GraphRepo;
 use persistence_source::SourceReadSession;
 use persistence_sqlite::repositories::CaseGraphProjection;
@@ -29,7 +28,7 @@ use crate::graph_service::GraphServiceError;
 const CASE_GRAPH_DB_RELATIVE_PATH: &str = "indexes/case-graph.db";
 const MAX_ENTITY_NODES: usize = 250_000;
 const MAX_DEFAULT_SEEDS: usize = 12;
-static CASE_GRAPH_BUILD_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+static CASE_GRAPH_BUILD_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 pub(crate) struct CaseGraphHandle {
     pub connection: CaseReadSession,

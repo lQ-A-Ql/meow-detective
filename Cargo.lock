@@ -297,7 +297,6 @@ dependencies = [
  "lru 0.19.0",
  "memory-windows",
  "mount-services",
- "once_cell",
  "persistence-source",
  "persistence-sqlite",
  "plugin-api",

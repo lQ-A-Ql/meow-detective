@@ -5,8 +5,8 @@ use domain::analysis_query::{
     ReleaseGateStatusDto, SupportMaturityDto, VerificationChainStatusDto,
     VerificationGuaranteeLevelDto, VerificationResultDto,
 };
-use once_cell::sync::Lazy;
 use serde::Deserialize;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,31 +146,31 @@ pub(crate) struct GovernanceChainCatalogEntry {
     pub(crate) matrix_notes: Vec<String>,
 }
 
-static GOVERNANCE_CHAIN_CATALOG: Lazy<Vec<GovernanceChainCatalogEntry>> = Lazy::new(|| {
+static GOVERNANCE_CHAIN_CATALOG: LazyLock<Vec<GovernanceChainCatalogEntry>> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-verification-catalog.json");
     serde_json::from_str::<GovernanceChainCatalogFile>(raw)
         .expect("parse V2 governance verification catalog")
         .chains
 });
 
-static BENCHMARK_BASELINE: Lazy<BenchmarkBaselineFile> = Lazy::new(|| {
+static BENCHMARK_BASELINE: LazyLock<BenchmarkBaselineFile> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-benchmark-baseline.json");
     serde_json::from_str::<BenchmarkBaselineFile>(raw)
         .expect("parse V2 governance benchmark baseline")
 });
 
-static SECURITY_TAXONOMY: Lazy<SecurityTaxonomyFile> = Lazy::new(|| {
+static SECURITY_TAXONOMY: LazyLock<SecurityTaxonomyFile> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-security-taxonomy.json");
     serde_json::from_str::<SecurityTaxonomyFile>(raw)
         .expect("parse V2 governance security taxonomy")
 });
 
-static RELEASE_POLICY: Lazy<ReleasePolicyFile> = Lazy::new(|| {
+static RELEASE_POLICY: LazyLock<ReleasePolicyFile> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-release-policy.json");
     serde_json::from_str::<ReleasePolicyFile>(raw).expect("parse V2 governance release policy")
 });
 
-static KNOWN_LIMITATIONS: Lazy<KnownLimitationsFile> = Lazy::new(|| {
+static KNOWN_LIMITATIONS: LazyLock<KnownLimitationsFile> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-known-limitations.json");
     let file = serde_json::from_str::<KnownLimitationsFile>(raw)
         .expect("parse V2 governance known limitations");
@@ -182,7 +182,7 @@ static KNOWN_LIMITATIONS: Lazy<KnownLimitationsFile> = Lazy::new(|| {
     file
 });
 
-static GOVERNANCE_RUNTIME_RESULTS: Lazy<GovernanceRuntimeResultsFile> = Lazy::new(|| {
+static GOVERNANCE_RUNTIME_RESULTS: LazyLock<GovernanceRuntimeResultsFile> = LazyLock::new(|| {
     let raw = include_str!("../../../../testdata/governance/v2-runtime-results.json");
     serde_json::from_str::<GovernanceRuntimeResultsFile>(raw)
         .expect("parse V2 governance runtime results")
