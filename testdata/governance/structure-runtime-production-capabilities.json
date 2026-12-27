@@ -450,8 +450,8 @@
       {"producer_id": "evidence_access::file_service::extraction", "capability_id": "downstream.extraction"},
       {"producer_id": "evidence_access::file_service::media_preview_plan_for_file", "capability_id": "downstream.media"},
       {"producer_id": "app_services::evidence::EvidenceService::read", "capability_id": "downstream.media"},
-      {"producer_id": "source_reconstruction::mount_service::prepare_mount_session", "capability_id": "downstream.mount"},
-      {"producer_id": "source_reconstruction::mount_service::prepare_physical_mount_source", "capability_id": "downstream.physical-mount"},
+      {"producer_id": "mount_services::MountService::logical", "capability_id": "downstream.mount"},
+      {"producer_id": "mount_services::MountService::physical", "capability_id": "downstream.physical-mount"},
       {"producer_id": "evidence_block::ReadOnlyScsiDevice", "capability_id": "downstream.physical-mount"},
       {"producer_id": "physical_mount", "capability_id": "downstream.physical-mount"},
       {"producer_id": "source_reconstruction::deleted_recovery::ntfs", "capability_id": "downstream.deleted-recovery"},
@@ -622,7 +622,8 @@
       "id": "entry.manual-services",
       "trigger": "explicit logical/physical mounting, recovery, emulation, carving and image-inspection requests",
       "code": [
-        {"path": "crates/source-reconstruction/src/mount_service/open.rs", "anchor": "prepare_mount_session"},
+        {"path": "crates/mount-services/src/mount_service/service.rs", "anchor": "pub fn logical("},
+        {"path": "crates/mount-services/src/mount_service/service.rs", "anchor": "pub fn physical("},
         {"path": "crates/source-reconstruction/src/deleted_recovery/query.rs", "anchor": "list_deleted_recoveries"},
         {"path": "crates/emulation-services/src/emulation_plan/emulation_resources.rs", "anchor": "pub fn prepare("}
       ],
@@ -713,7 +714,7 @@
     {"id": "test.graph", "package": "app-services", "target": "case_graph_cross_source", "filter": "exact_entities_bridge_windows_and_linux_source_graphs", "code": {"path": "crates/app-services/tests/case_graph_cross_source.rs", "anchor": "fn exact_entities_bridge_windows_and_linux_source_graphs("}, "ignored": false, "environment": [], "limits": ["Published source graphs and exact identity; graph does not confer content integrity"]},
     {"id": "test.timeline", "package": "app-services", "target": "timeline_projection_gate", "filter": "missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries", "code": {"path": "crates/app-services/tests/timeline_projection_gate.rs", "anchor": "fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries("}, "ignored": false, "environment": [], "limits": ["Readiness and cross-source projection gates"]},
     {"id": "test.preview", "package": "evidence-access", "target": "lib", "filter": "raw_ntfs_mid_file_range_uses_ntfs_range_reader_without_materialize", "code": {"path": "crates/evidence-access/tests/unit/file_service/viewer.rs", "anchor": "fn raw_ntfs_mid_file_range_uses_ntfs_range_reader_without_materialize("}, "ignored": false, "environment": [], "limits": ["Actual authored image FileEntryId range; other filesystems require corresponding routes"]},
-    {"id": "test.mount", "package": "source-reconstruction", "target": "lib", "filter": "partition_validation_accepts_ready_filesystems_and_rejects_locked_volumes", "code": {"path": "crates/source-reconstruction/tests/unit/mount_service/open.rs", "anchor": "fn partition_validation_accepts_ready_filesystems_and_rejects_locked_volumes("}, "ignored": false, "environment": [], "limits": ["Mount admission; native OS mount acceptance is separate"]},
+    {"id": "test.mount", "package": "mount-services", "target": "lib", "filter": "partition_validation_accepts_ready_filesystems_and_rejects_locked_volumes", "code": {"path": "crates/mount-services/tests/unit/mount_service/open.rs", "anchor": "fn partition_validation_accepts_ready_filesystems_and_rejects_locked_volumes("}, "ignored": false, "environment": [], "limits": ["Mount admission. Native OS mount acceptance is separate."]},
     {"id": "test.block", "package": "evidence-block", "target": "unit", "filter": "reads_aligned_blocks_from_a_real_raw_file", "code": {"path": "crates/evidence-block/tests/unit.rs", "anchor": "fn reads_aligned_blocks_from_a_real_raw_file("}, "ignored": false, "environment": [], "limits": ["Actual file-backed block bytes; no Windows initiator/device acceptance"]},
     {"id": "test.recovery", "package": "source-reconstruction", "target": "lib", "filter": "persisted_range_digest_is_rechecked_before_bytes_are_returned", "code": {"path": "crates/source-reconstruction/tests/unit/deleted_recovery/content.rs", "anchor": "fn persisted_range_digest_is_rechecked_before_bytes_are_returned("}, "ignored": false, "environment": [], "limits": ["Real authored files and saved digest; does not prove all deleted candidate families"]},
     {"id": "test.emulation", "package": "app-services", "target": "emulation_preflight_cache", "filter": "fresh_ext4_image_cache_rejects_changed_or_missing_sources", "code": {"path": "crates/app-services/tests/emulation_preflight_cache.rs", "anchor": "fn fresh_ext4_image_cache_rejects_changed_or_missing_sources("}, "ignored": false, "environment": [], "limits": ["Source validation/preflight; full VMware guest boot remains unaccepted"]},
@@ -2603,20 +2604,20 @@
     },
     {
       "id": "downstream.mount", "group": "downstream", "production_state": "explicit",
-      "producer_ids": ["source_reconstruction::mount_service::prepare_mount_session"], "entrypoint_ids": ["entry.manual-services"],
+      "producer_ids": ["mount_services::MountService::logical"], "entrypoint_ids": ["entry.manual-services"],
       "format": "Registered read-only logical filesystem mount", "features": ["Source-bound mount plan, canonical virtual paths, bounded pages/reads and handles"],
       "fields": ["source/partition", "mount plan", "canonical file path", "range bytes"],
       "boundaries": ["Locked/unsupported partition denied; source invalidation revokes access", "No additional source format admission"],
-      "retained_code": [{"path": "crates/source-reconstruction/src/mount_service/open.rs", "anchor": "prepare_mount_session"}, {"path": "crates/evidence-mount/src/lib.rs", "anchor": "MountFileSystem"}],
+      "retained_code": [{"path": "crates/mount-services/src/mount_service/open.rs", "anchor": "prepare_mount_session"}, {"path": "crates/evidence-mount/src/lib.rs", "anchor": "MountFileSystem"}],
       "planned_capabilities": ["namespace", "file_range"], "test_ids": ["test.mount"], "fixture_ids": ["fixture.downstream"], "gaps": ["Native OS mounting and complete lifecycle byte acceptance unexecuted"]
     },
     {
       "id": "downstream.physical-mount", "group": "downstream", "production_state": "explicit",
-      "producer_ids": ["source_reconstruction::mount_service::prepare_physical_mount_source", "evidence_block::ReadOnlyScsiDevice", "physical_mount"], "entrypoint_ids": ["entry.manual-services"],
-      "format": "Read-only E01/Raw/registered-MD block presentation and Windows iSCSI lifecycle", "features": ["Sector alignment and write-protected SCSI adapter", "Current source admission and prepared image kind include registered MD"],
+      "producer_ids": ["mount_services::MountService::physical", "evidence_block::ReadOnlyScsiDevice", "physical_mount"], "entrypoint_ids": ["entry.manual-services"],
+      "format": "Read-only E01/Raw block presentation and Windows iSCSI lifecycle", "features": ["Sector alignment and write-protected SCSI adapter", "Validation of the registered source revision before device creation"],
       "fields": ["source logical size", "sector read", "mount identity", "audit status"],
-      "boundaries": ["Other source kinds remain unsupported; MD admission alone does not establish native initiator acceptance", "Real initiator/device acceptance cannot be replaced by file-backed tests"],
-      "retained_code": [{"path": "crates/source-reconstruction/src/mount_service/physical.rs", "anchor": "prepare_physical_mount_source"}, {"path": "crates/evidence-block/src/lib.rs", "anchor": "ReadOnlyScsiDevice"}],
+      "boundaries": ["Physical mounting rejects MD RAID logical sources", "Windows initiator acceptance requires an actual device session"],
+      "retained_code": [{"path": "crates/mount-services/src/mount_service/physical.rs", "anchor": "prepare_physical_mount_source"}, {"path": "crates/evidence-block/src/lib.rs", "anchor": "ReadOnlyScsiDevice"}],
       "planned_capabilities": ["block_range"], "test_ids": ["test.block"], "fixture_ids": ["fixture.downstream", "fixture.localdisk"], "gaps": ["Authorized genuine Windows device and initiator lifecycle acceptance absent"]
     },
     {

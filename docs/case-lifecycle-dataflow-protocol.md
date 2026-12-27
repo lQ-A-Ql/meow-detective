@@ -52,11 +52,11 @@
 | 制品与时间线 | `crates/app-services/src/artifact_service`、`crates/app-services/src/timeline_service` |
 | 搜索 | `crates/app-services/src/search_service` |
 | 预览与提取 | `crates/evidence-access/src/file_service` |
-| 挂载与仿真 | `crates/mount-services/src/mount_service`、`apps/desktop/src-tauri/src/emulation_registry` |
+| 挂载与仿真 | `crates/mount-services/src/mount_service`、`crates/emulation-services/src/emulation_registry` |
 | 嵌套来源 | `crates/app-services/src/nested_evidence_service` |
 | 图谱 | `crates/app-services/src/infrastructure_graph_service` |
 | 报告与导出 | `crates/app-services/src/report` |
-| MCP | `crates/app-services/src/mcp_host_service`、`apps/desktop/src-tauri/src/mcp_host` |
+| MCP | `crates/mcp-adapter/src`、`apps/desktop/src-tauri/src/mcp_host` |
 
 ## 2. 现状与必须保留的构件
 
@@ -672,7 +672,7 @@ impl EvidenceService {
 | `crates/app-services/src/mount_service.rs` | 删除转发文件，调用方改用挂载能力 |
 | `crates/import-core/src/lib.rs` | 导入执行内部模块改为 `pub(crate)`；跨 Crate 的原生目录、原生处理、时间线投影等独立能力保留窄入口 |
 | `crates/source-kernel/src/lib.rs` | `source_runtime` 保留读取范围、发布租约和资源预算；`source_db`、`storage_runtime` 等先建立存储能力入口，再收紧具体实现 |
-| `crates/source-reconstruction/src/lib.rs` | `cluster_service` 与 `mount_service` 保留能力接口，其内部预检、介质、缓存和目录实现收紧 |
+| `crates/source-reconstruction/src/lib.rs` | 提供集群重构与派生来源服务。`mount-services` 通过证据读取接口使用已登记来源 |
 | `crates/structure-runtime/src/lib.rs` | 对外只暴露运行控制、查询和能力端口，执行器内部保持私有 |
 
 公开类型的判断标准是调用方是否需要完成业务操作。调用方只需传值时保留类型，不需要了解内部协作时隐藏模块。`pub(crate)` 优先于 `pub`，`pub(super)` 优先于 `pub(crate)`。
@@ -718,25 +718,22 @@ const response = await apiClient.requestProto(
 
 ### 7.3 MCP 分块读
 
-`crates/app-services/src/mcp_host_service/read_file.rs:29` 当前每次调用新建会话，`ReadSession::drop` 立即关闭，`:13` 至 `:24`。
+`crates/mcp-adapter/src/dispatch.rs` 按工具登记分组选择查询入口。`files_codec.rs` 负责消息转换，`read_file.rs` 通过案件文件用例复用预览会话。
 
-改为复用现有注册表：
-
-- 首次读取用 `fileId` 建立会话，响应返回 `handleId` 与 `sourceRevision`。
-- 后续读取用 `handleId`、`offset`、`length`。
-- 新增轻量工具 `forensics.close_file` 调用现有 `close_preview_session_for_case`。
-- 闲置超时与容量上限沿用 `crates/evidence-access/src/file_service/preview_runtime/registry.rs:25` 至 `:26`。
+- 首次读取使用 `fileRef` 建立会话，响应返回 `handleId`、`sourceRevision` 和 `binding`。
+- 后续读取使用 `handleId`、`offset` 和 `length`，`forensics.close_file` 关闭会话。
+- 桌面 `Invocation` 保留尚未交给客户端的会话。请求取消或结果编码失败时释放该会话。
 
 `proto/meow/mcp/v1/files.proto` 是文件工具唯一消息来源：
 
 | 消息 | 字段 |
 |---|---|
-| `ReadFileRequest` | `target` 为 `file_id` 或 `handle_id`；`offset:uint64`；可选 `length:uint32`、`encoding:FileEncoding`、`expected_binding:EvidenceBinding` |
+| `ReadFileRequest` | `target` 选择 `file_ref` 或 `handle_id`，`offset` 为 `uint64`，可选字段包括 `length`、`encoding`、`expected_session_binding` |
 | `FileChunk` | `file_id`、`handle_id`、完整 `source_revision`、`size`、`offset`、`bytes_read`、`next_offset`、`eof`、互斥的 `text` 或 `data:bytes`、原始 32 字节 `chunk_sha256`、可选 `binding` |
 | `CloseFileRequest` | `handle_id` |
 | `CloseFileResponse` | `closed` |
 
-`target` 必须选择一个成员；长度缺省为 64 KiB，显式零值或超过 64 KiB 直接拒绝。编码缺省为 `Auto`；显式 `Unspecified` 或未知枚举直接拒绝。`expected_binding` 仅用于根据文件 ID 明确重新打开，续读请求只使用已建立会话。完整绑定仅首次返回，后续每块保留来源修订和原始字节摘要。
+`target` 必须选择一个成员。长度默认为 64 KiB，显式零值或超过 64 KiB 直接拒绝。编码默认为 `Auto`，显式 `Unspecified` 或未知枚举直接拒绝。`expected_session_binding` 仅用于通过文件引用打开会话。完整绑定仅首次返回，后续每块保留来源修订和原始字节摘要。
 
 MCP 保持 JSON-RPC。`transport::proto_json` 复用固定 `prost-reflect` 的规范 JSON 映射，`uint64` 输出十进制字符串，`bytes` 输出 Base64，枚举输出 Schema 名称，空文本与空字节仍保留 `oneof` 成员。描述符由 Buf 生成并提交，进程只创建一个描述符池；普通内部调用继续使用 `McpFileReadRequest`、`McpFileChunk` 等业务类型。
 
@@ -852,27 +849,11 @@ Rust 转换入口必须验证 `file_ref`、`target.file`、`generation` 和 `sou
 
 ### 7.7 挂载与仿真
 
-逻辑挂载是唯一完全没有范围校验的读取路径，`crates/source-reconstruction/src/mount_service/open.rs:41` 按路径打开镜像后直接解析文件系统。
+`crates/mount-services/src/mount_service/service.rs` 的 `MountService` 在案件只读快照中取得来源修订和 `SourceReadScope`。逻辑挂载通过 `open_partition_filesystem` 为每个读取器调用 `wrap_for_bounded_read`，准备完成后重新校验来源。物理挂载保留 `PreparedPhysicalMount`，创建设备和查询状态时均校验来源绑定。
 
-- `prepare_mount_session` 增加可选预期绑定。
-- `open_partition_filesystem` 改为接收 `SourceReadScope`，打开 reader 后调用 `scope.wrap(reader)`，入口在 `crates/source-kernel/src/source_runtime/read_scope.rs:236`。
-- 改动集中在 `crates/source-reconstruction/src/mount_service/filesystem_factory.rs:14`。
+桌面挂载命令保留案件租约，在驱动启动前归还只读连接。挂载成功后使用独立写入会话记录审计。如果审计失败，命令释放写入会话并撤销本次挂载。
 
-物理挂载的 `source_binding` 目前只写日志，`apps/desktop/src-tauri/src/physical_mount_registry.rs:84`。
-
-- `PreparedPhysicalMountSource` 改为携带 `SourceBinding`。
-- `PhysicalMountEntry` 增加绑定，`status` 与 `list` 返回前比对。
-
-`MountService` 持有逻辑挂载会话与后端，`PhysicalMountRegistry` 只负责桌面资源注册，不再独自决定证据绑定。`EmulationService` 持有准备计划、读取范围、介质集合和会话生命周期，`EmulationEntry.source_scope` 从桌面可写字段改为会话内部资源。
-
-单盘仿真的父盘标识只由案件、来源、镜像类型计算，`crates/source-reconstruction/src/mount_service/emulation.rs:37`。
-
-- 改为由 `SourceBinding` 派生身份摘要。
-
-组合仿真的预检计划与打开介质分离，`apps/desktop/src-tauri/src/emulation_registry/media.rs:69` 重新解析成员。
-
-- 增加 `require_plan_matches`，比对排序后的 `(dataSourceId, sourceRevision, logicalBytes)` 三元组集合。
-- `apps/desktop/src-tauri/src/emulation_registry/media_materials.rs:50` 的依赖记录从标识改为完整修订。
+`crates/emulation-services/src/emulation_registry` 管理 VMware 会话。准备阶段使用 `EmulationService` 返回的已绑定介质和来源修订，组合介质逐项核对来源、父盘身份和长度。写入仅进入写时复制层。关闭阶段停止虚拟机，刷新写时复制层，释放挂载和会话目录。桌面命令提供案件快照、维护程序路径和审计记录。
 
 ### 7.8 派生来源
 
@@ -1449,7 +1430,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - `crates/source-kernel/src/source_runtime/read_scope/binding.rs`
 - `crates/transport/src/lib.rs`
 - `apps/desktop/src-tauri/src/emulation_registry.rs`
-- `apps/desktop/src-tauri/src/emulation_registry/media.rs`
+- `crates/emulation-services/src/emulation_registry/media.rs`
 - `apps/desktop/src-tauri/src/physical_mount_registry.rs`
 
 删除文件：
@@ -1587,16 +1568,16 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - `crates/transport/schema/meow-descriptor.bin`
 - `crates/transport/schema/meow/mcp/v1/*.schema.json`
 - `crates/transport/src/proto/mod.rs`
-- `apps/desktop/src-tauri/src/mcp_host/execution/files_codec.rs`
+- `crates/mcp-adapter/src/files_codec.rs`
 - `apps/desktop/src-tauri/src/mcp_host/invocation.rs`
 - `crates/domain/src/evidence_io.rs`
 - `crates/evidence-access/src/file_service/preview_runtime/registry/sessions.rs`
-- `crates/transport/src/dto/mcp_host.rs`
-- `crates/app-services/src/mcp_host_service/read_file.rs`
-- `crates/app-services/src/mcp_host_service/files.rs`
-- `crates/app-services/src/mcp_host_service/catalog.rs`
+- `crates/transport/src/mcp_management.rs`
+- `crates/mcp-adapter/src/read_file.rs`
+- `crates/mcp-adapter/src/files.rs`
+- `crates/mcp-adapter/src/catalog.rs`
 - `apps/desktop/src-tauri/src/mcp_host/execution.rs`
-- `crates/transport/tests/unit/dto/mcp_host.rs`
+- `crates/transport/tests/mcp_proto_json.rs`
 
 验收条件：
 
@@ -1763,13 +1744,13 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 
 **挂载与仿真**
 
-- `crates/source-reconstruction/src/mount_service/open.rs`
-- `crates/source-reconstruction/src/mount_service/filesystem_factory.rs`
-- `crates/source-reconstruction/src/mount_service/physical.rs`
-- `crates/source-reconstruction/src/mount_service/emulation.rs`
+- `crates/mount-services/src/mount_service/open.rs`
+- `crates/mount-services/src/mount_service/filesystem_factory.rs`
+- `crates/mount-services/src/mount_service/physical.rs`
+- `crates/emulation-services/src/emulation_plan/emulation_resources.rs`
 - `apps/desktop/src-tauri/src/physical_mount_registry.rs`
-- `apps/desktop/src-tauri/src/emulation_registry/media.rs`
-- `apps/desktop/src-tauri/src/emulation_registry/media_materials.rs`
+- `crates/emulation-services/src/emulation_registry/media.rs`
+- `crates/emulation-services/src/emulation_registry/media_materials.rs`
 
 **分析与报告**
 
@@ -1944,7 +1925,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 | 能力结果与代次保留 | `crates/persistence-sqlite/tests/source_capability_repo.rs`、`crates/persistence-source/tests/unit/analysis_gc_intent.rs` |
 | 报告已确认输入 | `crates/app-services/tests/unit/report`、`crates/app-services/tests/report_export_acceptance.rs` |
 | 嵌套来源 | `crates/app-services/tests/nested_evidence.rs` |
-| 挂载与仿真 | `crates/source-reconstruction/tests/unit/mount_service` |
+| 挂载与仿真 | `crates/mount-services/tests/unit/mount_service`、`crates/emulation-services/tests/unit/emulation_registry`、`apps/desktop/src-tauri/tests/unit/mount_registry` |
 | 前端二进制 | `frontend/tests/lib/api/viewer-protobuf.test.ts` |
 | 插件 Protobuf 请求与共享运行引用 | `crates/transport/tests/plugin_run_protocol.rs`、`frontend/tests/plugin-run-protocol.test.ts` |
 | 前端图谱跳转 | `frontend/tests/features/infrastructure` |
