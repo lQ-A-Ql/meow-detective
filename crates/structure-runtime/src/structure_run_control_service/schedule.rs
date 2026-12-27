@@ -7,6 +7,7 @@ use domain::{
     structure::{RunOwner, RunReference, RunState},
     CaseId, JobId,
 };
+use import_core::pipeline::{global_import_group_gate, ImportInputs};
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
@@ -78,6 +79,14 @@ pub fn owned(tasks: &TaskManager, mut request: OwnedRunSchedule<'_>) -> Result<R
         cancellation: tasks.cancellation_scope(&request.job.0, &request.owner.attempt_id),
     };
     let cancel = Arc::new(AtomicBool::new(false));
+    let inputs = if run.submission.import_options.is_some() {
+        Some(
+            crate::structure_intake_service::import_inputs(request.connection, &run.submission)
+                .map_err(crate::structure_run_service::StructureRunServiceError::from)?,
+        )
+    } else {
+        None
+    };
     if let Err(error) = request.capabilities.run_task_event(RunTaskEvent {
         connection: request.connection.read(),
         case_root: request.case_root,
@@ -89,25 +98,7 @@ pub fn owned(tasks: &TaskManager, mut request: OwnedRunSchedule<'_>) -> Result<R
         registration_failed_for_request(&mut request, &cancel)?;
         return Err(error.into());
     }
-    let worker_cancel = Arc::clone(&cancel);
-    let execute =
-        move || worker::execute(scheduled, worker_cancel).map_err(|error| error.to_string());
-    let registration = match &request.dispatch {
-        RunTaskDispatch::Immediate { scope } => tasks.spawn_scoped(
-            request.job.0.clone(),
-            scope.clone(),
-            Arc::clone(&cancel),
-            execute,
-        ),
-        RunTaskDispatch::Queued { scope, priority } => tasks.spawn_scoped_parallel(
-            request.job.0.clone(),
-            scope.clone(),
-            *priority,
-            Arc::clone(&cancel),
-            execute,
-        ),
-    };
-    match registration {
+    match register(tasks, &request, scheduled, inputs, &cancel) {
         Ok(()) => Ok(RunScheduleResult {
             reference,
             registered: true,
@@ -119,6 +110,45 @@ pub fn owned(tasks: &TaskManager, mut request: OwnedRunSchedule<'_>) -> Result<R
         Err(error) => {
             registration_failed_for_request(&mut request, &cancel)?;
             Err(error.into())
+        }
+    }
+}
+
+fn register(
+    tasks: &TaskManager,
+    request: &OwnedRunSchedule<'_>,
+    scheduled: worker::ScheduledRun,
+    inputs: Option<ImportInputs>,
+    cancel: &Arc<AtomicBool>,
+) -> std::result::Result<(), TaskRegistrationError> {
+    let worker_cancel = Arc::clone(cancel);
+    let id = request.job.0.clone();
+    if let Some(inputs) = inputs {
+        let scope = match &request.dispatch {
+            RunTaskDispatch::Immediate { scope } | RunTaskDispatch::Queued { scope, .. } => scope,
+        };
+        let registration = tasks.reserve_scoped(id, scope, cancel)?;
+        return global_import_group_gate()
+            .enqueue(
+                &request.owner.key.case_id,
+                inputs.clone(),
+                cancel.clone(),
+                registration,
+                move |admission| {
+                    worker::execute(scheduled, worker_cancel, Some((inputs, admission)))
+                        .map_err(|error| error.to_string())
+                },
+            )
+            .map_err(TaskRegistrationError::Spawn);
+    }
+    let execute =
+        move || worker::execute(scheduled, worker_cancel, None).map_err(|error| error.to_string());
+    match &request.dispatch {
+        RunTaskDispatch::Immediate { scope } => {
+            tasks.spawn_scoped(id, scope.clone(), cancel.clone(), execute)
+        }
+        RunTaskDispatch::Queued { scope, priority } => {
+            tasks.spawn_scoped_parallel(id, scope.clone(), *priority, cancel.clone(), execute)
         }
     }
 }

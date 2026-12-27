@@ -4,8 +4,8 @@ pub use crate::application_events::{
     publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
 };
 pub use crate::import_group_gate::{
-    acquire_import_group_slot, global_import_group_gate, ImportGroupGate, ImportGroupGateError,
-    ImportGroupLease,
+    acquire_import_group_slot, global_import_group_gate, ImportAdmission, ImportGroupGate,
+    ImportGroupGateError, ImportGroupLease, ImportInputs,
 };
 pub use evidence_access::datasource_service::{
     prepare_import_source_config, prepare_import_source_config_from_path,

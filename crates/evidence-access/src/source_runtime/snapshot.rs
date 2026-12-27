@@ -22,6 +22,9 @@ impl SourceSnapshot {
     pub fn paths(&self) -> impl Iterator<Item = &std::path::Path> {
         self.0.iter().map(|(path, ..)| path.as_path())
     }
+    pub fn member_identities(&self) -> impl Iterator<Item = &[u8]> {
+        self.0.iter().map(|member| member.4.as_slice())
+    }
     pub fn contains(&self, path: &std::path::Path) -> bool {
         self.member_length(path).is_some()
     }

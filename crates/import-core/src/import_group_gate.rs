@@ -4,8 +4,16 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Condvar, Mutex, OnceLock,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+mod dispatch;
+mod inputs;
+
+pub use inputs::ImportInputs;
+pub type ImportAdmission = Result<ImportGroupLease, ImportGroupGateError>;
+const WAIT_LIMIT: Duration = Duration::from_secs(300);
+const CANCEL_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportGroupGateError {
@@ -13,10 +21,73 @@ pub enum ImportGroupGateError {
     TimedOut,
 }
 
+struct Request {
+    group: String,
+    ticket: u64,
+    inputs: ImportInputs,
+    deferred: Option<dispatch::Deferred>,
+}
+
+#[derive(Default)]
+struct ActiveGroup {
+    owners: HashMap<u64, ImportInputs>,
+    publication: Arc<Mutex<()>>,
+}
+
+#[derive(Default)]
 struct GateState {
-    queue: VecDeque<(String, u64)>,
-    owners: HashMap<String, u64>,
+    queue: VecDeque<Request>,
+    groups: HashMap<String, ActiveGroup>,
     next_ticket: u64,
+    dispatchers: usize,
+}
+
+impl GateState {
+    fn push(
+        &mut self,
+        group: &str,
+        inputs: ImportInputs,
+        deferred: Option<dispatch::Deferred>,
+    ) -> u64 {
+        let ticket = self.next_ticket;
+        self.next_ticket = self.next_ticket.wrapping_add(1);
+        self.queue.push_back(Request {
+            group: group.to_owned(),
+            ticket,
+            inputs,
+            deferred,
+        });
+        ticket
+    }
+
+    fn eligible(&self, index: usize) -> bool {
+        let candidate = &self.queue[index];
+        if let Some(group) = self.groups.get(&candidate.group) {
+            if group.owners.len() >= 2
+                || group
+                    .owners
+                    .values()
+                    .any(|active| active.conflicts(&candidate.inputs))
+            {
+                return false;
+            }
+        }
+        // Only disjoint work can pass an earlier waiter. Exclusive requests form a barrier.
+        !self.queue.iter().take(index).any(|earlier| {
+            earlier.group == candidate.group && earlier.inputs.conflicts(&candidate.inputs)
+        })
+    }
+
+    fn grant(&mut self, inner: &Arc<GateInner>, request: Request) -> ImportGroupLease {
+        let group = self.groups.entry(request.group.clone()).or_default();
+        group.owners.insert(request.ticket, request.inputs);
+        ImportGroupLease {
+            inner: Arc::clone(inner),
+            group: request.group,
+            ticket: request.ticket,
+            publication: Arc::clone(&group.publication),
+        }
+    }
 }
 
 struct GateInner {
@@ -33,11 +104,7 @@ impl ImportGroupGate {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(GateInner {
-                state: Mutex::new(GateState {
-                    queue: VecDeque::new(),
-                    owners: HashMap::new(),
-                    next_ticket: 0,
-                }),
+                state: Mutex::new(GateState::default()),
                 changed: Condvar::new(),
             }),
         }
@@ -49,46 +116,35 @@ impl ImportGroupGate {
         cancel_token: &AtomicBool,
         timeout: Duration,
     ) -> Result<ImportGroupLease, ImportGroupGateError> {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let mut state = self
             .inner
             .state
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let ticket = state.next_ticket;
-        state.next_ticket = state.next_ticket.wrapping_add(1);
-        state.queue.push_back((group.to_string(), ticket));
+        let ticket = state.push(group, ImportInputs::Exclusive, None);
         loop {
             if cancel_token.load(Ordering::Acquire) {
-                state.queue.retain(|(_, candidate)| *candidate != ticket);
+                state.queue.retain(|request| request.ticket != ticket);
                 self.inner.changed.notify_all();
                 return Err(ImportGroupGateError::Cancelled);
             }
-            let group_is_free = !state.owners.contains_key(group);
-            let ticket_position = state
+            let index = state
                 .queue
                 .iter()
-                .position(|(candidate_group, _)| candidate_group == group);
-            if group_is_free
-                && ticket_position.is_some_and(|position| state.queue[position].1 == ticket)
-            {
-                state
-                    .queue
-                    .remove(ticket_position.expect("ticket position exists"));
-                state.owners.insert(group.to_string(), ticket);
-                return Ok(ImportGroupLease {
-                    inner: Arc::clone(&self.inner),
-                    group: group.to_string(),
-                    ticket,
-                });
+                .position(|request| request.ticket == ticket)
+                .expect("synchronous ticket remains queued until its caller removes it");
+            if state.eligible(index) {
+                let request = state.queue.remove(index).expect("located ticket");
+                return Ok(state.grant(&self.inner, request));
             }
             let remaining = timeout.saturating_sub(started.elapsed());
             if remaining.is_zero() {
-                state.queue.retain(|(_, candidate)| *candidate != ticket);
+                state.queue.remove(index);
                 self.inner.changed.notify_all();
                 return Err(ImportGroupGateError::TimedOut);
             }
-            let wait_slice = remaining.min(std::time::Duration::from_millis(100));
+            let wait_slice = remaining.min(CANCEL_INTERVAL);
             state = self
                 .inner
                 .changed
@@ -109,6 +165,15 @@ pub struct ImportGroupLease {
     inner: Arc<GateInner>,
     group: String,
     ticket: u64,
+    publication: Arc<Mutex<()>>,
+}
+
+impl ImportGroupLease {
+    pub fn publication(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publication
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
 }
 
 impl Drop for ImportGroupLease {
@@ -118,8 +183,11 @@ impl Drop for ImportGroupLease {
             .state
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if state.owners.get(&self.group) == Some(&self.ticket) {
-            state.owners.remove(&self.group);
+        if let Some(group) = state.groups.get_mut(&self.group) {
+            group.owners.remove(&self.ticket);
+            if group.owners.is_empty() {
+                state.groups.remove(&self.group);
+            }
             self.inner.changed.notify_all();
         }
     }
@@ -134,7 +202,7 @@ pub fn acquire_import_group_slot(
     case_id: &str,
     cancel_token: &AtomicBool,
 ) -> Result<ImportGroupLease, ImportGroupGateError> {
-    global_import_group_gate().acquire(case_id, cancel_token, Duration::from_secs(300))
+    global_import_group_gate().acquire(case_id, cancel_token, WAIT_LIMIT)
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ mod cancellation;
 mod heavy_queue;
 mod process_owner;
 mod registry;
+mod reserved;
 mod update_guard;
 mod waiting;
 pub use cancellation::{
@@ -21,6 +22,7 @@ use heavy_queue::HeavyTaskQueue;
 use registry::{cancel_and_collect, thread_name, TaskEntry, TaskRegistry};
 
 pub use registry::{TaskRegistrationError, TaskResult, TaskScope};
+pub use reserved::ReservedTask;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TaskPriority {

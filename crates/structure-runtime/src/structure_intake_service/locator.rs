@@ -13,6 +13,53 @@ use serde::{Deserialize, Serialize};
 
 use super::StructureIntakeServiceError;
 
+/// Classify only fresh, independent filesystem inputs. Registered sources,
+/// composite sets and device-backed imports require exclusive case admission.
+pub(crate) fn import_inputs(
+    connection: &impl persistence_sqlite::CaseReadAccess,
+    submission: &domain::structure::StructureSubmission,
+) -> Result<import_core::pipeline::ImportInputs, StructureIntakeServiceError> {
+    use domain::structure::StructureInputRef;
+    use import_core::pipeline::ImportInputs;
+    use persistence_sqlite::repositories::{StructureIntakeRepo, StructureIntakeState};
+
+    let [StructureInputRef::Intake { intake }] = submission.inputs.as_slice() else {
+        return Ok(ImportInputs::Exclusive);
+    };
+    if submission.resource_policy.cpu < 2
+        || submission.import_options.as_ref().is_none_or(|options| {
+            options
+                .sources
+                .iter()
+                .any(|source| source.import_set.is_some())
+        })
+    {
+        return Ok(ImportInputs::Exclusive);
+    }
+    let record = StructureIntakeRepo::new(connection)
+        .find(&submission.case_id, &intake.ticket_id)?
+        .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
+    if record.input != *intake {
+        return Err(StructureIntakeServiceError::InvalidAuthorization);
+    }
+    let locator = IntakeLocator::from_record(&record)?;
+    if record.state != StructureIntakeState::Pending
+        || record.owner_id.is_some()
+        || !matches!(
+            locator.definition.source_kind,
+            StructureBootstrapSourceKind::RawFile
+                | StructureBootstrapSourceKind::E01File
+                | StructureBootstrapSourceKind::LogicalDirectory
+        )
+    {
+        return Ok(ImportInputs::Exclusive);
+    }
+    Ok(ImportInputs::for_image(
+        intake.source_id.clone(),
+        &locator.snapshot,
+    ))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct IntakeLocator {
