@@ -533,37 +533,6 @@ fn drained_independent_batch_matches_borrowed_and_reuses_buffer() {
 }
 
 #[test]
-fn drained_batch_matches_borrowed_batch_and_reuses_buffer() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();
-    let mut actions = Vec::with_capacity(16);
-    actions.push(WriteAction::Put {
-        keyspace: KeyspaceName::Meta,
-        key: b"archive/42".to_vec(),
-        value: b"record".to_vec(),
-    });
-    actions.push(WriteAction::Delete {
-        keyspace: KeyspaceName::Meta,
-        key: b"archive/41".to_vec(),
-    });
-    let borrowed = db.write_batch(&actions, PersistMode::Buffer).unwrap();
-    let capacity = actions.capacity();
-    let owned = db
-        .drain_write_batch(&mut actions, PersistMode::Buffer)
-        .unwrap();
-    assert!(actions.is_empty());
-    assert_eq!(actions.capacity(), capacity);
-    assert_eq!(owned.operation_count, borrowed.operation_count);
-    assert_eq!(owned.batch_digest, borrowed.batch_digest);
-    assert_eq!(
-        db.read_snapshot()
-            .get(KeyspaceName::Meta, b"archive/42")
-            .unwrap(),
-        Some(b"record".to_vec()),
-    );
-}
-
-#[test]
 fn streaming_prefix_matches_paginated_order_after_exclusive_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let db = SourceDatabase::open(dir.path(), DatabaseConfig::default()).unwrap();
