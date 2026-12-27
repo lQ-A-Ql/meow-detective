@@ -12,7 +12,7 @@ mod inputs;
 
 pub use inputs::ImportInputs;
 pub type ImportAdmission = Result<ImportGroupLease, ImportGroupGateError>;
-const WAIT_LIMIT: Duration = Duration::from_secs(300);
+pub const IMPORT_ADMISSION_TIMEOUT: Duration = Duration::from_secs(300);
 const CANCEL_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,7 +202,7 @@ pub fn acquire_import_group_slot(
     case_id: &str,
     cancel_token: &AtomicBool,
 ) -> Result<ImportGroupLease, ImportGroupGateError> {
-    global_import_group_gate().acquire(case_id, cancel_token, WAIT_LIMIT)
+    global_import_group_gate().acquire(case_id, cancel_token, IMPORT_ADMISSION_TIMEOUT)
 }
 
 #[cfg(test)]

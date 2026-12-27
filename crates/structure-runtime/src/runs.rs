@@ -1,9 +1,9 @@
 //! Persisted run submission, execution, control, events and scoped queries.
 
 pub use crate::structure_run_control_service::{
-    cancel_owned_run, cancel_source_runs, execute_and_publish, publish_job_outcome,
-    recover_case_runs, schedule_owned_run, OwnedRunSchedule, RunScheduleResult, RunTaskDispatch,
-    StructureRunControlError, StructureRunControlService,
+    cancel_owned_run, cancel_source_runs, execute_and_publish, execute_and_publish_with_timeout,
+    publish_job_outcome, recover_case_runs, schedule_owned_run, OwnedRunSchedule,
+    RunScheduleResult, RunTaskDispatch, StructureRunControlError, StructureRunControlService,
 };
 
 pub use crate::structure_run_event_service::{

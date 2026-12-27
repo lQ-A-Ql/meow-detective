@@ -34,7 +34,9 @@ pub use schedule::{
     owned as schedule_owned_run, OwnedRunSchedule, RunScheduleResult, RunTaskDispatch,
 };
 pub use source_retirement::cancel_source_runs;
-pub use worker::{execute_and_publish, publish as publish_job_outcome};
+pub use worker::{
+    execute_and_publish, execute_and_publish_with_timeout, publish as publish_job_outcome,
+};
 
 type Result<T> = std::result::Result<T, StructureRunControlError>;
 

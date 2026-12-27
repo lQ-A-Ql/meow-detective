@@ -8,7 +8,7 @@ use source_kernel::task_runtime::{ReservedTask, TaskResult};
 
 use super::{
     GateState, ImportAdmission, ImportGroupGate, ImportGroupGateError, ImportInputs,
-    CANCEL_INTERVAL, WAIT_LIMIT,
+    CANCEL_INTERVAL, IMPORT_ADMISSION_TIMEOUT,
 };
 
 pub(super) struct Deferred {
@@ -22,7 +22,7 @@ impl Deferred {
     fn rejection(&self) -> Option<ImportGroupGateError> {
         if self.cancel.load(Ordering::Acquire) {
             Some(ImportGroupGateError::Cancelled)
-        } else if self.queued.elapsed() >= WAIT_LIMIT {
+        } else if self.queued.elapsed() >= IMPORT_ADMISSION_TIMEOUT {
             Some(ImportGroupGateError::TimedOut)
         } else {
             None

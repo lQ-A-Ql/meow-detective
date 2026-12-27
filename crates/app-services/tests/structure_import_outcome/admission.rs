@@ -6,12 +6,22 @@ use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use std::sync::{atomic::AtomicBool, Arc};
-use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::execute_and_publish_with_timeout;
 use structure_runtime::runs::StructureRunControlError;
 use structure_runtime::runs::StructureRunExecution;
 
 #[test]
 fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry() {
+    check_timeout(std::time::Duration::from_millis(150));
+}
+
+#[test]
+#[ignore = "exercises the full production admission deadline"]
+fn production_admission_deadline_preserves_retry() {
+    check_timeout(import_core::pipeline::IMPORT_ADMISSION_TIMEOUT);
+}
+
+fn check_timeout(timeout: std::time::Duration) {
     let mut fixture = fixture::Fixture::directory(false);
     let cancel = Arc::new(AtomicBool::new(false));
     let occupied =
@@ -19,7 +29,7 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
             .unwrap();
     let capabilities = StructureRunCapabilityPort::ordinary();
     let execute = |fixture: &mut fixture::Fixture, owner| {
-        execute_and_publish(
+        execute_and_publish_with_timeout(
             StructureRunExecution {
                 connection: &mut fixture.runtime.connection,
                 case_root: fixture.runtime.root.path(),
@@ -30,6 +40,7 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
             },
             None,
             || {},
+            timeout,
         )
     };
     let started = std::time::Instant::now();
@@ -38,7 +49,7 @@ fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry
         execute(&mut fixture, &owner),
         Err(StructureRunControlError::ImportAdmissionTimeout)
     ));
-    eprintln!("Admission timeout elapsed {:?}", started.elapsed());
+    assert!(started.elapsed() >= timeout);
     let runs = StructureRunRepo::new(&fixture.runtime.connection);
     assert_eq!(
         runs.get(&fixture.owner.key).unwrap().unwrap().state,

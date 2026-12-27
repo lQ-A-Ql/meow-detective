@@ -23,9 +23,11 @@ use crate::structure_runtime::{
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
 use import_core::pipeline::{
-    acquire_import_group_slot, ImportAdmission, ImportGroupGateError, ImportGroupLease,
-    ImportInputs,
+    ImportAdmission, ImportGroupLease, ImportInputs, IMPORT_ADMISSION_TIMEOUT,
 };
+
+mod admission;
+use admission::Admission;
 
 use super::{metadata, Result, StructureRunControlError};
 
@@ -59,7 +61,10 @@ pub(super) fn execute(
             capabilities: job.capabilities.as_ref(),
         },
         &run,
-        scheduled,
+        match scheduled {
+            Some((inputs, outcome)) => Admission::Scheduled(inputs, outcome),
+            None => Admission::Wait(IMPORT_ADMISSION_TIMEOUT),
+        },
         || {},
     )?;
     Ok(())
@@ -70,6 +75,15 @@ pub fn execute_and_publish(
     cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
     started: impl FnOnce(),
 ) -> Result<RunState> {
+    execute_and_publish_with_timeout(execution, cancellation, started, IMPORT_ADMISSION_TIMEOUT)
+}
+
+pub fn execute_and_publish_with_timeout(
+    execution: StructureRunExecution<'_>,
+    cancellation: Option<source_kernel::task_runtime::TaskCancellationScope>,
+    started: impl FnOnce(),
+    timeout: std::time::Duration,
+) -> Result<RunState> {
     if execution.owner.key.case_id != execution.active_case_id.0 {
         return Err(StructureRunControlError::Unavailable);
     }
@@ -79,7 +93,7 @@ pub fn execute_and_publish(
         &execution.owner.key.run_id,
     )?;
     run.cancellation = cancellation;
-    execute_validated_and_publish(execution, &run, started)
+    run_and_publish(execution, &run, Admission::Wait(timeout), started)
 }
 
 pub(super) fn execute_validated_and_publish(
@@ -87,13 +101,18 @@ pub(super) fn execute_validated_and_publish(
     run: &ValidatedRun,
     started: impl FnOnce(),
 ) -> Result<RunState> {
-    run_and_publish(execution, run, None, started)
+    run_and_publish(
+        execution,
+        run,
+        Admission::Wait(IMPORT_ADMISSION_TIMEOUT),
+        started,
+    )
 }
 
 fn run_and_publish(
     execution: StructureRunExecution<'_>,
     run: &ValidatedRun,
-    scheduled: Option<(ImportInputs, ImportAdmission)>,
+    admission: Admission,
     started: impl FnOnce(),
 ) -> Result<RunState> {
     let StructureRunExecution {
@@ -137,7 +156,7 @@ fn run_and_publish(
                     capabilities,
                 },
                 run,
-                scheduled,
+                admission,
                 started,
             )
         },
@@ -183,7 +202,7 @@ fn run_and_publish(
 fn execute_observed_and_publish(
     execution: StructureRunExecution<'_>,
     run: &ValidatedRun,
-    scheduled: Option<(ImportInputs, ImportAdmission)>,
+    admission: Admission,
     started: impl FnOnce(),
 ) -> Result<RunState> {
     let StructureRunExecution {
@@ -225,7 +244,7 @@ fn execute_observed_and_publish(
         settle_queued(connection, root, owner, run, RunState::Cancelled)?;
         return Ok(RunState::Cancelled);
     }
-    let group = match acquire_import_group(connection, root, owner, run, cancel, scheduled) {
+    let group = match admission.acquire(connection, root, owner, run, cancel) {
         Ok(group) => group,
         Err(StructureRunControlError::Cancelled) => return Ok(RunState::Cancelled),
         Err(error) => return Err(error),
@@ -264,44 +283,6 @@ fn execute_observed_and_publish(
                 "Structure run execution failed"
             );
             Err(error.into())
-        }
-    }
-}
-
-fn acquire_import_group(
-    connection: &mut CaseWriteSession,
-    root: &Path,
-    owner: &RunOwner,
-    run: &ValidatedRun,
-    cancel: &Arc<AtomicBool>,
-    scheduled: Option<(ImportInputs, ImportAdmission)>,
-) -> Result<Option<ImportGroupLease>> {
-    if run.submission.import_options.is_none() {
-        return Ok(None);
-    }
-    let admission = match scheduled {
-        Some((inputs, admission)) => {
-            if admission.is_ok() && !matches!(inputs, ImportInputs::Exclusive) {
-                let current =
-                    crate::structure_intake_service::import_inputs(connection, &run.submission)
-                        .map_err(crate::structure_run_service::StructureRunServiceError::from)?;
-                if inputs != current {
-                    return Err(StructureRunControlError::Unavailable);
-                }
-            }
-            admission
-        }
-        None => acquire_import_group_slot(&owner.key.case_id, cancel),
-    };
-    match admission {
-        Ok(lease) => Ok(Some(lease)),
-        Err(ImportGroupGateError::Cancelled) => {
-            settle_queued(connection, root, owner, run, RunState::Cancelled)?;
-            Err(StructureRunControlError::Cancelled)
-        }
-        Err(ImportGroupGateError::TimedOut) => {
-            settle_queued(connection, root, owner, run, RunState::Interrupted)?;
-            Err(StructureRunControlError::ImportAdmissionTimeout)
         }
     }
 }
