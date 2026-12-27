@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use app_services::evidence::{MountService, MountServiceError, PreparedPhysicalMount};
+use app_services::evidence::{MountServiceError, PreparedPhysicalMount};
 use domain::mount::{
     MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
     MountTarget as MountTargetDto,
@@ -115,18 +115,14 @@ impl PhysicalMountRegistry {
             .collect()
     }
 
-    pub(crate) fn mount(
+    pub(crate) fn mount_prepared(
         &self,
-        case_conn: &mut app_services::cases::CaseReadSession,
-        case_root: &std::path::Path,
-        case_id: &domain::CaseId,
-        data_source_id: &domain::DataSourceId,
+        prepared: PreparedPhysicalMount,
     ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
-        self.reject_duplicate(case_id, data_source_id)?;
-        let prepared = MountService::new(case_conn, case_root, case_id).physical(data_source_id)?;
         let binding = prepared.binding();
+        let source = &binding.capture().source;
         tracing::info!(
-            data_source_id = %data_source_id.0,
+            data_source_id = %source.source_id,
             source_revision = binding.capture().source.revision,
             scope_fingerprint = binding.scope_fingerprint(),
             "Starting read-only physical-disk mount"
@@ -138,7 +134,7 @@ impl PhysicalMountRegistry {
         let status = MountStatusDto {
             target: MountTargetDto {
                 mount_id: mount_id.clone(),
-                data_source_id: data_source_id.0.clone(),
+                data_source_id: source.source_id.clone(),
                 partition_index: 0,
                 filesystem: "physical-disk".to_string(),
                 mount_point: device_path
@@ -159,7 +155,7 @@ impl PhysicalMountRegistry {
             .insert(
                 mount_id,
                 PhysicalMountEntry {
-                    case_id: case_id.0.clone(),
+                    case_id: source.case_id.clone(),
                     status: status.clone(),
                     mount,
                     source: prepared,
@@ -238,7 +234,7 @@ impl PhysicalMountRegistry {
         })
     }
 
-    fn reject_duplicate(
+    pub(crate) fn reject_duplicate(
         &self,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use app_services::evidence::MountService;
 use domain::mount::{
     MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
     MountTarget as MountTargetDto,
@@ -111,25 +110,6 @@ impl MountRegistry {
             statuses.push(status_for_entry(entry));
         }
         Ok(statuses)
-    }
-
-    pub(crate) fn mount(
-        &self,
-        case_conn: &mut app_services::cases::CaseReadSession,
-        case_root: &std::path::Path,
-        case_id: &domain::CaseId,
-        data_source_id: &domain::DataSourceId,
-        partition_index: usize,
-        requested_mount_point: Option<&str>,
-    ) -> Result<MountStatusDto, MountRegistryError> {
-        let session = MountService::new(case_conn, case_root, case_id)
-            .logical(
-                data_source_id,
-                partition_index,
-                evidence_mount::MountReadPolicy::default(),
-            )
-            .map_err(MountRegistryError::Session)?;
-        self.mount_session(session, requested_mount_point, &case_id.0)
     }
 
     pub(crate) fn mount_session(

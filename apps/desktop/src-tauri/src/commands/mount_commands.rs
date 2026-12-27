@@ -1,4 +1,6 @@
-use app_services::evidence::{record_image_unmount_audit, record_logical_mount_audit};
+use app_services::evidence::{
+    record_image_unmount_audit, record_logical_mount_audit, MountService,
+};
 use domain::mount::MountStatus;
 use tauri::{
     ipc::{Request, Response},
@@ -53,32 +55,50 @@ pub fn mount_image(
                     "mount source or point is invalid",
                 ));
             }
-            let mut read_connection = state.get_read_connection()?;
-            let mut connection = state.get_connection()?;
+            let session = state.with_case_read_session(&active, |connection| {
+                MountService::new(connection, &active.case_root, &active.meta.id)
+                    .logical(
+                        &domain::DataSourceId(input.data_source_id),
+                        input.partition_index as usize,
+                        evidence_mount::MountReadPolicy::default(),
+                    )
+                    .map_err(crate::mount_registry::MountRegistryError::Session)
+                    .map_err(CommandError::from_typed_service_error)
+            })?;
             let registry = state.mount_registry();
             let status = registry
-                .mount(
-                    read_connection.session_mut(),
-                    &active.case_root,
-                    &active.meta.id,
-                    &domain::DataSourceId(input.data_source_id),
-                    input.partition_index as usize,
-                    input.mount_point.as_deref(),
-                )
+                .mount_session(session, input.mount_point.as_deref(), &active.case_id)
                 .map_err(CommandError::from_typed_service_error)?;
-            drop(read_connection);
-            if let Err(error) =
-                record_logical_mount_audit(connection.session_mut(), &active.meta.id, &status)
-            {
-                if let Err(cleanup_error) = registry.unmount(&status.target.mount_id) {
-                    tracing::error!(%cleanup_error, mount_id = %status.target.mount_id, "Unaudited mount cleanup failed");
-                }
-                return Err(CommandError::from_typed_service_error(error));
-            }
-            Ok(status)
+            finish_mount(
+                status,
+                |status| {
+                    state.with_case_write_session(&active, |connection| {
+                        record_logical_mount_audit(connection, &active.meta.id, status)
+                            .map_err(CommandError::from_typed_service_error)
+                    })
+                },
+                |id| registry.unmount(id),
+            )
         },
         transport::mount::response,
     )
+}
+
+/// Only publish success after audit. The audit callback must release its
+/// database session before a failed write triggers host-side cleanup.
+fn finish_mount<E: std::fmt::Display>(
+    status: MountStatus,
+    audit: impl FnOnce(&MountStatus) -> Result<(), CommandError>,
+    unmount: impl FnOnce(&str) -> Result<(), E>,
+) -> Result<MountStatus, CommandError> {
+    if let Err(error) = audit(&status) {
+        let mount_id = &status.target.mount_id;
+        if let Err(cleanup_error) = unmount(mount_id) {
+            tracing::error!(%cleanup_error, %mount_id, "Unaudited mount cleanup failed");
+        }
+        return Err(error);
+    }
+    Ok(status)
 }
 
 fn status(state: &AppState, case_id: &str, mount_id: &str) -> Result<MountStatus, CommandError> {
@@ -136,9 +156,10 @@ pub fn unmount_image(
             } else {
                 status(&state, &active.case_id, &id)?
             };
-            let mut connection = state.get_connection()?;
-            record_image_unmount_audit(connection.session_mut(), &active.meta.id, &mounted)
-                .map_err(CommandError::from_typed_service_error)?;
+            state.with_case_write_session(&active, |connection| {
+                record_image_unmount_audit(connection, &active.meta.id, &mounted)
+                    .map_err(CommandError::from_typed_service_error)
+            })?;
             if id.starts_with("physical-") {
                 state
                     .physical_mount_registry()
@@ -182,3 +203,7 @@ pub fn list_mounts(
         transport::mount::list_response,
     )
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/mount_commands.rs"]
+mod tests;
