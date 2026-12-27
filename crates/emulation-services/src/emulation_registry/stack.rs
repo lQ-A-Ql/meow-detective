@@ -12,7 +12,7 @@ use super::{EmulationRegistry, EmulationRegistryError};
 const CLEANUP_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 impl EmulationRegistry {
-    pub(crate) fn cleanup_case(&self, case_id: &str) -> Result<(), EmulationRegistryError> {
+    pub fn cleanup_case(&self, case_id: &str) -> Result<(), EmulationRegistryError> {
         if isolated_worker_thread() {
             return self.cleanup_case_inner(case_id);
         }
@@ -23,7 +23,7 @@ impl EmulationRegistry {
         })
     }
 
-    pub(crate) fn cleanup_source(
+    pub fn cleanup_source(
         &self,
         case_id: &str,
         data_source_id: &str,

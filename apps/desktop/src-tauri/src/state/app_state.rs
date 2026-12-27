@@ -105,7 +105,7 @@ impl AppState {
             hex_search_jobs: Arc::new(HexSearchJobRegistry::default()),
             mount_registry: Arc::new(MountRegistry::default()),
             physical_mount_registry: Arc::new(PhysicalMountRegistry::default()),
-            emulation_registry: Arc::new(EmulationRegistry::default()),
+            emulation_registry: Arc::new(EmulationRegistry::new(crate::embedded_maintenance::path)),
         }
     }
     pub fn set_app_handle(&self, app: AppHandle) -> Result<(), String> {

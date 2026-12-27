@@ -8,7 +8,6 @@ mod command_registry;
 mod commands;
 #[cfg(windows)]
 mod dokan_runtime;
-mod emulation_backend;
 mod emulation_registry;
 pub mod events;
 mod evidence_task_jobs;

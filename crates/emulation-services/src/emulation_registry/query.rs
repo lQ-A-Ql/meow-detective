@@ -1,7 +1,7 @@
 //! query for emulation sessions.
 use super::*;
 impl EmulationRegistry {
-    pub(crate) fn require_case(
+    pub fn require_case(
         &self,
         case_id: &str,
         session_id: &str,
@@ -17,7 +17,7 @@ impl EmulationRegistry {
         }
     }
 
-    pub(crate) fn list_for_case(
+    pub fn list_for_case(
         &self,
         case_id: &str,
     ) -> Result<Vec<EmulationSessionStatus>, EmulationRegistryError> {

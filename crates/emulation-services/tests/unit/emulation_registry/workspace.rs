@@ -4,7 +4,7 @@ use crate::tests::emulation_registered_source as registered_source;
 
 fn workspace() -> tempfile::TempDir {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../.codex-tmp/emulation-workspace");
+        .join("../../.codex-tmp/emulation-workspace");
     std::fs::create_dir_all(&directory).unwrap();
     tempfile::tempdir_in(directory).unwrap()
 }

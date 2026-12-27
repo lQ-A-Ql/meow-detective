@@ -3,8 +3,8 @@ use super::{
     EmulationEntry, EmulationRegistry, EmulationRegistryError, EmulationSessionStatus,
     EmulationState,
 };
+use crate::emulation_plan::EmulationPlanError;
 use domain::{CaseId, DataSourceId, DataSourceKind};
-use emulation_services::emulation_plan::EmulationPlanError;
 use evidence_emulation::{CowDisk, CowDiskConfig, VmOptions};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -46,11 +46,11 @@ impl Drop for SessionMedia {
 impl EmulationRegistry {
     pub(super) fn prepare_composed(
         &self,
-        conn: &(impl app_services::cases::CaseReadAccess + ?Sized),
+        conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &std::path::Path,
         case: &CaseId,
         source: &DataSourceId,
-        resources: emulation_services::emulation_plan::PreparedEmulationResources,
+        resources: crate::emulation_plan::PreparedEmulationResources,
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         resources.validate()?;
@@ -119,17 +119,15 @@ fn selected_logical_view(
         .iter()
         .map(|item| (item.source_path.clone(), item.disk.clone()))
         .collect::<BTreeMap<_, _>>();
-    Ok(
-        emulation_services::emulation_lvm_view::open_registered_lvm_cow_view(
-            &selected.source_path,
-            &parents,
-        )?,
-    )
+    Ok(crate::emulation_lvm_view::open_registered_lvm_cow_view(
+        &selected.source_path,
+        &parents,
+    )?)
 }
 
 fn build_media(
     workspace: &SessionWorkspace,
-    resources: &emulation_services::emulation_plan::PreparedEmulationResources,
+    resources: &crate::emulation_plan::PreparedEmulationResources,
 ) -> Result<Vec<SessionMedia>, EmulationRegistryError> {
     let mut media = Vec::new();
     for (index, source) in resources.media().iter().enumerate() {

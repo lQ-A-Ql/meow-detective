@@ -1,7 +1,1 @@
-use std::sync::Once;
-
-static DOKAN_INIT: Once = Once::new();
-
-pub(crate) fn initialize() {
-    DOKAN_INIT.call_once(dokan::init);
-}
+pub(crate) use emulation_services::initialize_dokan as initialize;

@@ -1,22 +1,22 @@
 //! prepare for emulation sessions.
 use super::*;
-use app_services::cases::CaseReadAccess;
+use persistence_sqlite::CaseReadAccess;
 
 struct SingleSessionRequest<'a> {
-    case_conn: app_services::cases::CaseReadView<'a>,
+    case_conn: persistence_sqlite::CaseReadView<'a>,
     case_root: &'a Path,
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
     recovery_iso: Option<&'a Path>,
     options: VmOptions,
-    resources: emulation_services::emulation_plan::PreparedEmulationResources,
+    resources: crate::emulation_plan::PreparedEmulationResources,
     guest: super::guest::GuestProfile,
 }
 
 impl EmulationRegistry {
     pub fn prepare_session(
         &self,
-        case_conn: &mut app_services::cases::CaseReadSession,
+        case_conn: &mut persistence_sqlite::CaseReadSession,
         case_root: &Path,
         case_id: &CaseId,
         data_source_id: &DataSourceId,
@@ -24,10 +24,8 @@ impl EmulationRegistry {
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         self.reject_duplicate(case_root, case_id, data_source_id)?;
-        let resources = emulation_services::emulation_plan::EmulationService::new(
-            case_conn, case_root, case_id,
-        )
-        .prepare(data_source_id, recovery_iso.is_some())?;
+        let resources = crate::emulation_plan::EmulationService::new(case_conn, case_root, case_id)
+            .prepare(data_source_id, recovery_iso.is_some())?;
         let facts = resources.facts();
         if facts.preflight.media_plan.is_some() {
             return self.prepare_composed(
@@ -101,6 +99,7 @@ impl EmulationRegistry {
             guest.is_linux,
             parent.source_volume.is_some(),
             preflight,
+            self.maintenance_tool,
         )
         .inspect_err(|_| {
             let _ = backend.stop();
@@ -156,7 +155,7 @@ impl EmulationRegistry {
         disk: Arc<CowDisk>,
         backend: EmulationBackendHandle,
         maintenance_media: bool,
-        resources: emulation_services::emulation_plan::PreparedEmulationResources,
+        resources: crate::emulation_plan::PreparedEmulationResources,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         let status = descriptor_ready_status(
             ids.session_id,
@@ -187,7 +186,7 @@ impl EmulationRegistry {
 
 fn prepare_single_materials(
     workspace: &SessionWorkspace,
-    resources: &emulation_services::emulation_plan::PreparedEmulationResources,
+    resources: &crate::emulation_plan::PreparedEmulationResources,
     spec: materials::MachineSpec<'_>,
     ids: ProvenanceIds<'_>,
     recovery: Option<&RecoveryMedia>,
@@ -235,7 +234,7 @@ fn open_recovery_media(
 
 fn build_session_disk(
     workspace: &SessionWorkspace,
-    parent: &emulation_services::emulation_plan::PreparedEmulationParent,
+    parent: &crate::emulation_plan::PreparedEmulationParent,
 ) -> Result<(Arc<CowDisk>, VmwareFirmware, EmulationBackendHandle), EmulationRegistryError> {
     let disk = Arc::new(CowDisk::create(
         workspace.overlay_path(),

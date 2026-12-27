@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use emulation_services::emulation_plan::PreparedEmulationResources;
+use crate::emulation_plan::PreparedEmulationResources;
 use evidence_emulation::{VmOptions, VmwareFirmware};
 use serde::Serialize;
 use thiserror::Error;
@@ -253,7 +253,7 @@ impl<'a> EmulationProvenance<'a> {
         resources: &PreparedEmulationResources,
         guest: ProvenanceGuest<'a>,
         recovery_media: Option<RecoveryMediaProvenance<'a>>,
-    ) -> Result<Self, emulation_services::emulation_plan::EmulationPlanError> {
+    ) -> Result<Self, crate::emulation_plan::EmulationPlanError> {
         let identity = &resources.single_parent()?.identity;
         Ok(Self {
             schema_version: 5,

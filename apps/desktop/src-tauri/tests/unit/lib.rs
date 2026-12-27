@@ -6,8 +6,7 @@ use syn::{parse::Parser, punctuated::Punctuated, visit::Visit, Token};
 
 pub(crate) mod source_fixture;
 
-#[path = "emulation_registry/registered_source.rs"]
-pub(crate) mod emulation_registered_source;
+mod emulation_integration;
 #[path = "../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 pub(crate) mod unified_import;
 

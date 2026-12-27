@@ -7,6 +7,12 @@ use thiserror::Error;
 #[cfg(windows)]
 mod dokan;
 
+#[cfg(windows)]
+pub fn initialize_dokan() {
+    static INITIALIZE: std::sync::Once = std::sync::Once::new();
+    INITIALIZE.call_once(::dokan::init);
+}
+
 #[derive(Debug, Error)]
 pub(crate) enum EmulationBackendError {
     #[error("evidence emulation is unsupported on this platform")]

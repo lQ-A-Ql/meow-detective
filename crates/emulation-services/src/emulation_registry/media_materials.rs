@@ -3,8 +3,8 @@ use super::{
     workspace::{ProvenanceIds, SessionWorkspace},
     EmulationRegistryError,
 };
-use emulation_services::emulation_plan::EmulationPlanError;
-use emulation_services::emulation_plan::PreparedEmulationResources;
+use crate::emulation_plan::EmulationPlanError;
+use crate::emulation_plan::PreparedEmulationResources;
 use evidence_emulation::{VmOptions, VmdkDescriptor, VmwareFirmware, VmxConfig};
 
 pub(super) fn write_machine(

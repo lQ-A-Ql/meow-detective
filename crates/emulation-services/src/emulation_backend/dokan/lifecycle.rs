@@ -105,7 +105,7 @@ pub(crate) fn start(
     session_root: &Path,
     mount_point: &Path,
 ) -> Result<DokanExtentMount, EmulationBackendError> {
-    crate::dokan_runtime::initialize();
+    super::super::initialize_dokan();
     if dokan::get_driver_version() == 0 {
         return Err(EmulationBackendError::Backend(
             "the Dokan 2.x driver is not installed on this machine; emulation mounts require it"

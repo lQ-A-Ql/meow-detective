@@ -1,4 +1,4 @@
-use super::super::{EmulationRegistry, EmulationState};
+use crate::emulation_registry::{EmulationGuestPhase, EmulationRegistry, EmulationState};
 use app_services::cases as case_service;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -242,17 +242,14 @@ fn validate_vm(
         )
         .unwrap();
     eprintln!("phase=prepare-media elapsed={:?}", start.elapsed());
-    let vmx = {
-        let entries = registry.entries.lock().unwrap();
-        let entry = entries.get(&prepared.session_id).unwrap();
-        assert_eq!(entry.media.len(), 1);
-        std::fs::copy(
-            entry.workspace.root().join("machine.vmx"),
-            output.join("machine.vmx"),
-        )
-        .unwrap();
-        entry.workspace.vmx_path().to_path_buf()
-    };
+    let workspace = case
+        .case_root
+        .join("emulation")
+        .join(prepared.session_id.strip_prefix("emulation-").unwrap());
+    assert!(workspace.join("media-0/disk.vmdk").is_file());
+    assert!(!workspace.join("media-1").exists());
+    let vmx = workspace.join("machine.vmx");
+    std::fs::copy(&vmx, output.join("machine.vmx")).unwrap();
     std::fs::write(
         output.join("session-path.txt"),
         vmx.to_string_lossy().as_bytes(),
@@ -280,10 +277,7 @@ fn validate_vm(
         EmulationState::Released
     );
     assert!(!vmx.parent().unwrap().exists());
-    assert_eq!(
-        observed_phase,
-        super::super::EmulationGuestPhase::FilesystemMounted
-    );
+    assert_eq!(observed_phase, EmulationGuestPhase::FilesystemMounted);
     eprintln!("phase=release elapsed={:?}", start.elapsed());
     eprintln!("derived Linux media prepared, started and released through the parent dependency");
 }

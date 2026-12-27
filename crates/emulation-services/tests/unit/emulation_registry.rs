@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-#[path = "emulation_registry/derived_linux_private.rs"]
-mod derived_linux_private;
 #[path = "emulation_registry/derived_private.rs"]
 mod derived_private;
+#[path = "emulation_registry/live.rs"]
+mod live;
 
 use evidence_block::{BlockDeviceError, BlockProvider};
 use evidence_emulation::{CowDisk, CowDiskConfig, ParentIdentity};

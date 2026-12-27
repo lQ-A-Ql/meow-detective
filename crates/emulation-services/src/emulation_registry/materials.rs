@@ -47,8 +47,9 @@ pub(super) struct MaintenancePayload {
 pub(super) fn build_maintenance_payload(
     preflight: &domain::emulation::EmulationPreflight,
     include_without_tool: bool,
+    maintenance_tool: fn() -> Option<PathBuf>,
 ) -> Result<Option<MaintenancePayload>, EmulationRegistryError> {
-    let tool = resolve_maintenance_tool()
+    let tool = resolve_maintenance_tool(maintenance_tool)
         .map(|path| read_maintenance_tool(&path))
         .transpose()?;
     if tool.is_none() && !include_without_tool {
@@ -67,12 +68,12 @@ pub(super) fn build_maintenance_payload(
     }))
 }
 
-pub(crate) fn maintenance_tool_available() -> bool {
-    resolve_maintenance_tool().is_some()
+pub fn maintenance_tool_available(maintenance_tool: fn() -> Option<PathBuf>) -> bool {
+    resolve_maintenance_tool(maintenance_tool).is_some()
 }
 
 /// A release never selects a helper from the environment or neighboring files.
-fn resolve_maintenance_tool() -> Option<PathBuf> {
+fn resolve_maintenance_tool(maintenance_tool: fn() -> Option<PathBuf>) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("MEOW_MAINTENANCE_TOOL")
         .map(PathBuf::from)
@@ -80,7 +81,7 @@ fn resolve_maintenance_tool() -> Option<PathBuf> {
     {
         return Some(path);
     }
-    crate::embedded_maintenance::path()
+    maintenance_tool()
 }
 
 /// The guest identity the VMX/VMDK pair is rendered for.
@@ -145,7 +146,7 @@ pub(super) fn prepare_machine_materials(
     Ok(())
 }
 
-pub(super) use emulation_services::emulation_cow_reader::detect_firmware;
+pub(super) use crate::emulation_cow_reader::detect_firmware;
 
 fn write_guest_maintenance(
     workspace: &SessionWorkspace,
