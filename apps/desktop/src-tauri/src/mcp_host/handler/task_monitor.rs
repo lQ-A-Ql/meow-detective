@@ -102,7 +102,14 @@ async fn wait_for_background_task(
     let mut cancel_sent = false;
     loop {
         let cancel = !cancel_sent && task_context.is_cancel_requested();
-        let observation = observe(state, case, task, cancel)?;
+        let observer = state.clone();
+        let bound_case = case.clone();
+        let background = task.clone();
+        let observation = tokio::task::spawn_blocking(move || {
+            observe(&observer, &bound_case, &background, cancel)
+        })
+        .await
+        .map_err(|_| observation_error(task))??;
         cancel_sent |= cancel;
         match observation {
             Observation::Finished(status, snapshot) => {

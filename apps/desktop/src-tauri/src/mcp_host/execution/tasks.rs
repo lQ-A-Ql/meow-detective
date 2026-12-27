@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use transport::{proto::meow::mcp::v1 as wire, CommandError};
 
+#[derive(Clone)]
 pub(in crate::mcp_host) enum BackgroundTask {
     Evidence(String),
     Report(domain::JobId),

@@ -2,6 +2,71 @@ use super::*;
 use crate::state::AppState;
 use persistence_sqlite::repositories::{EvidenceTaskRecord, EvidenceTaskRepo, JobRepo};
 
+#[tokio::test(flavor = "current_thread")]
+async fn cancellation_database_wait_keeps_the_async_runtime_responsive() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../.codex-tmp/backend-mcp-monitor-validation");
+    std::fs::create_dir_all(&directory).unwrap();
+    let temporary = tempfile::tempdir_in(directory).unwrap();
+    let state = AppState::new(temporary.path().to_owned());
+    let active = app_services::cases::create_case(temporary.path(), "Monitor wait", None).unwrap();
+    let case = CaseContext {
+        case_id: active.meta.id.0.clone(),
+        session_id: active.session_id.clone(),
+    };
+    let admitted = {
+        let mut connection = active.write_session().unwrap();
+        mcp_adapter::task_submission::report(
+            &app_services::cases::CaseOperations,
+            mcp_adapter::task_submission::TaskSubmission::new(
+                &mut connection,
+                &active.case_root,
+                &active.meta.id,
+                &active.session_id,
+                "http",
+                None,
+            )
+            .unwrap(),
+            domain::report::ReportFormat::Json,
+        )
+        .unwrap()
+    };
+    let database = active.db_path();
+    state.set_test_case(Some(active));
+    let (ready, entered) = std::sync::mpsc::sync_channel(0);
+    let writer = std::thread::spawn(move || {
+        let mut connection =
+            app_services::cases::CaseWriteSession::open_existing(&database).unwrap();
+        connection
+            .with_immediate_tx(|_| -> persistence_sqlite::DbResult<()> {
+                ready.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(400));
+                Ok(())
+            })
+            .unwrap();
+    });
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    let started = std::time::Instant::now();
+    let observation = tokio::spawn(monitor(
+        state,
+        case,
+        BackgroundTask::Report(admitted.job_id),
+        true,
+    ));
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let heartbeat = started.elapsed();
+    let terminal = tokio::time::timeout(Duration::from_secs(5), observation)
+        .await
+        .unwrap()
+        .unwrap();
+    writer.join().unwrap();
+    assert_eq!(terminal["status"], "cancelled");
+    assert!(
+        heartbeat < Duration::from_millis(200),
+        "runtime heartbeat was delayed by {heartbeat:?}"
+    );
+}
+
 #[tokio::test]
 async fn cancellation_after_admission_uses_the_bound_job_even_when_submission_returns_an_error() {
     let temporary = tempfile::tempdir().unwrap();
