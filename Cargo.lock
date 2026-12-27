@@ -2125,7 +2125,6 @@ dependencies = [
 name = "evidence-access"
 version = "0.1.1"
 dependencies = [
- "base64 0.22.1",
  "blake3",
  "ceph-reconstruction",
  "chrono",
@@ -6763,7 +6762,6 @@ dependencies = [
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
- "crossbeam-channel",
  "domain",
  "evidence-access",
  "evidence-core",
@@ -6778,10 +6776,8 @@ dependencies = [
  "infrastructure",
  "lru 0.19.0",
  "md-5 0.10.6",
- "moka",
  "persistence-source",
  "persistence-sqlite",
- "petgraph",
  "serde",
  "serde_json",
  "sha1",
