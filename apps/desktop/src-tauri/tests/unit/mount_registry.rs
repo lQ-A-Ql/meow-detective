@@ -15,6 +15,9 @@ use persistence_sqlite::CaseReadSession;
 use super::{MountRegistry, MountRegistryError};
 use crate::mount_backend::MountBackendError;
 
+#[path = "mount_registry/live.rs"]
+mod live;
+
 const CASE_ROOT_ENV: &str = "FORENSICS_MOUNT_CASE_ROOT";
 const DATA_SOURCE_ID_ENV: &str = "FORENSICS_MOUNT_DATA_SOURCE_ID";
 const PARTITION_INDEX_ENV: &str = "FORENSICS_MOUNT_PARTITION_INDEX";

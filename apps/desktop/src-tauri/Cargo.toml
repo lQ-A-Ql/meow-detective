@@ -61,6 +61,7 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", 
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+testing.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 source-kernel.workspace = true
 evidence-core.workspace = true
