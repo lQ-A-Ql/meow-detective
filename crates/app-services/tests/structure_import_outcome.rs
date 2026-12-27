@@ -22,6 +22,7 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::intake::publish_import_outcome;
 
 use fixture::Fixture;
+use persistence_source::analysis_results::analysis_result_read_work;
 
 #[test]
 fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection() {
@@ -73,6 +74,7 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
             skipped += body["details"]["content"]["skippedCount"].as_u64().unwrap();
         }
     }
+    let before = analysis_result_read_work();
     publish_import_outcome(
         &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
@@ -80,6 +82,15 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
         state,
     )
     .unwrap();
+    let published = analysis_result_read_work();
+    assert_eq!(
+        published.payload_reads - before.payload_reads,
+        outputs.len() as u64
+    );
+    assert_eq!(
+        published.recorded_store_opens - before.recorded_store_opens,
+        1
+    );
     let job = fixture.job();
     assert_eq!(job.status, "completed");
     assert_eq!(u64::from(job.warning_count), warnings);
@@ -95,6 +106,7 @@ fn actual_parser_diagnostics_and_search_skips_survive_the_final_job_projection()
     )
     .unwrap();
     let replay = fixture.job();
+    assert_eq!(analysis_result_read_work(), published);
     assert_eq!(
         (
             replay.warning_count,

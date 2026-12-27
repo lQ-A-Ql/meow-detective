@@ -4,6 +4,7 @@ use std::{
 };
 
 mod goals;
+mod readers;
 
 use crate::runs::NativeProcessingKind;
 use crate::runs::NativeProcessingResult;
@@ -16,9 +17,7 @@ use domain::structure::{
 };
 use import_core::catalog::CatalogBuildResult;
 use import_core::processing::JobOutcomeCounts;
-use persistence_source::analysis_results::{
-    read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
-};
+use persistence_source::analysis_results::{AnalysisResultRef, AnalysisResultScope};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::RunPageRequest;
@@ -104,6 +103,7 @@ pub(crate) fn collect(
         report.sources.insert(input.source_id().into(), source);
     }
     let runs = StructureRunRepo::new(connection);
+    let mut readers = readers::OutcomeReaders::new(case_root, &submission.resource_policy);
     let mut cursor = None;
     loop {
         let page = runs.list_activities(
@@ -116,13 +116,14 @@ pub(crate) fn collect(
             },
         )?;
         for activity in page.entries {
-            report.activity(connection, case_root, owner, activity)?;
+            report.activity(connection, &mut readers, owner, activity)?;
         }
         cursor = page.next_cursor;
         if cursor.is_none() {
             break;
         }
     }
+    drop(readers);
     let ids = report.sources.keys().cloned().collect::<Vec<_>>();
     for id in ids {
         if submission.import_options.is_none() {
@@ -150,7 +151,7 @@ impl OutcomeReport {
     fn activity(
         &mut self,
         connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-        case_root: &Path,
+        readers: &mut readers::OutcomeReaders<'_>,
         owner: &RunOwner,
         row: RunActivity,
     ) -> Result<()> {
@@ -194,7 +195,7 @@ impl OutcomeReport {
         ) {
             return Ok(());
         }
-        self.saved_output(connection, case_root, owner, &definition, row)
+        self.saved_output(connection, readers, owner, &definition, row)
     }
 
     fn failure(
@@ -227,7 +228,7 @@ impl OutcomeReport {
     fn saved_output(
         &mut self,
         connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-        case_root: &Path,
+        readers: &mut readers::OutcomeReaders<'_>,
         owner: &RunOwner,
         definition: &ActivityDefinition,
         row: RunActivity,
@@ -272,13 +273,7 @@ impl OutcomeReport {
         let StoredStructureReceipt::Snapshot(receipt) = receipt else {
             return Err(StructureImportError::InputSettings);
         };
-        let body = read_analysis_result_with_scope(
-            case_root,
-            &receipt.source_revision,
-            &receipt.id,
-            stored.scope,
-        )
-        .map_err(saved_result_error)?;
+        let body = readers.read(&receipt, stored.scope)?;
         if body.reference != stored.reference || body.receipt != receipt {
             return Err(StructureImportError::InputSettings);
         }

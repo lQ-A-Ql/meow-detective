@@ -8,6 +8,7 @@ use crate::tests::sql_support::SqlTestAccess;
 use crate::{
     analysis_results::{
         read_analysis_result, write_analysis_result, AnalysisResultError, AnalysisResultRef,
+        AnalysisResultScope, RecordedResultReader,
     },
     control::{source_db_path, source_storage},
     repositories::datasource_repo::DataSourceRepo as SourceDataSourceRepo,
@@ -315,6 +316,19 @@ fn separate_attempts_produce_independent_stores_for_one_source() {
     );
     let first_store = fixture.directory(&first);
     assert_ne!(first_store, fixture.directory(&second));
+    let reader = RecordedResultReader::open(
+        fixture.root.path(),
+        &source,
+        &first.id,
+        AnalysisResultScope::PublishedGeneration,
+    )
+    .unwrap();
+    assert!(matches!(
+        reader.read(&second.id),
+        Err(AnalysisResultError::AttemptMismatch)
+    ));
+    assert_eq!(reader.read(&first.id).unwrap().reference, first_reference);
+    drop(reader);
     let closed = crate::runtime::close_source_store_at_path(&first_store)
         .unwrap()
         .unwrap();
@@ -398,6 +412,14 @@ fn stale_source_revisions_reject_writes_and_preserve_published_reads() {
     let output = json!({"count": 2});
     let receipt = fixture.receipt(&source, &output, "analysis-a");
     write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
+    let reader = RecordedResultReader::open(
+        fixture.root.path(),
+        &source,
+        &receipt.id,
+        AnalysisResultScope::PublishedGeneration,
+    )
+    .unwrap();
+    assert_eq!(reader.read(&receipt.id).unwrap().output, output);
     let next = SourceRevisionRepo::new(&fixture.connection)
         .bind(
             &fixture.case.0,
@@ -412,6 +434,7 @@ fn stale_source_revisions_reject_writes_and_preserve_published_reads() {
         )
         .unwrap();
     assert_ne!(source.revision, next.revision);
+    assert_eq!(reader.read(&receipt.id).unwrap().output, output);
     assert!(write_analysis_result(fixture.root.path(), &receipt, &output).is_err());
     assert_eq!(
         read_analysis_result(fixture.root.path(), &source, &receipt.id)

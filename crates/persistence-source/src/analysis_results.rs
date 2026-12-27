@@ -1,8 +1,10 @@
 mod pages;
 mod read_work;
+mod recorded;
 mod source;
 mod storage;
 pub use read_work::{analysis_result_read_work, AnalysisResultReadWork};
+pub use recorded::RecordedResultReader;
 
 pub use pages::{ReadOnlySourcePageStorage, SourcePageStorage};
 
@@ -95,17 +97,7 @@ pub fn read_analysis_result_with_scope(
     receipt_id: &str,
     scope: AnalysisResultScope,
 ) -> Result<AnalysisResult, AnalysisResultError> {
-    let store = validate_receipt_id(receipt_id)?;
-    let source = AnalysisSource::acquire(case_root, source, scope, false)?;
-    let directory = source.read_page_directory(store)?;
-    let runtime = crate::runtime::ReadOnlyStorageRuntime::open(directory)?;
-    let result = storage::read(
-        runtime.source().source_store(),
-        source.revision(),
-        receipt_id,
-    )?;
-    source.require_read_receipt(&result.receipt)?;
-    Ok(result)
+    RecordedResultReader::open(case_root, source, receipt_id, scope)?.read(receipt_id)
 }
 
 fn validate_write(
