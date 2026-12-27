@@ -42,7 +42,8 @@ fn initializing_a_source_publishes_one_schema_and_reopening_publishes_nothing() 
     db.commit_hook(Some(move || {
         observed.fetch_add(1, Ordering::Relaxed);
         false
-    }));
+    }))
+    .expect("observe SQLite schema commits");
     assert_eq!(
         runner::run_source_all(&db).unwrap() as usize,
         runner::SOURCE_MIGRATIONS.len()
