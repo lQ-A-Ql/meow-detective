@@ -11,28 +11,69 @@ use super::{
 const RETRY_COLUMNS: &str = "SELECT attempt_id,owner_id,previous_attempt_id,previous_owner_id,
     previous_state,client_request_key,scope_json FROM structure_run_retry_intents";
 
+const CURRENT_OWNER: &str = "SELECT 1 FROM structure_runs AS run
+    JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
+        AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
+    WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
+        AND run.owner_id=?4 AND attempt.owner_id=?4
+        AND attempt.state=run.state AND attempt.attempt_number=run.attempt_number";
+
+// One SQLite statement gives the scheduler a coherent owner, retry and cancellation
+// view without starting a separate transaction on every coordinator turn.
+static CONTROL_SNAPSHOT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT r.attempt_id,r.owner_id,r.previous_attempt_id,r.previous_owner_id,
+            r.previous_state,r.client_request_key,r.scope_json,
+            (SELECT json_group_array(json_array(target_id,scope_kind)) FROM (
+                SELECT target_id,scope_kind FROM structure_run_cancellations
+                WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4 LIMIT ?5))
+         FROM ({CURRENT_OWNER}) AS current
+         LEFT JOIN structure_run_retry_intents AS r
+            ON r.case_id=?1 AND r.run_id=?2 AND r.attempt_id=?3"
+    )
+});
+
 impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     pub fn snapshot(&self, owner: &RunOwner) -> RunControlResult<RunControlSnapshot> {
-        let transaction = self
+        owner
+            .validate()
+            .map_err(|_| RunControlError::InvalidScope)?;
+        let (intent, cancellation) = self
             .conn
-            .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
-            .transpose()?;
-        self.require_current_owner(owner)?;
-        let intent = self.retry_intent(owner)?;
-        let snapshot = RunControlSnapshot {
+            .prepare_cached(&CONTROL_SNAPSHOT)?
+            .query_row(
+                params![
+                    owner.key.case_id,
+                    owner.key.run_id,
+                    owner.attempt_id,
+                    owner.owner_id,
+                    MAX_CONTROL_TARGETS + 2
+                ],
+                |row| {
+                    let intent = match row.get_ref(0)? {
+                        rusqlite::types::ValueRef::Null => None,
+                        _ => Some(read_intent(&owner.key, row)?),
+                    };
+                    Ok((intent, row.get::<_, String>(7)?))
+                },
+            )
+            .optional()?
+            .ok_or(RunControlError::LostOwner)?;
+        let intent = intent.map(validate_intent).transpose()?;
+        if intent.as_ref().is_some_and(|intent| intent.next != *owner) {
+            return Err(RunControlError::LostOwner);
+        }
+        let entries =
+            serde_json::from_str(&cancellation).map_err(|_| RunControlError::InvalidRecord)?;
+        Ok(RunControlSnapshot {
             selection: intent.as_ref().map(|intent| intent.scope.clone()),
-            cancellation: self.cancellation(owner)?,
+            cancellation: Self::cancellation_scope(entries)?,
             // Regeneration has a durable intent, but must start from the original
             // submission rather than inheriting an unreadable attempt's outputs.
             retry_from: intent
                 .filter(|intent| intent.previous_state != RunState::Succeeded)
                 .map(|intent| intent.previous),
-        };
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
-        Ok(snapshot)
+        })
     }
 
     pub fn selection(&self, owner: &RunOwner) -> RunControlResult<Option<RunControlScope>> {
@@ -45,16 +86,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
             .map_err(|_| RunControlError::InvalidScope)?;
         let current: bool = self
             .conn
-            .prepare_cached(
-                "SELECT EXISTS(
-                SELECT 1 FROM structure_runs AS run
-                JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
-                    AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
-                WHERE run.case_id=?1 AND run.run_id=?2 AND run.current_attempt_id=?3
-                    AND run.owner_id=?4 AND attempt.owner_id=?4
-                    AND attempt.state=run.state AND attempt.attempt_number=run.attempt_number
-             )",
-            )?
+            .prepare_cached(&format!("SELECT EXISTS({CURRENT_OWNER})"))?
             .query_row(
                 params![
                     owner.key.case_id,
@@ -130,6 +162,12 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )?
             .collect::<Result<Vec<_>, _>>()?;
+        Self::cancellation_scope(entries)
+    }
+
+    fn cancellation_scope(
+        entries: Vec<(String, String)>,
+    ) -> RunControlResult<Option<RunControlScope>> {
         let mut target_ids = BTreeSet::new();
         let mut run = false;
         for (id, kind) in entries {
