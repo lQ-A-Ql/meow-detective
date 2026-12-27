@@ -92,7 +92,6 @@ thiserror = "~2.0"
 chrono = { version = "~0.4", features = ["serde"] }
 chrono-tz = "~0.10"
 anyhow = "~1.0"
-async-trait = "0.1"
 crossbeam-channel = "~0.5"
 mount-fstab = "=0.1.1"
 cpio = "=0.4.2"
@@ -138,11 +137,9 @@ fs-ext4 = { path = "crates/fs-ext4" }
 fs-f2fs = { path = "crates/fs-f2fs" }
 fs-erofs = { path = "crates/fs-erofs" }
 fs-btrfs = { path = "crates/fs-btrfs" }
-rust-fs-btrfs = "=0.10.2"
 btrfs-driver = { package = "rust-fs-btrfs", version = "=0.10.2", default-features = false }
 fs-core = { package = "rust-fs-core", version = "=0.3.14" }
 ruzstd = "=0.9.1"
-rust-fs-core = "=0.3.14"
 fs-xfs = { path = "crates/fs-xfs" }
 fs-lvm = { path = "crates/fs-lvm" }
 volume-bitlocker = { path = "crates/volume-bitlocker" }
@@ -190,7 +187,6 @@ ceph-wire = { path = "crates/ceph-wire" }
 rocksdb-wire = { path = "crates/rocksdb-wire" }
 rusqlite = { version = "0.41", features = ["bundled", "serialize", "hooks", "fallible_uint", "functions"] }
 r2d2 = "0.8"
-r2d2_sqlite = "0.24"
 tempfile = "3"
 sysinfo = { version = "~0.40.4", default-features = false, features = ["system"] }
 hex = "0.4"
@@ -202,7 +198,6 @@ memchr = "2"
 memcomparable = "=0.2.0"
 byteorder = "1"
 encoding_rs = "0.8"
-csv = "1"
 reqwest = { version = "0.12", default-features = false }
 tokio = { version = "1.53.3" }
 axum = { version = "~0.8", default-features = false, features = ["http1", "tokio"] }
@@ -221,15 +216,12 @@ zstd = "0.14.3"
 # liblzma C source, matching the existing zstd-sys pattern.
 xz2 = "0.1"
 xxhash-rust = { version = "~0.8", features = ["xxh3"] }
-toml = "~0.8"
 dokan = "0.3.1"
 dokan-sys = "0.3.1"
 widestring = "0.4.3"
 winapi = { version = "0.3.9", features = ["std", "minwindef", "ntdef", "ntstatus", "winnt"] }
-ed25519-dalek = "~2"
 sha2 = "~0.10"
 blake3 = "=1.8.5"
-subtle = "~2.6"
 tantivy = "0.27"
 md-5 = "~0.10"
 des = "~0.8"
@@ -251,7 +243,6 @@ zip = { version = "~9", default-features = false, features = ["deflate"] }
 quick-xml = "~0.41"
 android-abx = "~0.3"
 lopdf = "0.44"
-winres = "~0.1"
 binread = "~2.2"
 mimalloc = { version = "0.1", default-features = false }
 fjall = "~3.1.13"
