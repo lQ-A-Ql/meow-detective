@@ -93,7 +93,7 @@ if ($useRetainedCase) {
     if ([string]::IsNullOrWhiteSpace($FixtureRoot) -or
         -not (Test-Path -LiteralPath $FixtureRoot -PathType Container)) {
         $message = "FORENSICS_PVE_CLUSTER_ROOT is not set to a readable PVE cluster fixture directory."
-        if ($RequireFixture) {
+        if ($RequireFixture -or -not [string]::IsNullOrWhiteSpace($FixtureRoot)) {
             throw $message
         }
         Write-Host "SKIP: $message"
@@ -172,4 +172,7 @@ if (-not [string]::IsNullOrEmpty($result.Stderr)) {
 }
 if ($result.ExitCode -ne 0) {
     exit $result.ExitCode
+}
+if ($result.Stdout -notmatch '(?m)^test result: ok\. 1 passed; 0 failed;') {
+    throw "Expected exactly one passing test for $testName"
 }
