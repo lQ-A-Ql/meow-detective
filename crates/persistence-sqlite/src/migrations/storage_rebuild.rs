@@ -8,14 +8,18 @@ pub(super) struct StorageRebuild<'a> {
 }
 
 impl<'a> StorageRebuild<'a> {
-    pub(super) fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
-        let enabled = matches!(
+    pub(super) fn is_rebuild(name: &str) -> bool {
+        matches!(
             name,
             "0072_storage_object_versions"
                 | "0073_structure_core_s01"
                 | "0089_structure_run_request_capacity"
                 | "0108_retire_provenance_assertions"
-        );
+        )
+    }
+
+    pub(super) fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
+        let enabled = Self::is_rebuild(name);
         let rename_policy = if name == "0089_structure_run_request_capacity" {
             Some(conn.query_row("PRAGMA legacy_alter_table", [], |row| row.get(0))?)
         } else {

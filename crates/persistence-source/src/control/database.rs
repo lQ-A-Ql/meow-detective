@@ -4,6 +4,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 
 pub(crate) fn open_database(path: &Path, flags: OpenFlags) -> DbResult<Connection> {
+    persistence_sqlite::ensure_sqlite_runtime_configured();
     #[cfg(windows)]
     {
         let parent = path

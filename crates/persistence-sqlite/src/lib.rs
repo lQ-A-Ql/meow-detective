@@ -13,7 +13,7 @@ pub(crate) mod util;
 #[cfg(feature = "test-fixtures")]
 pub mod test_fixtures;
 
-pub use connection::{DbError, DbErrorCategory, DbResult};
+pub use connection::{ensure_sqlite_runtime_configured, DbError, DbErrorCategory, DbResult};
 pub use migrations::runner;
 pub use read_operation::{ensure_active, ReadCancellation, ReadScope, ReadStopReason};
 pub use read_pool::ReadOnlyDbPool;

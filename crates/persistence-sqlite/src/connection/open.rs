@@ -1,7 +1,25 @@
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
+pub fn ensure_sqlite_runtime_configured() {
+    static CONFIGURED: std::sync::Once = std::sync::Once::new();
+    CONFIGURED.call_once(|| {
+        // SAFETY: Disabling `SQLITE_CONFIG_MEMSTATUS` turns off SQLite's
+        // process-global allocator-statistics mutex (`SQLITE_MUTEX_STATIC_MEM`),
+        // eliminating cross-connection malloc/free convoy contention. Calling
+        // once before `sqlite3_initialize()` configures the process; if SQLite
+        // was already initialized elsewhere, SQLite safely returns `SQLITE_MISUSE`.
+        unsafe {
+            let _ = rusqlite::ffi::sqlite3_config(
+                rusqlite::ffi::SQLITE_CONFIG_MEMSTATUS,
+                0 as std::ffi::c_int,
+            );
+        }
+    });
+}
+
 pub(crate) fn database(path: &Path, flags: OpenFlags) -> super::DbResult<Connection> {
+    ensure_sqlite_runtime_configured();
     #[cfg(windows)]
     {
         let parent = path

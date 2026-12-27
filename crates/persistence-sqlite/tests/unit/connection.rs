@@ -163,6 +163,15 @@ fn case_read_only_connection_rejects_writes() {
     assert!(reader.execute("DELETE FROM reports", []).is_err());
 }
 
+#[test]
+fn ensure_sqlite_runtime_configured_is_idempotent() {
+    ensure_sqlite_runtime_configured();
+    ensure_sqlite_runtime_configured();
+    let conn = open_in_memory().unwrap();
+    let value: i64 = conn.query_row("SELECT 1", [], |row| row.get(0)).unwrap();
+    assert_eq!(value, 1);
+}
+
 #[path = "connection_contracts.rs"]
 mod connection_contracts;
 

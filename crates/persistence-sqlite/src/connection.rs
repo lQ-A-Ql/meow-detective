@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 mod open;
 pub(crate) use open::database as open_database;
+pub use open::ensure_sqlite_runtime_configured;
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -231,6 +232,7 @@ pub(crate) fn open_existing_with_busy_timeout(
 }
 
 pub(crate) fn open_in_memory() -> DbResult<Connection> {
+    ensure_sqlite_runtime_configured();
     let conn = Connection::open_in_memory()?;
     conn.execute_batch("PRAGMA foreign_keys=ON;")?;
     Ok(conn)

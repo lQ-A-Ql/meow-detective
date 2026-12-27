@@ -339,7 +339,13 @@ pub use super::run_case::latest_version;
 pub(crate) use super::run_case::{current_version, run_all, run_new_case};
 
 pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
-    if all_migrations_recorded(conn, migrations) {
+    let recorded = load_recorded_migrations(conn);
+    let pending: Vec<(&str, &str)> = migrations
+        .iter()
+        .copied()
+        .filter(|(name, _)| !recorded.contains(*name))
+        .collect();
+    if pending.is_empty() {
         return Ok(0);
     }
     conn.execute_batch(
@@ -350,63 +356,89 @@ pub(super) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> 
         );",
     )?;
 
-    let mut count = 0u32;
-    for (name, sql) in migrations {
-        let already_applied: bool = match conn.query_row(
-            "SELECT COUNT(*) > 0 FROM schema_migrations WHERE name = ?1",
-            [name],
-            |row| row.get(0),
-        ) {
-            Ok(v) => v,
-            Err(rusqlite::Error::QueryReturnedNoRows) => false,
-            Err(e) => return Err(e.into()),
-        };
-
-        if !already_applied {
-            let rebuild_storage = super::storage_rebuild::StorageRebuild::prepare(conn, name)?;
-            // Wrap in a transaction for atomicity. If the script fails,
-            // the transaction is rolled back and the migration can be retried.
-            conn.execute_batch("BEGIN").map_err(|e| {
-                DbError::Migration(format!("Failed to begin transaction for {}: {}", name, e))
-            })?;
-            let migration_result = conn.execute_batch(sql).map_err(DbError::from);
-            match migration_result {
-                Ok(()) => {
-                    rebuild_storage.validate()?;
-                    conn.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name])
-                        .map_err(|e| {
-                            DbError::Migration(format!(
-                                "Failed to record migration {}: {}",
-                                name, e
-                            ))
-                        })?;
-                    conn.execute_batch("COMMIT").map_err(|e| {
-                        DbError::Migration(format!("Failed to commit {}: {}", name, e))
-                    })?;
-                    count += 1;
-                }
-                Err(e) => {
-                    let _ = conn.execute_batch("ROLLBACK");
-                    return Err(DbError::Migration(format!(
-                        "Migration {} failed: {}",
-                        name, e
-                    )));
-                }
-            }
+    let mut index = 0usize;
+    while index < pending.len() {
+        let (name, sql) = pending[index];
+        if super::storage_rebuild::StorageRebuild::is_rebuild(name) {
+            apply_rebuild_migration(conn, name, sql)?;
+            index += 1;
+            continue;
         }
+        let mut end = index + 1;
+        while end < pending.len()
+            && !super::storage_rebuild::StorageRebuild::is_rebuild(pending[end].0)
+        {
+            end += 1;
+        }
+        apply_migration_batch(conn, &pending[index..end])?;
+        index = end;
     }
-    Ok(count)
+    Ok(pending.len() as u32)
 }
 
-fn all_migrations_recorded(conn: &Connection, migrations: &[(&str, &str)]) -> bool {
+fn apply_rebuild_migration(conn: &Connection, name: &str, sql: &str) -> DbResult<()> {
+    let rebuild_storage = super::storage_rebuild::StorageRebuild::prepare(conn, name)?;
+    // Wrap in a transaction for atomicity. If the script fails,
+    // the transaction is rolled back and the migration can be retried.
+    conn.execute_batch("BEGIN").map_err(|e| {
+        DbError::Migration(format!("Failed to begin transaction for {}: {}", name, e))
+    })?;
+    let migration_result = conn.execute_batch(sql).map_err(DbError::from);
+    match migration_result {
+        Ok(()) => {
+            rebuild_storage.validate()?;
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name])
+                .map_err(|e| {
+                    DbError::Migration(format!("Failed to record migration {}: {}", name, e))
+                })?;
+            conn.execute_batch("COMMIT")
+                .map_err(|e| DbError::Migration(format!("Failed to commit {}: {}", name, e)))?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(DbError::Migration(format!(
+                "Migration {} failed: {}",
+                name, e
+            )))
+        }
+    }
+}
+
+fn apply_migration_batch(conn: &Connection, batch: &[(&str, &str)]) -> DbResult<()> {
+    let first = batch[0].0;
+    conn.execute_batch("BEGIN").map_err(|e| {
+        DbError::Migration(format!("Failed to begin transaction for {}: {}", first, e))
+    })?;
+    for &(name, sql) in batch {
+        if let Err(e) = conn.execute_batch(sql).map_err(DbError::from) {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(DbError::Migration(format!(
+                "Migration {} failed: {}",
+                name, e
+            )));
+        }
+        if let Err(e) = conn.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name]) {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(DbError::Migration(format!(
+                "Failed to record migration {}: {}",
+                name, e
+            )));
+        }
+    }
+    conn.execute_batch("COMMIT")
+        .map_err(|e| DbError::Migration(format!("Failed to commit {}: {}", first, e)))?;
+    Ok(())
+}
+
+fn load_recorded_migrations(conn: &Connection) -> HashSet<String> {
     let Ok(mut statement) = conn.prepare("SELECT name FROM schema_migrations") else {
-        return false;
+        return HashSet::new();
     };
     let Ok(rows) = statement.query_map([], |row| row.get::<_, String>(0)) else {
-        return false;
+        return HashSet::new();
     };
-    let recorded = rows.filter_map(Result::ok).collect::<HashSet<_>>();
-    migrations.iter().all(|(name, _)| recorded.contains(*name))
+    rows.filter_map(Result::ok).collect()
 }
 
 #[cfg(test)]

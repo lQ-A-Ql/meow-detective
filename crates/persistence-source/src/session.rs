@@ -226,6 +226,7 @@ impl SourceWriteSession {
     }
 
     pub fn open_in_memory(source_id: &str) -> DbResult<Self> {
+        persistence_sqlite::ensure_sqlite_runtime_configured();
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA foreign_keys=ON;")?;
         runner::run_source_all(&conn)?;
