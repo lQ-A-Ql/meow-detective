@@ -2596,6 +2596,7 @@ name = "fs-fat"
 version = "0.1.1"
 dependencies = [
  "evidence-core",
+ "tempfile",
 ]
 
 [[package]]

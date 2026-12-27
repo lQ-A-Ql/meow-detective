@@ -33,9 +33,14 @@ impl FatReader {
             u32::from_le_bytes(boot[32..36].try_into().unwrap_or([0; 4]))
         };
         let root_dir_sectors = (root_entries as u32 * 32).div_ceil(bytes_per_sector as u32);
-        let first_data_sector =
-            reserved_sectors as u32 + fat_count as u32 * sectors_per_fat + root_dir_sectors;
-        let data_sectors = total_sectors.saturating_sub(first_data_sector);
+        let first_data_sector = u64::from(reserved_sectors)
+            + u64::from(fat_count) * u64::from(sectors_per_fat)
+            + u64::from(root_dir_sectors);
+        if first_data_sector > u64::from(total_sectors) {
+            return Err(invalid_fs_data("FAT metadata exceeds the declared volume"));
+        }
+        let first_data_sector = first_data_sector as u32;
+        let data_sectors = total_sectors - first_data_sector;
         let cluster_count = data_sectors / sectors_per_cluster as u32;
         let fat_type = detect_fat_type(&boot, cluster_count);
         let cluster_size = bytes_per_sector as u64 * sectors_per_cluster as u64;

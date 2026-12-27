@@ -3,49 +3,44 @@
 use evidence_core::filesystem::FileSystemReader;
 use evidence_core::EvidenceReader;
 use fs_fat::FatReader;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read};
 
-struct FakeReader {
-    data: Vec<u8>,
-    pos: u64,
-    info: evidence_core::ReaderInfo,
+fn fixture_reader(data: &[u8]) -> (tempfile::TempDir, Box<dyn EvidenceReader>) {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/backend-fat-geometry-validation");
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = tempfile::tempdir_in(root).unwrap();
+    let image = directory.path().join("evidence.raw");
+    std::fs::write(&image, data).unwrap();
+    let reader = evidence_core::RawImageReader::open(&image).unwrap();
+    (directory, Box::new(reader))
 }
-impl FakeReader {
-    fn new(data: Vec<u8>) -> Self {
-        Self {
-            data,
-            pos: 0,
-            info: evidence_core::ReaderInfo {
-                path: std::path::PathBuf::from("fake-fat"),
-                size: 0,
-                kind: "fake-fat".to_string(),
-            },
-        }
-    }
+
+fn open_fixture(data: &[u8]) -> (tempfile::TempDir, FatReader) {
+    let (directory, reader) = fixture_reader(data);
+    (directory, FatReader::open(reader, 0).unwrap())
 }
-impl Read for FakeReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let start = self.pos.min(self.data.len() as u64) as usize;
-        let end = (start + buf.len()).min(self.data.len());
-        let n = end - start;
-        buf[..n].copy_from_slice(&self.data[start..end]);
-        self.pos += n as u64;
-        Ok(n)
-    }
-}
-impl Seek for FakeReader {
-    fn seek(&mut self, p: SeekFrom) -> io::Result<u64> {
-        self.pos = match p {
-            SeekFrom::Start(p) => p,
-            SeekFrom::End(p) => (self.data.len() as i64 + p).max(0) as u64,
-            SeekFrom::Current(p) => (self.pos as i64 + p).max(0) as u64,
-        };
-        Ok(self.pos)
-    }
-}
-impl EvidenceReader for FakeReader {
-    fn info(&self) -> &evidence_core::ReaderInfo {
-        &self.info
+
+#[test]
+fn fat32_rejects_geometry_that_exceeds_declared_volume() {
+    for (count, sectors, total) in [
+        (255, u32::MAX, u32::MAX),
+        (1, u32::MAX, u32::MAX),
+        (2, 10, 5),
+    ] {
+        let mut image = build_fat32_fixture();
+        image[16] = count;
+        image[36..40].copy_from_slice(&sectors.to_le_bytes());
+        image[32..36].copy_from_slice(&total.to_le_bytes());
+        let (directory, reader) = fixture_reader(&image);
+        let error = FatReader::open(reader, 0)
+            .err()
+            .expect("invalid FAT geometry must fail");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            std::fs::read(directory.path().join("evidence.raw")).unwrap(),
+            image
+        );
     }
 }
 
@@ -61,8 +56,7 @@ fn fat32_open_file_errors_on_cycle() {
     let mut img = build_fat32_fixture();
     write_fat32_entry(&mut img, 4, 5);
     write_fat32_entry(&mut img, 5, 4);
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let Err(err) = fat.open_file("README.TXT") else {
         panic!("expected FAT cycle to fail");
@@ -74,8 +68,7 @@ fn fat32_open_file_errors_on_cycle() {
 fn fat32_open_file_errors_on_unexpected_free_cluster() {
     let mut img = build_fat32_fixture();
     write_fat32_entry(&mut img, 4, 0);
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let Err(err) = fat.open_file("README.TXT") else {
         panic!("expected unexpected free cluster to fail");
@@ -87,8 +80,7 @@ fn fat32_open_file_errors_on_unexpected_free_cluster() {
 fn fat32_open_file_errors_on_bad_cluster_marker() {
     let mut img = build_fat32_fixture();
     write_fat32_entry(&mut img, 4, 0x0FFF_FFF7);
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let Err(err) = fat.open_file("README.TXT") else {
         panic!("expected bad cluster marker to fail");
@@ -100,8 +92,7 @@ fn fat32_open_file_errors_on_bad_cluster_marker() {
 fn fat32_list_subdir_errors_on_directory_chain_cycle() {
     let mut img = build_fat32_fixture();
     write_fat32_entry(&mut img, 3, 3);
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let Err(err) = fat.list_children("SUBDIR") else {
         panic!("expected directory cluster cycle to fail");
@@ -192,8 +183,7 @@ fn build_fat32_fixture() -> Vec<u8> {
 #[test]
 fn fat32_list_root() {
     let img = build_fat32_fixture();
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let nodes = fat.list_children("").unwrap();
     assert_eq!(nodes.len(), 2);
@@ -205,8 +195,7 @@ fn fat32_list_root() {
 #[test]
 fn fat32_open_file_reads_content() {
     let img = build_fat32_fixture();
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let mut file = fat.open_file("README.TXT").unwrap();
     let mut buf = String::new();
@@ -217,8 +206,7 @@ fn fat32_open_file_reads_content() {
 #[test]
 fn fat32_list_subdir() {
     let img = build_fat32_fixture();
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let nodes = fat.list_children("SUBDIR").unwrap();
     assert_eq!(nodes.len(), 1);
@@ -228,8 +216,7 @@ fn fat32_list_subdir() {
 #[test]
 fn fat32_open_nested_file() {
     let img = build_fat32_fixture();
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let mut file = fat.open_file("\\SUBDIR\\DEEP.TXT").unwrap();
     let mut buf = String::new();
@@ -240,8 +227,7 @@ fn fat32_open_nested_file() {
 #[test]
 fn fat32_open_nonexistent_errors() {
     let img = build_fat32_fixture();
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
     assert!(fat.open_file("NOFILE.TXT").is_err());
 }
 
@@ -250,8 +236,7 @@ fn fat32_attribute_byte_populates_node_flags() {
     let mut img = build_fat32_fixture();
     // README.TXT root entry attribute byte: read-only + hidden + archive.
     img[2048 + 11] = 0x01 | 0x02 | 0x20;
-    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
-    let fat = FatReader::open(reader, 0).unwrap();
+    let (_directory, fat) = open_fixture(&img);
 
     let nodes = fat.list_children("").unwrap();
     let readme = nodes

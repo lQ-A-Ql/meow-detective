@@ -7,3 +7,6 @@ license.workspace = true
 
 [dependencies]
 evidence-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
