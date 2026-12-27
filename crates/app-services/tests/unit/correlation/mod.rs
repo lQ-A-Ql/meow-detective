@@ -211,6 +211,12 @@ fn case_correlation_scopes_duplicate_local_ids_by_data_source() {
     let snapshot =
         get_correlation_snapshot_read_only_for_case(&case_conn, tmp.path(), &case_id).unwrap();
 
+    let overview = case_correlation_overview(&case_conn, tmp.path(), &case_id).unwrap();
+    assert_eq!(overview.node_count, snapshot.node_count);
+    assert_eq!(overview.edge_count, snapshot.edge_count);
+    assert_eq!(overview.cluster_count, snapshot.cluster_count);
+    assert_eq!(overview.lead_count, snapshot.lead_count);
+    assert_eq!(overview.family_coverage, snapshot.family_coverage);
     assert_eq!(snapshot.lead_count, 2);
     assert!(snapshot
         .leads

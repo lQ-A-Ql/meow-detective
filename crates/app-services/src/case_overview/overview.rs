@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::Utc;
-use domain::analysis_query::{BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto};
+use domain::analysis_query::{BatchStatusDto, CaseOverviewSnapshotDto};
 use domain::artifact_query::FamilyCount;
 use domain::CaseId;
 use persistence_sqlite::CaseReadAccess;
@@ -32,24 +32,19 @@ pub fn get_case_overview_snapshot_for_case_read_only(
         )?;
     let artifact_family_counts = aggregate_artifact_family_counts(&source_counts);
     let platform_coverage = platform_coverage(source_counts);
-    let correlation =
-        crate::correlation::get_correlation_snapshot_read_only_for_case(conn, case_root, &case_id)
-            .map_err(|error| {
-                CaseOverviewError::Other(format!("load overview correlation statistics: {error}"))
-            })?;
+    let correlation_statistics = crate::correlation::case_correlation_overview(
+        conn, case_root, &case_id,
+    )
+    .map_err(|error| {
+        CaseOverviewError::Other(format!("load overview correlation statistics: {error}"))
+    })?;
 
     Ok(CaseOverviewSnapshotDto {
         generated_at: Utc::now().to_rfc3339(),
         data_sources,
         timeline_event_count,
         artifact_family_counts,
-        correlation_statistics: CorrelationOverviewDto {
-            node_count: correlation.node_count,
-            edge_count: correlation.edge_count,
-            cluster_count: correlation.cluster_count,
-            lead_count: correlation.lead_count,
-            family_coverage: correlation.family_coverage,
-        },
+        correlation_statistics,
         platform_coverage,
         batch_status: build_batch_status(conn, &case_id.0)?,
     })

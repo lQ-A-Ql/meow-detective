@@ -11,13 +11,7 @@ pub(super) fn finalize_local_snapshot(snapshot: &mut CorrelationSnapshot) {
     snapshot
         .edges
         .sort_by_key(|edge| (Reverse(confidence_rank(&edge.confidence)), edge.id.clone()));
-    snapshot.leads.sort_by_key(|lead| {
-        (
-            Reverse(confidence_rank(&lead.confidence)),
-            Reverse(lead.supporting_node_ids.len()),
-            lead.title.clone(),
-        )
-    });
+    super::scope::sort_leads(&mut snapshot.leads);
     snapshot.clusters.sort_by_key(|cluster| {
         (
             Reverse(confidence_rank(&cluster.confidence)),

@@ -2,6 +2,7 @@ mod cache;
 mod grouping;
 mod nodes;
 mod ordering;
+mod overview;
 mod persistence;
 mod presentation;
 mod projection;
@@ -10,6 +11,7 @@ mod scope;
 mod snapshot;
 mod timeline_context;
 
+pub(crate) use overview::case_correlation_overview;
 pub(crate) use snapshot::rebuild_correlation_snapshot_for_case;
 pub use snapshot::{
     get_correlation_snapshot, get_correlation_snapshot_read_only,
