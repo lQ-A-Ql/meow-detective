@@ -111,9 +111,11 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         storage::label(checkpoint_id)?;
         let json: Option<String> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT checkpoint_json FROM structure_run_activity_checkpoints
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4 AND checkpoint_id=?5",
+            )?
+            .query_row(
                 params![key.case_id, key.run_id, attempt_id, work_key, checkpoint_id],
                 |row| row.get(0),
             )
@@ -138,28 +140,15 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         key.validate()?;
         storage::label(attempt_id)?;
         storage::label(work_key)?;
-        self.checkpoint_at(
-            key,
-            attempt_id,
-            work_key,
-            domain::structure::MAX_RUN_EVENT_SEQUENCE,
-        )
-    }
-
-    pub(super) fn checkpoint_at(
-        &self,
-        key: &RunKey,
-        attempt_id: &str,
-        work_key: &str,
-        high_water: u64,
-    ) -> RunRepoResult<Option<RunCheckpoint>> {
         let prior: Option<(String, String)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT checkpoint_id,checkpoint_json FROM structure_run_activity_checkpoints
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4 AND event_sequence<=?5
+             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4
              ORDER BY event_sequence DESC LIMIT 1",
-                params![key.case_id, key.run_id, attempt_id, work_key, high_water],
+            )?
+            .query_row(
+                params![key.case_id, key.run_id, attempt_id, work_key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;

@@ -149,7 +149,7 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
     }
 }
 
-fn read_record(row: &Row<'_>) -> rusqlite::Result<ActivityRecord> {
+pub(super) fn read_record(row: &Row<'_>) -> rusqlite::Result<ActivityRecord> {
     let state: String = row.get(8)?;
     let failure: Option<String> = row.get(10)?;
     Ok(ActivityRecord {

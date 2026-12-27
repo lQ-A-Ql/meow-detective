@@ -65,11 +65,11 @@ impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     ) -> StructureReceiptResult<Option<StoredRecord>> {
         let stored = self
             .conn
+            .prepare_cached(&format!(
+                "{RECEIPT_COLUMNS} WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
+                    AND owner_id=?4 AND receipt_id=?5"
+            ))?
             .query_row(
-                &format!(
-                    "{RECEIPT_COLUMNS} WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
-                        AND owner_id=?4 AND receipt_id=?5"
-                ),
                 params![
                     owner.key.case_id,
                     owner.key.run_id,

@@ -76,8 +76,10 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
             .map_err(|_| RunControlError::InvalidScope)?;
         let intent = self
             .conn
+            .prepare_cached(&format!(
+                "{RETRY_COLUMNS} WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3"
+            ))?
             .query_row(
-                &format!("{RETRY_COLUMNS} WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3"),
                 params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
                 |row| read_intent(&owner.key, row),
             )
@@ -111,7 +113,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     }
 
     pub fn cancellation(&self, owner: &RunOwner) -> RunControlResult<Option<RunControlScope>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT target_id,scope_kind FROM structure_run_cancellations
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4
              ORDER BY target_id LIMIT ?5",

@@ -241,16 +241,19 @@ impl OutcomeReport {
                 .ok_or(StructureImportError::ResultRecovery(
                     domain::structure::RunRecoveryCode::ResultMissing,
                 ))?;
-        let checkpoint = StructureRunRepo::new(connection)
-            .get_checkpoint(
-                &owner.key,
-                &owner.attempt_id,
-                &activity.work_key,
-                output_receipt,
-            )?
-            .ok_or(StructureImportError::ResultRecovery(
-                domain::structure::RunRecoveryCode::ResultMissing,
-            ))?;
+        let checkpoint = match row.checkpoint {
+            Some(checkpoint) if checkpoint.checkpoint_id == output_receipt => checkpoint,
+            _ => StructureRunRepo::new(connection)
+                .get_checkpoint(
+                    &owner.key,
+                    &owner.attempt_id,
+                    &activity.work_key,
+                    output_receipt,
+                )?
+                .ok_or(StructureImportError::ResultRecovery(
+                    domain::structure::RunRecoveryCode::ResultMissing,
+                ))?,
+        };
         let stored: StoredOutputMetadata =
             serde_json::from_value(checkpoint.payload).map_err(StructureRunServiceError::from)?;
         match definition.work.adapter_id.as_str() {
