@@ -141,7 +141,7 @@ $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
 $startInfo.RedirectStandardOutput = $true
 $startInfo.RedirectStandardError = $true
-$startInfo.Environment["FORENSICS_TEST_CPU_CAPACITY"] = $TestCpuCapacity.ToString()
+$startInfo.Environment["FORENSICS_PVE_TEST_CPU_CAPACITY"] = $TestCpuCapacity.ToString()
 if (-not [string]::IsNullOrWhiteSpace($RetainCaseRoot)) {
     $retainedRoot = [System.IO.Path]::GetFullPath($RetainCaseRoot)
     $startInfo.Environment["FORENSICS_PVE_CASE_OUTPUT_ROOT"] = $retainedRoot

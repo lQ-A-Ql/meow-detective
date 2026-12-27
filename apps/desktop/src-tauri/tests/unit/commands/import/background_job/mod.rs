@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+mod cpu_budget;
 mod phase_evidence;
 mod raid_private;
 mod rbd_prepared_private;
@@ -201,6 +202,8 @@ struct SourceDbReadOnlySnapshot {
 #[test]
 #[ignore = "requires the private six-member PVE E01 cluster fixture"]
 fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases() {
+    let cpu_capacity = cpu_budget::configured_capacity();
+    let _cpu_budget = cpu_budget::enter(cpu_capacity);
     init_test_tracing();
     let fixture_root = required_fixture_root();
     let plan = plan_linux_evidence_set_import(&fixture_root, Some("pve-cluster".to_string()))
@@ -227,8 +230,8 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
             .member_import_configs()
             .expect("prepare PVE import inputs"),
         evidence_set: Some(&plan),
-        max_import_workers: None,
-        max_analysis_workers: None,
+        max_import_workers: Some(cpu_capacity),
+        max_analysis_workers: Some(cpu_capacity),
         analysis_mode: ImportAnalysisMode::MetadataOnly,
     })
     .expect("submit PVE unified import");
@@ -524,6 +527,7 @@ fn real_pve_rbd_head_image_byte_oracle() {
 #[test]
 #[ignore = "requires a retained PVE case with imported OSD source databases"]
 fn real_pve_rbd_materializes_vm_tree_from_retained_cluster() {
+    let _cpu_budget = cpu_budget::enter(cpu_budget::configured_capacity());
     init_test_tracing();
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)

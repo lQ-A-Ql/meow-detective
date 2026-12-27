@@ -31,20 +31,10 @@ const ANALYSIS_WORKER_MEMORY_RESERVATION_MB: u64 = 192;
 
 /// CPU capacity available to bounded worker pools.
 pub fn default_cpu_budget() -> usize {
-    if let Some(cap) = cpu_capacity_override() {
-        return cap.max(1);
-    }
     std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1)
         .max(1)
-}
-
-fn cpu_capacity_override() -> Option<usize> {
-    std::env::var("FORENSICS_TEST_CPU_CAPACITY")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value > 0)
 }
 
 /// Bounded analysis worker count for the current CPU capacity.

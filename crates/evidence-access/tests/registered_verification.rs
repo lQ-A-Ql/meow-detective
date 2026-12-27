@@ -230,11 +230,23 @@ fn more_than_4096_actual_ranges_release_unused_receipts_and_preserve_the_first_p
 fn registered_range_verification_completes_with_one_cpu_permit() {
     if isolated_process::run_in_child(
         "registered_range_verification_completes_with_one_cpu_permit",
-        &[("FORENSICS_TEST_CPU_CAPACITY", "1")],
+        &[],
     ) {
         return;
     }
-    assert_eq!(source_kernel::resources::global_pool().limits().cpu, 1);
+    let root = source_kernel::resources::global_pool();
+    let budget = root
+        .bounded_scope(
+            source_kernel::resources::Resources {
+                cpu: 1,
+                ..root.static_limits()
+            },
+            None,
+        )
+        .unwrap();
+    let pool = budget.pool();
+    let _scope = pool.enter();
+    assert_eq!(source_kernel::resources::current_pool().limits().cpu, 1);
     let fixture = Fixture::new();
     let bytes = bytes();
     let source = fixture.source("single-cpu-verification", &bytes, &[]);
@@ -267,7 +279,8 @@ fn registered_range_verification_completes_with_one_cpu_permit() {
     )
     .unwrap();
     assert_eq!(proof.receipt().bytes_verified, bytes.len() as u64);
-    assert_eq!(source_kernel::resources::global_pool().snapshot().0.cpu, 0);
+    assert_eq!(pool.snapshot().0.cpu, 0);
+    assert_eq!(pool.snapshot().1.cpu, 1);
 }
 
 #[test]

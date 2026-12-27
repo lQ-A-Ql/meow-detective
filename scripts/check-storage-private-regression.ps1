@@ -95,7 +95,6 @@ $targetRoot = if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
     Join-Path $repository 'target'
 } else { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repository) }
 $test.Environment['FORENSICS_BOLT_READER_EXE'] = Join-Path $targetRoot 'release/meow-bolt-worker.exe'
-[void]$test.Environment.Remove('FORENSICS_TEST_CPU_CAPACITY')
 $testName = if ($Mode -eq 'PreparedRbd') {
     $test.Environment['FORENSICS_PVE_RBD_CASE_ROOT'] = $ExistingCaseRoot
     'commands::import::tests::rbd_prepared_private::retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes'

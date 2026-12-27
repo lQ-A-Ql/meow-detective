@@ -54,10 +54,7 @@ mod owner;
 mod phases;
 
 #[test]
-fn default_cpu_budget_uses_every_available_processor_without_override() {
-    if std::env::var_os("FORENSICS_TEST_CPU_CAPACITY").is_some() {
-        return;
-    }
+fn default_cpu_budget_uses_every_available_processor() {
     let available = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
         .unwrap_or(1);
