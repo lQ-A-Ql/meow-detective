@@ -64,14 +64,14 @@ impl From<VersionedEnvelope> for MetaRecord {
 }
 
 impl MetaRecord {
-    fn to_envelope(&self) -> VersionedEnvelope {
+    fn into_envelope(self) -> VersionedEnvelope {
         VersionedEnvelope::new(
-            self.record_kind.clone(),
+            self.record_kind,
             self.schema_version,
-            self.record_id.clone(),
-            self.source_id.clone(),
+            self.record_id,
+            self.source_id,
             self.revision,
-            self.payload.clone(),
+            self.payload,
         )
     }
 }
@@ -104,12 +104,12 @@ pub fn write_meta_record_idempotent(
     handle: &ReadWriteSourceStorageHandle,
     family: &str,
     segments: &[MetaKeySegment<'_>],
-    record: &MetaRecord,
+    record: MetaRecord,
     durability: WriteDurability,
     independent: bool,
 ) -> Result<MetaWriteOutcome, StorageRuntimeError> {
     let key = encode_segments(family, segments)?;
-    let envelope = record.to_envelope();
+    let envelope = record.into_envelope();
     if let Some(prior) = handle.read_envelope(&handle.snapshot(), KeyspaceName::Meta, &key)? {
         return Ok(if prior == envelope {
             MetaWriteOutcome::Unchanged
@@ -140,7 +140,7 @@ pub fn write_meta_record_idempotent(
 
 pub fn write_meta_records_batch(
     handle: &ReadWriteSourceStorageHandle,
-    entries: &[MetaBatchEntry<'_>],
+    entries: Vec<MetaBatchEntry<'_>>,
     durability: WriteDurability,
     independent: bool,
 ) -> Result<(), StorageRuntimeError> {
@@ -152,7 +152,7 @@ pub fn write_meta_records_batch(
         let key = encode_segments(entry.family, &entry.segments)?;
         let value = entry
             .record
-            .to_envelope()
+            .into_envelope()
             .encode()
             .map_err(StorageRuntimeError::Source)?;
         actions.push(WriteAction::Put {
@@ -177,22 +177,36 @@ pub fn write_meta_records_batch(
 
 pub fn write_meta_records_batch_idempotent(
     handle: &ReadWriteSourceStorageHandle,
-    entries: &[MetaBatchEntry<'_>],
+    entries: Vec<MetaBatchEntry<'_>>,
     durability: WriteDurability,
     independent: bool,
 ) -> Result<MetaWriteOutcome, StorageRuntimeError> {
     if entries.is_empty() {
         return Ok(MetaWriteOutcome::Unchanged);
     }
-    let snapshot = handle.snapshot();
-    let mut actions = Vec::with_capacity(entries.len());
+    use std::collections::{btree_map::Entry, BTreeMap};
+    let mut records = BTreeMap::new();
     for entry in entries {
         let key = encode_segments(entry.family, &entry.segments)?;
-        let envelope = entry.record.to_envelope();
+        match records.entry(key) {
+            Entry::Occupied(prior) if prior.get() != &entry.record => {
+                return Ok(MetaWriteOutcome::Conflict);
+            }
+            Entry::Occupied(_) => {}
+            Entry::Vacant(slot) => {
+                slot.insert(entry.record);
+            }
+        }
+    }
+    let snapshot = handle.snapshot();
+    let mut actions = Vec::with_capacity(records.len());
+    for (key, record) in records {
+        let envelope = record.into_envelope();
         if let Some(prior) = handle.read_envelope(&snapshot, KeyspaceName::Meta, &key)? {
             if prior != envelope {
                 return Ok(MetaWriteOutcome::Conflict);
             }
+            continue;
         }
         actions.push(WriteAction::Put {
             keyspace: KeyspaceName::Meta,
@@ -201,6 +215,12 @@ pub fn write_meta_records_batch_idempotent(
         });
     }
     let mode = durability.into_persist_mode();
+    if actions.is_empty() {
+        if durability != WriteDurability::Buffered {
+            handle.persist(mode)?;
+        }
+        return Ok(MetaWriteOutcome::Unchanged);
+    }
     let database = handle.source_store().database();
     if independent {
         database

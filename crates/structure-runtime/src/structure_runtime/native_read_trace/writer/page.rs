@@ -107,7 +107,7 @@ impl WriterState {
             });
         }
         let native = self.native(writer)?.store()?;
-        write_meta_records_batch(native, &entries, WriteDurability::Buffered, false)?;
+        write_meta_records_batch(native, entries, WriteDurability::Buffered, false)?;
         self.page = NativeTracePage {
             binding_sha256: self.page.binding_sha256.clone(),
             trace_id: writer.trace_id.clone(),
@@ -150,7 +150,7 @@ impl WriterState {
                 MetaKeySegment::Text(&writer.trace_id),
                 MetaKeySegment::Text(item),
             ],
-            &envelope,
+            envelope,
             durability,
             false,
         )? {

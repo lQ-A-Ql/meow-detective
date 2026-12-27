@@ -3,7 +3,8 @@ use std::{num::NonZeroUsize, sync::atomic::AtomicBool};
 use persistence_source::analysis_results::SourcePageStorage;
 use persistence_source::runtime::SourceStorageHandle;
 use persistence_source::store::read_meta_record;
-use persistence_source::store::write_meta_record_idempotent;
+use persistence_source::store::write_meta_records_batch_idempotent;
+use persistence_source::store::MetaBatchEntry;
 use persistence_source::store::MetaKeySegment;
 use persistence_source::store::MetaRecord;
 use persistence_source::store::MetaWriteOutcome;
@@ -44,27 +45,18 @@ pub(super) fn header_byte_len(
     .len() as u64)
 }
 
-pub(super) fn write_page(
-    native: &SourcePageStorage,
+pub(super) fn encode_page(
     binding: &LineageBinding,
     page: &EncodedStoredPage<'_>,
-) -> LineagePublicationResult<LineagePageCursor> {
+) -> LineagePublicationResult<(LineagePageCursor, MetaRecord)> {
     let bytes = serde_json::to_vec(page)?;
     let digest = blake3::hash(&bytes).to_hex().to_string();
-    write_with_binding_key(
-        native,
-        binding,
-        page.binding_blake3,
-        PAGE_KIND,
-        page.index,
-        &digest,
-        bytes,
-        WriteDurability::Buffered,
-    )?;
-    Ok(LineagePageCursor {
+    let record = record(binding, PAGE_KIND, &digest, bytes);
+    let cursor = LineagePageCursor {
         index: page.index,
         page_blake3: digest,
-    })
+    };
+    Ok((cursor, record))
 }
 
 pub(super) fn read_page<Mode>(
@@ -138,23 +130,38 @@ fn read_at<Mode>(
     Ok((cursor, page))
 }
 
-pub(super) fn write_manifest(
+pub(super) fn write_pages(
     native: &SourcePageStorage,
-    manifest: &LineageManifest,
     binding_key: &str,
-) -> LineagePublicationResult<String> {
-    let bytes = serde_json::to_vec(manifest)?;
-    let digest = hex::encode(Sha256::digest(&bytes));
-    write_with_binding_key(
-        native,
-        &manifest.binding,
-        binding_key,
-        MANIFEST_KIND,
-        0,
-        &digest,
-        bytes,
-        WriteDurability::SyncAll,
-    )?;
+    pages: Vec<(u64, MetaRecord)>,
+    manifest: Option<&LineageManifest>,
+) -> LineagePublicationResult<Option<String>> {
+    let entry = |family, index, record| MetaBatchEntry {
+        family,
+        segments: vec![
+            MetaKeySegment::Text(binding_key),
+            MetaKeySegment::U64(index),
+        ],
+        record,
+    };
+    let mut entries = pages
+        .into_iter()
+        .map(|(index, record)| entry(PAGE_KIND, index, record))
+        .collect::<Vec<_>>();
+    let (digest, durability) = if let Some(manifest) = manifest {
+        let bytes = serde_json::to_vec(manifest)?;
+        let digest = hex::encode(Sha256::digest(&bytes));
+        let seal = record(&manifest.binding, MANIFEST_KIND, &digest, bytes);
+        entries.push(entry(MANIFEST_KIND, 0, seal));
+        (Some(digest), WriteDurability::SyncAll)
+    } else {
+        (None, WriteDurability::Buffered)
+    };
+    if write_meta_records_batch_idempotent(native.store()?, entries, durability, true)?
+        == MetaWriteOutcome::Conflict
+    {
+        return Err(LineagePublicationError::Binding);
+    }
     Ok(digest)
 }
 
@@ -217,40 +224,14 @@ pub(super) fn binding_digest(binding: &LineageBinding) -> LineagePublicationResu
     )?)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn write_with_binding_key(
-    native: &SourcePageStorage,
-    binding: &LineageBinding,
-    binding_key: &str,
-    kind: &str,
-    index: u64,
-    digest: &str,
-    bytes: Vec<u8>,
-    durability: WriteDurability,
-) -> LineagePublicationResult<()> {
-    let native = native.store()?;
+fn record(binding: &LineageBinding, kind: &str, digest: &str, bytes: Vec<u8>) -> MetaRecord {
     let source = binding.receipt.generation().source_revision();
-    let record = MetaRecord {
+    MetaRecord {
         record_kind: kind.to_owned(),
         schema_version: 1,
         record_id: digest.to_owned(),
         source_id: source.source_id.clone(),
         revision: source.revision,
         payload: bytes,
-    };
-    let outcome = write_meta_record_idempotent(
-        native,
-        kind,
-        &[
-            MetaKeySegment::Text(binding_key),
-            MetaKeySegment::U64(index),
-        ],
-        &record,
-        durability,
-        true,
-    )?;
-    if outcome == MetaWriteOutcome::Conflict {
-        return Err(LineagePublicationError::Binding);
     }
-    Ok(())
 }

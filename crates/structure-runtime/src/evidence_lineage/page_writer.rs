@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicBool;
 
 use domain::structure::{ResourceKind, StructureResourcePolicy};
 use persistence_source::analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage};
+use persistence_source::store::MetaRecord;
 use serde_json::value::RawValue;
 use source_kernel::resources::current_pool;
 use source_kernel::resources::ResourceError;
@@ -25,6 +26,8 @@ pub(super) struct PageWriter {
     header_bytes: u64,
     facts: Vec<Box<RawValue>>,
     fact_bytes: u64,
+    pending: Vec<(u64, MetaRecord)>,
+    pending_bytes: u64,
     permit: ResourcePermit,
 }
 
@@ -70,6 +73,8 @@ impl PageWriter {
             header_bytes,
             facts: Vec::new(),
             fact_bytes: 0,
+            pending: Vec::new(),
+            pending_bytes: 0,
             permit,
         })
     }
@@ -84,7 +89,7 @@ impl PageWriter {
             && (self.facts.len() >= self.manifest.page_rows as usize
                 || self.encoded_size(bytes)? > self.manifest.page_bytes)
         {
-            self.flush(native)?;
+            self.stage_page()?;
         }
         let required = self.encoded_size(bytes)?;
         if required > self.manifest.page_bytes {
@@ -95,6 +100,17 @@ impl PageWriter {
             }
             .into());
         }
+        // Keep staged pages and the current page within one page of payload.
+        // The second page of the reservation covers encoding and journal writes.
+        if self.pending_bytes > self.manifest.page_bytes - required || self.pending.len() >= 16 {
+            page_storage::write_pages(
+                native,
+                &self.binding_blake3,
+                std::mem::take(&mut self.pending),
+                None,
+            )?;
+            self.pending_bytes = 0;
+        }
         self.fact_bytes = self
             .fact_bytes
             .checked_add(bytes)
@@ -103,7 +119,7 @@ impl PageWriter {
         Ok(())
     }
 
-    fn flush(&mut self, native: &SourcePageStorage) -> LineagePublicationResult<()> {
+    fn stage_page(&mut self) -> LineagePublicationResult<()> {
         if self.facts.is_empty() {
             return Ok(());
         }
@@ -114,7 +130,9 @@ impl PageWriter {
             previous: self.previous.as_ref(),
             facts: &self.facts,
         };
-        let cursor = page_storage::write_page(native, &self.manifest.binding, &encoded)?;
+        let (cursor, record) = page_storage::encode_page(&self.manifest.binding, &encoded)?;
+        self.pending_bytes += record.payload.len() as u64;
+        self.pending.push((self.index, record));
         self.manifest.page_count = self
             .manifest
             .page_count
@@ -142,11 +160,17 @@ impl PageWriter {
         mut self,
         native: SourcePageStorage,
     ) -> LineagePublicationResult<SealedPages> {
-        self.flush(&native)?;
+        self.stage_page()?;
         if self.manifest.page_count == 0 {
             return Err(LineagePublicationError::Binding);
         }
-        let digest = page_storage::write_manifest(&native, &self.manifest, &self.binding_blake3)?;
+        let digest = page_storage::write_pages(
+            &native,
+            &self.binding_blake3,
+            self.pending,
+            Some(&self.manifest),
+        )?
+        .ok_or(LineagePublicationError::Binding)?;
         let identity = super::manifest::ManifestIdentity::from_digest(&self.manifest, digest)?;
         Ok(SealedPages {
             identity,

@@ -112,6 +112,8 @@ impl<'a> Spool<'a> {
             .remaining
             .checked_sub(page.records.len() as u64)
             .ok_or(LineagePublicationError::Binding)?;
+        let mut batch = Vec::new();
+        let mut batch_bytes = 0u64;
         for (offset, record) in page.records.iter().enumerate() {
             let event = Event {
                 record: record.clone(),
@@ -130,18 +132,35 @@ impl<'a> Spool<'a> {
                     &record.attempt.sequence,
                 )?);
             }
-            if write_meta_records_batch_idempotent(
-                self.native.validated_store(),
-                &entries,
-                WriteDurability::Buffered,
-                true,
-            )? == MetaWriteOutcome::Conflict
-            {
-                return Err(LineagePublicationError::Binding);
+            let bytes = entries
+                .iter()
+                .map(|item| item.record.payload.len() as u64)
+                .sum::<u64>();
+            // An event and its ordering/parent indexes always share one commit.
+            if !batch.is_empty() && batch_bytes.saturating_add(bytes) > self.page_bytes {
+                self.write_events(std::mem::take(&mut batch))?;
+                batch_bytes = 0;
             }
+            batch.extend(entries);
+            batch_bytes += bytes;
         }
+        self.write_events(batch)?;
         self.remaining = start;
         self.native.validate()?;
+        Ok(())
+    }
+
+    fn write_events(&self, entries: Vec<MetaBatchEntry<'_>>) -> LineagePublicationResult<()> {
+        self.native.validate()?;
+        if write_meta_records_batch_idempotent(
+            self.native.validated_store(),
+            entries,
+            WriteDurability::Buffered,
+            true,
+        )? == MetaWriteOutcome::Conflict
+        {
+            return Err(LineagePublicationError::Binding);
+        }
         Ok(())
     }
 
@@ -299,7 +318,7 @@ impl<'a> Spool<'a> {
             self.native.validated_store(),
             kind,
             &self.segments(indices),
-            &record,
+            record,
             WriteDurability::Buffered,
             true,
         )? == MetaWriteOutcome::Conflict
