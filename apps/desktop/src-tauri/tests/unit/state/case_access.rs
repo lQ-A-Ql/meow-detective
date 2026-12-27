@@ -70,3 +70,28 @@ fn case_bound_commands_reject_a_different_or_empty_case_identity() {
     let missing = require_case(&state, "  ").unwrap_err();
     assert_eq!(missing.code, "INVALID_INPUT");
 }
+
+#[test]
+fn case_session_reader_rejects_transitions_and_observes_reopen() {
+    let parent =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-access");
+    std::fs::create_dir_all(&parent).unwrap();
+    let directory = tempfile::tempdir_in(parent).unwrap();
+    let state = AppState::default();
+    let reader = state.case_session_reader();
+    assert!(reader.current().unwrap().is_none());
+    let active = active_case(directory.path(), "mcp-session");
+    let root = active.case_root.clone();
+    state.set_test_case(Some(active));
+    let first = reader.current().unwrap().unwrap();
+    {
+        let _transition = state.try_case_transition().unwrap();
+        assert_eq!(reader.current().unwrap_err().code, "CONFLICT");
+    }
+    state.set_test_case(None);
+    assert!(reader.current().unwrap().is_none());
+    state.set_test_case(Some(app_services::cases::open_case(&root).unwrap()));
+    let reopened = reader.current().unwrap().unwrap();
+    assert_eq!(reopened.0, first.0);
+    assert_ne!(reopened.1, first.1);
+}

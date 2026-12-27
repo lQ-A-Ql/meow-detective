@@ -366,7 +366,7 @@ async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
         br#"{"enabled":true,"unknown":true}"#.to_vec(),
         vec![b' '; 33 * 1024],
     ] {
-        std::fs::write(state.mcp_host_settings_path(), bytes).unwrap();
+        std::fs::write(temporary.path().join("mcp-host.json"), bytes).unwrap();
         reloaded.mcp_host().initialize(reloaded.clone()).await;
         let status = reloaded.mcp_host().status().unwrap();
         assert!(!status.policy.enabled);
@@ -377,7 +377,7 @@ async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
 
 #[tokio::test]
 async fn settings_defaults_and_listener_failures_preserve_current_configuration() {
-    let (mut state, _, temporary) = server().await;
+    let (state, _, temporary) = server().await;
     let bound = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let other = AppState::default();
     assert!(other
@@ -386,9 +386,8 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
         .await
         .is_err());
     assert!(other.mcp_host().status().unwrap().listener.is_none());
-    let blocker = temporary.path().join("not-a-directory");
-    std::fs::write(&blocker, b"blocker").unwrap();
-    state.set_test_mcp_settings_path(blocker.join("mcp-host.json"));
+    let settings_path = temporary.path().join("mcp-host.json");
+    std::fs::create_dir(&settings_path).unwrap();
     let before = state.mcp_host().status().unwrap().policy;
     let changed = HostPolicy {
         enabled: true,
@@ -402,12 +401,8 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
     assert_eq!(state.mcp_host().status().unwrap().policy, before);
     assert!(state.mcp_host().status().unwrap().listener.is_some());
     state.mcp_host().shutdown();
-    state.set_test_mcp_settings_path(temporary.path().join("mcp-host.json"));
-    std::fs::write(
-        state.mcp_host_settings_path(),
-        br#"{"enabled":false,"disabledTools":[]}"#,
-    )
-    .unwrap();
+    std::fs::remove_dir(&settings_path).unwrap();
+    std::fs::write(settings_path, br#"{"enabled":false,"disabledTools":[]}"#).unwrap();
     state.mcp_host().initialize(state.clone()).await;
     let settings = state.mcp_host().status().unwrap().policy;
     assert!(!settings.enabled);

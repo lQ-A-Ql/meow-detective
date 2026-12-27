@@ -1,12 +1,13 @@
 use domain::mcp::HostPolicy;
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    path::Path,
+};
 use transport::{mcp_management, proto::meow::mcp::v1 as wire};
 
 use super::McpHostError;
-use crate::state::AppState;
-
-pub(super) fn load_settings(state: &AppState) -> Result<HostPolicy, McpHostError> {
-    let file = match std::fs::File::open(state.mcp_host_settings_path()) {
+pub(super) fn load_settings(path: &Path) -> Result<HostPolicy, McpHostError> {
+    let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(HostPolicy::default())
@@ -32,8 +33,7 @@ pub(super) fn load_settings(state: &AppState) -> Result<HostPolicy, McpHostError
     Ok(mcp_management::policy(message))
 }
 
-pub(super) fn persist_settings(state: &AppState, policy: &HostPolicy) -> Result<(), McpHostError> {
-    let path = state.mcp_host_settings_path();
+pub(super) fn persist_settings(path: &Path, policy: &HostPolicy) -> Result<(), McpHostError> {
     let parent = path.parent().ok_or(McpHostError::State)?;
     std::fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;

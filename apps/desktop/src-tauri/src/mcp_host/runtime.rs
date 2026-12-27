@@ -4,6 +4,7 @@ use crate::state::AppState;
 use domain::mcp::{HostMetrics, HostPolicy, HostStatus};
 use std::{
     net::SocketAddr,
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -21,6 +22,7 @@ struct RunningServer {
 pub struct McpHostRuntime {
     pub(super) admission: Arc<super::admission::Admission>,
     pub(super) execution_cancel: Mutex<CancellationToken>,
+    settings_path: PathBuf,
     settings: Mutex<HostPolicy>,
     running: Mutex<Option<RunningServer>>,
     last_error: Mutex<Option<String>>,
@@ -37,9 +39,10 @@ pub struct McpHostRuntime {
     total_duration_ms: AtomicU64,
 }
 
-impl Default for McpHostRuntime {
-    fn default() -> Self {
+impl McpHostRuntime {
+    pub(crate) fn new(settings_path: PathBuf) -> Self {
         Self {
+            settings_path,
             admission: Arc::new(Default::default()),
             execution_cancel: Mutex::new(CancellationToken::new()),
             settings: Mutex::new(HostPolicy::default()),
@@ -58,9 +61,7 @@ impl Default for McpHostRuntime {
             total_duration_ms: AtomicU64::new(0),
         }
     }
-}
 
-impl McpHostRuntime {
     pub fn begin_request(&self) {
         self.active_requests.fetch_add(1, Ordering::AcqRel);
     }
@@ -124,7 +125,7 @@ impl McpHostRuntime {
 
     pub async fn initialize(&self, state: AppState) {
         let _operation = self.operation.lock().await;
-        let settings = load_settings(&state);
+        let settings = load_settings(&self.settings_path);
         match settings {
             Ok(settings) => {
                 if let Err(error) = mcp_adapter::validate_settings(&settings) {
@@ -168,7 +169,7 @@ impl McpHostRuntime {
                 return Err(error);
             }
         }
-        if let Err(error) = persist_settings(&state, &settings) {
+        if let Err(error) = persist_settings(&self.settings_path, &settings) {
             if !was_running {
                 self.stop().await;
             }

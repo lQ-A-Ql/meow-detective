@@ -16,10 +16,6 @@ impl AppState {
         &self.mcp_host
     }
 
-    pub(crate) fn mcp_host_settings_path(&self) -> &PathBuf {
-        &self.mcp_host_settings_path
-    }
-
     pub(crate) fn app_settings_path(&self) -> &PathBuf {
         &self.app_settings_path
     }

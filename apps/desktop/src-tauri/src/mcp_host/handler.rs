@@ -375,7 +375,7 @@ fn error_response(mut error: CommandError) -> CallToolResult {
 }
 
 pub(super) fn router(state: AppState, cancel: CancellationToken) -> axum::Router {
-    let case_state = state.clone();
+    let case_state = state.case_session_reader();
     let tasks = Arc::new(TaskManager::new());
     let task_cases = Arc::new(Mutex::new(HashMap::new()));
     let mut config = StreamableHttpServerConfig::default().disable_allowed_hosts();

@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use app_services::cases::ActiveCase;
 use transport::CommandError;
@@ -55,7 +58,38 @@ pub(crate) fn require_case(
     Ok(snapshot)
 }
 
+/// Read-only admission view for HTTP ingress. A captured identity does not
+/// pin a case across the protocol request; tool execution rechecks its session.
+#[derive(Clone)]
+pub(crate) struct CaseSessionReader {
+    active_case: Arc<Mutex<Option<ActiveCase>>>,
+    lifecycle: Arc<tokio::sync::RwLock<()>>,
+}
+
+impl CaseSessionReader {
+    pub(crate) fn current(&self) -> Result<Option<(String, String)>, CommandError> {
+        let _access = self
+            .lifecycle
+            .try_read()
+            .map_err(|_| CommandError::conflict("Case lifecycle transition is in progress"))?;
+        let active = self
+            .active_case
+            .lock()
+            .map_err(|error| CommandError::from_lock_error("Case", error))?;
+        Ok(active
+            .as_ref()
+            .map(|case| (case.meta.id.0.clone(), case.session_id.clone())))
+    }
+}
+
 impl AppState {
+    pub(crate) fn case_session_reader(&self) -> CaseSessionReader {
+        CaseSessionReader {
+            active_case: self.active_case.clone(),
+            lifecycle: self.case_lifecycle.clone(),
+        }
+    }
+
     pub(crate) fn with_active_case<T>(
         &self,
         expected: &ActiveCaseSnapshot,

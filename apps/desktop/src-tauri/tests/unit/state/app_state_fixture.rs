@@ -16,8 +16,4 @@ impl AppState {
     pub(crate) fn test_read_pool_is_initialized(&self) -> bool {
         self.read_pool.lock().unwrap().is_some()
     }
-
-    pub(crate) fn set_test_mcp_settings_path(&mut self, path: std::path::PathBuf) {
-        self.mcp_host_settings_path = path;
-    }
 }

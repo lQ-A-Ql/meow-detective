@@ -1,4 +1,4 @@
-use crate::state::AppState;
+use crate::state::CaseSessionReader;
 use axum::{
     extract::{Request, State},
     http::StatusCode,
@@ -17,13 +17,12 @@ pub(super) struct CaseContext {
 }
 
 pub(super) async fn bind_case(
-    State(state): State<AppState>,
+    State(cases): State<CaseSessionReader>,
     mut request: Request,
     next: Next,
 ) -> Response {
     let case = {
-        let active = crate::state::require_active_case(&state);
-        let Ok(active) = active else {
+        let Ok(Some((case_id, session_id))) = cases.current() else {
             tracing::info!(
                 action = "mcp.http.reject",
                 code = "MCP_CASE_REQUIRED",
@@ -32,8 +31,8 @@ pub(super) async fn bind_case(
             return StatusCode::FORBIDDEN.into_response();
         };
         CaseContext {
-            case_id: active.case_id,
-            session_id: active.session_id,
+            case_id,
+            session_id,
         }
     };
     request.extensions_mut().insert(case);

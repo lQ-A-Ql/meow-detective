@@ -34,8 +34,6 @@ pub struct AppState {
     pub(super) case_transition_owner: Arc<tokio::sync::Mutex<()>>,
     /// Manager for background tasks.
     pub(super) task_manager: Arc<TaskManager>,
-    /// Embedded MCP host settings file path.
-    pub(super) mcp_host_settings_path: PathBuf,
     /// Embedded loopback MCP listener and persisted tool policy.
     pub(super) mcp_host: Arc<crate::mcp_host::McpHostRuntime>,
     /// Application settings file path
@@ -90,8 +88,7 @@ impl AppState {
             case_lifecycle: Arc::new(RwLock::new(())),
             case_transition_owner: Arc::new(tokio::sync::Mutex::new(())),
             task_manager: Arc::clone(&task_manager),
-            mcp_host_settings_path,
-            mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::default()),
+            mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::new(mcp_host_settings_path)),
             app_settings_path,
             preview_runtime,
             registry_browser: Arc::new(app_services::analysis::RegistryBrowserRegistry::default()),
