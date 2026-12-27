@@ -1,6 +1,6 @@
 pub(crate) use super::source_registry::SOURCE_MIGRATIONS;
 use persistence_sqlite::{DbError, DbResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 pub fn latest_source_version() -> &'static str {
     SOURCE_MIGRATIONS
@@ -18,6 +18,32 @@ pub(crate) fn run_source_all(conn: &Connection) -> DbResult<u32> {
 }
 
 pub(crate) fn run_source_migrations(conn: &Connection, registry: &[(&str, &str)]) -> DbResult<u32> {
+    if pending_source_migrations(conn, registry)?.is_empty() {
+        return Ok(0);
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // Another opener may have completed initialization while we waited for the writer.
+    let pending = pending_source_migrations(&tx, registry)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )",
+    )?;
+    for (name, sql) in pending {
+        tx.execute_batch(sql)
+            .map_err(|error| DbError::Migration(format!("Migration {name} failed: {error}")))?;
+        tx.execute("INSERT INTO schema_migrations(name) VALUES (?1)", [name])?;
+    }
+    tx.commit()?;
+    Ok(pending.len() as u32)
+}
+
+fn pending_source_migrations<'a>(
+    conn: &Connection,
+    registry: &'a [(&'a str, &'a str)],
+) -> DbResult<&'a [(&'a str, &'a str)]> {
     let has_sqlite_details: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('file_entries','artifacts','timeline_events'))",
         [], |row| row.get(0))?;
@@ -26,19 +52,7 @@ pub(crate) fn run_source_migrations(conn: &Connection, registry: &[(&str, &str)]
             "source format requires Fjall detail ownership; re-import is required".into(),
         ));
     }
-    let pending = persistence_sqlite::runner::pending_migrations(conn, registry)?;
-    if pending.is_empty() {
-        return Ok(0);
-    }
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL DEFAULT (datetime('now')));")?;
-    for (name, sql) in pending {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(sql)
-            .map_err(|error| DbError::Migration(format!("Migration {name} failed: {error}")))?;
-        tx.execute("INSERT INTO schema_migrations(name) VALUES (?1)", [name])?;
-        tx.commit()?;
-    }
-    Ok(pending.len() as u32)
+    persistence_sqlite::runner::pending_migrations(conn, registry)
 }
 
 pub(crate) fn current_version(conn: &Connection) -> DbResult<Option<String>> {

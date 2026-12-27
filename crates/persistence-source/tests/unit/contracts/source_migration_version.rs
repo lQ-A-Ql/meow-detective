@@ -1,6 +1,62 @@
 use crate::migrations::runner;
 
 #[test]
+fn failed_upgrade_keeps_the_previous_schema_and_version_together() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let before = runner::SOURCE_MIGRATIONS
+        .iter()
+        .position(|m| m.0 == "source_038_linux_evidence_facts")
+        .unwrap();
+    runner::run_source_migrations(&conn, &runner::SOURCE_MIGRATIONS[..before]).unwrap();
+    let original = runner::current_version(&conn).unwrap();
+    conn.execute_batch("DROP TABLE correlation_edges_cache")
+        .unwrap();
+
+    let error = runner::run_source_all(&conn).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("source_039_retire_correlation_edge_cache"));
+    assert_eq!(runner::current_version(&conn).unwrap(), original);
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='linux_evidence_facts')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!exists);
+    assert!(conn.is_autocommit());
+}
+
+#[test]
+fn initializing_a_source_publishes_one_schema_and_reopening_publishes_nothing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("source.db");
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    let observer = rusqlite::Connection::open(&path).unwrap();
+    let commits = Arc::new(AtomicUsize::new(0));
+    let observed = commits.clone();
+    db.commit_hook(Some(move || {
+        observed.fetch_add(1, Ordering::Relaxed);
+        false
+    }));
+    assert_eq!(
+        runner::run_source_all(&db).unwrap() as usize,
+        runner::SOURCE_MIGRATIONS.len()
+    );
+    assert_eq!(commits.load(Ordering::Relaxed), 1);
+    assert_eq!(runner::run_source_all(&db).unwrap(), 0);
+    assert_eq!(commits.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        runner::current_version(&observer).unwrap().as_deref(),
+        Some(runner::latest_source_version())
+    );
+}
+
+#[test]
 fn source_version_is_monotonic_for_active_migrations() {
     assert!(runner::source_version_is_at_least(
         "source_038_linux_evidence_facts",
