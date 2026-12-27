@@ -6,8 +6,6 @@ mod cache_invalidation;
 mod case_projection_jobs;
 mod command_registry;
 mod commands;
-#[cfg(windows)]
-mod dokan_runtime;
 mod emulation_registry;
 pub mod events;
 mod evidence_task_jobs;

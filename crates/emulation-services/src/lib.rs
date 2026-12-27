@@ -19,9 +19,6 @@ pub mod emulation_plan;
 pub mod emulation_registry;
 mod lvm_mapping;
 
-#[cfg(windows)]
-pub use emulation_backend::initialize_dokan;
-
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
 mod tests;

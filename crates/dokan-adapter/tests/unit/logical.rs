@@ -1,4 +1,4 @@
-use super::lifecycle::{
+use super::drive::{
     dokan_drive_mount_point, mount_flags, parse_drive_letter, validate_drive_letter,
 };
 use dokan::MountFlags;

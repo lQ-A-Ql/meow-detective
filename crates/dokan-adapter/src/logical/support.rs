@@ -97,7 +97,7 @@ pub(super) fn find_directory_files(
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/mount_backend/dokan_support.rs"]
+#[path = "../../tests/unit/logical_support.rs"]
 mod tests;
 
 pub(super) fn map_mount_error(error: MountError) -> NTSTATUS {

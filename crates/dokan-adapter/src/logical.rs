@@ -14,18 +14,19 @@ use support::{
     file_attributes, has_write_access, map_mount_error, path_from_dokan, stable_file_index,
 };
 
-mod lifecycle;
+mod drive;
 mod support;
 
-pub(crate) use lifecycle::{start, DokanMount};
+use crate::lifecycle;
+pub use drive::start;
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_backend/dokan.rs"]
+#[path = "../tests/unit/logical.rs"]
 mod tests;
 
 struct ReadOnlyHandler {
     session: MountSession,
-    publication: lifecycle::MountPublication,
+    publication: std::sync::Arc<lifecycle::MountPublication>,
 }
 
 struct MountFileContext {
@@ -272,8 +273,7 @@ impl<'c, 'h: 'c> FileSystemHandler<'c, 'h> for ReadOnlyHandler {
         mount_point: &U16CStr,
         _info: &OperationInfo<'c, 'h, Self>,
     ) -> OperationResult<()> {
-        self.publication.publish(mount_point);
-        Ok(())
+        self.publication.publish(mount_point)
     }
 
     fn unmounted(&'h self, _info: &OperationInfo<'c, 'h, Self>) -> OperationResult<()> {

@@ -124,6 +124,7 @@ $backendSrcRoots = @(
   (Join-Path $repoRoot "crates/app-services/src"),
   (Join-Path $repoRoot "crates/analysis-core/src"),
   (Join-Path $repoRoot "crates/analysis-plugins/src"),
+  (Join-Path $repoRoot "crates/dokan-adapter/src"),
   (Join-Path $repoRoot "crates/emulation-services/src"),
   (Join-Path $repoRoot "crates/import-core/src"),
   (Join-Path $repoRoot "crates/source-reconstruction/src"),

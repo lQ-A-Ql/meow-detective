@@ -36,11 +36,8 @@ artifacts-linux.workspace = true
 artifacts-windows.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-dokan.workspace = true
-dokan-sys.workspace = true
-widestring.workspace = true
-winapi.workspace = true
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry"] }
+dokan-adapter.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [dev-dependencies]
 persistence-source = { workspace = true, features = ["test-support"] }

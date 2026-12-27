@@ -9,6 +9,7 @@ members = [
   "crates/persistence-sqlite",
   "crates/evidence-core",
   "crates/evidence-mount",
+  "crates/dokan-adapter",
   "crates/mount-services",
   "crates/evidence-block",
   "crates/evidence-emulation",
@@ -125,6 +126,7 @@ infrastructure = { path = "crates/infrastructure" }
 persistence-sqlite = { path = "crates/persistence-sqlite" }
 evidence-core = { path = "crates/evidence-core" }
 evidence-mount = { path = "crates/evidence-mount" }
+dokan-adapter = { path = "crates/dokan-adapter" }
 mount-services = { path = "crates/mount-services" }
 evidence-block = { path = "crates/evidence-block" }
 evidence-emulation = { path = "crates/evidence-emulation" }

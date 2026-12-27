@@ -46,16 +46,18 @@ fn install_panic_hook(panic_logs: LogRuntime) {
 pub(crate) fn show_failure(message: &str) {
     #[cfg(windows)]
     {
-        let title: Vec<u16> = "Meow~Detective".encode_utf16().chain(Some(0)).collect();
-        let message: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
+        use windows::core::{w, HSTRING};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+        let message = HSTRING::from(message);
         // SAFETY: both UTF-16 buffers are terminated and remain valid for this synchronous call.
         unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
-                std::ptr::null_mut(),
-                message.as_ptr(),
-                title.as_ptr(),
-                windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
-                    | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+            MessageBoxW(
+                HWND::default(),
+                &message,
+                w!("Meow~Detective"),
+                MB_OK | MB_ICONERROR,
             );
         }
     }

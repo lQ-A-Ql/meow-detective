@@ -50,30 +50,40 @@ foreach ($coreRoot in @($evidenceMountRoot, (Join-Path $repoRoot 'crates/evidenc
 }
 
 $backendMod = Read-RepoFile 'apps/desktop/src-tauri/src/mount_backend/mod.rs'
-$dokan = Read-RepoFile 'apps/desktop/src-tauri/src/mount_backend/dokan.rs'
-$dokanLifecycle = Read-RepoFile 'apps/desktop/src-tauri/src/mount_backend/dokan/lifecycle.rs'
+$dokan = Read-RepoFile 'crates/dokan-adapter/src/logical.rs'
+$drive = Read-RepoFile 'crates/dokan-adapter/src/logical/drive.rs'
+$extent = Read-RepoFile 'crates/dokan-adapter/src/extent.rs'
+$extentDirectory = Read-RepoFile 'crates/dokan-adapter/src/extent/directory.rs'
+$dokanLifecycle = Read-RepoFile 'crates/dokan-adapter/src/lifecycle.rs'
+$adapter = Read-RepoFile 'crates/dokan-adapter/src/lib.rs'
+$emulation = Read-RepoFile 'crates/emulation-services/src/emulation_backend/mod.rs'
 $mountRegistry = Read-RepoFile 'apps/desktop/src-tauri/src/mount_registry.rs'
-if (-not [regex]::IsMatch($backendMod, '(?s)#\[cfg\(windows\)\]\s*mod dokan;')) {
+if (-not $adapter.Contains('#![cfg(windows)]') -or
+    -not $backendMod.Contains('dokan_adapter::mount_logical(') -or
+    -not $emulation.Contains('dokan_adapter::mount_extent(')) {
   $errors.Add('Dokan module is not guarded by cfg(windows)')
 }
 if (-not $backendMod.Contains('#[cfg(not(windows))]')) {
   $errors.Add('non-Windows mount backend must fail closed with an explicit unsupported branch')
 }
 Add-ForbiddenMatches 'apps/desktop/src-tauri/src/mount_backend/mod.rs' $backendMod
-Add-ForbiddenMatches 'apps/desktop/src-tauri/src/mount_backend/dokan.rs' $dokan
-Add-ForbiddenMatches 'apps/desktop/src-tauri/src/mount_backend/dokan/lifecycle.rs' $dokanLifecycle
-foreach ($required in @(
-  'MountFlags::WRITE_PROTECT',
-  'MountFlags::MOUNT_MANAGER',
-  'StartupEvent::Mounted',
-  'pub(crate) fn poll_exit'
-)) {
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/dokan-adapter/src') -File -Recurse -Filter '*.rs') {
+  Add-ForbiddenMatches $file.FullName ([System.IO.File]::ReadAllText($file.FullName))
+}
+foreach ($required in @('StartupEvent::Mounted', 'pub fn poll_exit', 'call_once(dokan::init)', 'dokan::unmount(')) {
   if (-not $dokanLifecycle.Contains($required)) {
     $errors.Add("logical Dokan mount publication is missing required contract: $required")
   }
 }
-if ($dokanLifecycle.Contains('MountFlags::CURRENT_SESSION')) {
+if (-not $drive.Contains('MountFlags::WRITE_PROTECT | MountFlags::MOUNT_MANAGER') -or
+    $drive.Contains('MountFlags::CURRENT_SESSION')) {
   $errors.Add('elevated logical mounts must not be isolated to the administrator session')
+}
+if (-not $extentDirectory.Contains('MountFlags::CURRENT_SESSION') -or
+    $extentDirectory.Contains('MountFlags::MOUNT_MANAGER') -or
+    $extentDirectory.Contains('MountFlags::WRITE_PROTECT') -or
+    -not $extent.Contains('self.publication.publish(mount_point)')) {
+  $errors.Add('emulation extents require a session-local COW handler and a Mounted callback')
 }
 if (-not $dokan.Contains('self.publication.publish(mount_point)')) {
   $errors.Add('logical mount readiness must come from the Dokan Mounted callback')

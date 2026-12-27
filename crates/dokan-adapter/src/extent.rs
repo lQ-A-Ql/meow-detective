@@ -11,9 +11,10 @@ use widestring::{U16CStr, U16CString};
 use winapi::shared::{ntdef::NTSTATUS, ntstatus::*};
 use winapi::um::winnt;
 
-mod lifecycle;
+mod directory;
 
-pub(crate) use lifecycle::{start, DokanExtentMount};
+use crate::lifecycle;
+pub use directory::start;
 
 const DISK_NAME: &str = "disk.raw";
 const ROOT_FILE_INDEX: u64 = 1;
@@ -21,7 +22,7 @@ const DISK_FILE_INDEX: u64 = 2;
 
 struct ExtentHandler {
     disk: Arc<CowDisk>,
-    publication: lifecycle::MountPublication,
+    publication: Arc<lifecycle::MountPublication>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,8 +255,7 @@ impl<'c, 'h: 'c> FileSystemHandler<'c, 'h> for ExtentHandler {
         mount_point: &U16CStr,
         _info: &OperationInfo<'c, 'h, Self>,
     ) -> OperationResult<()> {
-        self.publication.publish(mount_point);
-        Ok(())
+        self.publication.publish(mount_point)
     }
 
     fn unmounted(&'h self, _info: &OperationInfo<'c, 'h, Self>) -> OperationResult<()> {
@@ -357,5 +357,5 @@ fn map_emulation_error(error: EmulationError) -> NTSTATUS {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/emulation_backend/dokan.rs"]
+#[path = "../tests/unit/extent.rs"]
 mod tests;

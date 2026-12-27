@@ -143,10 +143,7 @@ pub(super) fn vmware_path(path: &Path) -> Result<String, RecoveryMediaError> {
 }
 
 #[cfg(windows)]
-fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    metadata.file_attributes() & winapi::um::winnt::FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
+use dokan_adapter::is_reparse_point;
 
 #[cfg(not(windows))]
 fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {

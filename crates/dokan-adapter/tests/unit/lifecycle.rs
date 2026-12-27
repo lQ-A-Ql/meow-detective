@@ -11,12 +11,25 @@ fn publication_reports_the_actual_mount_manager_path() {
     let publication = MountPublication::new(sender);
     let mount_point = U16CString::from_str("Y:\\").expect("valid mount point");
 
-    publication.publish(mount_point.as_ucstr());
+    publication.publish(mount_point.as_ucstr()).unwrap();
 
     match receiver.recv().expect("publication event") {
         StartupEvent::Mounted(actual) => assert_eq!(actual.to_string_lossy(), "Y:\\"),
         StartupEvent::Failed(error) => panic!("unexpected publication failure: {error}"),
     }
+}
+
+#[test]
+fn late_mount_callback_rejects_publication_after_the_owner_has_left() {
+    let (sender, receiver) = mpsc::sync_channel(0);
+    let publication = MountPublication::new(sender);
+    drop(receiver);
+    let point = U16CString::from_str("Y:\\").unwrap();
+    assert_eq!(
+        publication.publish(point.as_ucstr()),
+        Err(winapi::shared::ntstatus::STATUS_CANCELLED)
+    );
+    assert_eq!(publication.abandoned.get(), Some(&point));
 }
 
 #[test]

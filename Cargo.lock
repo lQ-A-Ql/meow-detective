@@ -1829,6 +1829,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "dokan-adapter"
+version = "0.1.1"
+dependencies = [
+ "dokan",
+ "dokan-sys",
+ "domain",
+ "evidence-emulation",
+ "evidence-mount",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "widestring",
+ "winapi",
+ "windows 0.58.0",
+]
+
+[[package]]
 name = "dokan-sys"
 version = "0.3.1+dokan206"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2001,8 +2018,7 @@ dependencies = [
  "ceph-wire",
  "chrono",
  "cpio",
- "dokan",
- "dokan-sys",
+ "dokan-adapter",
  "domain",
  "evidence-access",
  "evidence-block",
@@ -2033,8 +2049,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "uuid",
- "widestring",
- "winapi",
  "windows 0.58.0",
  "xz2",
  "zstd",
@@ -2464,8 +2478,7 @@ dependencies = [
  "ceph-reconstruction",
  "chrono",
  "dirs 6.0.0",
- "dokan",
- "dokan-sys",
+ "dokan-adapter",
  "domain",
  "embed-resource",
  "emulation-services",
@@ -2510,10 +2523,7 @@ dependencies = [
  "transport",
  "uuid",
  "volume-bitlocker",
- "widestring",
- "winapi",
  "windows 0.58.0",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
