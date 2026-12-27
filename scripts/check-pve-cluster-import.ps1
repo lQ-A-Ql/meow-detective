@@ -4,6 +4,7 @@ param(
     [string]$FixtureRoot = $env:FORENSICS_PVE_CLUSTER_ROOT,
     [string]$RetainCaseRoot = $env:FORENSICS_PVE_CASE_OUTPUT_ROOT,
     [string]$ExistingRbdCaseRoot = $env:FORENSICS_PVE_RBD_CASE_ROOT,
+    [string]$TestExecutable,
     [switch]$RequireFixture,
     [switch]$DeepParentHash,
     [switch]$ColdArtifactReplay,
@@ -132,10 +133,15 @@ $($fixtureMembers -join [Environment]::NewLine)
     $env:FORENSICS_PVE_CLUSTER_ROOT = $resolvedFixtureRoot
 }
 
-$cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-$startInfo.FileName = $cargo.Source
-$startInfo.Arguments = "test --profile bench-debug -p forensics-desktop --lib $testName -- --ignored --exact --nocapture --test-threads=1"
+if ([string]::IsNullOrWhiteSpace($TestExecutable)) {
+    $cargo = Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $startInfo.FileName = $cargo.Source
+    $startInfo.Arguments = "test --profile bench-debug -p forensics-desktop --lib $testName -- --ignored --exact --nocapture --test-threads=1"
+} else {
+    $startInfo.FileName = (Resolve-Path -LiteralPath $TestExecutable).Path
+    $startInfo.Arguments = "$testName --ignored --exact --nocapture --test-threads=1"
+}
 $startInfo.WorkingDirectory = $projectRoot
 $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
@@ -152,7 +158,7 @@ if (-not $useRetainedCase) {
     Write-Host "PVE fixture preflight passed in exact import order:"
     $expectedMembers | ForEach-Object { Write-Host "  $_" }
 }
-Write-Host "Running test scheduler regression ($timeoutContext) with timeout ${TimeoutSeconds}s: CPU=$TestCpuCapacity; cargo $($startInfo.Arguments)"
+Write-Host "Running test scheduler regression ($timeoutContext) with timeout ${TimeoutSeconds}s: CPU=$TestCpuCapacity; $([IO.Path]::GetFileName($startInfo.FileName)) $($startInfo.Arguments)"
 
 $result = Invoke-RustGuardProcess `
     -StartInfo $startInfo `
