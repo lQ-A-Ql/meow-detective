@@ -10,19 +10,20 @@ use structure_runtime::structure_runtime::{
     ExecutableRegistry, ExecutionContext, RuntimeError, StructureOperation,
 };
 
+pub struct ReadPools {
+    pub run: ResourcePool,
+    pub activity: ResourcePool,
+}
+
 pub struct BeforeRead {
     pub target_id: String,
-    pub pool: SyncSender<ResourcePool>,
+    pub pool: SyncSender<ReadPools>,
     pub start_read: Mutex<Receiver<()>>,
     used: AtomicBool,
 }
 
 impl BeforeRead {
-    pub fn new(
-        target_id: String,
-        pool: SyncSender<ResourcePool>,
-        start_read: Receiver<()>,
-    ) -> Self {
+    pub fn new(target_id: String, pool: SyncSender<ReadPools>, start_read: Receiver<()>) -> Self {
         Self {
             target_id,
             pool,
@@ -78,7 +79,13 @@ impl StructureOperation for NativeOperation {
         if definition.subject.identity().unwrap() == self.gate.target_id
             && !self.gate.used.swap(true, Ordering::AcqRel)
         {
-            self.gate.pool.send(context.resources.pool()).unwrap();
+            self.gate
+                .pool
+                .send(ReadPools {
+                    run: context.resources.pool(),
+                    activity: source_kernel::resources::current_pool(),
+                })
+                .unwrap();
             self.gate
                 .start_read
                 .lock()

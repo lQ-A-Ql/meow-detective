@@ -20,7 +20,7 @@ use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use source_kernel::resources::Resources;
+use source_kernel::resources::{ResourcePool, Resources};
 use source_kernel::source_runtime::global_leaf_admission;
 use source_kernel::source_runtime::global_work_admission as global_admission;
 use structure_runtime::structure_runtime::published_source_seed;
@@ -70,10 +70,10 @@ fn cancel_waiting_target(
     cancelled: String,
     completed: String,
     completed_operation: &'static str,
-    pool: std::sync::mpsc::Receiver<source_kernel::resources::ResourcePool>,
+    pool: std::sync::mpsc::Receiver<wait::ReadPools>,
     start: std::sync::mpsc::SyncSender<()>,
-) {
-    let pool = pool.recv_timeout(Duration::from_secs(10)).unwrap();
+) -> ResourcePool {
+    let pools = pool.recv_timeout(Duration::from_secs(10)).unwrap();
     let connection = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
     until("independent completion", || {
         let Some(activity) = target_activity(&connection, &owner, &completed, completed_operation)
@@ -91,20 +91,18 @@ fn cancel_waiting_target(
                 .unwrap()
                 .entries
         );
-        // Commit a9ccce36f defers lineage archive registration while a sibling
-        // `traverse-native-namespace` worker (held in BeforeRead) is active.
-        let deferred_archive_registration = completed_operation == "traverse-native-namespace";
+        // Namespace archive registration can wait for the sibling writer to finish.
         activity.state == ActivityState::Succeeded
-            && (deferred_archive_registration
+            && (completed_operation == "traverse-native-namespace"
                 || !StructureRunRepo::new(&connection)
                     .activity_lineage_pending(&owner, &activity.work_key)
                     .unwrap())
     });
-    let before = pool.snapshot().0;
-    let hold = pool
+    let hold = pools
+        .run
         .try_acquire(
             Resources {
-                cpu: pool.limits().cpu,
+                cpu: pools.run.limits().cpu,
                 ..Default::default()
             },
             None,
@@ -140,15 +138,13 @@ fn cancel_waiting_target(
         global_admission().pending().unwrap()[ReadPriority::Normal as usize],
         0
     );
-    until("reader release", || {
-        let resources = pool.snapshot().0;
-        resources.readers <= before.readers && resources.handles <= before.handles
+    until("cancelled activity resource release", || {
+        let resources = pools.activity.snapshot().0;
+        !pools.activity.active() && resources.readers == 0 && resources.handles == 0
     });
-    let resources = pool.snapshot().0;
-    assert_eq!(resources.cpu, pool.limits().cpu);
-    assert!(resources.readers <= before.readers);
-    assert!(resources.handles <= before.handles);
+    assert_eq!(pools.run.snapshot().0.cpu, pools.run.limits().cpu);
     drop(hold);
+    pools.run
 }
 
 fn execute(
@@ -175,11 +171,11 @@ fn execute(
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let path = fixture.root.path().join("app.db");
-    let report = std::thread::scope(|threads| {
+    let (report, pool) = std::thread::scope(|threads| {
         let owner_copy = owner.clone();
         let cancelled_copy = cancelled.clone();
         let completed_copy = completed.clone();
-        threads.spawn(move || {
+        let observer = threads.spawn(move || {
             cancel_waiting_target(
                 path,
                 owner_copy,
@@ -190,7 +186,7 @@ fn execute(
                 start_tx,
             )
         });
-        run(
+        let report = run(
             RuntimeStart {
                 connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
@@ -204,8 +200,15 @@ fn execute(
             seeds,
             vec![],
         )
-        .unwrap()
+        .unwrap();
+        (report, observer.join().unwrap())
     });
+    assert_eq!(pool.snapshot().0.readers, 0);
+    let peer =
+        target_activity(&fixture.connection, &owner, &completed, completed_operation).unwrap();
+    assert!(!StructureRunRepo::new(&fixture.connection)
+        .activity_lineage_pending(&owner, &peer.work_key)
+        .unwrap());
     assert!(!cancel.load(Ordering::Acquire));
     assert_eq!(report.target_results.len(), 2);
     assert_eq!(
@@ -227,6 +230,12 @@ fn execute(
         TargetStatus::Verified
     );
     assert!(report.unavailable_activities.is_empty());
+    // A verified sibling retains its source scope until publication is finished.
+    for guard in report.publication_guards.values() {
+        guard.validate().unwrap();
+    }
+    drop(report.publication_guards);
+    assert_eq!(pool.snapshot().0.handles, 0);
 }
 
 #[test]
