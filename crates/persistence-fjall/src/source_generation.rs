@@ -164,7 +164,11 @@ fn write_source_generation_markers(
             None
         };
         let immutable_data_digest = match cached {
-            Some(digest) => digest,
+            Some(digest) => {
+                progress(0, 0);
+                ensure_not_cancelled(cancel)?;
+                digest
+            }
             None => digest::digest_with_catalog(source.database(), cancel, progress, catalog)?,
         };
         let manifest = SourceGenerationManifest {
