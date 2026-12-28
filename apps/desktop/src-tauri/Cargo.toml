@@ -20,7 +20,8 @@ bench = false
 
 [features]
 default = ["full"]
-full = ["mount", "emulation", "mcp"]
+full = ["mount", "emulation", "mcp", "android"]
+android = ["app-services/android"]
 mount = ["app-services/mount"]
 emulation = ["dep:evidence-emulation", "dep:emulation-services", "dep:sha2"]
 mcp = ["app-services/mcp", "dep:mcp-adapter", "dep:axum", "dep:rmcp", "dep:tokio-util"]

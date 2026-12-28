@@ -111,6 +111,11 @@ fn validate_registration(
     ctx: &ImportJobContext<'_>,
     source: &DataSource,
 ) -> Result<(), NativeCatalogError> {
+    if !cfg!(feature = "android")
+        && ctx.import_config.platform == domain::DataSourcePlatform::Android
+    {
+        return Err(NativeCatalogError::UnsupportedSourceKind);
+    }
     validate_registered_source(&*ctx.conn, ctx.case_id, source)?;
     if ctx.import_config.kind != source.kind
         || !same_input_path(

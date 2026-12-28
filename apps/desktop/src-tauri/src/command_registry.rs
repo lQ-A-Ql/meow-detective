@@ -51,10 +51,15 @@ extension_commands!(
     set_mcp_host_settings => status_response,
 );
 
+extension_commands!(
+    "android", analysis_commands, analysis,
+    get_android_device_info => android_device,
+    get_android_package_summary => android_packages,
+);
+
 pub(crate) use crate::commands::{
     analysis_commands::{
-        get_android_device_info, get_android_package_summary, get_browser_history_summary,
-        get_case_overview_snapshot, get_email_extraction_summary,
+        get_browser_history_summary, get_case_overview_snapshot, get_email_extraction_summary,
         get_evidence_classification_summary, get_evtx_event_summary, get_file_classification_board,
         get_kubernetes_cluster_summary, get_linux_artifact_summary, get_linux_evidence_events,
         get_linux_evidence_set_summary, get_plugin_family_entries, get_registry_extraction_summary,

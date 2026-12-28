@@ -97,8 +97,8 @@ pub fn derive_capability_matrix(
             .unwrap_or(DataSourcePlatform::Unknown);
         let supported = matches!(
             platform,
-            DataSourcePlatform::Windows | DataSourcePlatform::Linux | DataSourcePlatform::Android
-        );
+            DataSourcePlatform::Windows | DataSourcePlatform::Linux
+        ) || (cfg!(feature = "android") && platform == DataSourcePlatform::Android);
         let timeline = timeline_service::read_source_status(case_root, &source.id)?;
         let mut confirmed = capabilities.remove(&source.id.0).unwrap_or_default();
         let mut results = results::confirmed(conn, case_root, &source.id.0, &confirmed)?;

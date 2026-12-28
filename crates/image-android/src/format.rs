@@ -17,7 +17,7 @@ struct MetadataAdmission<'a> {
 
 pub const MAX_SPARSE_METADATA_BYTES: u64 = 95 * 1024 * 1024;
 
-pub const SPARSE_MAGIC: u32 = 0xed26_ff3a;
+pub use evidence_core::image::ANDROID_SPARSE_MAGIC as SPARSE_MAGIC;
 pub const SPARSE_RAW_CHUNK: u16 = 0xcac1;
 pub const SPARSE_FILL_CHUNK: u16 = 0xcac2;
 pub const SPARSE_DONT_CARE_CHUNK: u16 = 0xcac3;

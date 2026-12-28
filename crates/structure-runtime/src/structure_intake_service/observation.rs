@@ -1,3 +1,4 @@
+#[cfg(feature = "android")]
 use evidence_access::structure_access as inspection;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
@@ -200,14 +201,22 @@ fn observe_input(
             factory.metadata_identity().map(str::to_owned),
         ));
     }
+    #[cfg(feature = "android")]
     if locator.definition.source_kind == StructureBootstrapSourceKind::AndroidSparse {
         let size = inspection::sparse_logical_size(&locator.source_path).map_err(sparse_error)?;
         check_cancel(cancel)?;
         return Ok((Some(size), Some(locator.snapshot.metadata_identity())));
     }
+    #[cfg(not(feature = "android"))]
+    if locator.definition.source_kind == StructureBootstrapSourceKind::AndroidSparse {
+        return Err(StructureIntakeServiceError::UnsupportedSource {
+            kind: locator.definition.source_kind,
+        });
+    }
     Ok((None, None))
 }
 
+#[cfg(feature = "android")]
 fn sparse_error(error: inspection::SparseImageError) -> StructureIntakeServiceError {
     match error {
         inspection::SparseImageError::Io(error) => input_io(error),

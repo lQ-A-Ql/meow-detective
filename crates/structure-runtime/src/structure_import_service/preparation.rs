@@ -23,6 +23,9 @@ pub(super) fn prepare(
     let mut inputs = Vec::with_capacity(request.sources.len());
     let mut sources = Vec::with_capacity(request.sources.len());
     for (index, config) in request.sources.iter().enumerate() {
+        if !cfg!(feature = "android") && config.platform == domain::DataSourcePlatform::Android {
+            return Err(StructureImportError::SourceKind);
+        }
         let authorization = domain::structure::canonical_identity_digest(
             "structure-import-authorization-v1",
             &(
@@ -186,6 +189,7 @@ pub(super) fn bootstrap_kind(
         DataSourceKind::LocalDisk => Ok(Kind::LocalDisk),
         DataSourceKind::LogicalDirectory => Ok(Kind::LogicalDirectory),
         DataSourceKind::LogicalArchive => Ok(Kind::LogicalArchive),
+        #[cfg(feature = "android")]
         DataSourceKind::AndroidSparse => Ok(Kind::AndroidSparse),
         DataSourceKind::NestedRange => Ok(Kind::NestedRange),
         _ => Err(StructureImportError::SourceKind),

@@ -1,3 +1,5 @@
+#![cfg(feature = "android")]
+
 use std::{
     io::{Read, Seek, SeekFrom},
     path::Path,

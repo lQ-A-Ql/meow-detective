@@ -103,7 +103,9 @@ fn admit_kind(
             )
         }
         NativeProcessingKind::Email => platform == DataSourcePlatform::Windows,
-        NativeProcessingKind::Android => platform == DataSourcePlatform::Android,
+        NativeProcessingKind::Android => {
+            cfg!(feature = "android") && platform == DataSourcePlatform::Android
+        }
         NativeProcessingKind::Graph
         | NativeProcessingKind::Platform
         | NativeProcessingKind::Search

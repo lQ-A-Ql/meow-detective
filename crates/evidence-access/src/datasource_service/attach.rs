@@ -27,7 +27,10 @@ pub fn attach_data_source_with_storage(
     platform: DataSourcePlatform,
     profile: Option<String>,
 ) -> Result<DataSource> {
-    if platform == DataSourcePlatform::Unknown {
+    if platform == DataSourcePlatform::Unknown
+        || (!cfg!(feature = "android")
+            && (platform == DataSourcePlatform::Android || kind == DataSourceKind::AndroidSparse))
+    {
         return Err(DataSourceError::UnsupportedPlatform(platform.to_string()));
     }
     let platform = Some(platform.as_storage_str());
@@ -231,7 +234,7 @@ fn has_android_sparse_magic(source_path: &Path) -> Result<bool> {
     let mut file = std::fs::File::open(source_path)?;
     let mut magic = [0u8; 4];
     match file.read_exact(&mut magic) {
-        Ok(()) => Ok(u32::from_le_bytes(magic) == image_android::SPARSE_MAGIC),
+        Ok(()) => Ok(u32::from_le_bytes(magic) == evidence_core::image::ANDROID_SPARSE_MAGIC),
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
         Err(error) => Err(error.into()),
     }

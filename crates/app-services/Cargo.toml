@@ -94,7 +94,8 @@ artifacts-windows.workspace = true
 plugin-api.workspace = true
 
 [features]
-default = ["mount", "mcp"]
+default = ["mount", "mcp", "android"]
+android = ["structure-runtime/android"]
 mcp = []
 mount = ["dep:mount-services"]
 bolt-worker = ["evidence-access/bolt-worker"]

@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = ["android"]
+android = ["evidence-access/android"]
+
 [dependencies]
 chrono.workspace = true
 serde.workspace = true

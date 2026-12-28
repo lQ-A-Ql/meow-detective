@@ -44,6 +44,7 @@ impl HashService {
                 evidence_core::RawImageReader::open(path)
                     .map_err(|error| io_error("open logical raw image", error))?,
             ),
+            #[cfg(feature = "android")]
             DataSourceKind::AndroidSparse => Box::new(
                 image_android::AndroidSparseReader::open(path).map_err(|error| {
                     io_error("open logical Android image", std::io::Error::other(error))

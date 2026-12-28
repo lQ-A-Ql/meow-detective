@@ -18,6 +18,7 @@ use source_kernel::resources::{
 type AllocationScope = Option<Arc<dyn ReaderAllocationScope>>;
 
 mod raw;
+#[cfg(feature = "android")]
 mod sparse;
 
 struct OpenFactory<F> {
@@ -127,6 +128,7 @@ pub fn open_factory_in_pool(
         DataSourceKind::Raw => {
             raw_factory(path, cancel, &pool, ResourceRoute::for_pool(pool.clone()))
         }
+        #[cfg(feature = "android")]
         DataSourceKind::AndroidSparse => sparse::factory(path, cancel, pool),
         DataSourceKind::LocalDisk => device_factory(path, cancel, pool),
         DataSourceKind::MdRaid => mdraid_factory(path, cancel),

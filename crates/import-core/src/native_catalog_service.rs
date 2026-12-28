@@ -151,6 +151,7 @@ pub enum NativeCatalogError {
     Access(#[from] inspection::TargetAccessError),
     #[error(transparent)]
     ByteRange(#[from] domain::structure::ByteRangeError),
+    #[cfg(feature = "android")]
     #[error(transparent)]
     Sparse(#[from] inspection::SparseImageError),
     #[error(transparent)]

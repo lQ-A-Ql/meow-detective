@@ -1,4 +1,9 @@
-#![cfg(not(all(feature = "mount", feature = "emulation", feature = "mcp")))]
+#![cfg(not(all(
+    feature = "mount",
+    feature = "emulation",
+    feature = "mcp",
+    feature = "android"
+)))]
 
 use crate::command_registry::*;
 use prost::Message;
@@ -18,6 +23,22 @@ macro_rules! unsupported {
             assert_eq!(error.category(), ErrorCategory::Unsupported);
         )+
     };
+}
+
+#[cfg(not(feature = "android"))]
+#[test]
+fn disabled_android_commands_preserve_the_binary_error_envelope() {
+    use transport::proto::meow::analysis::v1 as wire;
+    unsupported!(
+        AndroidDeviceInfoResponse,
+        android_device_info_response,
+        get_android_device_info
+    );
+    unsupported!(
+        AndroidPackageSummaryResponse,
+        android_package_summary_response,
+        get_android_package_summary
+    );
 }
 
 #[cfg(not(feature = "mount"))]

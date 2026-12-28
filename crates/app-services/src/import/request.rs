@@ -39,7 +39,9 @@ pub struct ImportRequest {
 
 impl ImportRequest {
     pub(super) fn validate(&self) -> Result<(), ImportError> {
-        if self.platform == DataSourcePlatform::Unknown {
+        if self.platform == DataSourcePlatform::Unknown
+            || (!cfg!(feature = "android") && self.platform == DataSourcePlatform::Android)
+        {
             return Err(ImportError::UnsupportedPlatform);
         }
         if self.client_request_key.trim().is_empty()

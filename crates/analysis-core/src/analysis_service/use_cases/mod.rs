@@ -1,4 +1,7 @@
+#[cfg(feature = "android")]
 mod android;
+#[cfg(not(feature = "android"))]
+mod android_unavailable;
 mod candidate_execution;
 mod candidate_reader;
 mod classification;
@@ -14,7 +17,12 @@ mod runtime;
 mod source;
 mod system_info;
 
+#[cfg(feature = "android")]
 pub use android::{
+    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
+};
+#[cfg(not(feature = "android"))]
+pub use android_unavailable::{
     get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
 };
 pub use classification::{classify_source_files, get_file_classification_board};

@@ -263,14 +263,14 @@ persistence-source = { path = "crates/persistence-source" }
 artifact-storage = { path = "crates/artifact-storage" }
 source-kernel = { path = "crates/source-kernel" }
 ceph-reconstruction = { path = "crates/ceph-reconstruction" }
-evidence-access = { path = "crates/evidence-access" }
-analysis-core = { path = "crates/analysis-core" }
+evidence-access = { path = "crates/evidence-access", default-features = false }
+analysis-core = { path = "crates/analysis-core", default-features = false }
 analysis-plugins = { path = "crates/analysis-plugins" }
 plugin-api = { path = "crates/plugin-api" }
 emulation-services = { path = "crates/emulation-services" }
-import-core = { path = "crates/import-core" }
+import-core = { path = "crates/import-core", default-features = false }
 source-reconstruction = { path = "crates/source-reconstruction" }
-structure-runtime = { path = "crates/structure-runtime" }
+structure-runtime = { path = "crates/structure-runtime", default-features = false }
 
 [profile.dev.package.xxhash-rust]
 opt-level = 3

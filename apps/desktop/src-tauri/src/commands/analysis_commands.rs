@@ -17,7 +17,8 @@ pub use extraction::{
 };
 pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 pub use linux_events::get_linux_evidence_events;
+#[cfg(feature = "android")]
+pub use queries::{get_android_device_info, get_android_package_summary};
 pub use queries::{
-    get_android_device_info, get_android_package_summary, get_evidence_classification_summary,
-    get_kubernetes_cluster_summary, get_system_info,
+    get_evidence_classification_summary, get_kubernetes_cluster_summary, get_system_info,
 };

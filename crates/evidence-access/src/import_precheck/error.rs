@@ -5,6 +5,8 @@ use thiserror::Error;
 pub enum ImportSourceConfigError {
     #[error("data source platform must be windows, linux, or android")]
     UnsupportedPlatform,
+    #[error("Android import is unavailable in this edition")]
+    AndroidUnavailable,
     #[error("Android sparse images must use platform android")]
     AndroidSparsePlatformMismatch,
     #[error("sourcePath must exist and be accessible before import")]
@@ -21,7 +23,9 @@ impl domain::error::ServiceErrorCategory for ImportSourceConfigError {
             Self::MissingOrInaccessibleSource
             | Self::UnsupportedSourceType
             | Self::AndroidSparsePlatformMismatch => domain::error::ErrorCategory::Validation,
-            Self::UnsupportedPlatform => domain::error::ErrorCategory::Unsupported,
+            Self::UnsupportedPlatform | Self::AndroidUnavailable => {
+                domain::error::ErrorCategory::Unsupported
+            }
             Self::Classification(error) => error.category(),
         }
     }

@@ -5,16 +5,19 @@ use std::{io, path::Path};
 use evidence_core::EvidenceReader;
 use fs_ext4::journal::{self, DeletedInodeCandidate, JournalError, JournalScan};
 use fs_xfs::log::{self, XfsLogAnalysis, XfsLogError, XfsLogSnapshot, XfsLogState};
+#[cfg(feature = "android")]
 use image_android::{AndroidSparseReader, SparseImageError};
 
 pub fn open_e01_reader(path: &Path) -> io::Result<Box<dyn EvidenceReader>> {
     Ok(Box::new(image_e01::E01Reader::open(path)?))
 }
 
+#[cfg(feature = "android")]
 pub fn open_sparse_reader(path: &Path) -> Result<Box<dyn EvidenceReader>, SparseImageError> {
     Ok(Box::new(AndroidSparseReader::open(path)?))
 }
 
+#[cfg(feature = "android")]
 pub fn sparse_logical_size(path: &Path) -> Result<u64, SparseImageError> {
     Ok(AndroidSparseReader::open(path)?.logical_size())
 }

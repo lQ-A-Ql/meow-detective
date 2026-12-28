@@ -1,4 +1,5 @@
 mod analyzer;
+#[cfg(feature = "android")]
 mod android;
 mod evidence;
 mod linux;

@@ -5,7 +5,9 @@ use tauri::{
 };
 use transport::CommandError;
 
-use super::support::{page_request, run_bound_read, source_request};
+#[cfg(feature = "android")]
+use super::support::page_request;
+use super::support::{run_bound_read, source_request};
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -67,6 +69,7 @@ pub fn get_kubernetes_cluster_summary(
     }
 }
 
+#[cfg(feature = "android")]
 #[tauri::command(async)]
 pub fn get_android_device_info(
     state: State<'_, AppState>,
@@ -95,6 +98,7 @@ pub fn get_android_device_info(
     }
 }
 
+#[cfg(feature = "android")]
 #[tauri::command(async)]
 pub fn get_android_package_summary(
     state: State<'_, AppState>,

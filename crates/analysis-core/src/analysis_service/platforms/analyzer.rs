@@ -1,6 +1,6 @@
 use domain::DataSourcePlatform;
 
-use super::{android, linux, windows};
+use super::{linux, windows};
 use crate::analysis_service::capability::{select_capabilities, AnalysisCapability};
 use crate::analysis_service::error::AnalysisServiceError;
 
@@ -23,7 +23,10 @@ pub(crate) fn analyzer_for(
     match platform {
         DataSourcePlatform::Windows => Ok(&windows::WINDOWS_ANALYZER),
         DataSourcePlatform::Linux => Ok(&linux::LINUX_ANALYZER),
-        DataSourcePlatform::Android => Ok(&android::ANDROID_ANALYZER),
+        #[cfg(feature = "android")]
+        DataSourcePlatform::Android => Ok(&super::android::ANDROID_ANALYZER),
+        #[cfg(not(feature = "android"))]
+        DataSourcePlatform::Android => Err(AnalysisServiceError::unsupported_platform("Android")),
         DataSourcePlatform::Unknown => Err(AnalysisServiceError::unsupported_platform(
             "platform metadata is missing",
         )),

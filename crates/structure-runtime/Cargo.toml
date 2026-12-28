@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = ["android"]
+android = ["import-core/android", "analysis-core/android"]
+
 [dependencies]
 chrono.workspace = true
 crossbeam-channel.workspace = true

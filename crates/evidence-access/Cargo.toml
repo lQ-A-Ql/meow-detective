@@ -34,7 +34,7 @@ source-kernel.workspace = true
 ceph-reconstruction.workspace = true
 evidence-core.workspace = true
 image-e01.workspace = true
-image-android.workspace = true
+image-android = { workspace = true, optional = true }
 image-inspection.workspace = true
 volume-bitlocker.workspace = true
 fs-ntfs.workspace = true
@@ -77,4 +77,6 @@ flate2.workspace = true
 ruzstd.workspace = true
 
 [features]
+default = ["android"]
+android = ["dep:image-android"]
 bolt-worker = ["containers-bolt/worker"]

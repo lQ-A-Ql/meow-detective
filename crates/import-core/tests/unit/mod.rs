@@ -1,3 +1,4 @@
+#[cfg(feature = "android")]
 mod android_sparse_import;
 mod catalog_partition_identity;
 pub(crate) use testing::ntfs as ntfs_fixture;

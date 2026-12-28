@@ -1,3 +1,5 @@
+#![cfg(feature = "android")]
+
 use analysis_core::analysis_service::{
     get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };

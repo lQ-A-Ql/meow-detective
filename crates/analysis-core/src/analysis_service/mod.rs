@@ -2,6 +2,7 @@
 //!
 //! Provides system information status reporting and bounded file classification.
 
+#[cfg(feature = "android")]
 mod android;
 mod artifact_builders;
 mod cancellation;

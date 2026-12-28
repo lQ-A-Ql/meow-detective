@@ -1,3 +1,5 @@
+#![cfg(feature = "android")]
+
 use std::fs;
 
 use app_services::analysis::{

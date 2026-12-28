@@ -32,6 +32,7 @@ pub(super) fn import_platform(platform: i32) -> Result<DataSourcePlatform, Comma
     match wire::TargetPlatform::try_from(platform) {
         Ok(wire::TargetPlatform::Windows) => Ok(DataSourcePlatform::Windows),
         Ok(wire::TargetPlatform::Linux) => Ok(DataSourcePlatform::Linux),
+        #[cfg(feature = "android")]
         Ok(wire::TargetPlatform::Android) => Ok(DataSourcePlatform::Android),
         _ => Err(CommandError::unsupported(
             "unsupported data source platform",

@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = ["android"]
+android = ["dep:artifacts-android", "evidence-access/android"]
+
 [dependencies]
 chrono.workspace = true
 chrono-tz.workspace = true
@@ -35,7 +39,7 @@ ceph-reconstruction.workspace = true
 evidence-access.workspace = true
 timeline.workspace = true
 artifacts-core.workspace = true
-artifacts-android.workspace = true
+artifacts-android = { workspace = true, optional = true }
 artifacts-windows.workspace = true
 artifacts-browser.workspace = true
 artifacts-linux.workspace = true

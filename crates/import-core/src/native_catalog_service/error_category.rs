@@ -1,8 +1,17 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
+#[cfg(feature = "android")]
 use evidence_access::structure_access as inspection;
 use source_kernel::resources::ResourceError;
 
 use super::NativeCatalogError;
+
+fn io_category(error: &std::io::Error) -> ErrorCategory {
+    match error.kind() {
+        std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,
+        std::io::ErrorKind::TimedOut => ErrorCategory::Timeout,
+        _ => ErrorCategory::Io,
+    }
+}
 
 impl ServiceErrorCategory for NativeCatalogError {
     fn category(&self) -> ErrorCategory {
@@ -11,11 +20,7 @@ impl ServiceErrorCategory for NativeCatalogError {
         }
         match self {
             Self::Cancelled => ErrorCategory::Cancelled,
-            Self::Io(error) => match error.kind() {
-                std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,
-                std::io::ErrorKind::TimedOut => ErrorCategory::Timeout,
-                _ => ErrorCategory::Io,
-            },
+            Self::Io(error) => io_category(error),
             Self::Database(error) => ServiceErrorCategory::category(error),
             Self::File(error) => error.category(),
             Self::Resource(error) => error.category(),
@@ -39,13 +44,8 @@ impl ServiceErrorCategory for NativeCatalogError {
             Self::Partition(crate::import_pipeline::partition::PartitionBuildError::Reader(
                 error,
             ))
-            | Self::Sparse(inspection::SparseImageError::Io(error))
             | Self::Content(evidence_access::source_runtime::ContentError::Io(error)) => {
-                match error.kind() {
-                    std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,
-                    std::io::ErrorKind::TimedOut => ErrorCategory::Timeout,
-                    _ => ErrorCategory::Io,
-                }
+                io_category(error)
             }
             Self::Content(evidence_access::source_runtime::ContentError::Cancelled) => {
                 ErrorCategory::Cancelled
@@ -63,7 +63,11 @@ impl ServiceErrorCategory for NativeCatalogError {
             | Self::DerivedSource
             | Self::UnsupportedSourceKind
             | Self::Platform(_) => ErrorCategory::Unsupported,
-            Self::Sparse(_) | Self::InvalidNamespaceLocator => ErrorCategory::Parser,
+            #[cfg(feature = "android")]
+            Self::Sparse(inspection::SparseImageError::Io(error)) => io_category(error),
+            #[cfg(feature = "android")]
+            Self::Sparse(_) => ErrorCategory::Parser,
+            Self::InvalidNamespaceLocator => ErrorCategory::Parser,
             Self::TargetFailure(failure) => match failure {
                 domain::structure::TargetFailure::Cancelled { .. } => ErrorCategory::Cancelled,
                 domain::structure::TargetFailure::DeadlineExceeded => ErrorCategory::Timeout,

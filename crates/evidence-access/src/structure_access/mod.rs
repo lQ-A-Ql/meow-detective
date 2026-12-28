@@ -49,11 +49,14 @@ pub use crate::structure_observation::{
 };
 
 mod inspection;
+#[cfg(feature = "android")]
 pub use image_android::SparseImageError;
 pub use inspection::{
     assess_xfs_log, inspect_ext4_recovery, inspect_xfs_recovery, open_e01_reader,
-    open_sparse_reader, sparse_logical_size, Ext4RecoverySnapshot,
+    Ext4RecoverySnapshot,
 };
+#[cfg(feature = "android")]
+pub use inspection::{open_sparse_reader, sparse_logical_size};
 
 // Enumeration and recovery share the same validated record and extent types.
 pub use fs_ext4::{

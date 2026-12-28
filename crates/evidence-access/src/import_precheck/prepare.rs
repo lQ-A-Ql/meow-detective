@@ -162,6 +162,9 @@ pub fn prepare_import_source_config_from_path_with_kind(
 fn ensure_supported_import_platform(
     platform: DataSourcePlatform,
 ) -> Result<(), ImportSourceConfigError> {
+    if !cfg!(feature = "android") && platform == DataSourcePlatform::Android {
+        return Err(ImportSourceConfigError::AndroidUnavailable);
+    }
     if platform == DataSourcePlatform::Unknown {
         return Err(ImportSourceConfigError::UnsupportedPlatform);
     }

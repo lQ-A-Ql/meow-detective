@@ -171,6 +171,7 @@ fn import_source_config_classifies_gzip_by_magic_without_extension() {
     assert_eq!(config.mode, ImportSourceMode::LogicalArchive);
 }
 
+#[cfg(feature = "android")]
 #[test]
 fn import_source_config_classifies_android_sparse_by_magic() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -189,11 +190,40 @@ fn import_source_config_classifies_android_sparse_by_magic() {
     assert_eq!(config.staging_kind(), Some("AndroidSparse"));
 }
 
+#[cfg(not(feature = "android"))]
+#[test]
+fn disabled_android_rejects_the_platform_and_never_opens_sparse_as_raw() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = tmp.path().join("system.img");
+    let path = source.to_str().unwrap();
+    assert!(matches!(
+        prepare_import_source_config(path, DataSourcePlatform::Android, None),
+        Err(ImportSourceConfigError::AndroidUnavailable)
+    ));
+    std::fs::write(
+        &source,
+        evidence_core::image::ANDROID_SPARSE_MAGIC.to_le_bytes(),
+    )
+    .unwrap();
+    assert!(matches!(
+        prepare_import_source_config(path, DataSourcePlatform::Linux, None),
+        Err(ImportSourceConfigError::AndroidSparsePlatformMismatch)
+    ));
+    let error = crate::source_runtime::open_factory(&source, &DataSourceKind::AndroidSparse)
+        .err()
+        .expect("an Android decoder must not be available");
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+}
+
 #[test]
 fn android_sparse_requires_the_android_platform() {
     let tmp = tempfile::TempDir::new().unwrap();
     let source = tmp.path().join("system.img");
-    std::fs::write(&source, image_android::SPARSE_MAGIC.to_le_bytes()).unwrap();
+    std::fs::write(
+        &source,
+        evidence_core::image::ANDROID_SPARSE_MAGIC.to_le_bytes(),
+    )
+    .unwrap();
 
     let error = prepare_import_source_config(
         &source.display().to_string(),

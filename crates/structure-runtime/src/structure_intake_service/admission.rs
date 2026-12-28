@@ -12,6 +12,10 @@ pub(super) fn source_path(
     path: &Path,
 ) -> Result<PathBuf, StructureIntakeServiceError> {
     match kind {
+        #[cfg(not(feature = "android"))]
+        StructureBootstrapSourceKind::AndroidSparse => {
+            Err(StructureIntakeServiceError::UnsupportedSource { kind })
+        }
         StructureBootstrapSourceKind::LocalDisk => {
             if !evidence_core::LocalDiskReader::is_supported_path(path) {
                 return Err(StructureIntakeServiceError::UnsupportedSource { kind });

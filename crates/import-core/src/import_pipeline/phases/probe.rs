@@ -1,4 +1,5 @@
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
+#[cfg(feature = "android")]
 use evidence_access::structure_access as inspection;
 use evidence_access::structure_access::open_e01_reader;
 use evidence_core::{EvidenceReader, RawImageReader};
@@ -126,7 +127,12 @@ fn probe_image(
         domain::DataSourceKind::E01 => open_e01_reader(path)?,
         domain::DataSourceKind::Raw => Box::new(RawImageReader::open(path)?),
         domain::DataSourceKind::LocalDisk => Box::new(evidence_core::LocalDiskReader::open(path)?),
+        #[cfg(feature = "android")]
         domain::DataSourceKind::AndroidSparse => inspection::open_sparse_reader(path)?,
+        #[cfg(not(feature = "android"))]
+        domain::DataSourceKind::AndroidSparse => {
+            return Err(CatalogBuildError::UnsupportedSourceKind)
+        }
         domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive => {
             return Err(CatalogBuildError::UnsupportedSourceKind)
         }
