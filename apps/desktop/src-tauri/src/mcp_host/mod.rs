@@ -17,7 +17,13 @@ pub async fn call_tool(
     state: crate::state::AppState,
     request: domain::mcp::ToolCallRequest,
 ) -> Result<serde_json::Value, transport::CommandError> {
-    execution::call_tool_as(state, request, None, tokio_util::sync::CancellationToken::new()).await
+    execution::call_tool_as(
+        state,
+        request,
+        None,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await
 }
 
 #[derive(Debug, thiserror::Error)]
