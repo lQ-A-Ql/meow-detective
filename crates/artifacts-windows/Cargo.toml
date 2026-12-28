@@ -27,8 +27,6 @@ artifacts-core.workspace = true
 artifacts-browser.workspace = true
 byteorder.workspace = true
 evtx.workspace = true
-rusqlite.workspace = true
-tempfile.workspace = true
 binread = { workspace = true }
 hex.workspace = true
 md-5.workspace = true
@@ -44,8 +42,5 @@ sootmark-ese.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 flate2.workspace = true
-serde = { workspace = true }
-serde_json = { workspace = true }
 testing = { workspace = true }

@@ -154,7 +154,6 @@ dependencies = [
  "tracing",
  "transport",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -434,7 +433,6 @@ dependencies = [
  "hex",
  "hmac",
  "md-5 0.10.6",
- "rusqlite",
  "serde",
  "serde_json",
  "sha1",
@@ -442,7 +440,6 @@ dependencies = [
  "sootmark-ese",
  "sootmark-imagecache",
  "sootmark-shell",
- "tempfile",
  "testing",
  "thiserror 2.0.21",
  "trash-core",

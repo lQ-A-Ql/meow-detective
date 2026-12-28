@@ -26,7 +26,6 @@ hex.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 blake3.workspace = true
-zeroize.workspace = true
 uuid.workspace = true
 
 domain.workspace = true
@@ -44,7 +43,6 @@ artifacts-windows.workspace = true
 artifacts-browser.workspace = true
 artifacts-linux.workspace = true
 containers-pst.workspace = true
-tempfile.workspace = true
 analysis-plugins.workspace = true
 plugin-api.workspace = true
 
@@ -53,9 +51,6 @@ persistence-source = { workspace = true, features = ["test-fixtures"] }
 transport.workspace = true
 artifacts-browser = { workspace = true, features = ["test-fixtures"] }
 tempfile.workspace = true
-sha2.workspace = true
-flate2.workspace = true
-serde_json.workspace = true
 testing.workspace = true
 image-e01.workspace = true
 fs-ntfs.workspace = true
