@@ -1,6 +1,6 @@
 use super::formats::{
     open_dynamic_vhd, open_qcow2, open_vhdx, read_qcow_backing_path, read_vhd_footer,
-    read_vhd_parent_name, read_vhdx_parent_path, resolve_vhd_parent_path,
+    read_vhd_parent_name, resolve_vhd_parent_path,
 };
 use super::*;
 use std::fs::File;
@@ -35,7 +35,7 @@ impl RawImageReader {
         Self::open_with_depth(path, 0, &mut OpenAdmission { bind, reserve })
     }
 
-    fn open_with_depth(
+    pub(super) fn open_with_depth(
         path: &Path,
         depth: usize,
         admission: &mut OpenAdmission<'_>,
@@ -175,31 +175,7 @@ fn open_virtual_source(
                 .collect(),
         }));
     }
-    let (vhdx_parent, vhdx_parent_paths) = match read_vhdx_parent_path(path, admission)? {
-        Some(parent_path) => {
-            let parent_reader =
-                RawImageReader::open_with_depth(&parent_path, depth + 1, admission)?;
-            let parent_paths = parent_reader.backing_paths.clone();
-            (Some(Box::new(parent_reader.backend)), parent_paths)
-        }
-        None => (None, Vec::new()),
-    };
-    if let Some((backend, virtual_size)) = open_vhdx(path, vhdx_parent, admission)? {
-        return Ok(Some(RawImageReader {
-            backend,
-            info: ReaderInfo {
-                path: path.to_path_buf(),
-                size: virtual_size,
-                kind: "vhdx".into(),
-            },
-            cursor: 0,
-            metrics: Default::default(),
-            backing_paths: std::iter::once(path.to_path_buf())
-                .chain(vhdx_parent_paths)
-                .collect(),
-        }));
-    }
-    Ok(None)
+    open_vhdx(path, depth, admission)
 }
 
 fn open_raw_or_vmdk(path: &Path, admission: &mut OpenAdmission<'_>) -> io::Result<RawImageReader> {

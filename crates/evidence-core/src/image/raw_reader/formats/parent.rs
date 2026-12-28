@@ -1,9 +1,9 @@
-use byteorder::{BigEndian, ByteOrder, LittleEndian};
+use byteorder::{BigEndian, ByteOrder};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
-use super::{invalid_data, read_vhdx_regions, vhdx_guid, vhdx_item_offset};
+use super::invalid_data;
 use crate::image::raw_reader::OpenAdmission;
 
 pub(in crate::image::raw_reader) fn read_qcow_backing_path(
@@ -38,47 +38,7 @@ pub(in crate::image::raw_reader) fn read_qcow_backing_path(
     resolve_image_parent_path(path, name).map(Some)
 }
 
-pub(in crate::image::raw_reader) fn read_vhdx_parent_path(
-    path: &Path,
-    admission: &mut OpenAdmission<'_>,
-) -> io::Result<Option<PathBuf>> {
-    let mut file = File::open(path)?;
-    let mut signature = [0u8; 8];
-    if file.read_exact(&mut signature).is_err() || &signature != b"vhdxfile" {
-        return Ok(None);
-    }
-    let _scratch = admission.scratch(4 * 64 * 1024)?;
-    let (_, _, metadata_offset) = read_vhdx_regions(&mut file)?;
-    let mut table = vec![0u8; 64 * 1024];
-    file.seek(SeekFrom::Start(metadata_offset))?;
-    file.read_exact(&mut table)?;
-    if &table[..8] != b"metadata" {
-        return Err(invalid_data("invalid VHDX metadata table"));
-    }
-    let count = usize::from(LittleEndian::read_u16(&table[10..]));
-    let parent_guid = vhdx_guid(
-        0xa8d35f2d,
-        0xb30b,
-        0x454d,
-        [0xab, 0xf7, 0xd3, 0xd8, 0x48, 0x34, 0xab, 0x00],
-    );
-    for entry in table[32..].as_chunks::<32>().0.iter().take(count) {
-        if entry[..16] != parent_guid {
-            continue;
-        }
-        let len = LittleEndian::read_u32(&entry[20..]) as usize;
-        let mut payload = vec![0u8; len.min(64 * 1024)];
-        file.seek(SeekFrom::Start(vhdx_item_offset(metadata_offset, entry)?))?;
-        file.read_exact(&mut payload)?;
-        if let Some(name) = decode_vhdx_parent_name(&payload) {
-            return resolve_image_parent_path(path, &name).map(Some);
-        }
-        return Err(invalid_data("VHDX parent locator does not contain a path"));
-    }
-    Ok(None)
-}
-
-fn decode_vhdx_parent_name(payload: &[u8]) -> Option<String> {
+pub(super) fn decode_vhdx_parent_name(payload: &[u8]) -> Option<String> {
     let units: Vec<u16> = payload
         .as_chunks::<2>()
         .0
