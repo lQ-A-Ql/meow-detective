@@ -145,8 +145,17 @@ fn store_from_read_handle_raw(
 pub fn open_source_for_read(
     access: &(impl crate::session::SourceReadAccess + ?Sized),
 ) -> DbResult<super::ReadOnlySourceStorageHandle> {
-    let store = require_source_store_from_access_raw(access)?;
-    super::ReadOnlyStorageRuntime::open(store.database().path())
-        .map(|runtime| runtime.source())
-        .map_err(|error| DbError::System(error.to_string()))
+    open_bound_source_read_only(access).map_err(|error| match error {
+        super::StorageRuntimeError::Control(error) => error,
+        other => DbError::System(other.to_string()),
+    })
+}
+
+/// Retain the selected generation and distinguish control errors from storage errors.
+pub fn open_bound_source_read_only(
+    access: &(impl crate::session::SourceReadAccess + ?Sized),
+) -> Result<super::ReadOnlySourceStorageHandle, super::StorageRuntimeError> {
+    let store = require_source_store_from_access_raw(access)
+        .map_err(super::StorageRuntimeError::Control)?;
+    Ok(super::ReadOnlyStorageRuntime::open(store.database().path())?.source())
 }

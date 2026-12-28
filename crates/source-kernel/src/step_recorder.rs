@@ -101,13 +101,12 @@ fn aggregate_source_counts(
     case_id: &str,
 ) -> Result<SourceCounts, persistence_sqlite::DbError> {
     let mut counts = SourceCounts::default();
-    for (source_id, source_conn) in crate::source_db::open_ready_source_connections_read_only(
-        conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-    )
-    .map_err(crate::source_db::ReadySourceError::into_db_error)?
-    {
+    let case = domain::CaseId(case_id.to_string());
+    let sources = crate::source_db::ready_source_reads(conn, case_root, &case)
+        .map_err(crate::source_db::ReadySourceError::into_db_error)?;
+    for item in sources {
+        let (source_id, source_conn) =
+            item.map_err(crate::source_db::ReadySourceError::into_db_error)?;
         let native = crate::source_db::ready_source_counts(&source_conn, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         counts.file_count += native.files;

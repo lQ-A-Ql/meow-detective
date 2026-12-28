@@ -28,8 +28,8 @@ mod timeline_pages;
 
 pub use bound::{open_source_for_build, open_source_read_only_from_source_db_path};
 pub use connection::{
-    open_source_for_read, open_store, open_store_for_write, require_source_store,
-    require_source_store_for_write,
+    open_bound_source_read_only, open_source_for_read, open_store, open_store_for_write,
+    require_source_store, require_source_store_for_write,
 };
 pub(crate) use connection::{
     open_store_for_write_raw, open_store_from_access_raw, open_store_raw,

@@ -1,6 +1,6 @@
 use domain::DataSourceId;
 use persistence_source::runtime::{
-    open_source_read_only, ReadOnlyStorageRuntime, StorageRuntimeError,
+    open_bound_source_read_only, open_source_read_only, StorageRuntimeError,
 };
 use std::path::Path;
 
@@ -14,9 +14,7 @@ pub fn ready_source_counts(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &DataSourceId,
 ) -> Result<SourceProjectionCounts, StorageRuntimeError> {
-    let store = persistence_source::runtime::require_source_store(connection)
-        .map_err(StorageRuntimeError::Control)?;
-    let source = ReadOnlyStorageRuntime::open(store.path())?.source();
+    let source = open_bound_source_read_only(connection)?;
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
     Ok(SourceProjectionCounts {

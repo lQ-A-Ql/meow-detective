@@ -41,9 +41,10 @@ pub fn get_graph_snapshot_for_case_read_only(
     let case = CaseId(case_id.to_string());
     source_db::ready_data_sources(case_conn, &case)?;
     let overlay = super::case_graph::open_case_graph_if_current(case_conn, case_root, case_id)?;
-    let sources = source_db::open_ready_source_connections_read_only(case_conn, case_root, &case)?;
+    let sources = source_db::ready_source_reads(case_conn, case_root, &case)?;
     let mut merged = empty_snapshot();
-    for (_, source_conn) in sources {
+    for item in sources {
+        let (_, source_conn) = item?;
         merge_snapshot(&mut merged, get_graph_snapshot(&source_conn, case_id)?);
     }
     let mut projection_status = if super::case_graph::case_graph_exists(case_root) {

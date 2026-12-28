@@ -71,11 +71,9 @@ pub fn count_timeline_events_for_case(
     case_id: &domain::CaseId,
 ) -> Result<u64, TimelineServiceError> {
     let mut total = 0u64;
-    for (source_id, _) in
-        source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?
-    {
-        let source = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)
-            .map_err(TimelineServiceError::from)?;
+    for item in source_db::ready_source_reads(case_conn, case_root, case_id)? {
+        let (source_id, connection) = item?;
+        let source = persistence_source::runtime::open_bound_source_read_only(&connection)?;
         let snapshot = source.snapshot();
         source.require_projection_complete(&snapshot, &source_id.0)?;
         if let Err(error) = source.require_timeline_projection_complete(&snapshot, &source_id.0) {
@@ -106,8 +104,7 @@ pub fn get_timeline_event_by_id_for_case(
         case_id,
         &data_source_id,
     )?;
-    let fjall = persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0)
-        .map_err(TimelineServiceError::from)?;
+    let fjall = persistence_source::runtime::open_bound_source_read_only(&ready.connection)?;
     let snapshot = fjall.snapshot();
     fjall.require_projection_complete(&snapshot, &data_source_id.0)?;
     fjall.require_timeline_projection_complete(&snapshot, &data_source_id.0)?;

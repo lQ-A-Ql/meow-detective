@@ -3,7 +3,7 @@
 //! Implementation lives in the submodules: `lifecycle` (create/delete),
 //! `opening` (open/preflight), `metrics`, `close_drain`, `data_source_deletion`
 //! and `platform_compatibility`. Case-wide metric aggregation routes every
-//! source read through `open_ready_source_connections_read_only(...)`; no
+//! source read through `ready_source_reads(...)`; no
 //! submodule opens a per-source database directly.
 use std::path::PathBuf;
 use thiserror::Error;
