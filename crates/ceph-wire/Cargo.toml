@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "ceph-wire"
 version.workspace = true

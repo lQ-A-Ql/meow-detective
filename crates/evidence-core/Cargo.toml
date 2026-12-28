@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "evidence-core"
 version.workspace = true

@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "evidence-block"
 version.workspace = true

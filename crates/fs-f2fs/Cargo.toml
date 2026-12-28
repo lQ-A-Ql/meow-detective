@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "fs-f2fs"
 version.workspace = true

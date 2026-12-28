@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "analysis-core"
 version.workspace = true

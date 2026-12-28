@@ -32,8 +32,8 @@ pub fn error_response(status: MeowStatus, message: &str) -> MeowExtractResponse 
 ///
 /// # Safety
 ///
-/// `request` must be the pointer the host passed to `meow_plugin_extract`
-/// (valid for the duration of the call).
+/// A null `request` is rejected. A non-null pointer must refer to a valid
+/// `MeowExtractRequest` for the duration of the call.
 pub unsafe fn guarded_extract(
     request: *const MeowExtractRequest,
     f: impl FnOnce(&MeowExtractRequest) -> MeowExtractResponse,
@@ -77,11 +77,10 @@ pub unsafe fn guarded_action(
         return error_response(MeowStatus::InternalError, "null action request");
     }
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: null+0 yields an empty slice; otherwise the host contract
-        // guarantees request_len readable bytes for the call duration.
         let bytes = if request.is_null() {
             &[][..]
         } else {
+            // SAFETY: the host guarantees request_len readable bytes for the call duration.
             unsafe { std::slice::from_raw_parts(request, request_len as usize) }
         };
         f(bytes)

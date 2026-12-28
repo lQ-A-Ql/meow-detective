@@ -3,7 +3,7 @@
 use plugin_api::{
     error_response, guarded_extract, MeowExtractRequest, MeowExtractResponse, MeowStatus,
 };
-use std::ffi::CStr;
+use std::ffi::CString;
 
 fn ok_response() -> MeowExtractResponse {
     MeowExtractResponse {
@@ -30,6 +30,7 @@ fn request() -> MeowExtractRequest {
 #[test]
 fn guarded_extract_passes_through_ok() {
     let req = request();
+    // SAFETY: req lives through the call and its buffers are static.
     let response = unsafe { guarded_extract(&req, |_| ok_response()) };
     assert_eq!(response.status, MeowStatus::Ok);
 }
@@ -37,32 +38,32 @@ fn guarded_extract_passes_through_ok() {
 #[test]
 fn guarded_extract_turns_panics_into_internal_error() {
     let req = request();
+    // SAFETY: req lives through the call and its buffers are static.
     let response = unsafe { guarded_extract(&req, |_| panic!("boom")) };
     assert_eq!(response.status, MeowStatus::InternalError);
     assert!(!response.error_message.is_null());
-    let message = unsafe { CStr::from_ptr(response.error_message.cast()) };
+    // SAFETY: error_response transferred this CString via into_raw and we own it once.
+    let message = unsafe { CString::from_raw(response.error_message.cast()) };
     assert!(message.to_string_lossy().contains("panicked"));
-    // Return the message to the plugin-side convention for freeing.
-    let len = message.to_bytes_with_nul().len();
-    unsafe { drop(Vec::from_raw_parts(response.error_message, len, len)) };
 }
 
 #[test]
 fn guarded_extract_rejects_null_requests() {
+    // SAFETY: guarded_extract explicitly accepts and rejects null before dereferencing it.
     let response = unsafe { guarded_extract(std::ptr::null(), |_| ok_response()) };
     assert_eq!(response.status, MeowStatus::InternalError);
-    let len = unsafe { CStr::from_ptr(response.error_message.cast()) }
-        .to_bytes_with_nul()
-        .len();
-    unsafe { drop(Vec::from_raw_parts(response.error_message, len, len)) };
+    assert!(!response.error_message.is_null());
+    // SAFETY: error_response transferred this CString via into_raw and we own it once.
+    let message = unsafe { CString::from_raw(response.error_message.cast()) };
+    assert_eq!(message.to_bytes(), b"null extract request");
 }
 
 #[test]
 fn error_response_carries_the_message() {
     let response = error_response(MeowStatus::ParseError, "bad magic");
     assert_eq!(response.status, MeowStatus::ParseError);
-    let message = unsafe { CStr::from_ptr(response.error_message.cast()) };
+    assert!(!response.error_message.is_null());
+    // SAFETY: error_response transferred this CString via into_raw and we own it once.
+    let message = unsafe { CString::from_raw(response.error_message.cast()) };
     assert_eq!(message.to_string_lossy(), "bad magic");
-    let len = message.to_bytes_with_nul().len();
-    unsafe { drop(Vec::from_raw_parts(response.error_message, len, len)) };
 }

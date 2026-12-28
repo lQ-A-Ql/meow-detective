@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "plugin-api"
 description = "Meow~Detective DLL parser plugin ABI contract (C ABI boundary types)"

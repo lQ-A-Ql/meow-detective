@@ -19,6 +19,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
       - 'deny.toml'
       - 'scripts/**'
       - 'testdata/**'

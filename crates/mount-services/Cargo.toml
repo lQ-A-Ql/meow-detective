@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "mount-services"
 version.workspace = true

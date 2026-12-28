@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "portable-updater"
 version.workspace = true

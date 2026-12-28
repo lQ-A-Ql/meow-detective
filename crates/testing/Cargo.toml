@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "testing"
 version.workspace = true

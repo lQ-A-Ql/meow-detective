@@ -120,10 +120,8 @@ pub fn process_counters() -> (u64, u64) {
         let mut counters = IO_COUNTERS::default();
         // SAFETY: the current-process handle is valid and the output pointer
         // references the correctly sized, initialized Windows ABI structure.
-        assert_ne!(
-            unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut counters) },
-            0
-        );
+        let success = unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut counters) };
+        assert_ne!(success, 0);
         (counters.ReadTransferCount, counters.WriteTransferCount)
     }
     #[cfg(not(windows))]

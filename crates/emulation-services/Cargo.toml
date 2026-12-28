@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "emulation-services"
 version.workspace = true

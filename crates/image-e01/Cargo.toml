@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "image-e01"
 version.workspace = true

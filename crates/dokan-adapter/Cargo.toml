@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "dokan-adapter"
 version.workspace = true

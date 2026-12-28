@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "persistence-source"
 version.workspace = true

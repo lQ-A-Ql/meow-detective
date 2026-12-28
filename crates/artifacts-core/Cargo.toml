@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "artifacts-core"
 version.workspace = true

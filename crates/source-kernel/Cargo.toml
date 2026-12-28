@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "source-kernel"
 version.workspace = true

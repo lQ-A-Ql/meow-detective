@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "winpe-maintenance"
 version.workspace = true
