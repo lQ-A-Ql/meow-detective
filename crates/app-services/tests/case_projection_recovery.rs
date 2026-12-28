@@ -12,10 +12,7 @@ mod fixture;
 fn projection_recovery_skips_completed_cases_and_propagates_storage_errors() {
     let directory = tempfile::tempdir().unwrap();
     let case = case_service::create_case(directory.path(), "Projection recovery", None).unwrap();
-    let runtime = CaseProjectionRuntime {
-        tasks: Arc::new(TaskManager::new()),
-        events: None,
-    };
+    let runtime = CaseProjectionRuntime::new(Arc::new(TaskManager::new()), None);
     assert!(recover_pending_case_projections(
         &runtime,
         &app_services::cases::CaseWriteSession::open_existing(&case.case_root.join("app.db"))
@@ -77,10 +74,7 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
             .as_deref(),
         Some("generation-b")
     );
-    let runtime = CaseProjectionRuntime {
-        tasks: Arc::new(TaskManager::new()),
-        events: None,
-    };
+    let runtime = CaseProjectionRuntime::new(Arc::new(TaskManager::new()), None);
     assert!(recover_pending_case_projections(
         &runtime,
         &app_services::cases::CaseWriteSession::open_existing(

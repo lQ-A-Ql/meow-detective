@@ -74,11 +74,11 @@ fn interrupted_processing_settles_on_the_supplied_writer_without_reopening_the_c
         .unwrap();
 
     let work = Work {
-        runtime: PostImportRuntime {
-            tasks: Arc::new(TaskManager::new()),
-            capabilities: Arc::new(StructureRunCapabilityPort::ordinary()),
-            events: None,
-        },
+        runtime: PostImportRuntime::new(
+            Arc::new(TaskManager::new()),
+            Arc::new(StructureRunCapabilityPort::ordinary()),
+            None,
+        ),
         source: source.0.clone(),
         kind: ExecutableCapability::Artifacts,
         root: root.path().to_owned(),

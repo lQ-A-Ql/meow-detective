@@ -5,46 +5,60 @@ use domain::{CaseId, DataSourceId};
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 type ActiveRebuildSet = Mutex<HashSet<(String, Option<String>)>>;
 
-static ACTIVE_REBUILDS: OnceLock<ActiveRebuildSet> = OnceLock::new();
+#[derive(Default)]
+pub struct TimelineRebuildTracker {
+    active: ActiveRebuildSet,
+}
 
-struct RebuildGuard {
+impl TimelineRebuildTracker {
+    /// Acquire the per-(case, source) rebuild single-flight lease without running a
+    /// rebuild. The returned guard releases the lease on drop.
+    pub(crate) fn acquire(
+        self: &Arc<Self>,
+        case_id: &CaseId,
+        source_id: Option<&DataSourceId>,
+    ) -> Result<RebuildGuard, TimelineServiceError> {
+        let key = (case_id.0.clone(), source_id.map(|id| id.0.clone()));
+        let mut locked = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if locked.iter().any(|(case, source)| {
+            case == &key.0 && (source.is_none() || key.1.is_none() || source == &key.1)
+        }) {
+            return Err(TimelineServiceError::RebuildInProgress { source_id: key.1 });
+        }
+        locked.insert(key.clone());
+        Ok(RebuildGuard {
+            tracker: Arc::clone(self),
+            key,
+        })
+    }
+}
+
+pub(crate) struct RebuildGuard {
+    tracker: Arc<TimelineRebuildTracker>,
     key: (String, Option<String>),
 }
 
 impl Drop for RebuildGuard {
     fn drop(&mut self) {
-        if let Some(set) = ACTIVE_REBUILDS.get() {
-            let mut locked = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            locked.remove(&self.key);
-        }
+        let mut locked = self
+            .tracker
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        locked.remove(&self.key);
     }
-}
-
-/// Acquire the per-(case, source) rebuild single-flight lease without running a
-/// rebuild. The returned guard releases the lease on drop.
-fn acquire_rebuild_guard(
-    case_id: &CaseId,
-    source_id: Option<&DataSourceId>,
-) -> Result<RebuildGuard, TimelineServiceError> {
-    let key = (case_id.0.clone(), source_id.map(|id| id.0.clone()));
-    let set = ACTIVE_REBUILDS.get_or_init(|| Mutex::new(HashSet::new()));
-    let mut locked = set.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if locked.iter().any(|(case, source)| {
-        case == &key.0 && (source.is_none() || key.1.is_none() || source == &key.1)
-    }) {
-        return Err(TimelineServiceError::RebuildInProgress { source_id: key.1 });
-    }
-    locked.insert(key.clone());
-    Ok(RebuildGuard { key })
 }
 
 pub fn rebuild_timeline(
@@ -54,7 +68,7 @@ pub fn rebuild_timeline(
     target: Option<&str>,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
     let target_id = target.map(|source| DataSourceId(source.to_owned()));
-    let _guard = acquire_rebuild_guard(case, target_id.as_ref())?;
+    let _guard = runtime.active_rebuilds.acquire(case, target_id.as_ref())?;
     let worker_runtime = runtime.clone();
     let worker_case = case.clone();
     let worker_root = root.to_owned();

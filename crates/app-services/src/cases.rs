@@ -8,7 +8,7 @@ pub use crate::case_service::{
 
 pub use crate::case_projection_service::{
     rebuild_case_projections, recover_pending_case_projections, schedule_case_projection,
-    CaseProjectionBuildReport, CaseProjectionError, CaseProjectionRuntime,
+    CaseProjectionBuildReport, CaseProjectionError, CaseProjectionRequests, CaseProjectionRuntime,
     CaseProjectionScheduleError, CASE_PROJECTION_TASK_GROUP_PREFIX,
 };
 

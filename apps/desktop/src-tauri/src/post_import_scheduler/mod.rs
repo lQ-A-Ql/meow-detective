@@ -28,6 +28,8 @@ pub(crate) fn runtime(state: &AppState, app: Option<&AppHandle>) -> PostImportRu
         tasks: Arc::clone(state.task_manager()),
         capabilities: Arc::clone(state.structure_run_capabilities()),
         events: app.map(event_sink),
+        case_projections: Arc::clone(state.case_projection_requests()),
+        active_rebuilds: Arc::clone(state.timeline_rebuilds()),
     }
 }
 

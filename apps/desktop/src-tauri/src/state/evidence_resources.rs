@@ -29,4 +29,14 @@ impl AppState {
     pub(crate) fn hex_search_jobs(&self) -> &Arc<HexSearchJobRegistry> {
         &self.hex_search_jobs
     }
+
+    pub(crate) fn case_projection_requests(
+        &self,
+    ) -> &Arc<app_services::cases::CaseProjectionRequests> {
+        &self.case_projection_requests
+    }
+
+    pub(crate) fn timeline_rebuilds(&self) -> &Arc<app_services::import::TimelineRebuildTracker> {
+        &self.timeline_rebuilds
+    }
 }

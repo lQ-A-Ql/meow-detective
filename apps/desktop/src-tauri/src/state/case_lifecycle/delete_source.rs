@@ -80,6 +80,7 @@ pub(crate) async fn execute(
             _lifecycle.mark_source_deleted();
             if let Err(error) = crate::case_projection_jobs::recover_pending(
                 worker_state.task_manager(),
+                worker_state.case_projection_requests(),
                 &app,
                 &conn,
                 &case_id.0,

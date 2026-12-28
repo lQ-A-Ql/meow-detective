@@ -123,11 +123,11 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         })
         .unwrap();
 
-    let runtime = post_import_service::PostImportRuntime {
-        tasks: Arc::new(task_runtime::TaskManager::new()),
-        capabilities: Arc::new(structure_run_capabilities::StructureRunCapabilityPort::ordinary()),
-        events: Some(events.clone()),
-    };
+    let runtime = post_import_service::PostImportRuntime::new(
+        Arc::new(task_runtime::TaskManager::new()),
+        Arc::new(structure_run_capabilities::StructureRunCapabilityPort::ordinary()),
+        Some(events.clone()),
+    );
     events.0.lock().unwrap().clear();
     assert_eq!(
         post_import_service::enqueue_case_pending(

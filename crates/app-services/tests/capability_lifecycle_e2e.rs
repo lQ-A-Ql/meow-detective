@@ -41,7 +41,7 @@ fn matrix_state(
 }
 
 #[test]
-#[ignore = "requires a real E01 image; runs minutes; use --include-ignored"]
+#[ignore = "requires FORENSICS_E01_FIXTURE real E01 image; runs minutes; use --include-ignored"]
 fn detached_import_lifecycle_capability_matrix() {
     let image = PathBuf::from(
         std::env::var_os("FORENSICS_E01_FIXTURE")
@@ -57,106 +57,103 @@ fn detached_import_lifecycle_capability_matrix() {
     )
     .unwrap();
 
-    let outcome =
-        active
-            .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
-                let config = import_core::pipeline::prepare_import_source_config_from_path(
-                    &image.to_string_lossy(),
-                    DataSourcePlatform::Windows,
-                )
-                .map_err(|error| DbError::System(error.to_string()))?;
-                let job_id =
-                    JobRepo::new(case_conn).create(&active.meta.id.0, "e2e detached import")?;
-                let cancel = Arc::new(AtomicBool::new(false));
-                let outcome = unified_import::execute(
-                    case_conn,
-                    &active.meta.id,
-                    &active.case_root,
-                    config,
-                    &job_id,
-                    unified_import::ImportSettings {
-                        max_import_workers: Some(1),
-                        max_analysis_workers: Some(1),
-                        analysis_mode: ImportAnalysisMode::MetadataOnly,
-                        cancel: &cancel,
-                        capabilities: &StructureRunCapabilityPort::ordinary(),
-                    },
-                )?;
+    let outcome = active
+        .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
+            let config = import_core::pipeline::prepare_import_source_config_from_path(
+                &image.to_string_lossy(),
+                DataSourcePlatform::Windows,
+            )
+            .map_err(|error| DbError::System(error.to_string()))?;
+            let job_id =
+                JobRepo::new(case_conn).create(&active.meta.id.0, "e2e detached import")?;
+            let cancel = Arc::new(AtomicBool::new(false));
+            let outcome = unified_import::execute(
+                case_conn,
+                &active.meta.id,
+                &active.case_root,
+                config,
+                &job_id,
+                unified_import::ImportSettings {
+                    max_import_workers: Some(1),
+                    max_analysis_workers: Some(1),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &cancel,
+                    capabilities: &StructureRunCapabilityPort::ordinary(),
+                },
+            )?;
 
-                let source_id: String =
-                    persistence_sqlite::repositories::DataSourceRepo::new(case_conn)
-                        .find_by_case(&active.meta.id)?
-                        .into_iter()
-                        .next()
-                        .expect("imported source")
-                        .id
-                        .0;
+            let source_id: String =
+                persistence_sqlite::repositories::DataSourceRepo::new(case_conn)
+                    .find_by_case(&active.meta.id)?
+                    .into_iter()
+                    .next()
+                    .expect("imported source")
+                    .id
+                    .0;
 
-                let before = app_services::cases::derive_capability_matrix(
-                    case_conn,
-                    &active.case_root,
-                    &active.meta.id,
-                )
-                .map_err(|error| DbError::System(error.to_string()))?;
-                assert_eq!(
-                    matrix_state(&before.sources, &source_id, CapabilityKindDto::Catalog),
-                    CapabilityStateDto::Ready,
-                    "catalog must be ready after detached import"
-                );
-                assert_eq!(
-                    matrix_state(&before.sources, &source_id, CapabilityKindDto::Search),
-                    CapabilityStateDto::Ready,
-                    "search mirrors catalog and must be ready"
-                );
-                assert_eq!(
-                    matrix_state(&before.sources, &source_id, CapabilityKindDto::Timeline),
-                    CapabilityStateDto::Ready,
-                    "timeline must be ready after unified import"
-                );
-                assert_eq!(
-                    matrix_state(&before.sources, &source_id, CapabilityKindDto::Artifacts),
-                    CapabilityStateDto::Ready,
-                    "artifact extraction must be ready after unified import"
-                );
+            let before = app_services::cases::derive_capability_matrix(
+                case_conn,
+                &active.case_root,
+                &active.meta.id,
+            )
+            .map_err(|error| DbError::System(error.to_string()))?;
+            assert_eq!(
+                matrix_state(&before.sources, &source_id, CapabilityKindDto::Catalog),
+                CapabilityStateDto::Ready,
+                "catalog must be ready after detached import"
+            );
+            assert_eq!(
+                matrix_state(&before.sources, &source_id, CapabilityKindDto::Search),
+                CapabilityStateDto::Ready,
+                "search mirrors catalog and must be ready"
+            );
+            assert_eq!(
+                matrix_state(&before.sources, &source_id, CapabilityKindDto::Timeline),
+                CapabilityStateDto::Ready,
+                "timeline must be ready after unified import"
+            );
+            assert_eq!(
+                matrix_state(&before.sources, &source_id, CapabilityKindDto::Artifacts),
+                CapabilityStateDto::Ready,
+                "artifact extraction must be ready after unified import"
+            );
 
-                let runtime = PostImportRuntime {
-                    tasks: Arc::new(TaskManager::new()),
-                    capabilities: Arc::new(
-                        app_services::import::StructureRunCapabilityPort::ordinary(),
-                    ),
-                    events: None,
-                };
-                post_import_service::rebuild_timeline(
-                    &runtime,
-                    &active.meta.id,
-                    &active.case_root,
-                    Some(&source_id),
-                )
-                .map_err(|error| DbError::System(error.to_string()))?;
+            let runtime = PostImportRuntime::new(
+                Arc::new(TaskManager::new()),
+                Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+                None,
+            );
+            post_import_service::rebuild_timeline(
+                &runtime,
+                &active.meta.id,
+                &active.case_root,
+                Some(&source_id),
+            )
+            .map_err(|error| DbError::System(error.to_string()))?;
 
-                let after = app_services::cases::derive_capability_matrix(
-                    case_conn,
-                    &active.case_root,
-                    &active.meta.id,
-                )
-                .map_err(|error| DbError::System(error.to_string()))?;
-                assert_eq!(
-                    matrix_state(&after.sources, &source_id, CapabilityKindDto::Timeline),
-                    CapabilityStateDto::Ready,
-                    "timeline must be ready after projection rebuild"
-                );
-                assert_eq!(
-                    matrix_state(&after.sources, &source_id, CapabilityKindDto::Graph),
-                    CapabilityStateDto::Ready,
-                    "graph mirrors timeline and must be ready"
-                );
-                assert_eq!(
-                    matrix_state(&after.sources, &source_id, CapabilityKindDto::Artifacts),
-                    CapabilityStateDto::Ready,
-                );
-                Ok(outcome)
-            })
-            .expect("detached import completes");
+            let after = app_services::cases::derive_capability_matrix(
+                case_conn,
+                &active.case_root,
+                &active.meta.id,
+            )
+            .map_err(|error| DbError::System(error.to_string()))?;
+            assert_eq!(
+                matrix_state(&after.sources, &source_id, CapabilityKindDto::Timeline),
+                CapabilityStateDto::Ready,
+                "timeline must be ready after projection rebuild"
+            );
+            assert_eq!(
+                matrix_state(&after.sources, &source_id, CapabilityKindDto::Graph),
+                CapabilityStateDto::Ready,
+                "graph mirrors timeline and must be ready"
+            );
+            assert_eq!(
+                matrix_state(&after.sources, &source_id, CapabilityKindDto::Artifacts),
+                CapabilityStateDto::Ready,
+            );
+            Ok(outcome)
+        })
+        .expect("detached import completes");
 
     assert_eq!(outcome.status, "completed");
     assert!(outcome.finished_at.is_some());

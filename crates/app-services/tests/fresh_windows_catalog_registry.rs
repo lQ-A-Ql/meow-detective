@@ -192,11 +192,11 @@ fn run_fresh(build_timeline: bool) {
         .unwrap();
     if build_timeline {
         eprintln!("FRESH_WINDOWS_STAGE managed-timeline");
-        let runtime = app_services::import::PostImportRuntime {
-            tasks: Arc::new(source_kernel::task_runtime::TaskManager::new()),
-            capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
-            events: None,
-        };
+        let runtime = app_services::import::PostImportRuntime::new(
+            Arc::new(source_kernel::task_runtime::TaskManager::new()),
+            Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+            None,
+        );
         let timeline_started = Instant::now();
         let timeline = app_services::import::rebuild_timeline(
             &runtime,

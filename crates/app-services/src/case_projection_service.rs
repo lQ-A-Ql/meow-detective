@@ -8,8 +8,8 @@ pub(crate) mod publication;
 mod scheduler;
 mod worker;
 pub use scheduler::{
-    recover_pending_case_projections, schedule_case_projection, CaseProjectionRuntime,
-    CaseProjectionScheduleError,
+    recover_pending_case_projections, schedule_case_projection, CaseProjectionRequests,
+    CaseProjectionRuntime, CaseProjectionScheduleError,
 };
 pub const CASE_PROJECTION_TASK_GROUP_PREFIX: &str = "case-projections|";
 

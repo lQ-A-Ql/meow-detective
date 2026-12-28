@@ -507,10 +507,10 @@ fn interrupted_case_projection_withholds_all_results_until_recovery() {
     assert!(correlation::get_correlation_snapshot_read_only_for_case(&reader, root, case).is_err());
     assert!(infrastructure_graph_service::get_infrastructure_graph(&reader, root, case).is_err());
 
-    let runtime = case_projection_service::CaseProjectionRuntime {
-        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
-        events: None,
-    };
+    let runtime = case_projection_service::CaseProjectionRuntime::new(
+        std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        None,
+    );
     let writer = persistence_sqlite::CaseWriteSession::open_existing(&path).unwrap();
     assert!(case_projection_service::recover_pending_case_projections(
         &runtime, &writer, &case.0, root,

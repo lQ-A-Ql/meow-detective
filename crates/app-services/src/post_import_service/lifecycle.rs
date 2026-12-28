@@ -114,6 +114,7 @@ impl ProcessingRunLifecycle {
                 &crate::case_projection_service::CaseProjectionRuntime {
                     tasks: Arc::clone(&self.work.runtime.tasks),
                     events: self.work.runtime.events.clone(),
+                    requests: Arc::clone(&self.work.runtime.case_projections),
                 },
                 connection,
                 &self.work.owner.key.case_id,

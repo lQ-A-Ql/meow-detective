@@ -117,11 +117,11 @@ fn import_directory_with_entries(
 }
 
 fn runtime() -> post_import_service::PostImportRuntime {
-    post_import_service::PostImportRuntime {
-        tasks: Arc::new(TaskManager::new()),
-        capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
-        events: None,
-    }
+    post_import_service::PostImportRuntime::new(
+        Arc::new(TaskManager::new()),
+        Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+        None,
+    )
 }
 
 fn state(fixture: &ImportedCase, kind: CapabilityKindDto) -> CapabilityStateDto {
@@ -758,10 +758,8 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
         )
         .unwrap();
     observed.recv_timeout(Duration::from_secs(2)).unwrap();
-    let projections = CaseProjectionRuntime {
-        tasks: Arc::clone(&runtime.tasks),
-        events: None,
-    };
+    let projections = CaseProjectionRuntime::new(Arc::clone(&runtime.tasks), None)
+        .with_requests(Arc::clone(&runtime.case_projections));
     assert!(schedule_case_projection(
         &projections,
         &fixture.case.write_session().unwrap(),
@@ -850,10 +848,8 @@ fn rejected_case_projection_registration_leaves_a_terminal_job() {
     runtime
         .tasks
         .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(1));
-    let projections = app_services::cases::CaseProjectionRuntime {
-        tasks: runtime.tasks,
-        events: None,
-    };
+    let projections = app_services::cases::CaseProjectionRuntime::new(runtime.tasks, None)
+        .with_requests(runtime.case_projections);
     assert!(app_services::cases::schedule_case_projection(
         &projections,
         &fixture.case.write_session().unwrap(),

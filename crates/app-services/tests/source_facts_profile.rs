@@ -55,11 +55,11 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
                 .id)
         })
         .unwrap();
-    let runtime = post_import_service::PostImportRuntime {
-        tasks: Arc::new(TaskManager::new()),
-        capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
-        events: None,
-    };
+    let runtime = post_import_service::PostImportRuntime::new(
+        Arc::new(TaskManager::new()),
+        Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+        None,
+    );
     assert_eq!(
         post_import_service::enqueue_case_pending(
             &runtime,

@@ -78,6 +78,7 @@ impl OpenRecovery {
             Self::Projection => state.with_case_write_session(case, |connection| {
                 crate::case_projection_jobs::recover_pending(
                     &state.task_manager,
+                    &state.case_projection_requests,
                     app,
                     connection,
                     &case.case_id,

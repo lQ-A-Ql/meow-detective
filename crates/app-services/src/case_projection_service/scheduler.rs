@@ -7,15 +7,53 @@ use source_kernel::task_runtime::{TaskManager, TaskRegistrationError, TaskScope}
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{atomic::AtomicBool, Arc, Mutex, OnceLock, Weak},
+    sync::{atomic::AtomicBool, Arc, Mutex, Weak},
 };
 
 const JOB_KIND: &str = "Case projections";
+
+#[derive(Default)]
+pub struct CaseProjectionRequests {
+    map: RequestMap,
+}
+
+impl CaseProjectionRequests {
+    fn requests_for(&self, case_id: &str, root: &Path) -> std::io::Result<Arc<Mutex<Requests>>> {
+        let key = (case_id.to_owned(), std::fs::canonicalize(root)?);
+        let mut states = self
+            .map
+            .lock()
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        states.retain(|_, state| state.strong_count() > 0);
+        if let Some(state) = states.get(&key).and_then(Weak::upgrade) {
+            return Ok(state);
+        }
+        let state = Arc::new(Mutex::new(Requests::default()));
+        states.insert(key, Arc::downgrade(&state));
+        Ok(state)
+    }
+}
 
 #[derive(Clone)]
 pub struct CaseProjectionRuntime {
     pub tasks: Arc<TaskManager>,
     pub events: Option<Arc<dyn ApplicationEventSink>>,
+    pub requests: Arc<CaseProjectionRequests>,
+}
+
+impl CaseProjectionRuntime {
+    pub fn new(tasks: Arc<TaskManager>, events: Option<Arc<dyn ApplicationEventSink>>) -> Self {
+        Self {
+            tasks,
+            events,
+            requests: Arc::new(CaseProjectionRequests::default()),
+        }
+    }
+
+    pub fn with_requests(mut self, requests: Arc<CaseProjectionRequests>) -> Self {
+        self.requests = requests;
+        self
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -68,7 +106,7 @@ pub fn schedule_case_projection(
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let requests = requests_for(case_id, root)?;
+    let requests = runtime.requests.requests_for(case_id, root)?;
     let repo = JobRepo::new(connection);
     let job = {
         let mut state = requests
@@ -127,22 +165,6 @@ pub fn schedule_case_projection(
         JobChange::Created(JOB_KIND.into()),
     )?;
     Ok(Some(job.0))
-}
-
-fn requests_for(case_id: &str, root: &Path) -> std::io::Result<Arc<Mutex<Requests>>> {
-    static REQUESTS: OnceLock<RequestMap> = OnceLock::new();
-    let key = (case_id.to_owned(), std::fs::canonicalize(root)?);
-    let mut states = REQUESTS
-        .get_or_init(Mutex::default)
-        .lock()
-        .map_err(|error| std::io::Error::other(error.to_string()))?;
-    states.retain(|_, state| state.strong_count() > 0);
-    if let Some(state) = states.get(&key).and_then(Weak::upgrade) {
-        return Ok(state);
-    }
-    let state = Arc::new(Mutex::new(Requests::default()));
-    states.insert(key, Arc::downgrade(&state));
-    Ok(state)
 }
 
 fn release_request(requests: &Mutex<Requests>, job_id: &str) -> std::io::Result<()> {

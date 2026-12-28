@@ -155,7 +155,11 @@ fn launch_worker(
         root: active.case_root.clone(),
         case,
         db_path,
-        projections: crate::case_projection_jobs::runtime(&manager, &app),
+        projections: crate::case_projection_jobs::runtime(
+            &manager,
+            &runtime.case_projections,
+            &app,
+        ),
         app,
         plan,
         registry: runtime.registry,

@@ -465,11 +465,9 @@ fn rebuild_rejects_a_read_fixture_without_a_registered_capture() {
 }
 
 fn timeline_runtime() -> app_services::import::PostImportRuntime {
-    app_services::import::PostImportRuntime {
-        tasks: std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
-        capabilities: std::sync::Arc::new(
-            app_services::import::StructureRunCapabilityPort::ordinary(),
-        ),
-        events: None,
-    }
+    app_services::import::PostImportRuntime::new(
+        std::sync::Arc::new(source_kernel::task_runtime::TaskManager::new()),
+        std::sync::Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
+        None,
+    )
 }

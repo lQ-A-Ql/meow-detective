@@ -43,6 +43,7 @@ fn publication_rejection_commits_the_original_task_and_job_failure() {
         capabilities: fixture.state.structure_run_capabilities().clone(),
         projections: crate::case_projection_jobs::runtime(
             fixture.state.task_manager(),
+            fixture.state.case_projection_requests(),
             fixture.app.handle(),
         ),
     };

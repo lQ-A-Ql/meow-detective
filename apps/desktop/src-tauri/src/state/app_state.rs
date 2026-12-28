@@ -35,6 +35,10 @@ pub struct AppState {
     pub(super) case_transition_owner: Arc<tokio::sync::Mutex<()>>,
     /// Manager for background tasks.
     pub(super) task_manager: Arc<TaskManager>,
+    /// Shared per-case projection coalescing state.
+    pub(super) case_projection_requests: Arc<app_services::cases::CaseProjectionRequests>,
+    /// Shared single-flight tracker for manual timeline rebuilds.
+    pub(super) timeline_rebuilds: Arc<app_services::import::TimelineRebuildTracker>,
     /// Embedded loopback MCP listener and persisted tool policy.
     #[cfg(feature = "mcp")]
     pub(super) mcp_host: Arc<crate::mcp_host::McpHostRuntime>,
@@ -92,6 +96,10 @@ impl AppState {
             case_lifecycle: Arc::new(RwLock::new(())),
             case_transition_owner: Arc::new(tokio::sync::Mutex::new(())),
             task_manager: Arc::clone(&task_manager),
+            case_projection_requests: Arc::new(
+                app_services::cases::CaseProjectionRequests::default(),
+            ),
+            timeline_rebuilds: Arc::new(app_services::import::TimelineRebuildTracker::default()),
             #[cfg(feature = "mcp")]
             mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::new(
                 config_dir.join("mcp-host.json"),

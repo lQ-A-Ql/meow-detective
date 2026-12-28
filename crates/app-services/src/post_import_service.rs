@@ -17,7 +17,7 @@ mod waiting;
 pub(crate) use lifecycle::ProcessingRunLifecycle;
 
 pub use import_core::pipeline::ApplicationEventSink;
-pub use rebuild::rebuild_timeline;
+pub use rebuild::{rebuild_timeline, TimelineRebuildTracker};
 pub use search_recovery::enqueue_invalid as rebuild_invalid_search_indexes;
 
 pub const CAPABILITY_TASK_GROUP_PREFIX: &str = "structure-processing|";
@@ -27,6 +27,36 @@ pub struct PostImportRuntime {
     pub tasks: Arc<TaskManager>,
     pub capabilities: Arc<crate::structure_run_capabilities::StructureRunCapabilityPort>,
     pub events: Option<Arc<dyn ApplicationEventSink>>,
+    pub case_projections: Arc<crate::case_projection_service::CaseProjectionRequests>,
+    pub active_rebuilds: Arc<TimelineRebuildTracker>,
+}
+
+impl PostImportRuntime {
+    pub fn new(
+        tasks: Arc<TaskManager>,
+        capabilities: Arc<crate::structure_run_capabilities::StructureRunCapabilityPort>,
+        events: Option<Arc<dyn ApplicationEventSink>>,
+    ) -> Self {
+        Self {
+            tasks,
+            capabilities,
+            events,
+            case_projections: Arc::new(
+                crate::case_projection_service::CaseProjectionRequests::default(),
+            ),
+            active_rebuilds: Arc::new(TimelineRebuildTracker::default()),
+        }
+    }
+
+    pub fn with_trackers(
+        mut self,
+        case_projections: Arc<crate::case_projection_service::CaseProjectionRequests>,
+        active_rebuilds: Arc<TimelineRebuildTracker>,
+    ) -> Self {
+        self.case_projections = case_projections;
+        self.active_rebuilds = active_rebuilds;
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

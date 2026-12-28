@@ -25,6 +25,7 @@ pub async fn import_data_source(
                 .with_processing_progress(events.clone())
                 .with_case_projections(crate::case_projection_jobs::runtime(
                     app_state.task_manager(),
+                    app_state.case_projection_requests(),
                     &app,
                 ))
                 .with_application_events(events),

@@ -9,13 +9,11 @@ fn queued_recovery_skips_retired_deleted_and_replaced_captures_before_job_creati
     let active = crate::cases::create_case(root.path(), "search-recovery", None).unwrap();
     let case = &active.meta.id;
     let mut db = persistence_sqlite::CaseWriteSession::open_existing(&active.db_path()).unwrap();
-    let runtime = PostImportRuntime {
-        tasks: Arc::new(TaskManager::new()),
-        capabilities: Arc::new(
-            crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-        ),
-        events: None,
-    };
+    let runtime = PostImportRuntime::new(
+        Arc::new(TaskManager::new()),
+        Arc::new(crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()),
+        None,
+    );
     for id in ["retiring", "deleted", "replaced", "pending"] {
         let source = DataSource {
             id: DataSourceId(id.into()),

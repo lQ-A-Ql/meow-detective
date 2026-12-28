@@ -25,6 +25,7 @@ pub(super) fn capabilities(
             .with_processing_progress(events.clone())
             .with_case_projections(crate::case_projection_jobs::runtime(
                 state.task_manager(),
+                state.case_projection_requests(),
                 &app,
             ))
             .with_application_events(events),

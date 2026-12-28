@@ -19,6 +19,7 @@ pub use crate::post_import_service::ExecutableCapability;
 pub use crate::post_import_service::PostImportError;
 pub use crate::post_import_service::PostImportRuntime;
 pub use crate::post_import_service::RetryOutcome;
+pub use crate::post_import_service::TimelineRebuildTracker;
 pub use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
 pub use import_core::pipeline::ApplicationEventSink;
 
