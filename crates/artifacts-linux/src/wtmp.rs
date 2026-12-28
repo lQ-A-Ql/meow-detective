@@ -11,7 +11,7 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
-use std::io::{Cursor, Read};
+use std::collections::{hash_map::Entry, HashMap, VecDeque};
 mod recovery;
 pub use recovery::recover_wtmp_suffix;
 
@@ -370,13 +370,6 @@ fn runlevel_label(pid: i32) -> String {
     }
 }
 
-/// A DEAD_PROCESS closes the pending login with the same pid AND terminal
-/// (ut_line), pairing by tty like last(1); pid-only pairing misattributes
-/// logouts once the kernel reuses a pid.
-fn matches_pending_login(records: &[LoginRecord], idx: usize, dead: &UtmpRecord) -> bool {
-    idx < records.len() && records[idx].pid == dead.ut_pid && records[idx].terminal == dead.ut_line
-}
-
 /// Parse a wtmp binary file and extract login/logout records.
 ///
 /// Returns a list of `LoginRecord` entries. Each USER_PROCESS record creates a login,
@@ -390,106 +383,64 @@ pub fn parse_wtmp(data: &[u8]) -> Result<Vec<LoginRecord>, crate::LinuxArtifactE
     }
 
     let layout = detect_layout(data)?;
-    let num_records = data.len() / layout.record_size;
-
-    let mut reader = Cursor::new(data);
     let mut records: Vec<LoginRecord> = Vec::new();
-    let mut pending_logins: Vec<usize> = Vec::new(); // indices into records
-
-    for _ in 0..num_records {
-        let mut buf = vec![0u8; layout.record_size];
-        if reader.read_exact(&mut buf).is_err() {
-            break;
-        }
-
-        let ut = match read_utmp_record(&buf, &layout) {
-            Some(r) => r,
-            None => continue,
+    let mut pending = HashMap::<(i32, String), VecDeque<usize>>::new();
+    for bytes in data.chunks_exact(layout.record_size) {
+        let Some(mut ut) = read_utmp_record(bytes, &layout) else {
+            continue;
         };
-
+        let timestamp = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
         match ut.ut_type {
+            EMPTY if ut.ut_user.is_empty() => continue,
             USER_PROCESS => {
-                let ts = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
-                let record = LoginRecord {
-                    user: ut.ut_user,
-                    terminal: ut.ut_line,
-                    host: ut.ut_host,
-                    login_time: ts,
-                    logout_time: None,
-                    pid: ut.ut_pid,
-                    record_type: ut.ut_type,
-                };
-                records.push(record);
-                pending_logins.push(records.len() - 1);
+                pending
+                    .entry((ut.ut_pid, ut.ut_line.clone()))
+                    .or_default()
+                    .push_back(records.len());
             }
             DEAD_PROCESS => {
-                let ts = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
-                if let Some(pos) = pending_logins
-                    .iter()
-                    .position(|&idx| matches_pending_login(&records, idx, &ut))
-                {
-                    let idx = pending_logins.remove(pos);
-                    if idx < records.len() {
-                        records[idx].logout_time = ts;
+                // Preserve the earliest unmatched login for each PID and tty.
+                match pending.entry((ut.ut_pid, ut.ut_line)) {
+                    Entry::Occupied(mut logins) => {
+                        let index = logins
+                            .get_mut()
+                            .pop_front()
+                            .expect("pending login queue is nonempty");
+                        if logins.get().is_empty() {
+                            logins.remove();
+                        }
+                        records[index].logout_time = timestamp;
+                        continue;
                     }
+                    Entry::Vacant(unmatched) => ut.ut_line = unmatched.into_key().1,
+                }
+            }
+            BOOT_TIME | RUN_LVL => {
+                ut.ut_user = if ut.ut_type == BOOT_TIME {
+                    "reboot".to_owned()
                 } else {
-                    // DEAD_PROCESS without known USER_PROCESS - create a record
-                    let record = LoginRecord {
-                        user: ut.ut_user,
-                        terminal: ut.ut_line,
-                        host: ut.ut_host,
-                        login_time: None,
-                        logout_time: ts,
-                        pid: ut.ut_pid,
-                        record_type: ut.ut_type,
-                    };
-                    records.push(record);
-                }
-            }
-            BOOT_TIME => {
-                let ts = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
-                let record = LoginRecord {
-                    user: "reboot".to_string(),
-                    terminal: "~".to_string(),
-                    host: String::new(),
-                    login_time: ts,
-                    logout_time: None,
-                    pid: 0,
-                    record_type: ut.ut_type,
+                    runlevel_label(ut.ut_pid)
                 };
-                records.push(record);
+                ut.ut_line = "~".to_owned();
+                ut.ut_host.clear();
+                ut.ut_pid = 0;
             }
-            RUN_LVL => {
-                let ts = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
-                let record = LoginRecord {
-                    user: runlevel_label(ut.ut_pid),
-                    terminal: "~".to_string(),
-                    host: String::new(),
-                    login_time: ts,
-                    logout_time: None,
-                    pid: 0,
-                    record_type: ut.ut_type,
-                };
-                records.push(record);
-            }
-            _ => {
-                // Other types (INIT_PROCESS, LOGIN_PROCESS, etc.)
-                if ut.ut_user.is_empty() && ut.ut_type == EMPTY {
-                    continue;
-                }
-                let ts = timestamp_from_utmp(ut.ut_tv_sec, ut.ut_tv_usec);
-                let record = LoginRecord {
-                    user: ut.ut_user,
-                    terminal: ut.ut_line,
-                    host: ut.ut_host,
-                    login_time: ts,
-                    logout_time: None,
-                    pid: ut.ut_pid,
-                    record_type: ut.ut_type,
-                };
-                records.push(record);
-            }
+            _ => {}
         }
+        let (login_time, logout_time) = if ut.ut_type == DEAD_PROCESS {
+            (None, timestamp)
+        } else {
+            (timestamp, None)
+        };
+        records.push(LoginRecord {
+            user: ut.ut_user,
+            terminal: ut.ut_line,
+            host: ut.ut_host,
+            login_time,
+            logout_time,
+            pid: ut.ut_pid,
+            record_type: ut.ut_type,
+        });
     }
 
     Ok(records)

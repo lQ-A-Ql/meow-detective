@@ -356,6 +356,38 @@ fn truncated_400_file_still_prefers_400_layout() {
 }
 
 #[test]
+fn repeated_pid_and_terminal_close_in_input_order_and_preserve_extra_logout() {
+    let mut bytes = Vec::new();
+    for (index, user) in ["alice", "bob", "", "", ""].into_iter().enumerate() {
+        let kind = if user.is_empty() {
+            DEAD_PROCESS
+        } else {
+            USER_PROCESS
+        };
+        bytes.extend(build_wtmp_record_32(
+            kind,
+            87,
+            user,
+            "pts/9",
+            "",
+            1_700_000_000 + index as i32,
+        ));
+    }
+    let rows = parse_wtmp(&bytes).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].user, "alice");
+    assert_eq!(rows[1].user, "bob");
+    assert_eq!(rows[2].record_type, DEAD_PROCESS);
+    assert!(rows[2].login_time.is_none());
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(
+            row.logout_time.unwrap().timestamp(),
+            1_700_000_002 + index as i64
+        );
+    }
+}
+
+#[test]
 fn logout_matches_pid_and_terminal_on_pid_reuse() {
     // After PID reuse the tty (ut_line) is the reliable pairing key, as in
     // last(1): the DEAD_PROCESS on pts/0 must close bob's session, not the
