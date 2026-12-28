@@ -9,10 +9,6 @@ pub(crate) mod publication;
 mod search_request;
 pub use case_search::pool::{clear_case_file_search_cache, clear_source_file_search_cache};
 pub use error::SearchError;
-pub use instrumented::{
-    search_files_for_case_cursor_instrumented, search_files_for_case_instrumented,
-    InstrumentedFileSearchResult,
-};
 pub use search_request::search_files_request_for_case;
 
 pub fn search_files_for_case(

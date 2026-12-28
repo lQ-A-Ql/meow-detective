@@ -175,11 +175,7 @@ fn count_type_totals(
     snapshot: &SourceReadSnapshot,
     source_id: &str,
 ) -> Result<BTreeMap<String, u64>> {
-    let scope = if super::timeline_count::has_hourly_counts(snapshot, source_id)? {
-        "types"
-    } else {
-        "type"
-    };
+    let scope = "types";
     let prefix = encode_key(
         COUNT_FAMILY,
         &[

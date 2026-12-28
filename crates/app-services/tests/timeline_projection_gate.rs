@@ -7,7 +7,6 @@ use app_services::analysis::count_timeline_events_for_case;
 use app_services::analysis::get_timeline_event_by_id_for_case;
 use app_services::analysis::get_timeline_facets_for_case;
 use app_services::analysis::get_timeline_projection_status;
-use app_services::analysis::query_timeline_aggregated;
 use app_services::analysis::query_timeline_filtered_for_case;
 use app_services::analysis::TimelineQuery;
 use app_services::analysis::TimelineServiceError;
@@ -350,21 +349,6 @@ fn explicit_queries_return_typed_not_ready_error() {
     };
     assert_eq!(source_id, "building");
     assert_eq!(status, "building");
-
-    let source_conn =
-        open_source_db(&case.case_root, &DataSourceId("building".to_owned())).unwrap();
-    let aggregated = query_timeline_aggregated(&source_conn, 0, 100);
-    let Err(TimelineServiceError::ProjectionNotReady {
-        source_id,
-        status,
-        reason,
-    }) = aggregated
-    else {
-        panic!("expected ProjectionNotReady from aggregation");
-    };
-    assert_eq!(source_id, "building");
-    assert_eq!(status, "building");
-    assert_eq!(reason.as_deref(), Some("still indexing"));
 }
 
 #[test]

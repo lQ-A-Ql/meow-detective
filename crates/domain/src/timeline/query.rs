@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct TimelineRow {
@@ -40,27 +40,6 @@ pub struct TimelineFacets {
     pub event_types: Vec<TimelineFacetCount>,
     pub data_sources: Vec<TimelineFacetCount>,
     pub histogram: Vec<TimelineHistogramBucket>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TimelineCluster {
-    pub event_type: String,
-    pub description: String,
-    pub count: u64,
-    pub first_ts: String,
-    pub last_ts: String,
-    pub sample_event_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TimelineStripe {
-    pub clusters: Vec<TimelineCluster>,
-    pub total_events: u64,
-}
-
-#[derive(Debug, Clone)]
-pub struct TimelineAggregated {
-    pub stripes_by_type: HashMap<String, TimelineStripe>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

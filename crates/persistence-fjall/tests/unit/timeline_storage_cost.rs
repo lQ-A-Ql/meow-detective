@@ -33,7 +33,7 @@ fn storage_cost_matches_actual_record_and_index_write_actions() {
         .unwrap();
     let written = crate::instrumentation::snapshot();
     crate::instrumentation::disable();
-    assert_eq!(cost.entries, 6);
+    assert_eq!(cost.entries, 4);
     assert_eq!(cost.entries, written.written_actions);
     assert_eq!(cost.write_bytes, written.bytes_written);
     let mut deletes = vec![WriteAction::Delete {
@@ -60,15 +60,15 @@ fn storage_cost_matches_actual_record_and_index_write_actions() {
 }
 
 #[test]
-fn long_descriptions_are_counted_in_payload_and_cluster_index() {
+fn long_descriptions_grow_payload_without_duplicating_index_keys() {
     let original = record();
     let before = TimelineRecordStore::record_storage_cost(&original).unwrap();
     let mut longer = original.clone();
     longer.description.push_str(&"x".repeat(4_096));
     let after = TimelineRecordStore::record_storage_cost(&longer).unwrap();
     assert_eq!(after.entries, before.entries);
-    assert_eq!(after.delete_bytes - before.delete_bytes, 4_096);
-    assert!(after.write_bytes - before.write_bytes >= 8_192);
+    assert_eq!(after.delete_bytes, before.delete_bytes);
+    assert!(after.write_bytes - before.write_bytes >= 4_096);
 }
 
 #[test]

@@ -69,7 +69,6 @@ pub(super) fn count(
     source: &str,
     event_type: Option<&str>,
     windows: &[Window],
-    schema: u8,
 ) -> Result<Vec<u64>> {
     let mut histogram = Histogram {
         snapshot,
@@ -81,12 +80,7 @@ pub(super) fn count(
             .enumerate()
             .filter(|(_, window)| !window.is_empty())
             .collect(),
-        finest_level: match schema {
-            1 => Level::Day,
-            2 => Level::Hour,
-            3 => Level::Minute,
-            _ => return Err(Error::TimelineIndexCorrupt),
-        },
+        finest_level: Level::Minute,
     };
     if let (Some((_, first)), Some((_, last))) =
         (histogram.windows.first(), histogram.windows.last())

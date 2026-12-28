@@ -183,12 +183,10 @@ fn artifact_persistence_and_queries_preserve_family_data() {
     ];
     persist_fixture_artifacts(&conn, &artifacts, "case-1", "ds-1").unwrap();
 
-    assert_eq!(get_artifact_rows_from_db(&conn, None).unwrap().len(), 3);
-    assert_eq!(
-        get_artifact_rows_from_db(&conn, Some("LNK")).unwrap().len(),
-        1
-    );
-    assert_eq!(get_artifact_families_from_db(&conn).unwrap().len(), 2);
+    let repo = persistence_source::repositories::ArtifactRepo::new(&conn);
+    assert_eq!(repo.list_by_family(None).unwrap().len(), 3);
+    assert_eq!(repo.list_by_family(Some("LNK")).unwrap().len(), 1);
+    assert_eq!(repo.families().unwrap().len(), 2);
     let counts = get_artifact_family_counts(&conn).unwrap();
     assert_eq!(
         counts
@@ -205,7 +203,10 @@ fn empty_artifact_batch_is_a_noop() {
     let root = tempfile::TempDir::new().unwrap();
     let conn = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
     persist_fixture_artifacts(&conn, &[], "case-1", "ds-1").unwrap();
-    assert!(get_artifact_rows_from_db(&conn, None).unwrap().is_empty());
+    assert!(persistence_source::repositories::ArtifactRepo::new(&conn)
+        .list_by_family(None)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]

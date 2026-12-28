@@ -254,7 +254,7 @@ fn streamed_replacement_rolls_back_every_batch_when_the_producer_fails() {
 }
 
 #[test]
-fn streamed_timeline_deletion_updates_counts_and_cluster_indexes_atomically() {
+fn streamed_timeline_deletion_updates_counts_and_time_indexes_atomically() {
     let root = tempfile::tempdir().unwrap();
     let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
     let mut first = record("source", "first", "FILE_MODIFIED", "file", 10);
@@ -290,7 +290,7 @@ fn streamed_timeline_deletion_updates_counts_and_cluster_indexes_atomically() {
     assert_eq!(store.cursor_revision(&after).unwrap(), revision + 1);
     assert_eq!(
         store
-            .list_by_cluster(&after, "source", None, ScanDirection::Forward, 10)
+            .list_by_time(&after, "source", None, ScanDirection::Forward, 10)
             .unwrap()
             .records
             .iter()

@@ -1,22 +1,10 @@
-use domain::timeline::query::{TimelineAggregated, TimelineRow};
+use domain::timeline::query::TimelineRow;
 use domain::QueryPage;
 use infrastructure::paging::validate_page_offset;
-use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use super::{TimelineQuery, TimelineServiceError};
-
-mod aggregation_native;
-
-pub(super) struct ClusterRow {
-    pub event_type: String,
-    pub description: String,
-    pub count: u64,
-    pub first_ts: String,
-    pub last_ts: String,
-    pub sample_ids: String,
-}
 
 pub fn query_timeline_for_case(
     case_conn: &(impl CaseReadAccess + ?Sized),
@@ -47,19 +35,4 @@ pub fn query_timeline_filtered_for_case(
         ));
     }
     super::fjall::query(case_conn, case_root, case_id, query)
-}
-
-pub fn query_timeline_aggregated(
-    conn: &(impl SourceReadAccess + ?Sized),
-    offset: u64,
-    limit: u32,
-) -> Result<TimelineAggregated, TimelineServiceError> {
-    validate_page_offset(offset)
-        .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
-    if persistence_source::control::source_id(conn)?.is_none() {
-        return Err(TimelineServiceError::Other(
-            "source identity is missing".into(),
-        ));
-    }
-    aggregation_native::query(conn, offset, limit)
 }

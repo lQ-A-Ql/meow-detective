@@ -10,9 +10,7 @@ pub use aggregation::{
 };
 pub use error::ArtifactServiceError;
 pub use family_facets::{get_artifact_families_for_case, get_artifact_family_counts_for_case};
-pub use query::{
-    get_artifact_families_from_db, get_artifact_family_counts, get_artifact_rows_from_db,
-};
+pub use query::get_artifact_family_counts;
 pub use source_routing::get_artifact_row_by_id_for_case;
 
 pub(crate) use family_facets::{

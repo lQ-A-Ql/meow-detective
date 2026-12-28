@@ -29,10 +29,8 @@ const RECORD_KIND: &str = "timeline_event";
 const SCHEMA_VERSION: u16 = 2;
 const TIME_FAMILY: &str = "timeline.time";
 const RECORD_FAMILY: &str = "timeline.record";
-const SOURCE_FAMILY: &str = "timeline.source";
 const TYPE_FAMILY: &str = "timeline.type";
 const OBJECT_FAMILY: &str = "timeline.object";
-const CLUSTER_FAMILY: &str = "timeline.cluster";
 const TIMESTAMP_SORT_MASK: u64 = 1 << 63;
 const REVISION_KEY_PREFIX: &str = "timeline.revision/";
 
@@ -207,8 +205,7 @@ impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
         direction: ScanDirection,
         limit: usize,
     ) -> Result<TimelinePage> {
-        let prefix = encode_key(SOURCE_FAMILY, &[KeyPart::Text(source_id.to_owned())])?;
-        self.page_from_index(snapshot, &prefix, cursor, direction, limit)
+        self.list_by_time(snapshot, source_id, cursor, direction, limit)
     }
 
     pub fn list_by_time(
@@ -305,18 +302,6 @@ impl<S: crate::read_capability::SourceRecordRead> TimelineRecordStore<S> {
                 KeyPart::Text(source_object_id.to_owned()),
             ],
         )?;
-        self.page_from_index(snapshot, &prefix, cursor, direction, limit)
-    }
-
-    pub fn list_by_cluster(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<TimelinePage> {
-        let prefix = encode_key(CLUSTER_FAMILY, &[KeyPart::Text(source_id.to_owned())])?;
         self.page_from_index(snapshot, &prefix, cursor, direction, limit)
     }
 
@@ -428,17 +413,9 @@ fn revision_key(scope: &str) -> Result<Vec<u8>> {
     )
 }
 
-fn index_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 5]> {
+fn index_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 3]> {
     let timestamp = KeyPart::InverseU64(timestamp_sort_value(record.timestamp));
     Ok([
-        encode_key(
-            SOURCE_FAMILY,
-            &[
-                KeyPart::Text(record.data_source_id.clone()),
-                timestamp.clone(),
-                KeyPart::Text(record.id.clone()),
-            ],
-        )?,
         encode_key(
             TIME_FAMILY,
             &[
@@ -461,16 +438,6 @@ fn index_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 5]> {
             &[
                 KeyPart::Text(record.data_source_id.clone()),
                 KeyPart::Text(record.source_object_id.clone()),
-                KeyPart::InverseU64(timestamp_sort_value(record.timestamp)),
-                KeyPart::Text(record.id.clone()),
-            ],
-        )?,
-        encode_key(
-            CLUSTER_FAMILY,
-            &[
-                KeyPart::Text(record.data_source_id.clone()),
-                KeyPart::Text(record.event_type.clone()),
-                KeyPart::Text(record.description.clone()),
                 timestamp,
                 KeyPart::Text(record.id.clone()),
             ],

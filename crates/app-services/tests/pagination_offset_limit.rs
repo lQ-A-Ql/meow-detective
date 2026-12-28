@@ -269,9 +269,6 @@ fn excessive_offsets_are_rejected_before_accessing_storage() {
                 timeline_service::query_timeline(&source, offset, limit).unwrap_err(),
             );
             assert_input_error(
-                timeline_service::query_timeline_aggregated(&source, offset, limit).unwrap_err(),
-            );
-            assert_input_error(
                 timeline_service::query_timeline_for_case(
                     &connection,
                     root,

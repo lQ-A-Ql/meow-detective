@@ -11,12 +11,12 @@ use source_kernel::resources::PerfSample;
 use super::{search_files_for_case, search_files_for_case_cursor, SearchError};
 
 #[derive(Debug, Clone)]
-pub struct InstrumentedFileSearchResult {
+pub(super) struct InstrumentedFileSearchResult {
     pub page: SearchFileResultPage,
     pub performance_report: PerformanceReport,
 }
 
-pub fn search_files_for_case_instrumented(
+pub(super) fn search_files_for_case_instrumented(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
@@ -37,7 +37,7 @@ pub fn search_files_for_case_instrumented(
     })
 }
 
-pub fn search_files_for_case_cursor_instrumented(
+pub(super) fn search_files_for_case_cursor_instrumented(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,

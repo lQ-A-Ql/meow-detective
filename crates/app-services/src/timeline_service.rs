@@ -8,14 +8,9 @@ mod projection_status;
 mod query;
 
 pub use error::TimelineServiceError;
-pub use export::{
-    query_timeline_filtered_for_case_instrumented, query_timeline_filtered_instrumented,
-    query_timeline_instrumented, InstrumentedPage,
-};
+pub use export::{query_timeline_filtered_for_case_instrumented, InstrumentedPage};
 pub use facets::get_timeline_facets_for_case;
-pub use pagination::{
-    query_timeline_aggregated, query_timeline_filtered_for_case, query_timeline_for_case,
-};
+pub use pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
 pub use projection_status::get_timeline_projection_status;
 pub(crate) use projection_status::read_source_status;
 pub use query::{

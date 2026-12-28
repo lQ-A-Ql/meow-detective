@@ -4,25 +4,6 @@ use persistence_source::SourceReadAccess;
 
 use super::ArtifactServiceError;
 
-pub fn get_artifact_families_from_db(
-    conn: &(impl SourceReadAccess + ?Sized),
-) -> Result<Vec<String>, ArtifactServiceError> {
-    ArtifactRepo::new(conn)
-        .families()
-        .map_err(ArtifactServiceError::from)
-}
-
-pub fn get_artifact_rows_from_db(
-    conn: &(impl SourceReadAccess + ?Sized),
-    family: Option<&str>,
-) -> Result<Vec<ArtifactRow>, ArtifactServiceError> {
-    Ok(ArtifactRepo::new(conn)
-        .list_by_family(family)?
-        .iter()
-        .map(artifact_to_row)
-        .collect())
-}
-
 pub fn get_artifact_family_counts(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<FamilyCount>, ArtifactServiceError> {

@@ -88,9 +88,9 @@ impl AnalysisService {
 }
 
 pub use crate::artifact_service::{
-    get_artifact_families_for_case, get_artifact_families_from_db, get_artifact_family_counts,
+    get_artifact_families_for_case, get_artifact_family_counts,
     get_artifact_family_counts_for_case, get_artifact_row_by_id_for_case,
-    get_artifact_rows_for_case, get_artifact_rows_from_db, get_artifact_rows_page_for_case,
+    get_artifact_rows_for_case, get_artifact_rows_page_for_case,
     get_artifact_rows_page_with_cursor_for_case, ArtifactServiceError,
 };
 
@@ -99,13 +99,10 @@ pub use crate::timeline_service::get_timeline_event_by_id_for_case;
 pub use crate::timeline_service::get_timeline_facets_for_case;
 pub use crate::timeline_service::get_timeline_projection_status;
 pub use crate::timeline_service::query_timeline;
-pub use crate::timeline_service::query_timeline_aggregated;
 pub use crate::timeline_service::query_timeline_filtered;
 pub use crate::timeline_service::query_timeline_filtered_for_case;
 pub use crate::timeline_service::query_timeline_filtered_for_case_instrumented;
-pub use crate::timeline_service::query_timeline_filtered_instrumented;
 pub use crate::timeline_service::query_timeline_for_case;
-pub use crate::timeline_service::query_timeline_instrumented;
 pub use crate::timeline_service::InstrumentedPage;
 pub use crate::timeline_service::TimelineProjectionPolicy;
 pub use crate::timeline_service::TimelineQuery;
