@@ -90,22 +90,6 @@ pub(super) fn row_to_edge(row: &rusqlite::Row<'_>) -> rusqlite::Result<GraphEdge
     })
 }
 
-pub(super) fn row_to_edge_node_pair(
-    row: &rusqlite::Row<'_>,
-) -> rusqlite::Result<(GraphEdge, GraphNode)> {
-    let edge = row_to_edge(row)?;
-    let node = GraphNode {
-        id: row.get(8)?,
-        case_id: row.get(9)?,
-        node_type: parse_node_type(&row.get::<_, String>(10)?, 10)?,
-        label: row.get(11)?,
-        summary: row.get(12)?,
-        tags: parse_tags(&row.get::<_, String>(13)?, 13)?,
-        created_at: row.get(14)?,
-    };
-    Ok((edge, node))
-}
-
 fn parse_tags(value: &str, column: usize) -> rusqlite::Result<Vec<String>> {
     serde_json::from_str(value).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(

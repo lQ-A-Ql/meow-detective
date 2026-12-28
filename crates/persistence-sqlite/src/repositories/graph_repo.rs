@@ -12,6 +12,7 @@ mod snapshot;
 mod writes;
 
 pub use file_projection::{FileTreeProjectionPage, FileTreeProjectionRecord};
+pub use neighbors::GraphNeighborQuery;
 
 /// Direction for neighbor traversal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

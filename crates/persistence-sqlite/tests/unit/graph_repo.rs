@@ -282,6 +282,42 @@ fn neighbors_both() {
 }
 
 #[test]
+fn both_directions_deduplicate_loops_before_truncating_and_filter_confidence() {
+    let conn = setup();
+    let repo = GraphRepo::new(&conn);
+    repo.insert_nodes_batch(&[
+        make_node("a", NodeType::File, "a"),
+        make_node("b", NodeType::File, "b"),
+    ])
+    .unwrap();
+    let mut weak = make_edge("01", "a", "b", EdgeType::References);
+    weak.confidence = Some(0.1);
+    repo.insert_edges_batch(&[
+        weak,
+        make_edge("02", "a", "a", EdgeType::Contains),
+        make_edge("03", "b", "a", EdgeType::References),
+        make_edge("04", "a", "b", EdgeType::Contains),
+    ])
+    .unwrap();
+    let page = repo
+        .get_neighbors_bounded("a", &[], Direction::Both, Some(0.5), 2)
+        .unwrap();
+    assert!(page.truncated);
+    assert_eq!(
+        page.neighbors
+            .iter()
+            .map(|(edge, _)| edge.id.as_str())
+            .collect::<Vec<_>>(),
+        ["02", "03"]
+    );
+    let page = repo
+        .get_neighbors_bounded("a", &[EdgeType::Contains], Direction::Both, None, 2)
+        .unwrap();
+    assert!(!page.truncated);
+    assert_eq!(page.neighbors.len(), 2);
+}
+
+#[test]
 fn neighbors_filtered_by_edge_type() {
     let conn = setup();
     let repo = GraphRepo::new(&conn);

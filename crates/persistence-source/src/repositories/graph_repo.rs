@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use domain::{GraphEdge, GraphNode};
+use domain::GraphNode;
 use rusqlite::Connection;
 
 mod edges;
@@ -13,13 +13,7 @@ mod writes;
 
 pub use file_projection::{FileTreeProjectionPage, FileTreeProjectionRecord};
 
-/// Direction for neighbor traversal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Direction {
-    Outgoing,
-    Incoming,
-    Both,
-}
+pub use persistence_sqlite::repositories::{Direction, GraphNeighborPage};
 
 /// Aggregate statistics snapshot of the investigative graph for a case.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,12 +22,6 @@ pub struct GraphSnapshot {
     pub edge_count_by_type: HashMap<String, u64>,
     pub total_nodes: u64,
     pub total_edges: u64,
-}
-
-#[derive(Debug)]
-pub struct GraphNeighborPage {
-    pub neighbors: Vec<(GraphEdge, GraphNode)>,
-    pub truncated: bool,
 }
 
 /// Stable continuation key for graph nodes ordered by creation time and id.
