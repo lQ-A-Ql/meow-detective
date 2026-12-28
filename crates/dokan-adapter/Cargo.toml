@@ -5,11 +5,16 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = ["logical", "extent"]
+logical = ["dep:evidence-mount"]
+extent = ["dep:evidence-emulation"]
+
 [target.'cfg(windows)'.dependencies]
 dokan.workspace = true
 dokan-sys.workspace = true
-evidence-mount.workspace = true
-evidence-emulation.workspace = true
+evidence-mount = { workspace = true, optional = true }
+evidence-emulation = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
 widestring.workspace = true

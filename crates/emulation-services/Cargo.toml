@@ -36,7 +36,7 @@ artifacts-linux.workspace = true
 artifacts-windows.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-dokan-adapter.workspace = true
+dokan-adapter = { workspace = true, features = ["extent"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [dev-dependencies]

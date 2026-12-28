@@ -126,7 +126,7 @@ infrastructure = { path = "crates/infrastructure" }
 persistence-sqlite = { path = "crates/persistence-sqlite" }
 evidence-core = { path = "crates/evidence-core" }
 evidence-mount = { path = "crates/evidence-mount" }
-dokan-adapter = { path = "crates/dokan-adapter" }
+dokan-adapter = { path = "crates/dokan-adapter", default-features = false }
 mount-services = { path = "crates/mount-services" }
 evidence-block = { path = "crates/evidence-block" }
 evidence-emulation = { path = "crates/evidence-emulation" }

@@ -1,17 +1,25 @@
+#[cfg(feature = "extent")]
 use std::os::windows::fs::MetadataExt;
 
+#[cfg(feature = "extent")]
 use widestring::U16CStr;
+#[cfg(feature = "extent")]
 use windows::core::PCWSTR;
+#[cfg(feature = "logical")]
+use windows::Win32::Storage::FileSystem::GetLogicalDrives;
+#[cfg(feature = "extent")]
 use windows::Win32::Storage::FileSystem::{
-    GetLogicalDrives, GetVolumeInformationW, GetVolumePathNameW, FILE_ATTRIBUTE_REPARSE_POINT,
+    GetVolumeInformationW, GetVolumePathNameW, FILE_ATTRIBUTE_REPARSE_POINT,
 };
 
 use crate::DokanError;
 
+#[cfg(feature = "extent")]
 pub fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
 }
 
+#[cfg(feature = "logical")]
 pub(crate) fn logical_drives() -> Result<u32, DokanError> {
     // SAFETY: GetLogicalDrives is a read-only query with no pointer arguments.
     let mask = unsafe { GetLogicalDrives() };
@@ -23,6 +31,7 @@ pub(crate) fn logical_drives() -> Result<u32, DokanError> {
     Ok(mask)
 }
 
+#[cfg(feature = "extent")]
 pub(crate) fn ensure_ntfs(path: &U16CStr) -> Result<(), DokanError> {
     let mut volume_path = [0u16; 261];
     // SAFETY: path is NUL-terminated and the API receives the full output buffer.
