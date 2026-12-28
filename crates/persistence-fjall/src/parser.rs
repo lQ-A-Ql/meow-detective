@@ -278,104 +278,48 @@ fn record_key(source_id: &str, id: &str) -> Result<Vec<u8>> {
     )
 }
 fn index_writes(record: &ParserRecord) -> Result<Vec<WriteAction>> {
-    index_writes_with_fields(record, true)
+    let value = record_key(&record.data_source_id, &record.id)?;
+    index_actions(record, |key| WriteAction::Put {
+        keyspace: KeyspaceName::ParserIndexes,
+        key,
+        value: value.clone(),
+    })
 }
 
-pub(crate) fn index_writes_without_fields(record: &ParserRecord) -> Result<Vec<WriteAction>> {
-    index_writes_with_fields(record, false)
-}
-
-fn index_writes_with_fields(
-    record: &ParserRecord,
-    include_fields: bool,
-) -> Result<Vec<WriteAction>> {
-    let record_key = record_key(&record.data_source_id, &record.id)?;
-    let mut actions = vec![
-        WriteAction::Put {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                FAMILY_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.family.clone()),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-            value: record_key.clone(),
-        },
-        WriteAction::Put {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                KIND_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.kind.clone()),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-            value: record_key.clone(),
-        },
-    ];
-    if !include_fields {
-        return Ok(actions);
-    }
-    for (field, value) in scalar_fields(&record.payload) {
-        actions.push(WriteAction::Put {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                FIELD_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.kind.clone()),
-                    KeyPart::Text(field),
-                    KeyPart::Text(value),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-            value: record_key.clone(),
-        });
-    }
-    Ok(actions)
-}
 fn index_deletes(record: &ParserRecord) -> Result<Vec<WriteAction>> {
-    let mut actions = vec![
-        WriteAction::Delete {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                FAMILY_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.family.clone()),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-        },
-        WriteAction::Delete {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                KIND_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.kind.clone()),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-        },
-    ];
-    for (field, value) in scalar_fields(&record.payload) {
-        actions.push(WriteAction::Delete {
-            keyspace: KeyspaceName::ParserIndexes,
-            key: encode_key(
-                FIELD_INDEX,
-                &[
-                    KeyPart::Text(record.data_source_id.clone()),
-                    KeyPart::Text(record.kind.clone()),
-                    KeyPart::Text(field),
-                    KeyPart::Text(value),
-                    KeyPart::Text(record.id.clone()),
-                ],
-            )?,
-        });
+    index_actions(record, |key| WriteAction::Delete {
+        keyspace: KeyspaceName::ParserIndexes,
+        key,
+    })
+}
+
+fn index_actions(
+    record: &ParserRecord,
+    action: impl Fn(Vec<u8>) -> WriteAction,
+) -> Result<Vec<WriteAction>> {
+    let fields = scalar_fields(&record.payload);
+    let mut actions = Vec::with_capacity(2 + fields.len());
+    for (index, value) in [(FAMILY_INDEX, &record.family), (KIND_INDEX, &record.kind)] {
+        actions.push(action(encode_key(
+            index,
+            &[
+                KeyPart::Text(record.data_source_id.clone()),
+                KeyPart::Text(value.clone()),
+                KeyPart::Text(record.id.clone()),
+            ],
+        )?));
+    }
+    for (field, value) in fields {
+        actions.push(action(encode_key(
+            FIELD_INDEX,
+            &[
+                KeyPart::Text(record.data_source_id.clone()),
+                KeyPart::Text(record.kind.clone()),
+                KeyPart::Text(field),
+                KeyPart::Text(value),
+                KeyPart::Text(record.id.clone()),
+            ],
+        )?));
     }
     Ok(actions)
 }
