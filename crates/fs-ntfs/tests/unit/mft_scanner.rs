@@ -327,6 +327,31 @@ fn named_data_stream_does_not_override_primary_file_size() {
 }
 
 #[test]
+fn primary_stream_length_stays_within_its_own_attribute() {
+    let mut parser = MftRecordParser::new(1024, 512);
+    let mut record = make_test_record(303, "sample", 5, false);
+    let data = record
+        .windows(8)
+        .position(|bytes| bytes == [0x80, 0, 0, 0, 0x20, 0, 0, 0])
+        .unwrap();
+    record[data + 0x10..data + 0x14].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(parser.parse(&record, 303).unwrap().size, 0);
+
+    record[data + 4..data + 8].copy_from_slice(&0x10u32.to_le_bytes());
+    record[data + 0x10..data + 0x14].copy_from_slice(&crate::ATTR_TYPE_END.to_le_bytes());
+    assert_eq!(parser.parse(&record, 303).unwrap().size, 1234);
+
+    record[data + 8] = 1;
+    record[data + 0x30..data + 0x38].copy_from_slice(&9876u64.to_le_bytes());
+    assert_eq!(parser.parse(&record, 303).unwrap().size, 1234);
+    record[data + 4..data + 8].copy_from_slice(&0x40u32.to_le_bytes());
+    record[data + 0x10..data + 0x18].copy_from_slice(&1u64.to_le_bytes());
+    assert_eq!(parser.parse(&record, 303).unwrap().size, 1234);
+    record[data + 0x10..data + 0x18].copy_from_slice(&0u64.to_le_bytes());
+    assert_eq!(parser.parse(&record, 303).unwrap().size, 9876);
+}
+
+#[test]
 fn file_name_real_size_is_fallback_when_data_attr_unavailable() {
     let mut parser = MftRecordParser::new(1024, 512);
     let mut rec = make_test_record(302, "SOFTWARE", 5, false);

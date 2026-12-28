@@ -1,2 +1,1 @@
 path,name,signatureHash,occurrence,lines
-crates/fs-ntfs/src/mft_scanner.rs,parse_mft_record,8baffee0c237c7e4fe643d44a7184e27fbe566d5e1acf010306cecfae0567478,1,146

@@ -1,3 +1,6 @@
+use crate::attribute::{
+    is_unnamed_attribute, pos_is_nonresident, resident_attr_content as resident_content,
+};
 use crate::file_name::FileNameNamespace;
 use crate::ValidatedRecord;
 use chrono::{DateTime, Utc};
@@ -94,140 +97,87 @@ fn parse_mft_record(rec: &[u8], record_number: u64) -> Option<MftRecord> {
     let deleted = flags & 0x01 == 0;
     let is_dir = flags & 0x02 != 0;
 
-    let mut name = String::new();
-    let mut parent_ref: u64 = 5;
-    let mut parent_sequence_number = 0;
-    let mut size: u64 = 0;
-    let mut created_at: Option<DateTime<Utc>> = None;
-    let mut modified_at: Option<DateTime<Utc>> = None;
-    let mut accessed_at: Option<DateTime<Utc>> = None;
-    let mut changed_at: Option<DateTime<Utc>> = None;
-    let mut fn_created: Option<DateTime<Utc>> = None;
-    let mut fn_modified: Option<DateTime<Utc>> = None;
-    let mut fn_accessed: Option<DateTime<Utc>> = None;
-    let mut fn_changed: Option<DateTime<Utc>> = None;
-    let mut fn_real_size: Option<u64> = None;
-    let mut fn_flags: Option<u32> = None;
-    let mut si_flags: Option<u32> = None;
+    let mut selected: Option<FileName<'_>> = None;
+    let mut size = None;
+    let mut times = RecordTimes::default();
+    let mut si_flags = None;
     let mut unnamed_data_encrypted = false;
     let mut has_attribute_list = false;
-    let mut selected_name_rank: Option<u8> = None;
 
     let mut pos = attr_off;
     while pos + 8 < rec.len() {
         let typ = u32::from_le_bytes(rec[pos..pos + 4].try_into().ok()?);
-        if typ == 0xFFFFFFFF {
+        if typ == crate::ATTR_TYPE_END {
             break;
         }
         let len = u32::from_le_bytes(rec[pos + 4..pos + 8].try_into().ok()?) as usize;
-        if len < 4 || pos + len > rec.len() {
+        if len < 0x10 || len > rec.len() - pos {
             break;
         }
 
+        let attribute = &rec[pos..pos + len];
         match typ {
             0x10 => {
-                if let Some(content) = resident_content(rec, pos, len) {
+                if let Some(content) = resident_content(attribute, 0, len) {
                     if content.len() >= 0x30 {
-                        created_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x00));
-                        modified_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x08));
-                        changed_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x10));
-                        accessed_at = ntfs_time_to_datetime(read_ntfs_time(content, 0x18));
+                        times = RecordTimes::from_content(content);
                     }
                     si_flags = read_u32_at(content, STANDARD_INFORMATION_FILE_ATTRIBUTES_OFFSET);
                 }
             }
-            0x20 => has_attribute_list = true,
-            0x30 => {
-                if let Some(content) = resident_content(rec, pos, len) {
-                    if content.len() >= 0x42 {
-                        let name_len = content[0x40] as usize;
-                        let name_ns = content[0x41]; // namespace: 0=POSIX, 1=Win32, 2=DOS, 3=Win32+DOS
-                        let name_start = 0x42;
-                        if name_len > 0 && name_start + name_len * 2 <= content.len() {
-                            let parsed_name =
-                                decode_file_name(&content[name_start..name_start + name_len * 2]);
-
-                            let rank = FileNameNamespace::from_raw(name_ns).rank();
-                            if selected_name_rank.is_none_or(|current| rank > current) {
-                                name = parsed_name;
-                                let reference = u64::from_le_bytes(content[0..8].try_into().ok()?);
-                                parent_ref = reference & 0x0000_FFFF_FFFF_FFFF;
-                                parent_sequence_number = (reference >> 48) as u16;
-                                fn_created = ntfs_time_to_datetime(read_ntfs_time(content, 0x08));
-                                fn_modified = ntfs_time_to_datetime(read_ntfs_time(content, 0x10));
-                                fn_changed = ntfs_time_to_datetime(read_ntfs_time(content, 0x18));
-                                fn_accessed = ntfs_time_to_datetime(read_ntfs_time(content, 0x20));
-                                if !is_dir && content.len() >= 0x38 {
-                                    fn_real_size = Some(u64::from_le_bytes(
-                                        content[0x30..0x38].try_into().ok()?,
-                                    ));
-                                }
-                                if content.len() >= 0x3C {
-                                    fn_flags = Some(u32::from_le_bytes(
-                                        content[0x38..0x3C].try_into().ok()?,
-                                    ));
-                                }
-                                selected_name_rank = Some(rank);
-                            }
-                        }
-                    }
-                }
-            }
-            0x80 => {
-                // $DATA — file size
-                if !is_unnamed_attribute(rec, pos) {
-                    pos += len;
-                    continue;
-                }
-                unnamed_data_encrypted |= attribute_header_flags(rec, pos, len)
+            crate::ATTR_TYPE_ATTRIBUTE_LIST => has_attribute_list = true,
+            0x30 => FileName::select(&mut selected, attribute),
+            crate::ATTR_TYPE_DATA if is_unnamed_attribute(attribute, 0) => {
+                unnamed_data_encrypted |= attribute_header_flags(attribute, 0, len)
                     .is_some_and(|flags| flags & ATTRIBUTE_FLAG_ENCRYPTED != 0);
-                let is_nonresident = pos + 9 <= rec.len() && (rec[pos + 8] & 1) != 0;
-                if is_nonresident {
-                    if pos + 0x38 <= rec.len() {
-                        size = u64::from_le_bytes(rec[pos + 0x30..pos + 0x38].try_into().ok()?);
-                    }
-                } else if pos + 0x14 <= rec.len() {
-                    size = u32::from_le_bytes(rec[pos + 0x10..pos + 0x14].try_into().ok()?) as u64;
+                if let Some(length) = primary_data_size(attribute) {
+                    size = Some(length);
                 }
             }
             _ => {}
         }
 
-        if len == 0 {
-            break;
-        }
         pos += len;
     }
 
+    let name = selected
+        .as_ref()
+        .map(|item| decode_file_name(item.name))
+        .unwrap_or_default();
     if !record_name_is_valid(deleted, &name, record_number) {
         return None;
     }
 
-    let size = if !is_dir && size == 0 {
-        fn_real_size.unwrap_or(size)
-    } else {
-        size
-    };
+    let reference = selected.as_ref().map_or(5, |item| item.parent);
+    let fallback = selected
+        .as_ref()
+        .map(|item| RecordTimes::from_content(&item.content[8..]))
+        .unwrap_or_default();
+    let fn_flags = selected
+        .as_ref()
+        .and_then(|item| read_u32_at(item.content, 0x38));
+    let size = size
+        .or_else(|| selected.filter(|_| !is_dir).map(|item| item.size))
+        .unwrap_or_default();
 
     Some(MftRecord {
         record_number,
         sequence_number: u16::from_le_bytes([rec[0x10], rec[0x11]]),
         name,
-        parent_ref,
-        parent_sequence_number,
+        parent_ref: reference & 0x0000_FFFF_FFFF_FFFF,
+        parent_sequence_number: (reference >> 48) as u16,
         is_dir,
         size,
-        created_at: created_at.or(fn_created),
-        modified_at: modified_at.or(fn_modified),
-        accessed_at: accessed_at.or(fn_accessed),
-        changed_at: changed_at.or(fn_changed),
+        created_at: times.created.or(fallback.created),
+        modified_at: times.modified.or(fallback.modified),
+        accessed_at: times.accessed.or(fallback.accessed),
+        changed_at: times.changed.or(fallback.changed),
         hidden: file_has_attribute(si_flags, fn_flags, FILE_ATTRIBUTE_HIDDEN),
         system: file_has_attribute(si_flags, fn_flags, FILE_ATTRIBUTE_SYSTEM),
         read_only: file_is_read_only(si_flags, fn_flags),
-        encrypted: si_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_ENCRYPTED != 0)
-            || fn_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_ENCRYPTED != 0)
+        encrypted: file_has_attribute(si_flags, fn_flags, FILE_ATTRIBUTE_ENCRYPTED)
             || unnamed_data_encrypted,
-        archive: file_has_archive(si_flags, fn_flags),
+        archive: file_has_attribute(si_flags, fn_flags, FILE_ATTRIBUTE_ARCHIVE),
         has_attribute_list,
         deleted,
         is_valid: true,
@@ -249,8 +199,7 @@ fn record_name_is_valid(deleted: bool, name: &str, record_number: u64) -> bool {
 }
 
 fn file_is_read_only(si_flags: Option<u32>, fn_flags: Option<u32>) -> bool {
-    si_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_READ_ONLY != 0)
-        || fn_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_READ_ONLY != 0)
+    file_has_attribute(si_flags, fn_flags, FILE_ATTRIBUTE_READ_ONLY)
 }
 
 fn file_has_attribute(si_flags: Option<u32>, fn_flags: Option<u32>, mask: u32) -> bool {
@@ -258,9 +207,73 @@ fn file_has_attribute(si_flags: Option<u32>, fn_flags: Option<u32>, mask: u32) -
         || fn_flags.is_some_and(|flags| flags & mask != 0)
 }
 
-fn file_has_archive(si_flags: Option<u32>, fn_flags: Option<u32>) -> bool {
-    si_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_ARCHIVE != 0)
-        || fn_flags.is_some_and(|flags| flags & FILE_ATTRIBUTE_ARCHIVE != 0)
+#[derive(Default)]
+struct RecordTimes {
+    created: Option<DateTime<Utc>>,
+    modified: Option<DateTime<Utc>>,
+    changed: Option<DateTime<Utc>>,
+    accessed: Option<DateTime<Utc>>,
+}
+
+impl RecordTimes {
+    fn from_content(bytes: &[u8]) -> Self {
+        let time = |offset| ntfs_time_to_datetime(read_ntfs_time(bytes, offset));
+        Self {
+            created: time(0),
+            modified: time(8),
+            changed: time(16),
+            accessed: time(24),
+        }
+    }
+}
+
+struct FileName<'a> {
+    content: &'a [u8],
+    name: &'a [u8],
+    rank: u8,
+    parent: u64,
+    size: u64,
+}
+
+impl<'a> FileName<'a> {
+    fn select(selected: &mut Option<Self>, attribute: &'a [u8]) {
+        if let Some(candidate) = Self::from_attribute(attribute) {
+            if selected
+                .as_ref()
+                .is_none_or(|best| candidate.rank > best.rank)
+            {
+                *selected = Some(candidate);
+            }
+        }
+    }
+
+    fn from_attribute(attribute: &'a [u8]) -> Option<Self> {
+        let content = resident_content(attribute, 0, attribute.len())?;
+        let length = usize::from(*content.get(0x40)?) * 2;
+        if length == 0 {
+            return None;
+        }
+        Some(Self {
+            name: content.get(0x42..0x42 + length)?,
+            rank: FileNameNamespace::from_raw(content[0x41]).rank(),
+            parent: u64::from_le_bytes(content[..8].try_into().ok()?),
+            size: u64::from_le_bytes(content[0x30..0x38].try_into().ok()?),
+            content,
+        })
+    }
+}
+
+fn primary_data_size(attribute: &[u8]) -> Option<u64> {
+    if pos_is_nonresident(attribute, 0) {
+        if attribute.get(0x10..0x18)? != [0; 8] {
+            return None;
+        }
+        Some(u64::from_le_bytes(
+            attribute.get(0x30..0x38)?.try_into().ok()?,
+        ))
+    } else {
+        read_u32_at(attribute, 0x10).map(u64::from)
+    }
 }
 
 fn read_u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
@@ -346,32 +359,6 @@ impl MftScanner {
         }
         records
     }
-}
-
-/// Extract resident attribute content slice.
-fn resident_content(record: &[u8], attr_pos: usize, attr_len: usize) -> Option<&[u8]> {
-    if attr_pos + 0x16 > record.len() {
-        return None;
-    }
-    // Check non-resident flag
-    if (record[attr_pos + 8] & 1) != 0 {
-        return None;
-    }
-    let content_size =
-        u32::from_le_bytes(record[attr_pos + 0x10..attr_pos + 0x14].try_into().ok()?) as usize;
-    let content_off =
-        u16::from_le_bytes(record[attr_pos + 0x14..attr_pos + 0x16].try_into().ok()?) as usize;
-    let content_start = attr_pos.checked_add(content_off)?;
-    let content_end = content_start.checked_add(content_size)?;
-    let attr_end = attr_pos.checked_add(attr_len)?;
-    if content_start >= attr_end || content_end > attr_end || content_start >= record.len() {
-        return None;
-    }
-    record.get(content_start..content_end.min(record.len()))
-}
-
-fn is_unnamed_attribute(record: &[u8], attr_pos: usize) -> bool {
-    attr_pos + 0x0a <= record.len() && record[attr_pos + 0x09] == 0
 }
 
 /// Read NTFS timestamp (100-nanosecond intervals since 1601-01-01).
