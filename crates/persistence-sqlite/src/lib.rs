@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub(crate) mod atomic;
 pub(crate) mod connection;
 #[cfg(feature = "test-fixtures")]
@@ -11,6 +13,7 @@ pub(crate) mod sql_builder;
 pub(crate) mod util;
 
 #[cfg(feature = "test-fixtures")]
+#[allow(clippy::unwrap_used)]
 pub mod test_fixtures;
 
 pub use connection::{ensure_sqlite_runtime_configured, DbError, DbErrorCategory, DbResult};

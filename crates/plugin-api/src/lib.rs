@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Meow~Detective DLL parser plugin ABI contract.
 //!
 //! This crate is the single allowed dependency of parser plugins. It defines

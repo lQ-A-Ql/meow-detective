@@ -222,11 +222,17 @@ impl RegisteredFileSession {
         }
         let selected = if matches!(self.backend, FileSessionBackend::Btrfs(..)) {
             let ranges = request.demand.ranges.ranges();
-            let range = domain::structure::ByteRange::new(
-                ranges[0].start(),
-                ranges.last().unwrap().end() - ranges[0].start(),
-            )
-            .map_err(std::io::Error::other)?;
+            let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
+                return Err(TargetAccessError::Io(std::io::Error::other(
+                    "empty byte range selection",
+                ))
+                .into());
+            };
+            let length = last.end().checked_sub(first.start()).ok_or_else(|| {
+                TargetAccessError::Io(std::io::Error::other("invalid byte range span"))
+            })?;
+            let range = domain::structure::ByteRange::new(first.start(), length)
+                .map_err(std::io::Error::other)?;
             Some(
                 super::read_operations::selected::observed(
                     connection,

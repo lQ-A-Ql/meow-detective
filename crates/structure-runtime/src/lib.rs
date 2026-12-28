@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Persisted structure requests, execution, scoped control and evidence queries.
 
 mod evidence_lineage;

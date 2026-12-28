@@ -7,7 +7,7 @@ use persistence_source::SourceReadSession;
 use persistence_sqlite::{repositories::DataSourceStorage, CaseReadAccess, CaseReadView, DbError};
 use source_kernel::source_db::{self, ReadySourceError};
 
-const SESSION_LIMIT: NonZeroUsize = NonZeroUsize::new(4).unwrap();
+const SESSION_LIMIT: NonZeroUsize = NonZeroUsize::new(4).expect("non-zero cache capacity");
 
 pub(crate) struct QuerySources<'a> {
     case: CaseReadView<'a>,

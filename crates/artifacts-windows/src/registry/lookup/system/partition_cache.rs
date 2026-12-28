@@ -7,11 +7,11 @@ pub(super) struct CachedPartition {
 }
 
 pub(super) fn partitions(bytes: &[u8]) -> Vec<CachedPartition> {
-    let Some(header) = bytes.get(..48) else {
+    let Some(header) = bytes.first_chunk::<48>() else {
         return Vec::new();
     };
-    let style = u32::from_le_bytes(header[..4].try_into().unwrap());
-    let count = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
+    let style = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+    let count = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
     if style > 1 || count > 4096 || bytes.len() != 48 + count * 144 {
         return Vec::new();
     }

@@ -135,7 +135,9 @@ pub(crate) fn collect(
         };
         if let Some(result) = published_catalog(connection, case_root, capture)? {
             report.catalog(result.clone())?;
-            report.sources.get_mut(&id).unwrap().published = Some(result);
+            if let Some(entry) = report.sources.get_mut(&id) {
+                entry.published = Some(result);
+            }
         }
     }
     if submission.import_options.is_some() {

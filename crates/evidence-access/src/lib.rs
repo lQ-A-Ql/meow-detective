@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Read-only evidence access layer.
 //!
 //! This crate owns the evidence-facing read surface shared by every other

@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Read-only BitLocker (BDE) volume decryption layer.
 //!
 //! This crate sits between a partition window reader and a filesystem reader:

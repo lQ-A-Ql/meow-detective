@@ -89,7 +89,8 @@ pub struct ProjectionSession {
 }
 
 impl ProjectionSession {
-    pub const DEFAULT_LEASE_MS: std::num::NonZeroU32 = std::num::NonZeroU32::new(300_000).unwrap();
+    pub const DEFAULT_LEASE_MS: std::num::NonZeroU32 =
+        std::num::NonZeroU32::new(300_000).expect("non-zero default lease duration");
 
     pub fn new(
         session: &crate::CaseWriteSession,

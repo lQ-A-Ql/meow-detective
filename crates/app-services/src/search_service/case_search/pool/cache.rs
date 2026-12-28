@@ -13,7 +13,7 @@ use std::{
 pub(super) type IndexSlot = Arc<Mutex<Option<Arc<CachedIndex>>>>;
 pub(super) type QuerySlot = Arc<Mutex<Option<Arc<CachedSession>>>>;
 
-const CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
+const CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).expect("non-zero cache capacity");
 const LIVE_OBJECT_LIMIT: u64 = 256;
 
 struct State {

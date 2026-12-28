@@ -145,8 +145,16 @@ impl Ext4Reader {
         // The on-disk header parser bounds recursion to at most five levels.
         let _scratch = walk.memory.scratch(self.block_size as usize)?;
         for child in extent_records(node_data, header.eh_entries) {
-            let child_block = u64::from(u32::from_le_bytes(child[4..8].try_into().unwrap()))
-                | (u64::from(u16::from_le_bytes(child[8..10].try_into().unwrap())) << 32);
+            let low: [u8; 4] = child
+                .get(4..8)
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| invalid_fs_data("truncated ext4 extent index record"))?;
+            let high: [u8; 2] = child
+                .get(8..10)
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| invalid_fs_data("truncated ext4 extent index record"))?;
+            let child_block =
+                u64::from(u32::from_le_bytes(low)) | (u64::from(u16::from_le_bytes(high)) << 32);
             walk.visit(child_block)?;
             let child_data = self.read_block(child_block)?;
             if depth == 1 {

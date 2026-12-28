@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! ext4 filesystem reader.
 //!
 //! The crate exposes a read-only `FileSystemReader` implementation. Production

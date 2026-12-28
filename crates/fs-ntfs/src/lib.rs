@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! NTFS filesystem reader.
 //! Parses boot sector to locate $MFT, reads FILE records, enumerates file names.
 //! Supports resident and non-resident attributes via data run parsing.

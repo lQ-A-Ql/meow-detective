@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod analysis_results;
 pub mod control;
 mod detail;
@@ -18,6 +20,7 @@ mod session;
 pub mod staging;
 pub mod store;
 #[cfg(feature = "test-fixtures")]
+#[allow(clippy::unwrap_used)]
 pub mod test_fixtures;
 
 pub use error::{Result, SourceError};

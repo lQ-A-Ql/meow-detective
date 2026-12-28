@@ -296,7 +296,7 @@ impl EvidenceContext {
             scope,
             lvm: Default::default(),
             filesystems: std::cell::RefCell::new(lru::LruCache::new(
-                std::num::NonZeroUsize::new(2).unwrap(),
+                const { std::num::NonZeroUsize::new(2).expect("non-zero filesystem cache size") },
             )),
         }
     }

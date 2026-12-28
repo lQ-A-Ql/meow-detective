@@ -73,12 +73,9 @@ fn inspect_attributes(
                     "non-resident NTFS attribute header is truncated",
                 ));
             }
-            let allocated =
-                u64::from_le_bytes(record[position + 0x28..position + 0x30].try_into().unwrap());
-            let real =
-                u64::from_le_bytes(record[position + 0x30..position + 0x38].try_into().unwrap());
-            let initialized =
-                u64::from_le_bytes(record[position + 0x38..position + 0x40].try_into().unwrap());
+            let allocated = read_le_u64(record, position + 0x28)?;
+            let real = read_le_u64(record, position + 0x30)?;
+            let initialized = read_le_u64(record, position + 0x38)?;
             let run_offset =
                 u16::from_le_bytes([record[position + 0x20], record[position + 0x21]]) as usize;
             let run_start = position
@@ -155,6 +152,14 @@ fn parse_file_name_parent(attribute: &[u8]) -> Option<u64> {
     let content_end = content_offset.checked_add(content_size)?;
     let content = attribute.get(content_offset..content_end)?;
     Some(u64::from_le_bytes(content.get(..8)?.try_into().ok()?) & 0x0000_FFFF_FFFF_FFFF)
+}
+
+fn read_le_u64(record: &[u8], offset: usize) -> io::Result<u64> {
+    record
+        .get(offset..offset + 8)
+        .and_then(|bytes| bytes.try_into().ok())
+        .map(u64::from_le_bytes)
+        .ok_or_else(|| invalid_fs_data("truncated non-resident NTFS attribute header"))
 }
 
 #[cfg(test)]

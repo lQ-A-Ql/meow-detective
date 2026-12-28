@@ -375,15 +375,10 @@ fn expand_des_key(key: &[u8]) -> [u8; 8] {
 }
 
 fn des_decrypt_16(key1: &[u8; 8], key2: &[u8; 8], ciphertext: &[u8; 16]) -> [u8; 16] {
+    let (blocks, _) = ciphertext.as_chunks::<8>();
     let mut plaintext = [0u8; 16];
-    plaintext[..8].copy_from_slice(&des_decrypt_block(
-        key1,
-        ciphertext[..8].try_into().unwrap(),
-    ));
-    plaintext[8..].copy_from_slice(&des_decrypt_block(
-        key2,
-        ciphertext[8..16].try_into().unwrap(),
-    ));
+    plaintext[..8].copy_from_slice(&des_decrypt_block(key1, &blocks[0]));
+    plaintext[8..].copy_from_slice(&des_decrypt_block(key2, &blocks[1]));
     plaintext
 }
 

@@ -68,16 +68,16 @@ pub(crate) fn parse_matching_vmk(
 /// fvevol offsets. Only the leading header is required here; the full dataset
 /// walk still runs through `parse_matching_vmk` afterwards.
 pub(crate) fn is_valid_keyring_header(header: &[u8], layout: KeyringLayout) -> bool {
-    let Some(raw) = header.get(..24) else {
+    let Some(raw) = header.first_chunk::<24>() else {
         return false;
     };
     if raw[..8] != KEYRING_SIGNATURE[..] {
         return false;
     }
-    let capacity = u32::from_le_bytes(raw[8..12].try_into().unwrap());
-    let version = u32::from_le_bytes(raw[12..16].try_into().unwrap());
-    let first = u32::from_le_bytes(raw[16..20].try_into().unwrap());
-    let end = u32::from_le_bytes(raw[20..24].try_into().unwrap());
+    let capacity = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
+    let version = u32::from_le_bytes([raw[12], raw[13], raw[14], raw[15]]);
+    let first = u32::from_le_bytes([raw[16], raw[17], raw[18], raw[19]]);
+    let end = u32::from_le_bytes([raw[20], raw[21], raw[22], raw[23]]);
     capacity == layout.capacity
         && version == KEYRING_VERSION
         && first == layout.header_size

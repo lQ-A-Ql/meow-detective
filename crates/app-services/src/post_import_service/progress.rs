@@ -45,9 +45,15 @@ impl CapabilityProgress {
 
     pub(super) fn bind_cancellation(&self, cancel: &Arc<AtomicBool>) {
         let token = self.cancel.get_or_init(|| Arc::clone(cancel));
-        if self.error.lock().unwrap().is_some() {
+        if self.lock_error().is_some() {
             token.store(true, Ordering::Release);
         }
+    }
+
+    fn lock_error(&self) -> std::sync::MutexGuard<'_, Option<std::io::Error>> {
+        self.error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn cancel(&self) {
@@ -57,7 +63,7 @@ impl CapabilityProgress {
     }
 
     pub(super) fn take_error(&self) -> Option<std::io::Error> {
-        self.error.lock().unwrap().take()
+        self.lock_error().take()
     }
 
     fn capability(&self, done: u64, total: Option<u64>, phase: &str) {
@@ -73,7 +79,7 @@ impl CapabilityProgress {
     }
 
     fn emit(&self, event: ApplicationEvent) {
-        let mut error = self.error.lock().unwrap();
+        let mut error = self.lock_error();
         if error.is_some() {
             return;
         }
@@ -90,7 +96,7 @@ impl CapabilityProgress {
         .map_err(super::PostImportError::from)
         .and_then(|connection| super::result::active(&connection, &self.work));
         if let Err(cause) = result {
-            let mut error = self.error.lock().unwrap();
+            let mut error = self.lock_error();
             if error.is_none() {
                 *error = Some(std::io::Error::other(cause.to_string()));
                 self.cancel();

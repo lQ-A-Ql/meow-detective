@@ -65,12 +65,10 @@ pub(crate) fn encrypt_hash_into_blob(
 }
 
 fn des_encrypt_16(key1: &[u8; 8], key2: &[u8; 8], plaintext: &[u8; 16]) -> [u8; 16] {
+    let (blocks, _) = plaintext.as_chunks::<8>();
     let mut ciphertext = [0u8; 16];
-    ciphertext[..8].copy_from_slice(&des_encrypt_block(key1, plaintext[..8].try_into().unwrap()));
-    ciphertext[8..].copy_from_slice(&des_encrypt_block(
-        key2,
-        plaintext[8..16].try_into().unwrap(),
-    ));
+    ciphertext[..8].copy_from_slice(&des_encrypt_block(key1, &blocks[0]));
+    ciphertext[8..].copy_from_slice(&des_encrypt_block(key2, &blocks[1]));
     ciphertext
 }
 

@@ -15,7 +15,7 @@ use std::ffi::CString;
 /// `strlen + 1` as the length (ABI doc §5); `CString::into_raw` matches that
 /// convention (the buffer's capacity equals its length with the NUL).
 pub fn error_response(status: MeowStatus, message: &str) -> MeowExtractResponse {
-    let message = CString::new(message).unwrap_or_else(|_| CString::new("error").unwrap());
+    let message = CString::new(message).unwrap_or_else(|_| c"error".to_owned());
     MeowExtractResponse {
         struct_size: size_of::<MeowExtractResponse>() as u32,
         status,
