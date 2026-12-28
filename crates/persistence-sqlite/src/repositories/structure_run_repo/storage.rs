@@ -42,8 +42,10 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
 
     pub(super) fn require_owner(&self, owner: &RunOwner, expected: RunState) -> RunRepoResult<()> {
         owner.validate()?;
-        let matches: bool = self.conn.query_row(
-            "SELECT EXISTS (
+        let matches: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (
                 SELECT 1 FROM structure_runs AS run
                 JOIN structure_run_attempts AS attempt ON attempt.case_id = run.case_id
                     AND attempt.run_id = run.run_id AND attempt.attempt_id = run.current_attempt_id
@@ -51,15 +53,17 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                     AND run.owner_id = ?4 AND run.state = ?5
                     AND attempt.owner_id = ?4 AND attempt.state = ?5
              )",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                owner.owner_id,
-                expected.as_str(),
-            ],
-            |row| row.get(0),
-        )?;
+            )?
+            .query_row(
+                params![
+                    owner.key.case_id,
+                    owner.key.run_id,
+                    owner.attempt_id,
+                    owner.owner_id,
+                    expected.as_str(),
+                ],
+                |row| row.get(0),
+            )?;
         if !matches {
             return Err(RunRepoError::LostOwner);
         }

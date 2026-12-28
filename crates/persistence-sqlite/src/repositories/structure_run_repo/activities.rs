@@ -60,6 +60,46 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         Ok(inserted)
     }
 
+    /// Make the dispatch decision once under the writer lock. Recovery may
+    /// resume at an intermediate state, so append only the remaining events.
+    pub fn start_activity(
+        &self,
+        owner: &RunOwner,
+        work_key: &str,
+        mut expected: ActivityState,
+    ) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        use ActivityState::{Admitted, Pending, Ready, Running};
+        let steps = match expected {
+            Pending => &[Ready, Admitted, Running][..],
+            Ready => &[Admitted, Running],
+            Admitted => &[Running],
+            _ => return Err(RunRepoError::Invalid("activity is not awaiting dispatch")),
+        };
+        storage::label(work_key)?;
+        let transaction = self.write()?;
+        self.require_owner(owner, RunState::Running)?;
+        self.require_activity_link(owner, work_key)?;
+        self.require_dependencies_succeeded(owner, work_key)?;
+        for &next in steps {
+            self.apply_transition(
+                owner,
+                RunActivityUpdate {
+                    work_key,
+                    expected,
+                    next,
+                    receipt: None,
+                    failure: None,
+                },
+            )?;
+            expected = next;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub fn transition_activity(
         &self,
         owner: &RunOwner,
@@ -98,6 +138,13 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         ) {
             self.require_dependencies_succeeded(owner, update.work_key)?;
         }
+        self.apply_transition(owner, update)
+    }
+
+    fn apply_transition(&self, owner: &RunOwner, update: RunActivityUpdate<'_>) -> RunRepoResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
         let changed = StructureActivityRepo::<M>::from_conn(self.conn).transition(
             &owner.key.case_id,
             &owner.activity_run_id()?,
@@ -129,17 +176,21 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         owner: &RunOwner,
         work_key: &str,
     ) -> RunRepoResult<()> {
-        let exists: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM structure_run_activity_links
+        let exists: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM structure_run_activity_links
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND work_key=?4)",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                work_key
-            ],
-            |row| row.get(0),
-        )?;
+            )?
+            .query_row(
+                params![
+                    owner.key.case_id,
+                    owner.key.run_id,
+                    owner.attempt_id,
+                    work_key
+                ],
+                |row| row.get(0),
+            )?;
         if !exists {
             return Err(RunRepoError::NotFound);
         }

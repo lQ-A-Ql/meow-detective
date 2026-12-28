@@ -174,22 +174,7 @@ fn begin_input(
 ) -> Result<(), StructureRunServiceError> {
     let repository = StructureRunRepo::new(execution.connection);
     let key = definition.key()?;
-    for (expected, next) in [
-        (ActivityState::Pending, ActivityState::Ready),
-        (ActivityState::Ready, ActivityState::Admitted),
-        (ActivityState::Admitted, ActivityState::Running),
-    ] {
-        repository.transition_activity(
-            execution.owner,
-            RunActivityUpdate {
-                work_key: &key,
-                expected,
-                next,
-                receipt: None,
-                failure: None,
-            },
-        )?;
-    }
+    repository.start_activity(execution.owner, &key, ActivityState::Pending)?;
     Ok(())
 }
 

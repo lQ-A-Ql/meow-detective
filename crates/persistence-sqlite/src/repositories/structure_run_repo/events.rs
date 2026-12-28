@@ -29,9 +29,11 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         }
         let previous: u64 = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT event_sequence FROM structure_runs
              WHERE case_id=?1 AND run_id=?2 AND current_attempt_id=?3 AND owner_id=?4",
+            )?
+            .query_row(
                 params![
                     owner.key.case_id,
                     owner.key.run_id,
@@ -46,25 +48,28 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             .checked_add(1)
             .filter(|sequence| *sequence <= MAX_RUN_EVENT_SEQUENCE)
             .ok_or(RunRepoError::Limit("event sequence"))?;
-        let updated = self.conn.execute(
-            "UPDATE structure_runs SET event_sequence=?6
+        let updated = self
+            .conn
+            .prepare_cached(
+                "UPDATE structure_runs SET event_sequence=?6
              WHERE case_id=?1 AND run_id=?2 AND current_attempt_id=?3 AND owner_id=?4
                 AND event_sequence=?5",
-            params![
+            )?
+            .execute(params![
                 owner.key.case_id,
                 owner.key.run_id,
                 owner.attempt_id,
                 owner.owner_id,
                 previous,
                 sequence
-            ],
-        )?;
+            ])?;
         if updated != 1 {
             return Err(RunRepoError::LostOwner);
         }
-        self.conn.execute(
+        self.conn.prepare_cached(
             "INSERT INTO structure_run_events(case_id,run_id,sequence,attempt_id,work_key,event_json)
              VALUES (?1,?2,?3,?4,?5,?6)",
+        )?.execute(
             params![
                 owner.key.case_id, owner.key.run_id, sequence, owner.attempt_id,
                 event.work_key(), json,

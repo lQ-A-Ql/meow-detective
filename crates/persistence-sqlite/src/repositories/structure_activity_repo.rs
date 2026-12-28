@@ -130,11 +130,14 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
             .map(serde_json::to_string)
             .transpose()
             .map_err(|_| invalid("activity failure cannot be serialized"))?;
-        Ok(self.conn.execute(
-            "UPDATE structure_activities SET state=?7, output_receipt=?8, failure_json=?9
+        Ok(self
+            .conn
+            .prepare_cached(
+                "UPDATE structure_activities SET state=?7, output_receipt=?8, failure_json=?9
              WHERE case_id=?1 AND run_id=?2 AND work_key=?3 AND attempt_id=?4
                 AND owner_id=?5 AND state=?6",
-            params![
+            )?
+            .execute(params![
                 case_id,
                 run_id,
                 work_key,
@@ -144,8 +147,8 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
                 state_name(next),
                 receipt,
                 failure_json,
-            ],
-        )? == 1)
+            ])?
+            == 1)
     }
 }
 

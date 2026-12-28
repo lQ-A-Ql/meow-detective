@@ -43,18 +43,15 @@ impl<'case> Coordinator<'case> {
         &mut self,
         key: &str,
     ) -> Result<ActivityDefinition, RuntimeError> {
-        match self.states[key] {
-            ActivityState::Pending => {
-                self.transition(key, ActivityState::Ready, None, None)?;
-                self.transition(key, ActivityState::Admitted, None, None)?;
-                self.transition(key, ActivityState::Running, None, None)?;
-            }
-            ActivityState::Ready => {
-                self.transition(key, ActivityState::Admitted, None, None)?;
-                self.transition(key, ActivityState::Running, None, None)?;
-            }
-            ActivityState::Admitted => {
-                self.transition(key, ActivityState::Running, None, None)?;
+        let state = self
+            .states
+            .get_mut(key)
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        match *state {
+            ActivityState::Pending | ActivityState::Ready | ActivityState::Admitted => {
+                persistence_sqlite::repositories::StructureRunRepo::new(&*self.start.connection)
+                    .start_activity(self.start.owner, key, *state)?;
+                *state = ActivityState::Running;
             }
             ActivityState::Running => {}
             _ => return Err(RuntimeError::InvalidDefinition),

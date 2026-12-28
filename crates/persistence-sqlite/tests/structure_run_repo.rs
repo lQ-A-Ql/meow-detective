@@ -857,6 +857,55 @@ fn checkpoints_reject_identity_reuse_with_other_contents_and_preserve_latest_pag
 }
 
 #[test]
+fn dispatch_commits_once_and_preserves_every_remaining_state_event() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use ActivityState::{Admitted, Pending, Ready, Running};
+    for prior in 0..3 {
+        let mut conn = setup();
+        let owner = running(&conn);
+        let repo = StructureRunRepo::new(&conn);
+        let entry = activity(&owner, "dispatch", BTreeSet::new());
+        repo.register_activities(&owner, std::slice::from_ref(&entry))
+            .unwrap();
+        let key = &entry.activity.work_key;
+        let states = [Pending, Ready, Admitted, Running];
+        for pair in states[..=prior].windows(2) {
+            repo.transition_activity(
+                &owner,
+                RunActivityUpdate {
+                    work_key: key,
+                    expected: pair[0],
+                    next: pair[1],
+                    receipt: None,
+                    failure: None,
+                },
+            )
+            .unwrap();
+        }
+        let count = Arc::new(AtomicUsize::default());
+        persistence_sqlite::test_fixtures::observe_commits(&mut conn, count.clone()).unwrap();
+        let repo = StructureRunRepo::new(&conn);
+        repo.start_activity(&owner, key, states[prior]).unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert!(repo.start_activity(&owner, key, states[prior]).is_err());
+        let events = repo
+            .list_events(&owner.key, RunPageRequest::default())
+            .unwrap();
+        let observed = events
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.event {
+                RunEvent::ActivityStateChanged {
+                    work_key, state, ..
+                } if work_key == key => Some(*state),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(observed, states[1..]);
+    }
+}
+
+#[test]
 fn dependencies_block_readiness_until_the_required_activity_has_completed() {
     let conn = setup();
     let owner = running(&conn);
@@ -869,6 +918,15 @@ fn dependencies_block_readiness_until_the_required_activity_has_completed() {
     );
     repo.register_activities(&owner, &[parent, child.clone()])
         .unwrap();
+    let before = repo.get(&owner.key).unwrap().unwrap().event_sequence;
+    assert!(matches!(
+        repo.start_activity(&owner, &child.activity.work_key, ActivityState::Pending),
+        Err(RunRepoError::Invalid(_))
+    ));
+    assert_eq!(
+        repo.get(&owner.key).unwrap().unwrap().event_sequence,
+        before
+    );
     assert!(matches!(
         repo.transition_activity(
             &owner,
