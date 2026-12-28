@@ -868,9 +868,25 @@ impl Database {
         let journal = Arc::new(journal);
 
         // NOTE: Lastly, fsync version marker, which contains the version
-        let mut marker = std::fs::File::create_new(config.path.join(VERSION_MARKER))?;
-        FormatVersion::V3.write_file_header(&mut marker)?;
-        marker.sync_all()?;
+        let marker_path = config.path.join(VERSION_MARKER);
+        let mut marker = match std::fs::File::create_new(&marker_path) {
+            Ok(file) => file,
+            Err(e) => {
+                drop(journal);
+                let _ = std::fs::remove_file(&active_journal_path);
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = FormatVersion::V3
+            .write_file_header(&mut marker)
+            .and_then(|()| marker.sync_all())
+        {
+            drop(marker);
+            let _ = std::fs::remove_file(&marker_path);
+            drop(journal);
+            let _ = std::fs::remove_file(&active_journal_path);
+            return Err(e.into());
+        }
 
         // IMPORTANT: fsync folders on Unix
         fsync_directory(&keyspaces_folder_path)?;

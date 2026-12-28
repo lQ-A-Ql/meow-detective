@@ -22,3 +22,10 @@ active older snapshots continue to retain the conflict information they need.
 `OptimisticTxDatabase::batch_with_capacity` preallocates the underlying write
 batch, and `ConflictManager::mark_conflicts` inserts a batch's conflict keys
 under a single mutex acquisition.
+
+`Writer::create_new` and the creation branch of `Writer::from_file` drop the
+file handle and remove the newly created journal file if preallocation or
+fsync fails (for example under `StorageFull`). `Database::create_new` likewise
+drops handles and removes newly created `0.jnl` / version marker files if
+creating, writing, or syncing the version marker fails, preventing subsequent
+opens from failing permanently with `AlreadyExists`.

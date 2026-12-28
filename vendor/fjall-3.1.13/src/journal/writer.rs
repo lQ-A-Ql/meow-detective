@@ -128,16 +128,24 @@ impl Writer {
             log::error!("Failed to create journal file at {}: {e:?}", path.display());
         })?;
 
-        file.set_len(PRE_ALLOCATED_BYTES).inspect_err(|e| {
-            log::error!(
-                "Failed to set journal file size to {PRE_ALLOCATED_BYTES}B at {}: {e:?}",
-                path.display(),
-            );
-        })?;
-
-        file.sync_all().inspect_err(|e| {
-            log::error!("Failed to fsync journal file at {}: {e:?}", path.display());
-        })?;
+        let init_result = file
+            .set_len(PRE_ALLOCATED_BYTES)
+            .inspect_err(|e| {
+                log::error!(
+                    "Failed to set journal file size to {PRE_ALLOCATED_BYTES}B at {}: {e:?}",
+                    path.display(),
+                );
+            })
+            .and_then(|()| {
+                file.sync_all().inspect_err(|e| {
+                    log::error!("Failed to fsync journal file at {}: {e:?}", path.display());
+                })
+            });
+        if let Err(e) = init_result {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(e.into());
+        }
 
         Ok(Self {
             path,
@@ -161,16 +169,24 @@ impl Writer {
                     log::error!("Failed to create journal file at {}: {e:?}", path.display());
                 })?;
 
-            file.set_len(PRE_ALLOCATED_BYTES).inspect_err(|e| {
-                log::error!(
-                    "Failed to set journal file size to {PRE_ALLOCATED_BYTES}B at {}: {e:?}",
-                    path.display(),
-                );
-            })?;
-
-            file.sync_all().inspect_err(|e| {
-                log::error!("Failed to fsync journal file at {}: {e:?}", path.display());
-            })?;
+            let init_result = file
+                .set_len(PRE_ALLOCATED_BYTES)
+                .inspect_err(|e| {
+                    log::error!(
+                        "Failed to set journal file size to {PRE_ALLOCATED_BYTES}B at {}: {e:?}",
+                        path.display(),
+                    );
+                })
+                .and_then(|()| {
+                    file.sync_all().inspect_err(|e| {
+                        log::error!("Failed to fsync journal file at {}: {e:?}", path.display());
+                    })
+                });
+            if let Err(e) = init_result {
+                drop(file);
+                let _ = std::fs::remove_file(path);
+                return Err(e.into());
+            }
 
             return Ok(Self {
                 path: path.into(),
