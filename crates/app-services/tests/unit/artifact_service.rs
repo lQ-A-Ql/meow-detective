@@ -139,6 +139,38 @@ fn persist_fixture_artifacts(
 }
 
 #[test]
+fn overview_rejects_unmanaged_artifact_publication_without_a_case_write() {
+    let root = testing::fixtures::workspace();
+    let case = in_memory_case_db();
+    let source = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
+    let version = crate::result_query::database_version(&case).unwrap();
+    let result = crate::case_projection_service::publication::read_consistent_overview(
+        &case,
+        root.path(),
+        "case-1",
+        || {
+            persist_fixture_artifacts(
+                &source,
+                &[make_artifact("EmailMessage", "published")],
+                "case-1",
+                "ds-1",
+            )
+        },
+    );
+    assert_eq!(
+        version,
+        crate::result_query::database_version(&case).unwrap()
+    );
+    assert!(
+        matches!(
+            result,
+            Err(persistence_sqlite::DbError::SourceRevisionChanged)
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn artifact_persistence_and_queries_preserve_family_data() {
     let root = tempfile::TempDir::new().unwrap();
     let conn = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));

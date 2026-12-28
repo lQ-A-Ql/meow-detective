@@ -181,7 +181,9 @@ impl ResultReadIdentity {
     }
 }
 
-fn database_version(connection: &(impl CaseReadAccess + ?Sized)) -> DbResult<(i64, u64)> {
+pub(crate) fn database_version(
+    connection: &(impl CaseReadAccess + ?Sized),
+) -> DbResult<(i64, u64)> {
     Ok((connection.data_version()?, connection.total_changes()))
 }
 

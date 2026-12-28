@@ -69,7 +69,10 @@ pub fn get_correlation_snapshot_read_only_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
 ) -> Result<CorrelationSnapshot, CorrelationError> {
-    read_case_sources(
+    use crate::case_projection_service::publication::visibility;
+    source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
+    let publication = visibility(case_conn, case_root, &case_id.0)?.require_readable()?;
+    let snapshot = read_case_sources(
         case_conn,
         case_root,
         case_id,
@@ -79,7 +82,9 @@ pub fn get_correlation_snapshot_read_only_for_case(
             finalize_snapshot_counts(&mut merged);
             merged
         },
-    )
+    )?;
+    publication.require_same(visibility(case_conn, case_root, &case_id.0)?)?;
+    Ok(snapshot)
 }
 
 pub(super) fn read_case_sources<T, R>(
@@ -90,9 +95,6 @@ pub(super) fn read_case_sources<T, R>(
     mut append: impl FnMut(&mut T, CorrelationSnapshot, &domain::DataSourceId),
     finish: impl FnOnce(T) -> R,
 ) -> Result<R, CorrelationError> {
-    use crate::case_projection_service::publication::visibility;
-    source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
-    let publication = visibility(case_conn, case_root, &case_id.0)?.require_readable()?;
     for source in source_kernel::source_db::ready_source_reads(case_conn, case_root, case_id)? {
         let (source_id, source_conn) = source?;
         let binding = super::read_binding::CorrelationReadBinding::capture(
@@ -105,9 +107,7 @@ pub(super) fn read_case_sources<T, R>(
         binding.finish(case_conn, &source_conn, &mut snapshot)?;
         append(&mut state, snapshot, &source_id);
     }
-    let result = finish(state);
-    publication.require_same(visibility(case_conn, case_root, &case_id.0)?)?;
-    Ok(result)
+    Ok(finish(state))
 }
 
 pub(crate) fn rebuild_correlation_snapshot_for_case(

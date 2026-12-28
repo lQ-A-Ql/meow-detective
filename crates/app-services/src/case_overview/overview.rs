@@ -15,6 +15,19 @@ pub fn get_case_overview_snapshot_for_case_read_only(
     case_root: &Path,
     case_id: &str,
 ) -> Result<CaseOverviewSnapshotDto, CaseOverviewError> {
+    crate::case_projection_service::publication::read_consistent_overview(
+        conn,
+        case_root,
+        case_id,
+        || collect_overview(conn, case_root, case_id),
+    )
+}
+
+fn collect_overview(
+    conn: &(impl CaseReadAccess + ?Sized),
+    case_root: &Path,
+    case_id: &str,
+) -> Result<CaseOverviewSnapshotDto, CaseOverviewError> {
     let case_id = CaseId(case_id.to_string());
     let data_sources =
         evidence_access::file_service::get_data_sources_for_case(conn, case_root, &case_id)

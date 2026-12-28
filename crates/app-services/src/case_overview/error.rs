@@ -4,6 +4,8 @@ use domain::error::{ErrorCategory, ServiceErrorCategory};
 #[derive(Debug, thiserror::Error)]
 pub enum CaseOverviewError {
     #[error(transparent)]
+    Database(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
     Binding(#[from] source_kernel::source_runtime::BindingError),
     #[error(transparent)]
     Session(#[from] evidence_access::file_service::EvidenceSessionError),
@@ -24,6 +26,10 @@ pub enum CaseOverviewError {
 impl ServiceErrorCategory for CaseOverviewError {
     fn category(&self) -> ErrorCategory {
         match self {
+            Self::Database(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                ErrorCategory::Validation
+            }
+            Self::Database(_) => ErrorCategory::Io,
             Self::Binding(error) => error.category(),
             Self::Bolt(error) => error.category(),
             Self::Session(_) | Self::Validation(_) => ErrorCategory::Validation,
@@ -36,6 +42,9 @@ impl ServiceErrorCategory for CaseOverviewError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::Database(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
             Self::Binding(error) => error.code(),
             Self::Session(error) => error.code(),
             _ => None,
@@ -57,7 +66,7 @@ impl From<ArtifactServiceError> for CaseOverviewError {
             ArtifactServiceError::Binding(error) => Self::Binding(error),
             ArtifactServiceError::Session(error) => Self::Session(error),
             ArtifactServiceError::Bolt(error) => Self::Bolt(error),
-            ArtifactServiceError::Db(error) => Self::Io(error.to_string()),
+            ArtifactServiceError::Db(error) => Self::Database(error),
             ArtifactServiceError::Io(error) => Self::Io(error.to_string()),
             ArtifactServiceError::Extractor(message) => Self::Parser(message),
             ArtifactServiceError::NotFound(message)

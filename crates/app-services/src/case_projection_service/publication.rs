@@ -20,28 +20,57 @@ pub(crate) fn visibility(
     root: &Path,
     case_id: &str,
 ) -> DbResult<Visibility> {
+    Ok(inspect(connection, root, case_id)?.0)
+}
+
+fn inspect(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    case_id: &str,
+) -> DbResult<(Visibility, Option<followups::ProjectionInputs>)> {
     let repo = StructureLifecycleRepo::new(connection);
     if repo.has_pending_case_projection(case_id)? {
-        return Ok(Visibility::Pending);
+        return Ok((Visibility::Pending, None));
     }
     let publication = repo.case_projection_publication(case_id)?;
     if matches!(publication, Some((_, _, false))) {
-        return Ok(Visibility::Pending);
+        return Ok((Visibility::Pending, None));
     }
     let inputs = followups::capture(connection, root, case_id)?;
     if !followups::pending_sources(connection, case_id, &inputs.sources)?.is_empty()
         || repo.has_pending_case_projection(case_id)?
         || repo.case_projection_publication(case_id)? != publication
     {
-        return Ok(Visibility::Pending);
+        return Ok((Visibility::Pending, None));
     }
     match publication {
         Some((generation, identity, _)) if identity == followups::identity(&inputs)? => {
-            Ok(Visibility::Published(generation))
+            Ok((Visibility::Published(generation), Some(inputs)))
         }
-        Some(_) => Ok(Visibility::Pending),
-        None => Ok(Visibility::Unmanaged),
+        Some(_) => Ok((Visibility::Pending, None)),
+        None => Ok((Visibility::Unmanaged, Some(inputs))),
     }
+}
+
+/// Unmanaged cases also need source revision checks. The case database version
+/// covers registrations outside the ready set and batch status changes.
+pub(crate) fn read_consistent_overview<T, E: From<DbError>>(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    case_id: &str,
+    read: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let version = crate::result_query::database_version(connection)?;
+    let before = inspect(connection, root, case_id)?;
+    before.0.require_readable()?;
+    let result = read();
+    if version != crate::result_query::database_version(connection)?
+        || before != inspect(connection, root, case_id)?
+        || version != crate::result_query::database_version(connection)?
+    {
+        return Err(DbError::SourceRevisionChanged.into());
+    }
+    result
 }
 
 impl Visibility {
