@@ -444,6 +444,7 @@ foreach ($relativePath in @(
     $content = Read-StrictUtf8 $absolutePath
     if (-not $content.Contains('open_ready_source_connections(') -and
         -not $content.Contains('open_ready_source_connections_read_only(') -and
+        -not $content.Contains('ready_source_reads(') -and
         -not $content.Contains('ready_data_sources(')) {
       $errors.Add("case-wide aggregation bypasses the shared ready-source router: $relativePath")
     }
