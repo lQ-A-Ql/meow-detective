@@ -5,6 +5,55 @@ use persistence_sqlite::repositories::{
 };
 
 #[test]
+fn checkpoint_read_observer_counts_repeated_cached_lookups() {
+    use std::sync::atomic::Ordering;
+
+    let mut fixture = Fixture::new();
+    let projection = ProjectionFixture::with_snapshot_checkpoint(
+        &mut fixture,
+        "checkpoint-read-observer",
+        Some("catalog"),
+    );
+    let link = &projection.link;
+    let key = RunKey {
+        case_id: "case-a".into(),
+        run_id: link.run_id().into(),
+    };
+    let receipt_id = link.verification().receipt().id();
+    assert!(StructureRunRepo::new(&fixture.connection)
+        .get_checkpoint(
+            &key,
+            &link.attempt().attempt_id,
+            link.work_key(),
+            receipt_id
+        )
+        .unwrap()
+        .is_some());
+
+    let reads = lineage_fixtures::checkpoint_reads(&mut fixture.connection);
+    fixture.repo().snapshot("case-a").unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    let runs = StructureRunRepo::new(&fixture.connection);
+    for expected in 1..=2 {
+        assert!(runs
+            .get_checkpoint(
+                &key,
+                &link.attempt().attempt_id,
+                link.work_key(),
+                receipt_id
+            )
+            .unwrap()
+            .is_some());
+        assert_eq!(reads.load(Ordering::Relaxed), expected);
+    }
+    assert!(runs
+        .get_checkpoint(&key, &link.attempt().attempt_id, link.work_key(), "missing")
+        .unwrap()
+        .is_none());
+    assert_eq!(reads.load(Ordering::Relaxed), 3);
+}
+
+#[test]
 fn projection_reuses_snapshot_checkpoint_until_local_or_external_changes() {
     for external in [false, true] {
         let mut fixture = Fixture::new();

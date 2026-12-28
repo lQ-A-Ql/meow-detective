@@ -156,25 +156,24 @@ pub fn support_link_rows(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Observe preparations that read checkpoint bodies, allowing every operation.
+/// Count executed checkpoint-body lookups.
 pub fn checkpoint_reads(session: &mut CaseWriteSession) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&count);
     session
         .test_connection_mut()
-        .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-            if matches!(
-                context.action,
-                rusqlite::hooks::AuthAction::Read {
-                    table_name: "structure_run_activity_checkpoints",
-                    column_name: "checkpoint_json",
-                    ..
+        .trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
+            Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                if let rusqlite::trace::TraceEvent::Profile(statement, _) = event {
+                    if statement.sql().starts_with(
+                        "SELECT checkpoint_json FROM structure_run_activity_checkpoints",
+                    ) {
+                        counter.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
-            ) {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
-            rusqlite::hooks::Authorization::Allow
-        }))
+            }),
+        )
         .expect("install checkpoint read observation");
     count
 }
