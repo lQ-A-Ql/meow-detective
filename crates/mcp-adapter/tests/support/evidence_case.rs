@@ -10,8 +10,8 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::path::Path;
 pub struct EvidenceCase {
-    pub temp: tempfile::TempDir,
     pub active: source_kernel::source_db::ActiveCase,
+    pub temp: tempfile::TempDir,
 }
 impl EvidenceCase {
     pub fn file_reference(

@@ -12,9 +12,9 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
     pub conn: persistence_sqlite::CaseWriteSession,
     pub case_id: CaseId,
+    pub root: tempfile::TempDir,
 }
 
 impl Fixture {

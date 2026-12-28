@@ -10,10 +10,10 @@ use source_kernel::source_db::ActiveCase;
 use std::{path::Path, sync::Arc};
 
 pub struct BrowserCase {
-    pub temp: tempfile::TempDir,
     pub active: ActiveCase,
     pub bitlocker: Arc<BitLockerUnlockRegistry>,
     pub preview: PreviewRuntimeRegistry,
+    pub temp: tempfile::TempDir,
 }
 impl BrowserCase {
     pub fn new() -> Self {

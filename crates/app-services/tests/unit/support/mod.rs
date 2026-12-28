@@ -8,10 +8,10 @@ macro_rules! native_source_test_support {
             use persistence_source::SourceWriteSession;
 
             pub(crate) struct NativeSourceFixture {
-                _root: tempfile::TempDir,
                 pub(crate) connection: SourceWriteSession,
                 pub(crate) source_id: String,
                 pub(crate) source_dir: std::path::PathBuf,
+                _root: tempfile::TempDir,
             }
 
             impl NativeSourceFixture {

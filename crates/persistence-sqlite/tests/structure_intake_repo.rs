@@ -18,9 +18,9 @@ use persistence_sqlite::{
 };
 
 struct Fixture {
-    directory: tempfile::TempDir,
     connection: CaseWriteSession,
     input: StructureIntakeRef,
+    directory: tempfile::TempDir,
 }
 
 impl Fixture {

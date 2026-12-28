@@ -17,11 +17,11 @@ use persistence_sqlite::{test_fixtures::insert_case, CaseWriteSession};
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
-    pub directory: tempfile::TempDir,
     pub connection: CaseWriteSession,
     pub run: RunRecord,
     pub job: JobId,
     pub targets: Vec<TargetSelector>,
+    pub directory: tempfile::TempDir,
 }
 
 impl Fixture {

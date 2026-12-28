@@ -24,9 +24,9 @@ use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 
 pub struct Fixture {
-    pub root: tempfile::TempDir,
     pub case: CaseWriteSession,
     pub source: SourceRevisionRef,
+    pub root: tempfile::TempDir,
 }
 
 impl Fixture {

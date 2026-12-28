@@ -43,9 +43,9 @@ mod version_replay;
 use sha2::{Digest, Sha256};
 
 struct Fixture {
-    directory: tempfile::TempDir,
     connection: CaseWriteSession,
     facts: LineageFacts,
+    directory: tempfile::TempDir,
 }
 
 impl Fixture {

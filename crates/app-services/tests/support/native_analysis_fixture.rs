@@ -8,9 +8,9 @@ use persistence_source::SourceWriteSession;
 mod catalog_generation;
 
 pub(crate) struct NativeAnalysisFixture {
-    _root: tempfile::TempDir,
     pub(crate) connection: SourceWriteSession,
     source_id: String,
+    _root: tempfile::TempDir,
 }
 
 impl NativeAnalysisFixture {

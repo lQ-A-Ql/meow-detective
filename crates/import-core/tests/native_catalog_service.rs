@@ -35,13 +35,13 @@ mod control;
 use testing::ntfs as ntfs_fixture;
 
 struct Fixture {
-    root: tempfile::TempDir,
     connection: CaseWriteSession,
     case_id: CaseId,
     source: DataSource,
     config: ImportSourceConfig,
     job: JobId,
     cancel: Arc<AtomicBool>,
+    root: tempfile::TempDir,
 }
 
 impl Fixture {

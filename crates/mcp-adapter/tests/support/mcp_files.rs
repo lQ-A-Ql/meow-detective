@@ -29,13 +29,13 @@ fn write_red_pixel_png(path: &std::path::Path) {
 }
 
 pub struct Fixture {
-    pub temporary: tempfile::TempDir,
     pub case: ActiveCase,
     pub registry: Arc<file_service::PreviewRuntimeRegistry>,
     bitlocker: Arc<BitLockerUnlockRegistry>,
     registry_browser: RegistryBrowserRegistry,
     ids: HashMap<String, String>,
     pub binary: Vec<u8>,
+    pub temporary: tempfile::TempDir,
 }
 
 impl Fixture {

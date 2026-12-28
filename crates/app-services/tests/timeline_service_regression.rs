@@ -23,23 +23,24 @@ mod query_identity;
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
-fn in_memory_db_with_timeline() -> persistence_source::SourceWriteSession {
-    let root = tempfile::TempDir::new().unwrap().keep();
-    let db_path = root.join("sources/ds-1/source.db");
-    std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
-    let conn = persistence_source::SourceWriteSession::open_at_path(&db_path, "ds-1").unwrap();
+fn timeline_database() -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
+    let root = tempfile::TempDir::new().unwrap();
     let source = DataSource {
         id: DataSourceId("ds-1".to_string()),
         name: "source".to_string(),
         kind: DataSourceKind::LogicalDirectory,
-        source_path: root.join("evidence"),
+        source_path: root.path().join("evidence"),
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
+    let db_path = root.path().join("sources/ds-1/source.db");
+    std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+    let conn =
+        persistence_source::SourceWriteSession::open_at_path(&db_path, &source.id.0).unwrap();
     persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
-    conn
+    (root, conn)
 }
 
 fn in_memory_case_db_with_source() -> persistence_sqlite::CaseWriteSession {
@@ -245,7 +246,7 @@ fn timeline_event(id: &str, timestamp: chrono::DateTime<Utc>) -> domain::Timelin
 
 #[test]
 fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_input() {
-    let mut conn = in_memory_db_with_timeline();
+    let (_root, mut conn) = timeline_database();
     let files = vec![
         make_file("a.txt", "/a.txt", true, true),
         make_file("b.txt", "/b.txt", true, false),
@@ -289,7 +290,7 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
         .unwrap()
         .already_projected
     );
-    let mut empty = in_memory_db_with_timeline();
+    let (_empty_root, mut empty) = timeline_database();
     persistence_source::runtime::open_store_for_write(&empty)
         .unwrap()
         .unwrap();
@@ -978,7 +979,7 @@ fn timeline_case_deep_page_refills_sources_in_bounded_batches() {
 
 #[test]
 fn timeline_instrumented_queries_report_rows_without_paths() {
-    let conn = in_memory_db_with_timeline();
+    let (_root, conn) = timeline_database();
     insert_events(
         &conn,
         &[
@@ -1026,7 +1027,7 @@ fn timeline_instrumented_queries_report_rows_without_paths() {
 
 #[test]
 fn timeline_aggregation_preserves_group_counts_ranges_and_pagination() {
-    let conn = in_memory_db_with_timeline();
+    let (_root, conn) = timeline_database();
     insert_events(
         &conn,
         &[
@@ -1094,7 +1095,7 @@ fn timeline_aggregation_preserves_group_counts_ranges_and_pagination() {
 
 #[test]
 fn timeline_aggregation_keeps_sample_ids_within_the_cluster() {
-    let conn = in_memory_db_with_timeline();
+    let (_root, conn) = timeline_database();
     insert_events(
         &conn,
         &[
@@ -1137,7 +1138,7 @@ fn timeline_aggregation_keeps_sample_ids_within_the_cluster() {
 
 #[test]
 fn timeline_large_aggregation_remains_bounded() {
-    let conn = in_memory_db_with_timeline();
+    let (_root, conn) = timeline_database();
     let event_types = [
         "FILE_CREATED",
         "FILE_MODIFIED",
@@ -1199,7 +1200,7 @@ fn timeline_large_aggregation_remains_bounded() {
 
 #[test]
 fn timeline_file_activity_materialization_is_idempotent() {
-    let mut conn = in_memory_db_with_timeline();
+    let (_root, mut conn) = timeline_database();
     FileRepo::new(&conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-1".to_string()),
