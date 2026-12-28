@@ -296,8 +296,8 @@ fn event(id: &str, source_id: &str, parser_id: &str, version: &str) -> TimelineE
 }
 
 struct SourceFixture {
-    _root: tempfile::TempDir,
     connection: SourceWriteSession,
+    _root: tempfile::TempDir,
 }
 
 fn source_connection() -> SourceFixture {

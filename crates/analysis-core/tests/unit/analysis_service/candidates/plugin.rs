@@ -1,4 +1,5 @@
 use super::*;
+use crate::tests::support::plugin_source;
 use artifacts_core::{ArtifactContext, ArtifactSink, ExtractorReport};
 use domain::ArtifactFamily;
 
@@ -41,12 +42,6 @@ impl ArtifactExtractor for StubPlugin {
     }
 }
 
-fn source_connection() -> persistence_source::SourceWriteSession {
-    let root = tempfile::tempdir().expect("create source root").keep();
-    persistence_source::control::open_source_db(&root, &domain::DataSourceId("source-1".into()))
-        .expect("open source database")
-}
-
 fn insert_file(
     conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     id: &str,
@@ -81,7 +76,7 @@ fn insert_file(
 
 #[test]
 fn plugin_patterns_discover_candidates_with_plugin_category() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     insert_file(&conn, "f1", "[P0]/Evidence/FOO.MFX", "FOO.MFX");
     insert_file(&conn, "f2", "[P0]/Evidence/notes.txt", "notes.txt");
     let stub = StubPlugin {
@@ -104,7 +99,7 @@ fn plugin_patterns_discover_candidates_with_plugin_category() {
 
 #[test]
 fn empty_plugin_set_discovers_nothing() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     insert_file(&conn, "f1", "[P0]/Evidence/FOO.MFX", "FOO.MFX");
     let candidates = discover_plugin_candidates(&conn, &[], &AtomicBool::new(false))
         .expect("discover with no plugins");
@@ -113,7 +108,7 @@ fn empty_plugin_set_discovers_nothing() {
 
 #[test]
 fn database_candidate_carries_wal_companion_and_identity() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     insert_file(
         &conn,
         "db",

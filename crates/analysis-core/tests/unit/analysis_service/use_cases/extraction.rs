@@ -246,12 +246,12 @@ fn progress_cancellation_observes_the_callers_live_token() {
 }
 
 struct BoundMailFixture {
-    _root: tempfile::TempDir,
     case_root: std::path::PathBuf,
     case_conn: persistence_sqlite::CaseWriteSession,
     source_conn: persistence_source::SourceWriteSession,
     scope: source_kernel::source_runtime::SourceReadScope,
     publication: source_kernel::source_runtime::SourcePublicationLease,
+    _root: tempfile::TempDir,
 }
 
 impl BoundMailFixture {

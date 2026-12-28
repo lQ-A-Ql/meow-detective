@@ -71,7 +71,8 @@ fn file_with_ds(id: &str, data_source_id: &DataSourceId, path: &str, size: u64) 
     entry
 }
 
-fn setup_case_db() -> (SourceWriteSession, TempDir, DataSourceId) {
+// Local bindings drop in reverse order. Keep the directory alive until SQLite closes.
+fn setup_case_db() -> (TempDir, SourceWriteSession, DataSourceId) {
     let conn = CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
     let case = CaseMeta {
@@ -109,7 +110,7 @@ fn setup_case_db() -> (SourceWriteSession, TempDir, DataSourceId) {
     persistence_source::repositories::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&case.id, &source)
         .unwrap();
-    (source_connection, tmp, ds_id)
+    (tmp, source_connection, ds_id)
 }
 
 fn insert_files(connection: &(impl SourceWriteAccess + ?Sized), files: &[FileEntry]) {
@@ -147,7 +148,7 @@ pub(crate) fn reseal_source_generation(connection: &(impl SourceWriteAccess + ?S
 
 #[test]
 fn registry_structured_summary_includes_physical_network_adapters() {
-    let (conn, _tmp, data_source_id) = setup_case_db();
+    let (_tmp, conn, data_source_id) = setup_case_db();
     let attrs = serde_json::from_value(serde_json::json!({
         "guid": "{ADAPTER-GUID}",
         "name": "Ethernet",
@@ -196,7 +197,7 @@ fn registry_structured_summary_includes_physical_network_adapters() {
 
 #[test]
 fn evtx_summary_preserves_boot_event_timestamp_from_persisted_artifact() {
-    let (conn, _tmp, data_source_id) = setup_case_db();
+    let (_tmp, conn, data_source_id) = setup_case_db();
     let attrs = serde_json::from_value(serde_json::json!({
         "timestamp": "2026-07-22T01:02:03+00:00",
         "eventId": 13,
@@ -236,7 +237,7 @@ fn evtx_summary_preserves_boot_event_timestamp_from_persisted_artifact() {
 
 #[test]
 fn evtx_summary_pages_the_requested_view_and_counts_the_full_dataset() {
-    let (conn, _tmp, data_source_id) = setup_case_db();
+    let (_tmp, conn, data_source_id) = setup_case_db();
     let artifacts = (0..3)
         .map(|index| Artifact {
             id: ArtifactId(format!("evtx-process-{index}")),
@@ -283,7 +284,7 @@ fn evtx_summary_pages_the_requested_view_and_counts_the_full_dataset() {
 
 #[test]
 fn evtx_summary_places_invalid_timestamps_after_valid_events() {
-    let (conn, _tmp, data_source_id) = setup_case_db();
+    let (_tmp, conn, data_source_id) = setup_case_db();
     let artifacts = [
         ("evtx-invalid", "unknown", 99),
         ("evtx-valid", "2026-07-22T00:00:00+00:00", 1),
@@ -455,7 +456,7 @@ fn exact_length_magic_signatures_are_detected() {
 
 #[test]
 fn system_info_is_not_fabricated_without_parsers() {
-    let (conn, _tmp, _ds_id) = setup_case_db();
+    let (_tmp, conn, _ds_id) = setup_case_db();
     let info =
         extract_system_info_for_case(&conn, |_file_id, _max_bytes| -> Result<Vec<u8>, String> {
             panic!("no files should be read when hives are missing")
@@ -476,7 +477,7 @@ fn system_info_is_not_fabricated_without_parsers() {
 
 #[test]
 fn missing_system_info_preserves_absent_fields() {
-    let (conn, _tmp, _ds_id) = setup_case_db();
+    let (_tmp, conn, _ds_id) = setup_case_db();
     let info =
         extract_system_info_for_case(&conn, |_file_id, _max_bytes| -> Result<Vec<u8>, String> {
             Err("unexpected read".to_string())
@@ -502,7 +503,7 @@ fn classification_uses_file_id_reader_and_limits_sample() {
 
 #[test]
 fn malformed_registry_hive_presence_keeps_system_fields_empty_with_provenance() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -535,7 +536,7 @@ fn malformed_registry_hive_presence_keeps_system_fields_empty_with_provenance() 
 
 #[test]
 fn registry_hive_fields_are_parsed_with_field_provenance() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     let system_hive = std::fs::read(fixtures::tiny_registry_system_hive())
         .expect("read tiny SYSTEM registry fixture");
     let software_hive = std::fs::read(fixtures::tiny_registry_software_hive())
@@ -634,7 +635,7 @@ fn windows_build_number_includes_update_build_revision_when_available() {
 
 #[test]
 fn corrupted_registry_hive_records_warning_without_facts() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[file_with_ds(
@@ -669,7 +670,7 @@ fn corrupted_registry_hive_records_warning_without_facts() {
 
 #[test]
 fn malformed_evtx_source_is_not_parsed_and_generates_no_boot_records() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[file_with_ds(
@@ -728,7 +729,7 @@ fn classification_carries_read_error_provenance() {
 
 #[test]
 fn evidence_discovery_maps_registry_evtx_prefetch_lnk_paths_to_categories() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -770,7 +771,7 @@ fn evidence_discovery_maps_registry_evtx_prefetch_lnk_paths_to_categories() {
 
 #[test]
 fn run_analysis_extraction_can_use_bounded_bytes_reader_without_full_open() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let email = sample_email_bytes();
     insert_files(
         &conn,
@@ -809,7 +810,7 @@ fn run_analysis_extraction_can_use_bounded_bytes_reader_without_full_open() {
 
 #[test]
 fn linux_analysis_extraction_uses_smaller_text_log_read_cap() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let auth_log = b"Jan 01 00:00:01 host sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id\n".to_vec();
     insert_files(
         &conn,
@@ -845,7 +846,7 @@ fn linux_analysis_extraction_uses_smaller_text_log_read_cap() {
 
 #[test]
 fn linux_analysis_passes_each_route_limit_to_the_evidence_reader() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -884,7 +885,7 @@ fn linux_analysis_passes_each_route_limit_to_the_evidence_reader() {
 
 #[test]
 fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let system_hive = std::fs::read(fixtures::tiny_registry_system_hive()).unwrap();
     let software_hive = std::fs::read(fixtures::tiny_registry_software_hive()).unwrap();
     let chrome_history = chromium_history_bytes(
@@ -1076,7 +1077,7 @@ fn run_analysis_extraction_extracts_registry_browser_email_and_persists() {
 
 #[test]
 fn run_analysis_extraction_extracts_eventlogs_and_persists() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let evtx_bytes = std::fs::read(fixtures::tiny_system_evtx()).unwrap();
     let evtx_len = evtx_bytes.len() as u64;
     let mut contents: HashMap<String, Vec<u8>> = HashMap::new();
@@ -1115,7 +1116,7 @@ fn run_analysis_extraction_extracts_eventlogs_and_persists() {
 
 #[test]
 fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let bash_history = "#1700000000\nls -la /home\ncat /etc/hostname\n";
     let zsh_history = ": 1700000100:0;whoami\n";
     let fish_history = "- cmd: uname -a\n  when: 1700000200\n";
@@ -1560,7 +1561,7 @@ fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
 
 #[test]
 fn get_linux_artifact_summary_reports_not_found_without_artifacts() {
-    let (conn, _tmp, _ds_id) = setup_case_db();
+    let (_tmp, conn, _ds_id) = setup_case_db();
 
     let summary = get_linux_artifact_summary(&conn, 0, 200).unwrap();
 
@@ -1574,7 +1575,7 @@ fn get_linux_artifact_summary_reports_not_found_without_artifacts() {
 
 #[test]
 fn linux_summary_warm_cache_serves_first_page_and_family_index_for_followup_pages() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let now = Utc::now();
     let artifacts = (0..300)
         .map(|index| Artifact {
@@ -1644,7 +1645,7 @@ fn linux_summary_warm_cache_serves_first_page_and_family_index_for_followup_page
 
 #[test]
 fn linux_summary_catalog_collects_candidates_and_kernel_versions_together() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -1710,7 +1711,7 @@ fn linux_summary_catalog_collects_candidates_and_kernel_versions_together() {
 
 #[test]
 fn get_linux_artifact_summary_derives_system_info_unpaged() {
-    let (mut conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, mut conn, ds_id) = setup_case_db();
     let os_release = "PRETTY_NAME=\"CentOS Stream 9\"\nID=centos\nVERSION_ID=\"9\"\n";
     let hostname = "forensic-host\n";
     let passwd = "root:x:0:0:root:/root:/bin/bash\n\
@@ -1832,7 +1833,7 @@ fn get_linux_artifact_summary_derives_system_info_unpaged() {
 
 #[test]
 fn get_linux_artifact_summary_does_not_fabricate_info_from_kernel_paths() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -1866,7 +1867,7 @@ fn get_linux_artifact_summary_does_not_fabricate_info_from_kernel_paths() {
 
 #[test]
 fn get_linux_artifact_summary_extracts_valid_module_versions_without_nested_files() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -1918,7 +1919,7 @@ fn get_linux_artifact_summary_extracts_valid_module_versions_without_nested_file
 
 #[test]
 fn discover_evidence_candidates_includes_linux_first_pass_paths() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -2020,7 +2021,7 @@ fn discover_evidence_candidates_includes_linux_first_pass_paths() {
 
 #[test]
 fn linux_summary_reports_candidates_without_artifacts_and_truncation() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[
@@ -2061,7 +2062,7 @@ fn linux_summary_reports_candidates_without_artifacts_and_truncation() {
 
 #[test]
 fn evidence_summary_reports_candidate_found_without_parser_run() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[file_with_ds(
@@ -2086,7 +2087,7 @@ fn evidence_summary_reports_candidate_found_without_parser_run() {
 
 #[test]
 fn evidence_summary_reports_parsed_when_artifacts_exist() {
-    let (conn, _tmp, ds_id) = setup_case_db();
+    let (_tmp, conn, ds_id) = setup_case_db();
     insert_files(
         &conn,
         &[file_with_ds(

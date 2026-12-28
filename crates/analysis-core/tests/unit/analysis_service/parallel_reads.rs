@@ -127,11 +127,11 @@ fn constrained_budget_extraction_consumes_workspace_floor_and_clears_pool() {
 }
 
 struct Fixture {
-    root: tempfile::TempDir,
     conn: CaseWriteSession,
     source: DataSourceId,
     case: CaseId,
     candidates: Vec<EvidenceCandidate>,
+    root: tempfile::TempDir,
 }
 
 impl Fixture {

@@ -1,16 +1,11 @@
 use super::*;
+use crate::tests::support::plugin_source;
 use analysis_plugins::plugin_loader::PluginModuleMeta;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
 use persistence_source::repositories::ArtifactRepo;
-use persistence_source::{SourceWriteAccess, SourceWriteSession};
+use persistence_source::SourceWriteAccess;
 use std::collections::BTreeMap;
-
-fn source_connection() -> SourceWriteSession {
-    let root = tempfile::tempdir().expect("create source root").keep();
-    SourceWriteSession::open_at_path(&root.join("source.db"), "source-1")
-        .expect("open source database")
-}
 
 fn plugin_meta(plugin_id: &str, families: &[&str]) -> PluginModuleMeta {
     PluginModuleMeta {
@@ -72,7 +67,7 @@ fn insert_artifact_with_attrs(
 
 #[test]
 fn modules_group_counts_by_plugin_and_family() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     insert_artifact(
         &conn,
         "a1",
@@ -138,7 +133,7 @@ fn modules_group_counts_by_plugin_and_family() {
 
 #[test]
 fn family_entries_paginate_with_family_total() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     for index in 0..5 {
         insert_artifact(
             &conn,
@@ -181,7 +176,7 @@ fn family_entries_paginate_with_family_total() {
 
 #[test]
 fn undeclared_family_is_rejected() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     let meta = plugin_meta("meow.a", &["Prefetch"]);
     let result = get_plugin_family_entries(&conn, &meta, "WeChat", 0, 10);
     assert!(matches!(result, Err(AnalysisServiceError::InvalidInput(_))));
@@ -189,7 +184,7 @@ fn undeclared_family_is_rejected() {
 
 #[test]
 fn wechat_messages_paginate_by_evidence_time() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     insert_artifact_with_attrs(
         &conn,
         "older-evidence-newer-row",
@@ -230,7 +225,7 @@ fn wechat_messages_paginate_by_evidence_time() {
 
 #[test]
 fn empty_plugin_set_lists_no_modules() {
-    let conn = source_connection();
+    let (_root, conn) = plugin_source();
     let modules = list_plugin_modules(&conn, &[], &BTreeMap::new()).expect("list modules");
     assert!(modules.is_empty());
 }

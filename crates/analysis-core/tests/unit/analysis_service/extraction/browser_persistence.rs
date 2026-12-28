@@ -34,9 +34,9 @@ fn cancellation_drops_the_unpublished_generation_without_changing_published_outp
 }
 
 struct NativeSource {
-    _root: tempfile::TempDir,
     source_dir: std::path::PathBuf,
     connection: SourceWriteSession,
+    _root: tempfile::TempDir,
 }
 
 fn native_source() -> NativeSource {

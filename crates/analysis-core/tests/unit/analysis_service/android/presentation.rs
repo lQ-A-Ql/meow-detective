@@ -8,9 +8,9 @@ use persistence_sqlite::repositories::DataSourceRepo;
 crate::native_source_test_support!();
 
 struct Fixture {
-    root: tempfile::TempDir,
     case: persistence_sqlite::CaseWriteSession,
     source: persistence_source::SourceWriteSession,
+    root: tempfile::TempDir,
 }
 
 impl Fixture {

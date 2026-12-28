@@ -1,3 +1,13 @@
+pub(crate) fn plugin_source() -> (tempfile::TempDir, persistence_source::SourceWriteSession) {
+    let root = tempfile::tempdir().expect("create plugin source root");
+    let session = persistence_source::control::open_source_db(
+        root.path(),
+        &domain::DataSourceId("source-1".into()),
+    )
+    .expect("open plugin source database");
+    (root, session)
+}
+
 #[macro_export]
 macro_rules! native_source_test_support {
     () => {
@@ -9,10 +19,10 @@ macro_rules! native_source_test_support {
             use persistence_sqlite::CaseWriteSession;
 
             pub(crate) struct NativeSourceFixture {
-                _root: tempfile::TempDir,
                 pub(crate) connection: SourceWriteSession,
                 pub(crate) source_id: String,
                 pub(crate) source_dir: std::path::PathBuf,
+                _root: tempfile::TempDir,
             }
 
             impl NativeSourceFixture {

@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn cancellation_during_candidate_read_discards_uncommitted_outputs() {
-    let (mut conn, _tmp, data_source_id) = setup_case_db();
+    let (_tmp, mut conn, data_source_id) = setup_case_db();
     FileRepo::new(&conn)
         .insert_batch(&[
             file_with_ds("mail-first", &data_source_id, "mailbox/first.eml", 64),
