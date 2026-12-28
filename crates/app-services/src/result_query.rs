@@ -21,7 +21,7 @@ pub(crate) struct ResultReadIdentity {
     collection: String,
     catalog_generation: GenerationRef,
     artifact_generation: GenerationRef,
-    _native: persistence_source::runtime::ReadOnlySourceStorageHandle,
+    pin: Option<persistence_source::runtime::ReadOnlySourceStorageHandle>,
 }
 
 impl ResultReadIdentity {
@@ -113,10 +113,17 @@ impl ResultReadIdentity {
             collection: collection.into(),
             catalog_generation,
             artifact_generation,
-            _native: native,
+            pin: Some(native),
         };
         identity.require_current(case, &identity.origin.storage_generation, record_revision)?;
         Ok(identity)
+    }
+
+    /// A paged reader may release the generation between batches only when it
+    /// rechecks both the revision and generation after reopening the source.
+    pub(crate) fn into_reopenable(mut self) -> Self {
+        self.pin = None;
+        self
     }
 
     pub(crate) fn require_current(

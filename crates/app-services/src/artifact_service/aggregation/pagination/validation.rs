@@ -8,21 +8,21 @@ use super::{
 
 pub(super) fn validate_artifact_revisions(
     case_conn: &(impl CaseReadAccess + ?Sized),
+    connections: &mut crate::query_sources::QuerySources<'_>,
     sources: &[ArtifactSourcePage],
 ) -> Result<(), ArtifactServiceError> {
     for source in sources {
-        let revision = ArtifactRepo::new(&source.connection).cursor_revision()?;
+        let connection = connections.get(&source.state.source_id)?;
+        let revision = ArtifactRepo::new(connection).cursor_revision()?;
         if revision != source.state.revision {
             return Err(invalid_cursor(format!(
                 "artifact snapshot changed for source {}",
                 source.state.source_id
             )));
         }
-        source.identity.require_current(
-            case_conn,
-            &storage_generation(&source.connection)?,
-            revision,
-        )?;
+        source
+            .identity
+            .require_current(case_conn, &storage_generation(connection)?, revision)?;
     }
     Ok(())
 }

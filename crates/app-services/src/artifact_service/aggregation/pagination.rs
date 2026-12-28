@@ -5,16 +5,15 @@ use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor, validat
 use persistence_source::repositories::ArtifactCursorRow;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::ArtifactSortKey;
-use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
 
 use super::super::{source_routing::artifact_to_source_row, ArtifactServiceError};
+use crate::query_sources::QuerySources;
 use crate::result_query::{
     generation_digest, native_from_connection, storage_generation, ResultReadIdentity,
 };
 use domain::evidence_lineage::EvidenceRef;
-use source_kernel::source_db;
 
 mod offset;
 mod validation;
@@ -82,7 +81,6 @@ struct ArtifactPageCursor {
 
 struct ArtifactSourcePage {
     state: ArtifactSourceState,
-    connection: SourceReadSession,
     buffer: VecDeque<ArtifactCursorRow>,
     exhausted: bool,
     identity: ResultReadIdentity,
@@ -91,6 +89,7 @@ struct ArtifactSourcePage {
 impl ArtifactSourcePage {
     fn ensure_head(
         &mut self,
+        connections: &mut QuerySources<'_>,
         family: Option<&str>,
         batch_size: u32,
     ) -> Result<(), ArtifactServiceError> {
@@ -102,7 +101,11 @@ impl ArtifactSourcePage {
             .after
             .as_ref()
             .map(ArtifactConsumedKey::to_repo_key);
-        let rows = ArtifactRepo::new(&self.connection).list_by_family_after(
+        let connection = connections.get(&self.state.source_id)?;
+        if connection.generation_name()? != self.identity.origin.storage_generation {
+            return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
+        }
+        let rows = ArtifactRepo::new(connection).list_by_family_after(
             family,
             after.as_ref(),
             batch_size,
@@ -168,40 +171,38 @@ fn query_cursor_page(
     let context = ArtifactCursorContext {
         family: family.map(str::to_owned),
     };
+    let mut connections = QuerySources::new(case_conn, case_root, case_id)?;
     let (state, sources) = match cursor {
-        Some(cursor) => resume_cursor(case_conn, case_root, case_id, cursor, &context)?,
-        None => capture_cursor(case_conn, case_root, case_id, context.clone())?,
+        Some(cursor) => resume_cursor(case_conn, &mut connections, case_id, cursor, &context)?,
+        None => capture_cursor(case_conn, &mut connections, case_id, context)?,
     };
-    paginate_cursor(case_conn, state, sources, limit)
+    paginate_cursor(case_conn, &mut connections, state, sources, limit)
 }
 
 fn capture_cursor(
     case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
+    connections: &mut QuerySources<'_>,
     case_id: &CaseId,
     context: ArtifactCursorContext,
 ) -> Result<(ArtifactPageCursor, Vec<ArtifactSourcePage>), ArtifactServiceError> {
-    let mut connections =
-        source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?;
-    connections.sort_by(|left, right| left.0 .0.cmp(&right.0 .0));
+    let ids = connections.ids();
     let mut total = 0u64;
-    let mut sources = Vec::with_capacity(connections.len());
-    for (source_id, connection) in connections {
-        let repo = ArtifactRepo::new(&connection);
+    let mut sources = Vec::with_capacity(ids.len());
+    for source_id in ids {
+        let connection = connections.get(&source_id.0)?;
+        let repo = ArtifactRepo::new(connection);
         let revision = repo.cursor_revision()?;
         let identity = ResultReadIdentity::capture(
             case_conn,
             case_id,
             &source_id,
-            native_from_connection(&connection)?,
+            native_from_connection(connection)?,
             revision,
             "artifacts",
         )?;
         let count = repo.count_for_family(context.family.as_deref())?;
         total = total.saturating_add(count);
-        sources.push(new_source_page(
-            source_id, connection, revision, count, identity,
-        ));
+        sources.push(new_source_page(source_id, revision, count, identity));
     }
     let state = ArtifactPageCursor {
         version: CURSOR_PAYLOAD_VERSION,
@@ -217,7 +218,7 @@ fn capture_cursor(
 
 fn resume_cursor(
     case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
+    connections: &mut QuerySources<'_>,
     case_id: &CaseId,
     encoded: &str,
     context: &ArtifactCursorContext,
@@ -225,26 +226,18 @@ fn resume_cursor(
     let state: ArtifactPageCursor =
         decode_opaque_cursor(encoded).map_err(|error| invalid_cursor(error.to_string()))?;
     validate_cursor_state(&state, case_id, context)?;
-    let mut connections =
-        source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?;
-    connections.sort_by(|left, right| left.0 .0.cmp(&right.0 .0));
-    let current_ids = connections
+    let ids = connections.ids();
+    if ids
         .iter()
-        .map(|(source_id, _)| source_id.0.as_str())
-        .collect::<Vec<_>>();
-    let cursor_ids = state
-        .sources
-        .iter()
-        .map(|source| source.source_id.as_str())
-        .collect::<Vec<_>>();
-    if current_ids != cursor_ids {
+        .map(|id| &id.0)
+        .ne(state.sources.iter().map(|s| &s.source_id))
+    {
         return Err(invalid_cursor("data source set changed"));
     }
-    let mut sources = Vec::with_capacity(connections.len());
-    for ((source_id, connection), source_state) in
-        connections.into_iter().zip(state.sources.iter().cloned())
-    {
-        let repo = ArtifactRepo::new(&connection);
+    let mut sources = Vec::with_capacity(ids.len());
+    for (source_id, source_state) in ids.into_iter().zip(state.sources.iter().cloned()) {
+        let connection = connections.get(&source_id.0)?;
+        let repo = ArtifactRepo::new(connection);
         if repo.cursor_revision()? != source_state.revision {
             return Err(invalid_cursor(format!(
                 "artifact snapshot changed for source {}",
@@ -255,7 +248,7 @@ fn resume_cursor(
             case_conn,
             case_id,
             &source_id,
-            native_from_connection(&connection)?,
+            native_from_connection(connection)?,
             source_state.revision,
             "artifacts",
         )?;
@@ -269,9 +262,8 @@ fn resume_cursor(
         sources.push(ArtifactSourcePage {
             exhausted: source_state.consumed >= source_state.count,
             state: source_state,
-            connection,
             buffer: VecDeque::new(),
-            identity,
+            identity: identity.into_reopenable(),
         });
     }
     if generation_digest(sources.iter().map(|source| &source.identity))? != state.generation_digest
@@ -283,15 +275,21 @@ fn resume_cursor(
 
 fn paginate_cursor(
     case_conn: &(impl CaseReadAccess + ?Sized),
+    connections: &mut QuerySources<'_>,
     mut state: ArtifactPageCursor,
     mut sources: Vec<ArtifactSourcePage>,
     limit: u32,
 ) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     let batch_size = cursor_batch_size(limit, sources.len());
     let mut items = Vec::with_capacity(limit as usize);
-    validate_artifact_revisions(case_conn, &sources)?;
+    connections.require_current()?;
     while items.len() < limit as usize {
-        fill_artifact_heads(&mut sources, state.context.family.as_deref(), batch_size)?;
+        fill_artifact_heads(
+            connections,
+            &mut sources,
+            state.context.family.as_deref(),
+            batch_size,
+        )?;
         validate_artifact_snapshot(&sources)?;
         let Some(source_index) = next_artifact_source(&sources) else {
             break;
@@ -315,9 +313,15 @@ fn paginate_cursor(
             .transpose()?;
         items.push(item);
     }
-    fill_artifact_heads(&mut sources, state.context.family.as_deref(), batch_size)?;
+    fill_artifact_heads(
+        connections,
+        &mut sources,
+        state.context.family.as_deref(),
+        batch_size,
+    )?;
     validate_artifact_snapshot(&sources)?;
-    validate_artifact_revisions(case_conn, &sources)?;
+    validate_artifact_revisions(case_conn, connections, &sources)?;
+    connections.require_current()?;
     let has_more = sources.iter().any(|source| !source.buffer.is_empty());
     state.sources = sources.into_iter().map(|source| source.state).collect();
     let next_cursor = has_more
@@ -332,12 +336,13 @@ fn paginate_cursor(
 }
 
 fn fill_artifact_heads(
+    connections: &mut QuerySources<'_>,
     sources: &mut [ArtifactSourcePage],
     family: Option<&str>,
     batch_size: u32,
 ) -> Result<(), ArtifactServiceError> {
     for source in sources {
-        source.ensure_head(family, batch_size)?;
+        source.ensure_head(connections, family, batch_size)?;
     }
     Ok(())
 }
@@ -374,7 +379,6 @@ fn compare_artifact_rows(
 
 fn new_source_page(
     source_id: DataSourceId,
-    connection: SourceReadSession,
     revision: u64,
     count: u64,
     identity: ResultReadIdentity,
@@ -387,10 +391,9 @@ fn new_source_page(
             consumed: 0,
             after: None,
         },
-        connection,
         buffer: VecDeque::new(),
         exhausted: count == 0,
-        identity,
+        identity: identity.into_reopenable(),
     }
 }
 

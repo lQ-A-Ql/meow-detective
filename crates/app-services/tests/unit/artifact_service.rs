@@ -11,6 +11,8 @@ use std::{collections::BTreeMap, sync::atomic::Ordering};
 mod family_facets;
 #[path = "artifact_service/identity.rs"]
 mod identity;
+#[path = "artifact_service/many_sources.rs"]
+mod many_sources;
 use crate::tests::query_identity;
 #[path = "../support/query_identity_change.rs"]
 mod query_identity_change;

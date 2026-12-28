@@ -8,10 +8,9 @@ use domain::{graph::GraphNode, graph_query::ListGraphNodesRequest, DataSourceId}
 use persistence_source::repositories::GraphNodePageCursor;
 use persistence_source::repositories::GraphRepo;
 use persistence_source::SourceReadAccess;
-use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
 
-use source_kernel::source_db;
+use crate::query_sources::QuerySources;
 
 use super::{source_aggregation::scope_graph_node, GraphServiceError};
 
@@ -23,12 +22,11 @@ pub fn list_graph_nodes_for_case(
     case_id: &str,
     request: ListGraphNodesRequest,
 ) -> Result<Vec<GraphNode>, GraphServiceError> {
-    let sources = source_db::open_ready_source_connections_read_only(
-        case_conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-    )?;
-    merge_graph_node_page(sources, case_id, request)
+    let case = domain::CaseId(case_id.to_string());
+    let mut sources = QuerySources::new(case_conn, case_root, &case)?;
+    let page = merge_graph_node_page(&mut sources, case_id, request)?;
+    sources.require_current()?;
+    Ok(page)
 }
 
 pub fn list_graph_nodes(
@@ -44,17 +42,15 @@ pub fn list_graph_nodes(
 
 struct GraphNodeSourceCursor {
     data_source_id: DataSourceId,
-    connection: SourceReadSession,
     after: Option<GraphNodePageCursor>,
     buffered: VecDeque<GraphNode>,
     exhausted: bool,
 }
 
 impl GraphNodeSourceCursor {
-    fn new(data_source_id: DataSourceId, connection: SourceReadSession) -> Self {
+    fn new(data_source_id: DataSourceId) -> Self {
         Self {
             data_source_id,
-            connection,
             after: None,
             buffered: VecDeque::new(),
             exhausted: false,
@@ -63,11 +59,12 @@ impl GraphNodeSourceCursor {
 
     fn next_node(
         &mut self,
+        sources: &mut QuerySources<'_>,
         case_id: &str,
         batch_size: u32,
     ) -> Result<Option<GraphNode>, GraphServiceError> {
         if self.buffered.is_empty() && !self.exhausted {
-            self.refill(case_id, batch_size)?;
+            self.refill(sources, case_id, batch_size)?;
         }
         Ok(self
             .buffered
@@ -75,8 +72,13 @@ impl GraphNodeSourceCursor {
             .map(|node| scope_graph_node(node, &self.data_source_id)))
     }
 
-    fn refill(&mut self, case_id: &str, batch_size: u32) -> Result<(), GraphServiceError> {
-        let nodes = GraphRepo::new(&self.connection)
+    fn refill(
+        &mut self,
+        sources: &mut QuerySources<'_>,
+        case_id: &str,
+        batch_size: u32,
+    ) -> Result<(), GraphServiceError> {
+        let nodes = GraphRepo::new(sources.get(&self.data_source_id.0)?)
             .list_nodes_for_case_after(case_id, batch_size, self.after.as_ref())
             .map_err(|error| {
                 GraphServiceError::Other(format!("graph node keyset query: {error}"))
@@ -120,7 +122,7 @@ impl Ord for GraphNodeMergeEntry {
 }
 
 fn merge_graph_node_page(
-    sources: Vec<(DataSourceId, SourceReadSession)>,
+    sources: &mut QuerySources<'_>,
     case_id: &str,
     request: ListGraphNodesRequest,
 ) -> Result<Vec<GraphNode>, GraphServiceError> {
@@ -131,11 +133,13 @@ fn merge_graph_node_page(
     let batch_size = u32::try_from(page_end.min(u64::from(GRAPH_NODE_MERGE_BATCH_SIZE)))
         .map_err(|_| GraphServiceError::InvalidInput("graph merge batch overflow".to_string()))?;
     let mut cursors = sources
+        .ids()
         .into_iter()
-        .map(|(source_id, connection)| GraphNodeSourceCursor::new(source_id, connection))
+        .map(GraphNodeSourceCursor::new)
         .collect::<Vec<_>>();
-    let mut heap = seed_heap(&mut cursors, case_id, batch_size)?;
+    let mut heap = seed_heap(sources, &mut cursors, case_id)?;
     drain_page(
+        sources,
         &mut cursors,
         &mut heap,
         case_id,
@@ -146,13 +150,13 @@ fn merge_graph_node_page(
 }
 
 fn seed_heap(
+    sources: &mut QuerySources<'_>,
     cursors: &mut [GraphNodeSourceCursor],
     case_id: &str,
-    batch_size: u32,
 ) -> Result<BinaryHeap<GraphNodeMergeEntry>, GraphServiceError> {
     let mut heap = BinaryHeap::with_capacity(cursors.len());
     for (cursor_index, cursor) in cursors.iter_mut().enumerate() {
-        if let Some(node) = cursor.next_node(case_id, batch_size)? {
+        if let Some(node) = cursor.next_node(sources, case_id, 1)? {
             heap.push(GraphNodeMergeEntry { cursor_index, node });
         }
     }
@@ -160,6 +164,7 @@ fn seed_heap(
 }
 
 fn drain_page(
+    sources: &mut QuerySources<'_>,
     cursors: &mut [GraphNodeSourceCursor],
     heap: &mut BinaryHeap<GraphNodeMergeEntry>,
     case_id: &str,
@@ -178,7 +183,9 @@ fn drain_page(
         }
         position += 1;
         if position < page_end {
-            if let Some(node) = cursors[entry.cursor_index].next_node(case_id, batch_size)? {
+            if let Some(node) =
+                cursors[entry.cursor_index].next_node(sources, case_id, batch_size)?
+            {
                 heap.push(GraphNodeMergeEntry {
                     cursor_index: entry.cursor_index,
                     node,

@@ -427,7 +427,7 @@ if (Test-Path -LiteralPath $readySourcePath -PathType Leaf) {
 }
 
 foreach ($relativePath in @(
-  'crates/app-services/src/artifact_service/aggregation/pagination.rs',
+  'crates/app-services/src/query_sources.rs',
   'crates/app-services/src/graph_service/source_aggregation.rs',
   'crates/app-services/src/correlation/graph/snapshot.rs',
   'crates/app-services/src/case_service/metrics.rs',
@@ -465,6 +465,9 @@ foreach ($relativePath in @(
 }
 
 $aggregationDelegates = @(
+  @{ Path = 'crates/app-services/src/artifact_service/aggregation/pagination.rs'; Call = 'QuerySources::new(' },
+  @{ Path = 'crates/app-services/src/graph_service/pagination.rs'; Call = 'QuerySources::new(' },
+  @{ Path = 'crates/app-services/src/graph_service/case_graph/traversal.rs'; Call = 'QuerySources::new(' },
   @{ Path = 'crates/app-services/src/artifact_service/aggregation.rs'; Call = 'Ok(get_artifact_rows_page_for_case(' },
   @{ Path = 'crates/app-services/src/timeline_service/pagination.rs'; Call = 'super::fjall::query(case_conn, case_root, case_id, query)' },
   @{ Path = 'crates/app-services/src/search_service/case_search.rs'; Call = 'use source::current_sources;' },

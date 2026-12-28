@@ -30,6 +30,7 @@ pub(crate) mod job_service;
 pub(crate) mod mcp_task_service;
 pub(crate) mod nested_evidence_service;
 pub(crate) mod post_import_service;
+mod query_sources;
 pub(crate) mod report;
 pub(crate) mod result_query;
 pub(crate) mod search_service;

@@ -16,6 +16,7 @@ use persistence_sqlite::CaseReadView;
 use source_kernel::source_db;
 
 use crate::graph_service::GraphServiceError;
+use crate::query_sources::QuerySources;
 
 const MAX_START_IDS: usize = 64;
 const MAX_DEPTH: u32 = 5;
@@ -64,19 +65,14 @@ fn query_with_overlay(
     settings: QuerySettings,
     overlay: super::projection::CaseGraphHandle,
 ) -> Result<GraphQueryResult, GraphServiceError> {
-    let source_connections = source_db::open_ready_source_connections_read_only(
-        case_conn,
-        case_root,
-        &domain::CaseId(case_id.to_string()),
-    )?
-    .into_iter()
-    .map(|(source_id, connection)| (source_id.0, connection))
-    .collect();
-    let reader = HybridGraphReader {
+    let case = domain::CaseId(case_id.to_string());
+    let mut reader = HybridGraphReader {
         overlay: overlay.connection.read(),
-        sources: source_connections,
+        sources: QuerySources::new(case_conn, case_root, &case)?,
     };
-    let result = traverse(&reader, settings)?;
+    let result = traverse(&mut reader, settings)?;
+    reader.sources.require_current()?;
+    drop(reader);
     overlay.validate_publication(case_conn, case_root, case_id)?;
     Ok(result)
 }
@@ -143,11 +139,11 @@ impl QuerySettings {
 
 struct HybridGraphReader<'a> {
     overlay: CaseReadView<'a>,
-    sources: BTreeMap<String, SourceReadSession>,
+    sources: QuerySources<'a>,
 }
 
 impl HybridGraphReader<'_> {
-    fn get_node(&self, node_id: &str) -> Result<Option<GraphNode>, GraphServiceError> {
+    fn get_node(&mut self, node_id: &str) -> Result<Option<GraphNode>, GraphServiceError> {
         if node_id.starts_with("case:entity:") {
             return GraphRepo::new(&self.overlay)
                 .get_node(node_id)
@@ -161,7 +157,7 @@ impl HybridGraphReader<'_> {
     }
 
     fn get_neighbors(
-        &self,
+        &mut self,
         node_id: &str,
         edge_types: &[EdgeType],
         confidence_floor: Option<f64>,
@@ -219,20 +215,23 @@ impl HybridGraphReader<'_> {
     }
 
     fn source_connection(
-        &self,
+        &mut self,
         source_id: &DataSourceId,
     ) -> Result<&SourceReadSession, GraphServiceError> {
-        self.sources.get(&source_id.0).ok_or_else(|| {
-            GraphServiceError::InvalidInput(format!(
-                "graph node data source '{}' is not ready or unavailable",
-                source_id.0
-            ))
+        self.sources.get(&source_id.0).map_err(|error| match error {
+            source_db::ReadySourceError::NotFound { .. } => {
+                GraphServiceError::InvalidInput(format!(
+                    "graph node data source '{}' is not ready or unavailable",
+                    source_id.0
+                ))
+            }
+            other => other.into(),
         })
     }
 }
 
 fn traverse(
-    reader: &HybridGraphReader<'_>,
+    reader: &mut HybridGraphReader<'_>,
     settings: QuerySettings,
 ) -> Result<GraphQueryResult, GraphServiceError> {
     let mut state = TraversalState::default();
