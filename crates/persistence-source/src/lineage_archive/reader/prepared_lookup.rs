@@ -113,23 +113,22 @@ impl PreparedIndex {
             check_cancel(cancel)?;
             validate_seal(&snapshot, &registration.seal)?;
         }
-        let snapshot_matches = before == after && self.verified_sequence == Some(before);
-        let prefix_changed = !registrations.starts_with(&self.registrations);
-        if self.registrations.starts_with(registrations) && snapshot_matches {
+        if self.registrations.starts_with(registrations) {
+            self.verified_sequence = (before == after).then_some(before);
             return Ok(self.serial);
         }
         if self.locator.is_none() {
             self.locator = Some(ScratchSqlite::open(root, 16_384, SCHEMA_SQL)?);
         }
-        let rebuild = prefix_changed || !snapshot_matches;
-        let start = if rebuild { 0 } else { self.registrations.len() };
+        let reset = !registrations.starts_with(&self.registrations);
+        let start = if reset { 0 } else { self.registrations.len() };
         let tx = self
             .locator
             .as_mut()
             .expect("initialized archive locator")
             .connection
             .transaction()?;
-        if rebuild {
+        if reset {
             tx.execute("DELETE FROM locations", [])?;
             tx.execute("DELETE FROM records", [])?;
         }
@@ -138,7 +137,7 @@ impl PreparedIndex {
         }
         check_cancel(cancel)?;
         tx.commit()?;
-        if prefix_changed {
+        if reset {
             self.serial = self
                 .serial
                 .checked_add(1)
@@ -344,7 +343,6 @@ fn index_archive(
         tx.prepare_cached("INSERT INTO records(archive,ordinal,bytes) VALUES(?1,?2,?3)")?;
     scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
         check_cancel(cancel)?;
-        let _ = scan::decode_record(seal, bytes)?;
         insert_record.execute(params![slot, ordinal, bytes])?;
         Ok(())
     })?;
