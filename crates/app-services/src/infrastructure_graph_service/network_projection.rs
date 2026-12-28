@@ -73,7 +73,14 @@ pub(super) fn append(
             evidence: Vec::new(),
         });
     }
+    let mut hosts_by_source = BTreeMap::<&str, BTreeSet<&str>>::new();
     for fact in facts {
+        if graph.memberships.contains_key(&fact.data_source_id) {
+            hosts_by_source
+                .entry(&fact.data_source_id)
+                .or_default()
+                .insert(&fact.environment_object_id);
+        }
         let name = names
             .get(&fact.data_source_id)
             .map_or(fact.data_source_id.as_str(), String::as_str);
@@ -89,15 +96,13 @@ pub(super) fn append(
     }
     super::network_relations::append(&mut graph, facts, diagnostics);
     for member in &memberships {
-        for host in facts
-            .iter()
-            .filter(|fact| fact.data_source_id == member.data_source_id)
-            .map(|fact| &fact.environment_object_id)
-            .collect::<BTreeSet<_>>()
-        {
+        let Some(hosts) = hosts_by_source.get(member.data_source_id.as_str()) else {
+            continue;
+        };
+        for &host in hosts {
             graph.edges.push(Edge {
                 source_id: member.scope_id.clone(),
-                target_id: host.clone(),
+                target_id: host.to_owned(),
                 relation_kind: "contains".into(),
                 confidence: member.confidence.clone(),
                 provenance_json: member.provenance_json.clone(),
