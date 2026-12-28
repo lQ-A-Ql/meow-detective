@@ -4,13 +4,15 @@ mod service;
 
 pub use catalog::{children, jump, metadata, rows, source_rows, tree, EvidenceContext};
 pub use evidence_access::file_service::{
-    clear_e01_reader_cache_for_case, CaseFileExtractionRequest, FileExtractionDestinationScope,
-    FileExtractionProgressPhase, FileExtractionProgressUpdate, HexScanOutcome, HexScanProgress,
+    clear_e01_reader_cache_for_case, get_data_sources_for_case as sources,
+    get_recent_objects_for_case as recent, resolve_managed_export_destination,
+    CaseFileExtractionRequest, FileExtractionDestinationScope, FileExtractionProgressPhase,
+    FileExtractionProgressUpdate, HexScanOutcome, HexScanProgress,
 };
+pub use service::rename;
 pub use service::EvidenceService;
 pub use service::FileServiceError;
 pub use service::PreviewRuntimeRegistry;
-pub use service::{recent, rename, resolve_managed_export_destination, sources};
 
 pub use crate::nested_evidence_service::{
     register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,

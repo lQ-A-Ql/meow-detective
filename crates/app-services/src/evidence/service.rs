@@ -1,9 +1,7 @@
 use super::EvidenceContext;
 use domain::{
     evidence_io::{BoundFilePreview, BoundFileRange, FileRangeRequest, MediaPreview, OpenedFile},
-    evidence_lineage::EvidenceRef,
     file_catalog::FileExtractionResult,
-    source_query::{DataSourceSummary, RecentObject},
     CaseId,
 };
 pub use evidence_access::file_service::{FileServiceError, PreviewRuntimeRegistry};
@@ -14,10 +12,7 @@ use evidence_access::{
         preview_session_binding, read_bound_preview_session_range_for_case, HexScanOutcome,
     },
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 pub struct EvidenceService {
     pub(super) preview: Arc<PreviewRuntimeRegistry>,
@@ -94,22 +89,6 @@ impl EvidenceService {
     }
 }
 
-pub fn recent(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-) -> Result<Vec<RecentObject>, file_service::FileServiceError> {
-    file_service::get_recent_objects_for_case(connection, case_root, case_id)
-}
-
-pub fn sources(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-) -> Result<Vec<DataSourceSummary>, file_service::FileServiceError> {
-    file_service::get_data_sources_for_case(connection, case_root, case_id)
-}
-
 pub fn rename(
     connection: &mut persistence_sqlite::CaseWriteSession,
     data_source_id: &str,
@@ -164,22 +143,4 @@ impl EvidenceService {
     ) -> Result<(), file_service::FileServiceError> {
         file_service::record_file_extraction_audit(connection, case_id, file_id, details)
     }
-}
-
-pub fn resolve_managed_export_destination(
-    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    file_ref: &EvidenceRef,
-    export_namespace: &str,
-    relative_path: Option<&str>,
-) -> Result<PathBuf, file_service::FileServiceError> {
-    file_service::resolve_managed_export_destination(
-        case_conn,
-        case_root,
-        case_id,
-        file_ref,
-        export_namespace,
-        relative_path,
-    )
 }
