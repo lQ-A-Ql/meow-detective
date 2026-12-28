@@ -7,7 +7,7 @@ pub(super) async fn download(
     path: &Path,
     progress: &(impl Fn(UpdateProgress) + Send + Sync),
 ) -> Result<(), CommandError> {
-    let client = reqwest::Client::builder()
+    let client = crate::http::client_builder()
         .https_only(true)
         .timeout(Duration::from_secs(600))
         .build()

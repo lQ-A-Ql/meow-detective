@@ -26,8 +26,12 @@ async fn server() -> (AppState, String, tempfile::TempDir) {
     (state, endpoint, temporary)
 }
 
+fn loopback_client() -> reqwest::Client {
+    crate::http::client_builder().no_proxy().build().unwrap()
+}
+
 async fn request(endpoint: &str, value: Value) -> reqwest::Response {
-    reqwest::Client::new()
+    loopback_client()
         .post(endpoint)
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2025-03-26")
@@ -194,7 +198,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
     state.mcp_host().shutdown();
     tokio::task::yield_now().await;
     assert!(state.mcp_host().status().unwrap().listener.is_none());
-    assert!(reqwest::Client::new()
+    assert!(loopback_client()
         .post(endpoint)
         .json(&json!({}))
         .send()
@@ -218,7 +222,7 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
             ("Authorization", "Bearer unused"),
         ],
     ] {
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let mut request = client
             .post(&endpoint)
             .header("Accept", "application/json, text/event-stream")
@@ -231,7 +235,7 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
         assert!(response.headers().get("www-authenticate").is_none());
         assert!(response.json::<Value>().await.unwrap()["result"].is_object());
     }
-    let response = reqwest::Client::new()
+    let response = loopback_client()
         .post(&endpoint)
         .header("Accept", "application/json, text/event-stream")
         .header("Content-Type", "application/json")

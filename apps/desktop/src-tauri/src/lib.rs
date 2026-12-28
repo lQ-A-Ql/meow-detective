@@ -10,6 +10,7 @@ mod commands;
 mod emulation_registry;
 pub mod events;
 mod evidence_task_jobs;
+mod http;
 mod job_admission;
 #[cfg(feature = "mcp")]
 mod mcp_host;

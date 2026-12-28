@@ -55,6 +55,7 @@ tokio = { workspace = true, features = ["full"] }
 dirs.workspace = true
 base64.workspace = true
 reqwest.workspace = true
+rustls.workspace = true
 axum = { workspace = true, optional = true }
 rmcp = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }
