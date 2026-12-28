@@ -1289,7 +1289,7 @@
       "format": "VHDX mapped BAT subset", "features": ["Region/metadata and BAT mapping; relative differencing parent support exists"],
       "fields": ["virtual size", "block size", "BAT and parent backing identity", "mapped payload"],
       "boundaries": ["16 MiB BAT limit and parent-chain bounds", "No complete VHDX recovery/log-replay or all-feature claim"],
-      "retained_code": [{"path": "crates/evidence-core/src/image/raw_reader/formats.rs", "anchor": "MAX_VHDX_BAT_BYTES"}, {"path": "crates/evidence-core/src/image/raw_reader/formats/parent.rs", "anchor": "read_vhdx_parent_path"}],
+      "retained_code": [{"path": "crates/evidence-core/src/image/raw_reader/formats/vhdx.rs", "anchor": "MAX_VHDX_BAT_BYTES"}, {"path": "crates/evidence-core/src/image/raw_reader/formats/vhdx.rs", "anchor": "resolve_image_parent_path(path, &name)"}],
       "planned_capabilities": ["container_metadata", "block_range"], "test_ids": ["test.vhdx"], "fixture_ids": ["fixture.virtual-generated"], "gaps": ["Native acquisition and full differencing-chain acceptance absent"]
     },
     {
