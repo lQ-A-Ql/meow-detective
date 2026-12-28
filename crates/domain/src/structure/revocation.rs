@@ -27,11 +27,20 @@ impl RevisionReadLease {
 
     fn acquire_kind(case_id: &str, source_id: &str, generation: bool) -> Self {
         let mut epochs = EPOCHS.lock().unwrap_or_else(|poison| poison.into_inner());
-        epochs.retain(|_, value| value.strong_count() > 0);
         let key = (case_id.into(), source_id.into(), generation);
-        let epoch = epochs.get(&key).and_then(Weak::upgrade).unwrap_or_default();
+        let epoch = match epochs.get(&key).and_then(Weak::upgrade) {
+            Some(epoch) => epoch,
+            None => {
+                // Reclaim stale slots before growing the registry, never on a hit.
+                if epochs.len() == epochs.capacity() {
+                    epochs.retain(|_, value| value.strong_count() > 0);
+                }
+                let epoch = Arc::new(AtomicU64::new(0));
+                epochs.insert(key, Arc::downgrade(&epoch));
+                epoch
+            }
+        };
         let observed = epoch.load(Ordering::Acquire);
-        epochs.insert(key, Arc::downgrade(&epoch));
         Self { epoch, observed }
     }
 
@@ -41,25 +50,31 @@ impl RevisionReadLease {
 }
 
 pub fn revoke_source_revision(case_id: &str, source_id: &str) {
-    revoke(|key| key.0 == case_id && key.1 == source_id);
+    let mut epochs = EPOCHS.lock().unwrap_or_else(|poison| poison.into_inner());
+    revoke_one(&mut epochs, (case_id.into(), source_id.into(), false));
+    revoke_one(&mut epochs, (case_id.into(), source_id.into(), true));
 }
 
 pub fn revoke_source_generation(case_id: &str, source_id: &str) {
-    revoke(|key| key.0 == case_id && key.1 == source_id && key.2);
+    let mut epochs = EPOCHS.lock().unwrap_or_else(|poison| poison.into_inner());
+    revoke_one(&mut epochs, (case_id.into(), source_id.into(), true));
+}
+
+fn revoke_one(epochs: &mut HashMap<Key, Weak<AtomicU64>>, key: Key) {
+    if let Some(epoch) = epochs.remove(&key).and_then(|value| value.upgrade()) {
+        epoch.fetch_add(1, Ordering::AcqRel);
+    }
 }
 
 pub fn revoke_case_revisions(case_id: &str) {
-    revoke(|key| key.0 == case_id);
-}
-
-fn revoke(matches: impl Fn(&Key) -> bool) {
     let mut epochs = EPOCHS.lock().unwrap_or_else(|poison| poison.into_inner());
     epochs.retain(|key, value| {
         let Some(epoch) = value.upgrade() else {
             return false;
         };
-        if matches(key) {
+        if key.0 == case_id {
             epoch.fetch_add(1, Ordering::AcqRel);
+            return false;
         }
         true
     });

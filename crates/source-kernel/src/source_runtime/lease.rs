@@ -123,16 +123,24 @@ impl SourcePublicationLease {
         read_scope: Option<super::read_scope::SourceReadScope>,
     ) -> Self {
         let mut epochs = EPOCHS.lock().unwrap_or_else(|p| p.into_inner());
-        epochs.retain(|_, value| value.strong_count() > 0);
         let key = (case_id.into(), source_id.into());
-        let scope = epochs.get(&key).and_then(Weak::upgrade).unwrap_or_default();
+        let scope = match epochs.get(&key).and_then(Weak::upgrade) {
+            Some(scope) => scope,
+            None => {
+                if epochs.len() == epochs.capacity() {
+                    epochs.retain(|_, value| value.strong_count() > 0);
+                }
+                let scope = Arc::new(ScopeEpoch::default());
+                epochs.insert(key, Arc::downgrade(&scope));
+                scope
+            }
+        };
         let owner = if read_scope.is_some() {
             scope.owner.load(Ordering::Acquire)
         } else {
             scope.owner.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
         };
         let revocation = scope.revocation.load(Ordering::Acquire);
-        epochs.insert(key, Arc::downgrade(&scope));
         Self {
             case_id: case_id.into(),
             source_id: source_id.into(),
@@ -229,11 +237,23 @@ impl SourcePublicationLease {
 mod fence;
 pub use fence::SourcePublicationFence;
 
-fn invalidate_matching(matches: impl Fn(&Key) -> bool) {
+pub fn invalidate_source(case_id: &str, source_id: &str) {
+    domain::structure::revoke_source_revision(case_id, source_id);
+    let epochs = EPOCHS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(current) = epochs
+        .get(&(case_id.into(), source_id.into()))
+        .and_then(Weak::upgrade)
+    {
+        current.revocation.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+pub fn invalidate_case(case_id: &str) {
+    domain::structure::revoke_case_revisions(case_id);
     let mut epochs = EPOCHS.lock().unwrap_or_else(|p| p.into_inner());
     epochs.retain(|key, value| {
         if let Some(current) = value.upgrade() {
-            if matches(key) {
+            if key.0 == case_id {
                 current.revocation.fetch_add(1, Ordering::AcqRel);
             }
             true
@@ -241,16 +261,6 @@ fn invalidate_matching(matches: impl Fn(&Key) -> bool) {
             false
         }
     });
-}
-
-pub fn invalidate_source(case_id: &str, source_id: &str) {
-    domain::structure::revoke_source_revision(case_id, source_id);
-    invalidate_matching(|key| key.0 == case_id && key.1 == source_id);
-}
-
-pub fn invalidate_case(case_id: &str) {
-    domain::structure::revoke_case_revisions(case_id);
-    invalidate_matching(|key| key.0 == case_id);
 }
 
 #[cfg(test)]
