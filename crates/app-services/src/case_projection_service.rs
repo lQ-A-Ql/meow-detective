@@ -67,7 +67,7 @@ pub fn rebuild_case_projections(
     cancel_token: &AtomicBool,
 ) -> Result<CaseProjectionBuildReport, CaseProjectionError> {
     ensure_not_cancelled(cancel_token)?;
-    let _writer = publication::lock_writer(case_root)?;
+    let writer = publication::lock_writer(case_root)?;
     let inputs = followups::capture(case_conn, case_root, case_id)?;
     let identity = followups::identity(&inputs)?;
     let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(case_conn)
@@ -94,7 +94,7 @@ pub fn rebuild_case_projections(
         error => error.into(),
     })?;
     ensure_not_cancelled(cancel_token)?;
-    crate::graph_service::rebuild_case_graph_for_case(case_conn, case_root, case_id, cancel_token)
+    crate::graph_service::rebuild_case_graph_for_case(case_conn, &writer, case_id, cancel_token)
         .map_err(|error| match error {
             crate::graph_service::GraphServiceError::Cancelled => CaseProjectionError::Cancelled,
             error => error.into(),

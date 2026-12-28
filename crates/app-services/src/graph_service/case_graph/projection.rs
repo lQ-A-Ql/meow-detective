@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
 };
 
 use chrono::Utc;
@@ -22,13 +21,12 @@ use super::{
     manifest::{collect_case_graph_manifest, CaseGraphManifest},
     CASE_GRAPH_PROJECTION_VERSION,
 };
-use crate::case_projection_service::publication::{visibility, Visibility};
+use crate::case_projection_service::publication::{visibility, ProjectionWriter, Visibility};
 use crate::graph_service::GraphServiceError;
 
 const CASE_GRAPH_DB_RELATIVE_PATH: &str = "indexes/case-graph.db";
 const MAX_ENTITY_NODES: usize = 250_000;
 const MAX_DEFAULT_SEEDS: usize = 12;
-static CASE_GRAPH_BUILD_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 pub(crate) struct CaseGraphHandle {
     pub connection: CaseReadSession,
@@ -62,12 +60,10 @@ struct ProjectedOverlay {
 
 pub(crate) fn build_case_graph(
     case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
+    writer: &ProjectionWriter<'_>,
     case_id: &str,
 ) -> Result<(), GraphServiceError> {
-    let _guard = CASE_GRAPH_BUILD_LOCK
-        .lock()
-        .map_err(|_| GraphServiceError::Other("case graph build lock is poisoned".to_string()))?;
+    let case_root = writer.root();
     let path = case_graph_path(case_root);
     for _ in 0..2 {
         let manifest = collect_case_graph_manifest(case_conn, case_root, case_id)?;

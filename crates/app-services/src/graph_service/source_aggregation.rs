@@ -16,12 +16,12 @@ use super::{
 
 pub(crate) fn rebuild_case_graph_for_case(
     case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
+    writer: &crate::case_projection_service::publication::ProjectionWriter<'_>,
     case_id: &str,
     cancel_token: &AtomicBool,
 ) -> Result<(), GraphServiceError> {
     ensure_not_cancelled(cancel_token)?;
-    build_case_graph(case_conn, case_root, case_id)?;
+    build_case_graph(case_conn, writer, case_id)?;
     ensure_not_cancelled(cancel_token)
 }
 

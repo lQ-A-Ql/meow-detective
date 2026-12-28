@@ -63,7 +63,18 @@ impl Visibility {
 
 /// OS ownership spans the native stores; the persisted publication flag
 /// survives a failed build or process exit independently of the file handle.
-pub(super) fn lock_writer(root: &Path) -> std::io::Result<File> {
+pub(crate) struct ProjectionWriter<'a> {
+    root: &'a Path,
+    _lock: File,
+}
+
+impl ProjectionWriter<'_> {
+    pub(crate) fn root(&self) -> &Path {
+        self.root
+    }
+}
+
+pub(super) fn lock_writer(root: &Path) -> std::io::Result<ProjectionWriter<'_>> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -71,7 +82,7 @@ pub(super) fn lock_writer(root: &Path) -> std::io::Result<File> {
         .truncate(false)
         .open(root.join("case-projections.lock"))?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(ProjectionWriter { root, _lock: file }),
         Err(TryLockError::WouldBlock) => Err(std::io::Error::new(
             std::io::ErrorKind::WouldBlock,
             "case projections are already being built",
@@ -79,3 +90,7 @@ pub(super) fn lock_writer(root: &Path) -> std::io::Result<File> {
         Err(TryLockError::Error(error)) => Err(error),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/case_projection_writer.rs"]
+mod tests;
