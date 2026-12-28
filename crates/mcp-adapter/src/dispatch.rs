@@ -15,10 +15,30 @@ pub fn request_timeout(name: &str) -> Duration {
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostOperation {
+    CancelJob,
+    Metrics,
+    StartContentIndex,
+    StartReportExport,
+    ExtractFile,
+}
+
+pub fn host_operation(name: &str) -> Option<HostOperation> {
+    match name {
+        "forensics.cancel_job" => Some(HostOperation::CancelJob),
+        "forensics.get_mcp_metrics" => Some(HostOperation::Metrics),
+        "forensics.start_content_index" => Some(HostOperation::StartContentIndex),
+        "forensics.start_report_export" => Some(HostOperation::StartReportExport),
+        "forensics.extract_file" => Some(HostOperation::ExtractFile),
+        _ => None,
+    }
+}
+
 pub fn is_background_task(name: &str) -> bool {
     matches!(
-        name,
-        "forensics.start_content_index" | "forensics.start_report_export"
+        host_operation(name),
+        Some(HostOperation::StartContentIndex | HostOperation::StartReportExport)
     )
 }
 

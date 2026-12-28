@@ -231,14 +231,14 @@ fn cancel_background_task(
             BackgroundTask::Report(id) => id.clone(),
             BackgroundTask::Evidence(id) => domain::JobId(id.clone()),
         };
-        cancel_in_session(state, &active, &job_id)
+        let cancellation = cancel_in_session(state, &active, &job_id);
+        audit::record_protocol_in_session(
+            &active,
+            "mcp.tasks.cancel.background",
+            cancellation.is_ok(),
+        );
+        cancellation
     });
-    audit::record_protocol(
-        &state.cases,
-        case,
-        "mcp.tasks.cancel.background",
-        result.is_ok(),
-    );
     result.map(|_| ()).map_err(|error| {
         tracing::warn!(action = "mcp.tasks.cancel.background", code = %error.code, "Background task cancellation failed");
         observation_error(task)

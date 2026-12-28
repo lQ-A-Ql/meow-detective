@@ -4,35 +4,45 @@ use app_services::cases::{record_audit, AuditAction};
 use serde_json::Value;
 use transport::CommandError;
 
-pub(super) fn record_protocol(
-    cases: &CaseSessionReader,
+pub(super) async fn record_protocol(
+    state: &super::HostContext,
     case: &super::context::CaseContext,
-    operation: &str,
+    operation: &'static str,
     success: bool,
 ) {
-    let Ok(Some(active)) = cases.snapshot() else {
+    let Ok(permit) = state.host.audit_requests.clone().acquire_owned().await else {
+        return;
+    };
+    let Ok(Some(active)) = state.cases.snapshot() else {
         return;
     };
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
-    let Ok(connection) = app_services::cases::open_existing_case_db(&active.db_path()) else {
-        return;
-    };
-    let details = serde_json::json!({
-        "serverId":"embedded",
-        "operation":operation,
-        "success":success,
-        "entryPoint":"http"
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        record_protocol_in_session(&active, operation, success);
+    })
+    .await;
+    if result.is_err() {
+        tracing::warn!(operation, "MCP protocol audit worker failed");
+    }
+}
+
+pub(super) fn record_protocol_in_session(
+    active: &ActiveCaseSnapshot,
+    operation: &'static str,
+    success: bool,
+) {
+    let result = app_services::cases::open_existing_case_db(&active.db_path()).and_then(|connection| {
+        record_audit(
+            &connection, Some(&active.case_id), "http", &AuditAction::McpToolCall, Some(operation),
+            &serde_json::json!({"serverId":"embedded", "operation":operation, "success":success, "entryPoint":"http"}),
+        )
     });
-    let _ = record_audit(
-        &connection,
-        Some(&active.case_id),
-        "http",
-        &AuditAction::McpToolCall,
-        Some(operation),
-        &details,
-    );
+    if result.is_err() {
+        tracing::warn!(operation, "MCP protocol audit could not be recorded");
+    }
 }
 
 pub(super) fn record(

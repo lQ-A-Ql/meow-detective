@@ -17,6 +17,7 @@ mod files;
 pub mod files_codec;
 mod list_files;
 mod plugin_modules;
+pub mod protocol;
 mod queries;
 mod read_file;
 mod report_codec;
@@ -29,7 +30,9 @@ mod timeline;
 pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
 pub use case_operations::{FileOperations, FileRuntime, FileWriteCase};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};
-pub use dispatch::{execute_query, is_background_task, request_timeout};
+pub use dispatch::{
+    execute_query, host_operation, is_background_task, request_timeout, HostOperation,
+};
 pub use error::McpHostServiceError;
 pub use file_read_types::{
     McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,

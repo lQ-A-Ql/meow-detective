@@ -3,8 +3,8 @@ use crate::state::ActiveCaseSnapshot;
 use app_services::cases::{CaseReadAccess, CaseReadSession};
 use domain::mcp::ToolCallRequest;
 use mcp_adapter::{
-    coded, execute_query, files_codec, is_known_tool, tool_response, McpHostFileQueryContext,
-    McpHostQueryContext,
+    coded, execute_query, files_codec, is_known_tool, tool_response, HostOperation,
+    McpHostFileQueryContext, McpHostQueryContext,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -247,22 +247,23 @@ fn query_active_case(
             "MCP_TOOL_DISABLED",
         ));
     }
-    if request.name == "forensics.cancel_job" {
-        return cancel_job(state, active, request);
-    }
-    if request.name == "forensics.get_mcp_metrics" {
-        let metrics = transport::mcp_management::metrics(state.host.metrics());
-        return transport::proto_json::to_value("meow.mcp.v1.HostMetrics", &metrics)
-            .map_err(|error| CommandError::internal(error.to_string()));
-    }
-    if request.name == "forensics.start_content_index" {
-        return start_content_index(state, active, request, invocation, binding);
-    }
-    if request.name == "forensics.start_report_export" {
-        return start_report_export(state, active, request, invocation, binding);
-    }
-    if request.name == "forensics.extract_file" {
-        return dispatch_extract_file(state, active, request, invocation);
+    match mcp_adapter::host_operation(&request.name) {
+        Some(HostOperation::CancelJob) => return cancel_job(state, active, request),
+        Some(HostOperation::Metrics) => {
+            let metrics = transport::mcp_management::metrics(state.host.metrics());
+            return transport::proto_json::to_value("meow.mcp.v1.HostMetrics", &metrics)
+                .map_err(|error| CommandError::internal(error.to_string()));
+        }
+        Some(HostOperation::StartContentIndex) => {
+            return start_content_index(state, active, request, invocation, binding)
+        }
+        Some(HostOperation::StartReportExport) => {
+            return start_report_export(state, active, request, invocation, binding)
+        }
+        Some(HostOperation::ExtractFile) => {
+            return dispatch_extract_file(state, active, request, invocation)
+        }
+        None => {}
     }
     let _scope = invocation.reads.enter();
     let conn = CaseReadSession::open(&active.db_path())

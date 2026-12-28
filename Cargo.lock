@@ -4238,6 +4238,7 @@ dependencies = [
  "persistence-source",
  "persistence-sqlite",
  "png",
+ "rmcp",
  "serde",
  "serde_json",
  "sha2 0.10.9",

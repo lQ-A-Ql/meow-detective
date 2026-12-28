@@ -125,7 +125,11 @@ impl McpHostRuntime {
 
     pub async fn initialize(&self, state: AppState) {
         let _operation = self.operation.lock().await;
-        let settings = load_settings(&self.settings_path);
+        let path = self.settings_path.clone();
+        let settings = tokio::task::spawn_blocking(move || load_settings(&path))
+            .await
+            .map_err(|_| McpHostError::State)
+            .and_then(|result| result);
         match settings {
             Ok(settings) => {
                 if let Err(error) = mcp_adapter::validate_settings(&settings) {
@@ -153,6 +157,19 @@ impl McpHostRuntime {
     }
 
     pub async fn configure(
+        self: &Arc<Self>,
+        state: AppState,
+        settings: HostPolicy,
+    ) -> Result<HostStatus, McpHostError> {
+        // A cancelled IPC waiter must not interrupt the transition between
+        // writing the policy and activating or stopping the listener.
+        let host = self.clone();
+        tokio::spawn(async move { host.apply_settings(state, settings).await })
+            .await
+            .map_err(|_| McpHostError::State)?
+    }
+
+    async fn apply_settings(
         &self,
         state: AppState,
         settings: HostPolicy,
@@ -169,7 +186,13 @@ impl McpHostRuntime {
                 return Err(error);
             }
         }
-        if let Err(error) = persist_settings(&self.settings_path, &settings) {
+        let path = self.settings_path.clone();
+        let policy = settings.clone();
+        let persisted = tokio::task::spawn_blocking(move || persist_settings(&path, &policy))
+            .await
+            .map_err(|_| McpHostError::State)
+            .and_then(|result| result);
+        if let Err(error) = persisted {
             if !was_running {
                 self.stop().await;
             }

@@ -9,6 +9,8 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono.workspace = true
+rmcp.workspace = true
 case-operations.workspace = true
 analysis-core.workspace = true
 domain.workspace = true
@@ -22,7 +24,6 @@ transport.workspace = true
 
 [dev-dependencies]
 app-services = { workspace = true, features = ["mcp"] }
-chrono.workspace = true
 evidence-core.workspace = true
 hex.workspace = true
 infrastructure.workspace = true

@@ -12,9 +12,8 @@ use rmcp::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
         GetPromptRequestParams, GetPromptResponse, Implementation, ListPromptsResult,
         ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-        Prompt, PromptArgument, PromptMessage, ReadResourceRequestParams, ReadResourceResponse,
-        Resource, ResourceContents, ResourceTemplate, Role, ServerCapabilities, ServerConfig, Tool,
-        ToolAnnotations,
+        ReadResourceRequestParams, ReadResourceResponse, ResourceContents, ServerCapabilities,
+        ServerConfig,
     },
     service::{RequestContext, RoleServer},
     ErrorData, ServerHandler,
@@ -24,7 +23,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod task_monitor;
-use domain::mcp::{ToolAccess, ToolCallRequest};
+use domain::mcp::ToolCallRequest;
+use mcp_adapter::protocol;
 use tokio_util::sync::CancellationToken;
 use transport::CommandError;
 
@@ -54,37 +54,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         current_case(&context)?;
-        let tools = mcp_adapter::tool_catalog()
-            .into_iter()
-            .map(|tool| {
-                let output_schema = Arc::new(
-                    tool.output_schema
-                        .as_object()
-                        .cloned()
-                        .expect("MCP output schema must be an object"),
-                );
-                Tool::new(
-                    tool.name,
-                    tool.description,
-                    tool.input_schema
-                        .as_object()
-                        .cloned()
-                        .expect("MCP input schema must be an object"),
-                )
-                .with_raw_output_schema(output_schema)
-                .with_annotations(ToolAnnotations::from_raw(
-                    None,
-                    Some(tool.access == ToolAccess::Read),
-                    Some(tool.access == ToolAccess::Write),
-                    Some(tool.access == ToolAccess::Read),
-                    Some(false),
-                ))
-            })
-            .collect();
-        Ok(ListToolsResult {
-            tools,
-            ..Default::default()
-        })
+        Ok(protocol::tools())
     }
 
     async fn call_tool(
@@ -127,103 +97,72 @@ impl ServerHandler for HostHandler {
         Ok(result.into())
     }
 
-    fn get_task(
+    async fn get_task(
         &self,
         request: rmcp::model::GetTaskParams,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<rmcp::model::GetTaskResult, ErrorData>> + '_ {
+    ) -> Result<rmcp::model::GetTaskResult, ErrorData> {
         let result = self.task_case(&request.task_id, &context).and_then(|_| {
             self.tasks
                 .get_task(&request.task_id)
                 .map(rmcp::model::GetTaskResult::new)
         });
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(
-                &self.state.cases,
-                &case,
-                "mcp.tasks.get",
-                result.is_ok(),
-            );
+            super::audit::record_protocol(&self.state, &case, "mcp.tasks.get", result.is_ok())
+                .await;
         }
-        std::future::ready(result)
+        result
     }
 
-    fn update_task(
+    async fn update_task(
         &self,
         request: rmcp::model::UpdateTaskParams,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<(), ErrorData>> + '_ {
+    ) -> Result<(), ErrorData> {
         let result = self.task_case(&request.task_id, &context).and_then(|_| {
             self.tasks
                 .update_task(&request.task_id, request.input_responses)
                 .map(|_| ())
         });
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(
-                &self.state.cases,
-                &case,
-                "mcp.tasks.update",
-                result.is_ok(),
-            );
+            super::audit::record_protocol(&self.state, &case, "mcp.tasks.update", result.is_ok())
+                .await;
         }
-        std::future::ready(result)
+        result
     }
 
-    fn cancel_task(
+    async fn cancel_task(
         &self,
         request: rmcp::model::CancelTaskParams,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<(), ErrorData>> + '_ {
+    ) -> Result<(), ErrorData> {
         let result = self.task_case(&request.task_id, &context);
         let result = result.and_then(|_| self.tasks.cancel_task(&request.task_id));
         if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(
-                &self.state.cases,
-                &case,
-                "mcp.tasks.cancel",
-                result.is_ok(),
-            );
+            super::audit::record_protocol(&self.state, &case, "mcp.tasks.cancel", result.is_ok())
+                .await;
         }
-        std::future::ready(result)
+        result
     }
 
-    fn list_resources(
+    async fn list_resources(
         &self,
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<ListResourcesResult, ErrorData>> + '_ {
-        let result = current_case(&context).map(|case| {
-            super::audit::record_protocol(&self.state.cases, &case, "mcp.resources.list", true);
-            let uri = format!("forensics://cases/{}/overview", case.case_id);
-            ListResourcesResult::with_all_items(vec![Resource::new(uri, "case-overview")
-                .with_title("当前案件概览")
-                .with_description("当前案件概览")])
-        });
-        std::future::ready(result)
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let case = current_case(&context)?;
+        super::audit::record_protocol(&self.state, &case, "mcp.resources.list", true).await;
+        Ok(protocol::resources(&case.case_id))
     }
 
-    fn list_resource_templates(
+    async fn list_resource_templates(
         &self,
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<ListResourceTemplatesResult, ErrorData>> + '_
-    {
-        let result = current_case(&context).map(|_| {
-            ListResourceTemplatesResult::with_all_items(vec![ResourceTemplate::new(
-                "forensics://cases/{caseId}/overview",
-                "case-overview-template",
-            )
-            .with_title("案件概览资源")])
-        });
-        if let Ok(case) = current_case(&context) {
-            super::audit::record_protocol(
-                &self.state.cases,
-                &case,
-                "mcp.resources.templates",
-                result.is_ok(),
-            );
-        }
-        std::future::ready(result)
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        let case = current_case(&context)?;
+        super::audit::record_protocol(&self.state, &case, "mcp.resources.templates", true).await;
+        Ok(protocol::resource_templates())
     }
 
     fn read_resource(
@@ -232,22 +171,22 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<ReadResourceResponse, ErrorData>> + '_ {
         let state = self.state.clone();
-        let cases = self.state.cases.clone();
         let uri = request.uri;
         let case = current_case(&context);
         let cancel = context.ct;
         Box::pin(async move {
             let case = case?;
-            if !resource_matches_case(&uri, &case.case_id) {
-                super::audit::record_protocol(&cases, &case, "mcp.resources.read", false);
+            if !protocol::resource_matches_case(&uri, &case.case_id) {
+                super::audit::record_protocol(&state, &case, "mcp.resources.read", false).await;
                 return Err(ErrorData::resource_not_found("资源不存在", None));
             }
             let request = ToolCallRequest {
                 name: "forensics.get_case_overview".into(),
                 arguments: serde_json::json!({}),
             };
-            let result = call_tool_as(state, request, Some(case.clone()), cancel).await;
-            super::audit::record_protocol(&cases, &case, "mcp.resources.read", result.is_ok());
+            let result = call_tool_as(state.clone(), request, Some(case.clone()), cancel).await;
+            super::audit::record_protocol(&state, &case, "mcp.resources.read", result.is_ok())
+                .await;
             let result = result.map_err(|error| ErrorData::invalid_request(error.message, None))?;
             let text = serde_json::to_string(&result)
                 .map_err(|_| ErrorData::internal_error("资源编码失败", None))?;
@@ -264,115 +203,26 @@ impl ServerHandler for HostHandler {
         })
     }
 
-    fn list_prompts(
+    async fn list_prompts(
         &self,
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<ListPromptsResult, ErrorData>> + '_ {
-        let result = current_case(&context).map(|case| {
-            super::audit::record_protocol(&self.state.cases, &case, "mcp.prompts.list", true);
-            ListPromptsResult::with_all_items(vec![
-                Prompt::new(
-                    "case-overview",
-                    Some("案件概览调查模板"),
-                    Some(vec![PromptArgument::new("dataSourceId")]),
-                ),
-                Prompt::new(
-                    "linux-services-docker",
-                    Some("Linux 服务与 Docker 检查模板"),
-                    Some(vec![PromptArgument::new("dataSourceId").with_required(true)]),
-                ),
-                Prompt::new(
-                    "timeline-investigation",
-                    Some("时间线调查模板"),
-                    Some(vec![
-                        PromptArgument::new("dataSourceId"),
-                        PromptArgument::new("from"),
-                        PromptArgument::new("to"),
-                    ]),
-                ),
-            ])
-        });
-        std::future::ready(result)
+    ) -> Result<ListPromptsResult, ErrorData> {
+        let case = current_case(&context)?;
+        super::audit::record_protocol(&self.state, &case, "mcp.prompts.list", true).await;
+        Ok(protocol::prompts())
     }
 
-    fn get_prompt(
+    async fn get_prompt(
         &self,
         request: GetPromptRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<GetPromptResponse, ErrorData>> + '_ {
-        let case = current_case(&context);
-        let result = case.as_ref().map_err(Clone::clone).and_then(|case| {
-            let arguments = request.arguments.unwrap_or_default();
-            validate_prompt_arguments(&request.name, &arguments)?;
-            let uri = format!("forensics://cases/{}/overview", case.case_id);
-            let description = match request.name.as_str() {
-                "case-overview" => "先读取案件概览和数据源，再根据来源继续调查。",
-                "linux-services-docker" => "读取 Linux 服务、Docker 容器和镜像，再预览来源文件。",
-                "timeline-investigation" => "从时间线、搜索和来源链逐步建立调查线索。",
-                _ => return Err(ErrorData::invalid_params("未知 Prompt", None)),
-            };
-            Ok(GetPromptResponse::from(rmcp::model::GetPromptResult::new(
-                vec![
-                    PromptMessage::new_text(Role::User, description),
-                    PromptMessage::new_resource_link(
-                        Role::User,
-                        Resource::new(uri, "case-overview"),
-                    ),
-                ],
-            )))
-        });
-        if let Ok(case) = case {
-            super::audit::record_protocol(
-                &self.state.cases,
-                &case,
-                "mcp.prompts.get",
-                result.is_ok(),
-            );
-        }
-        std::future::ready(result)
+    ) -> Result<GetPromptResponse, ErrorData> {
+        let case = current_case(&context)?;
+        let result = protocol::prompt(&case.case_id, request);
+        super::audit::record_protocol(&self.state, &case, "mcp.prompts.get", result.is_ok()).await;
+        result
     }
-}
-
-fn resource_matches_case(uri: &str, case_id: &str) -> bool {
-    let expected = format!("forensics://cases/{case_id}/overview");
-    uri == expected || uri == "forensics://cases/current/overview"
-}
-
-fn validate_prompt_arguments(
-    name: &str,
-    arguments: &rmcp::model::JsonObject,
-) -> Result<(), ErrorData> {
-    let allowed = match name {
-        "case-overview" => ["dataSourceId"].as_slice(),
-        "linux-services-docker" => ["dataSourceId"].as_slice(),
-        "timeline-investigation" => ["dataSourceId", "from", "to"].as_slice(),
-        _ => return Err(ErrorData::invalid_params("未知 Prompt", None)),
-    };
-    if arguments.keys().any(|key| !allowed.contains(&key.as_str())) {
-        return Err(ErrorData::invalid_params("Prompt 参数无效", None));
-    }
-    let source_id = arguments.get("dataSourceId");
-    if name == "linux-services-docker" && !source_id.is_some_and(serde_json::Value::is_string) {
-        return Err(ErrorData::invalid_params("缺少数据源标识", None));
-    }
-    if source_id.is_some_and(|value| {
-        value
-            .as_str()
-            .is_none_or(|id| id.is_empty() || id.len() > 256)
-    }) {
-        return Err(ErrorData::invalid_params("数据源标识无效", None));
-    }
-    for key in ["from", "to"] {
-        if arguments.get(key).is_some_and(|value| {
-            value.as_str().is_none_or(|text| {
-                text.len() > 64 || chrono::DateTime::parse_from_rfc3339(text).is_err()
-            })
-        }) {
-            return Err(ErrorData::invalid_params("时间范围参数无效", None));
-        }
-    }
-    Ok(())
 }
 
 fn supports_tasks(name: &str, context: &RequestContext<RoleServer>) -> bool {
