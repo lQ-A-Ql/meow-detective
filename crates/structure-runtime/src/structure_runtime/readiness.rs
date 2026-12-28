@@ -197,6 +197,17 @@ impl Readiness {
         );
     }
 
+    pub(super) fn log_admission_timeout(&self, key: &str) {
+        if let Some(wait) = self.admission_waits.get(key) {
+            tracing::warn!(
+                stage = wait.stage,
+                waited_ms = wait.since.elapsed().as_millis() as u64,
+                reason = "admission_timeout",
+                "Activity resource admission expired"
+            );
+        }
+    }
+
     pub(super) fn admission_expired(&self, key: &str) -> bool {
         self.admission_waits.get(key).is_some_and(|wait| {
             wait.since.elapsed() >= import_core::pipeline::IMPORT_ADMISSION_TIMEOUT

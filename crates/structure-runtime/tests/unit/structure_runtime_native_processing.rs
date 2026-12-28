@@ -786,22 +786,17 @@ fn coordinator_native_artifacts_publishes_single_verifiable_result_after_case_re
 }
 
 #[test]
-fn coordinator_admission_exhaustion_logs_sanitized_backoff_and_publishes_nothing() {
+fn catalog_admission_deadline_logs_a_sanitized_timeout_and_publishes_nothing() {
     use crate::structure_runtime::{
-        run, run_resources::RunResourceError, ActivityDefinition, ActivityOutput, BindingContext,
-        BindingDecision, ExecutableDescriptor, ExecutableRegistry, ExecutionContext, RuntimeStart,
-        StructureOperation,
+        native_catalog::NATIVE_CATALOG_SOURCE_ROLE, registered_source_seed, run_validated,
+        source_scope_id, RunResources, RuntimeStart,
     };
-    use domain::structure::{
-        ActivityState, ActivitySubject, OrderingRequirement, StructureStage, StructureSubmission,
-        WorkIdentity,
-    };
+    use domain::structure::{ActivityState, StructureSubmission};
     use persistence_sqlite::repositories::{
         EvidenceLineageRepo, StructureReceiptPageRequest, StructureReceiptRepo,
         StructureReceiptScope,
     };
-    use source_kernel::resources::ResourceError;
-    use std::collections::BTreeSet;
+    use source_kernel::resources::Resources;
     use std::sync::{Arc, Mutex};
 
     struct WarnCapture(Arc<Mutex<Vec<String>>>);
@@ -833,91 +828,36 @@ fn coordinator_admission_exhaustion_logs_sanitized_backoff_and_publishes_nothing
         fn exit(&self, _: &tracing::span::Id) {}
     }
 
-    struct AlwaysBusyOperation {
-        input_kind: CapabilityKind,
-        input_role: String,
-    }
-    impl StructureOperation for AlwaysBusyOperation {
-        fn descriptor(&self) -> ExecutableDescriptor {
-            ExecutableDescriptor {
-                adapter_id: "busy-test-adapter".into(),
-                adapter_version: "1".into(),
-                operation_id: "always-busy".into(),
-                stage: StructureStage::ReadVerification,
-                input_kind: self.input_kind,
-                input_role: self.input_role.clone(),
-            }
-        }
-        fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
-            let capture = context
-                .source_capture_for_view(&context.changed.capability.view_id)?
-                .cloned()
-                .ok_or(RuntimeError::InvalidDefinition)?;
-            let subject = ActivitySubject::Source { capture };
-            Ok(BindingDecision::Bound(vec![ActivityDefinition {
-                work: WorkIdentity {
-                    adapter_id: "busy-test-adapter".into(),
-                    adapter_version: "1".into(),
-                    operation_id: "always-busy".into(),
-                    goal_id: "busy-check".into(),
-                    input_capability_versions: BTreeSet::from([context
-                        .changed
-                        .capability
-                        .id
-                        .clone()]),
-                    selector_sha256: subject.selector_digest().unwrap(),
-                    version_witness_sha256: domain::structure::canonical_identity_digest(
-                        "busy-admission-input-v1",
-                        &context.changed.capability,
-                    )?,
-                    scope_witness_sha256: domain::structure::canonical_identity_digest(
-                        "binding-scope-v1",
-                        &context.changed.scope_id,
-                    )?,
-                    ordering: OrderingRequirement::Unordered,
-                    policy_version: "1".into(),
-                },
-                subject,
-                stage: StructureStage::ReadVerification,
-                scope_id: context.changed.scope_id.clone(),
-                required_capabilities: BTreeSet::from([self.input_kind]),
-                requested_coverage: None,
-                dependencies: BTreeSet::new(),
-                parameters: serde_json::Value::Null,
-            }]))
-        }
-        fn execute(
-            &self,
-            _: &ActivityDefinition,
-            _: &ExecutionContext<'_>,
-        ) -> Result<ActivityOutput, RuntimeError> {
-            Err(RuntimeError::Resources(RunResourceError::Admission(
-                ResourceError::Busy,
-            )))
-        }
-    }
-
     let mut fixture = Fixture::new();
-    let capture = support::catalog_with_inputs(
-        &mut fixture,
-        "coordinator-busy",
-        domain::DataSourcePlatform::Linux,
-        &[("home/analyst/.bash_history", b"whoami\n")],
-    );
-    let request = support::request(&fixture, &capture);
-    let seed = support::seed(&fixture, &request, &capture);
-    let mut registry = ExecutableRegistry::new(4).unwrap();
-    registry
-        .register(Box::new(AlwaysBusyOperation {
-            input_kind: seed.capability.kind,
-            input_role: seed.native_roles.iter().next().unwrap().clone(),
-        }))
+    let input = fixture.input("coordinator-busy");
+    let capture = input.capture.clone();
+    let registry = fixture.registry(vec![input]);
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.resource_policy.deadline_unix_ms =
+        Some(chrono::Utc::now().timestamp_millis() as u64 + 2000);
+    let mut seed = registered_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    seed.native_roles = [NATIVE_CATALOG_SOURCE_ROLE.into()].into_iter().collect();
+    let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
+    let _occupied = resources
+        .pool()
+        .try_acquire(
+            Resources {
+                catalogs: resources.pool().static_limits().catalogs,
+                ..Default::default()
+            },
+            None,
+        )
         .unwrap();
     let owner = fixture.running(&request, "coordinator-busy");
     let submission = StructureSubmission::from_registered(&request).unwrap();
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
     let report = tracing::subscriber::with_default(WarnCapture(warnings.clone()), || {
-        run(
+        run_validated(
             RuntimeStart {
                 connection: &mut fixture.connection,
                 case_root: fixture.root.path(),
@@ -929,6 +869,8 @@ fn coordinator_admission_exhaustion_logs_sanitized_backoff_and_publishes_nothing
             },
             vec![seed],
             vec![],
+            resources,
+            persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS,
         )
     })
     .unwrap();
@@ -936,17 +878,17 @@ fn coordinator_admission_exhaustion_logs_sanitized_backoff_and_publishes_nothing
     assert_eq!(report.activities[0].state, ActivityState::Failed);
     assert_eq!(
         report.activities[0].failure.as_ref(),
-        Some(&TargetFailure::IoUnavailable)
+        Some(&TargetFailure::DeadlineExceeded)
     );
     let captured = warnings.lock().unwrap();
     let root_text = fixture.root.path().display().to_string();
     assert!(
         captured.iter().any(|line| {
-            line.contains("reason=\"admission_backoff_exhausted\"")
-                && line.contains("attempts=8")
+            line.contains("reason=\"admission_timeout\"")
+                && line.contains("stage=\"execution\"")
                 && !line.contains(&root_text)
         }),
-        "missing sanitized backoff exhaustion warning: {captured:?}"
+        "missing sanitized admission timeout warning: {captured:?}"
     );
     let reopened =
         persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();

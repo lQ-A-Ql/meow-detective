@@ -38,10 +38,15 @@ impl<'case> Coordinator<'case> {
             &cancel,
             self.start.request.resource_policy.deadline_unix_ms,
         ) {
-            self.fail_operation(key, super::proof_state::classify(error))?;
+            let error = super::proof_state::classify(error);
+            if matches!(error, RuntimeError::Target(TargetFailure::DeadlineExceeded)) {
+                self.readiness.log_admission_timeout(key);
+            }
+            self.fail_operation(key, error)?;
             return Ok(None);
         }
         if self.readiness.admission_expired(key) {
+            self.readiness.log_admission_timeout(key);
             self.fail_operation(key, RuntimeError::Target(TargetFailure::DeadlineExceeded))?;
             return Ok(None);
         }
