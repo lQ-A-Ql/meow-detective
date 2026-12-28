@@ -1,6 +1,16 @@
 use super::*;
 use std::io::Write;
 
+#[cfg(windows)]
+#[test]
+fn restricting_a_missing_file_preserves_the_windows_error_and_does_not_create_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("absent.json");
+    let error = restrict_file_to_current_user(&missing).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(!missing.exists());
+}
+
 #[test]
 fn restrict_succeeds_for_regular_file() {
     let dir = std::env::temp_dir().join(format!(

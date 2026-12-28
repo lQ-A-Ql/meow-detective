@@ -6,10 +6,15 @@
 use std::path::Path;
 
 #[cfg(windows)]
-pub fn restrict_file_to_current_user(path: &Path) -> std::io::Result<()> {
+pub use dacl::restrict_file_to_current_user;
+
+#[cfg(windows)]
+mod dacl {
+    use super::Path;
+    use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
+    use windows::core::{Owned, PCWSTR};
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{SetNamedSecurityInfoW, SE_FILE_OBJECT};
     use windows::Win32::Security::{
         AddAccessAllowedAce, GetLengthSid, GetTokenInformation, InitializeAcl, IsValidSid,
@@ -20,96 +25,78 @@ pub fn restrict_file_to_current_user(path: &Path) -> std::io::Result<()> {
     use windows::Win32::System::Memory::{LocalAlloc, LPTR};
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-    fn win_err_to_io(e: windows::core::Error) -> std::io::Error {
-        std::io::Error::from_raw_os_error(e.code().0)
+    fn current_user() -> io::Result<Owned<HLOCAL>> {
+        let mut handle = HANDLE::default();
+        let mut length = 0;
+        // SAFETY: the pseudo-handle is borrowed. OpenProcessToken returns a
+        // separate owned handle. The null-buffer query only writes length.
+        let token = unsafe {
+            OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut handle)?;
+            let token = Owned::new(handle);
+            if let Err(error) = GetTokenInformation(*token, TokenUser, None, 0, &mut length) {
+                if error.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult() {
+                    return Err(error.into());
+                }
+            }
+            token
+        };
+        if (length as usize) < size_of::<TOKEN_USER>() {
+            return Err(io::Error::other("invalid token user size"));
+        }
+        // SAFETY: LocalAlloc returns aligned memory owned by this scope. The
+        // allocation is exactly the size reported by the token query.
+        unsafe {
+            let user = Owned::new(LocalAlloc(LPTR, length as usize)?);
+            GetTokenInformation(*token, TokenUser, Some(user.0), length, &mut length)?;
+            Ok(user)
+        }
     }
 
-    // SAFETY: All Win32 API calls use stack-allocated or LocalAlloc'd buffers
-    // whose sizes are queried from the Windows API itself (GetTokenInformation
-    // reports the required buffer size). The HANDLE obtained from
-    // OpenProcessToken is a pseudo-handle from GetCurrentProcess, so it does
-    // not require explicit close. All error paths invoke the `cleanup` closure
-    // to free LocalAlloc'd memory before returning.
-    unsafe {
-        // Open the current process token with query access.
-        let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).map_err(win_err_to_io)?;
-
-        // Determine the size needed for TOKEN_USER.
-        let mut info_len: u32 = 0;
-        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut info_len);
-        if info_len == 0 {
-            return Err(std::io::Error::last_os_error());
+    fn user_acl() -> io::Result<Owned<HLOCAL>> {
+        let user = current_user()?;
+        // SAFETY: the TOKEN_USER and its SID remain in the owned buffer until
+        // AddAccessAllowedAce has copied the validated SID into the ACL.
+        unsafe {
+            let sid: PSID = (*user.0.cast::<TOKEN_USER>()).User.Sid;
+            if !IsValidSid(sid).as_bool() {
+                return Err(io::Error::other("current user SID is invalid"));
+            }
+            let length = size_of::<ACL>()
+                + std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart)
+                + GetLengthSid(sid) as usize;
+            let memory = Owned::new(LocalAlloc(LPTR, length)?);
+            let acl = memory.0.cast::<ACL>();
+            InitializeAcl(acl, length as u32, ACL_REVISION)?;
+            AddAccessAllowedAce(acl, ACL_REVISION, FILE_ALL_ACCESS.0, sid)?;
+            Ok(memory)
         }
+    }
 
-        // Allocate and retrieve TOKEN_USER.
-        let user_mem: HLOCAL = LocalAlloc(LPTR, info_len as usize).map_err(win_err_to_io)?;
-        let user_ptr = user_mem.0;
-        GetTokenInformation(token, TokenUser, Some(user_ptr), info_len, &mut info_len).map_err(
-            |e| {
-                let _ = LocalFree(user_mem);
-                win_err_to_io(e)
-            },
-        )?;
-
-        let token_user = user_ptr as *const TOKEN_USER;
-        let user_sid = PSID((*token_user).User.Sid.0);
-
-        if !IsValidSid(user_sid).as_bool() {
-            let _ = LocalFree(user_mem);
-            return Err(std::io::Error::other("current user SID is invalid"));
-        }
-
-        // Build a minimal ACL allowing only the current user.
-        let sid_len = GetLengthSid(user_sid) as usize;
-        let acl_len = std::mem::size_of::<ACL>() + std::mem::size_of::<ACCESS_ALLOWED_ACE>()
-            - std::mem::size_of::<u32>()
-            + sid_len;
-        let acl_mem: HLOCAL = LocalAlloc(LPTR, acl_len).map_err(|e| {
-            let _ = LocalFree(user_mem);
-            win_err_to_io(e)
-        })?;
-        let acl = acl_mem.0 as *mut ACL;
-
-        let cleanup = || {
-            let _ = LocalFree(acl_mem);
-            let _ = LocalFree(user_mem);
-        };
-
-        InitializeAcl(acl, acl_len as u32, ACL_REVISION).map_err(|e| {
-            cleanup();
-            win_err_to_io(e)
-        })?;
-
-        AddAccessAllowedAce(acl, ACL_REVISION, FILE_ALL_ACCESS.0, user_sid).map_err(|e| {
-            cleanup();
-            win_err_to_io(e)
-        })?;
-
-        // Apply the new protected DACL to the file.
+    pub fn restrict_file_to_current_user(path: &Path) -> io::Result<()> {
+        let acl = user_acl()?;
         let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
         let info = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
-        let ret = SetNamedSecurityInfoW(
-            PCWSTR::from_raw(wide.as_ptr()),
-            SE_FILE_OBJECT,
-            info,
-            None,
-            None,
-            Some(acl),
-            None,
-        );
-
-        cleanup();
-
-        if ret.0 != 0 {
-            return Err(std::io::Error::from_raw_os_error(ret.0 as i32));
+        // SAFETY: the NUL-terminated path and initialized ACL live for the entire call.
+        let result = unsafe {
+            SetNamedSecurityInfoW(
+                PCWSTR(wide.as_ptr()),
+                SE_FILE_OBJECT,
+                info,
+                None,
+                None,
+                Some(acl.0.cast::<ACL>()),
+                None,
+            )
+        };
+        if result.0 == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::from_raw_os_error(result.0 as i32))
         }
-
-        Ok(())
     }
 }
 
