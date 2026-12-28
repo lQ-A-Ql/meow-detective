@@ -2,55 +2,53 @@
 
 // Keep a single command list and the same typed IPC error for unavailable extensions.
 macro_rules! extension_commands {
-    ($feature:literal, $module:ident, $($name:ident),+ $(,)?) => {
+    ($feature:literal, $module:ident, $codec:ident, $($name:ident => $encode:ident),+ $(,)?) => {
         #[cfg(feature = $feature)]
         pub(crate) use crate::commands::$module::{$($name),+};
         $(
             #[cfg(not(feature = $feature))]
             #[tauri::command]
-            pub(crate) fn $name() -> Result<(), transport::CommandError> {
-                Err(transport::CommandError::unsupported(
-                    concat!("This edition does not include ", $feature, "."),
-                ))
+            pub(crate) fn $name() -> tauri::ipc::Response {
+                let error = transport::CommandError::unsupported(
+                    "This feature is unavailable in this edition.",
+                );
+                tauri::ipc::Response::new(transport::$codec::$encode(Err(error)))
             }
         )+
     };
 }
 
 extension_commands!(
-    "mount",
-    mount_commands,
-    get_mount_status,
-    list_mounts,
-    mount_image,
-    mount_physical_image,
-    unmount_image,
+    "mount", mount_commands, mount,
+    get_mount_status => response,
+    list_mounts => list_response,
+    mount_image => response,
+    mount_physical_image => response,
+    unmount_image => unmount_response,
 );
 extension_commands!(
-    "emulation",
-    emulation_commands,
-    apply_emulation_bypass,
-    apply_emulation_linux_bypass,
-    cleanup_emulation_osdata,
-    get_emulation_bypass_accounts,
-    get_emulation_linux_accounts,
-    get_emulation_preflight,
-    get_emulation_status,
-    inspect_emulation_linux_bypass,
-    install_emulation_efi_fallback,
-    launch_emulation,
-    list_emulation_sessions,
-    prepare_emulation,
-    release_emulation,
-    repair_emulation_fs_journals,
+    "emulation", emulation_commands, emulation,
+    apply_emulation_bypass => bypass_response,
+    apply_emulation_linux_bypass => linux_bypass_response,
+    cleanup_emulation_osdata => osdata_response,
+    get_emulation_bypass_accounts => accounts_response,
+    get_emulation_linux_accounts => linux_accounts_response,
+    get_emulation_preflight => preflight_response,
+    get_emulation_status => session_response,
+    inspect_emulation_linux_bypass => inspection_response,
+    install_emulation_efi_fallback => efi_response,
+    launch_emulation => session_response,
+    list_emulation_sessions => list_response,
+    prepare_emulation => session_response,
+    release_emulation => session_response,
+    repair_emulation_fs_journals => repair_response,
 );
 extension_commands!(
-    "mcp",
-    mcp_commands,
-    call_mcp_host_tool,
-    get_mcp_host_status,
-    list_mcp_host_tools,
-    set_mcp_host_settings,
+    "mcp", mcp_commands, mcp_management,
+    call_mcp_host_tool => call_response,
+    get_mcp_host_status => status_response,
+    list_mcp_host_tools => tools_response,
+    set_mcp_host_settings => status_response,
 );
 
 pub(crate) use crate::commands::{
