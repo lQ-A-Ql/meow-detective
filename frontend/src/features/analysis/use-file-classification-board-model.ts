@@ -4,7 +4,7 @@ import { useCurrentCase } from '@/lib/query/case-session';
 import { useFilePreview } from '@/features/files';
 import { getDefaultFilePreviewTab } from '@/features/files';
 import type { ClassifiedFileRow, FileEntryRow } from '@/types/models';
-import { evidenceRecordId, fileReferenceKey, requireFileReference } from '@/lib/evidence-reference';
+import { evidenceCaseId, evidenceRecordId, fileReferenceKey, requireFileReference } from '@/lib/evidence-reference';
 
 const IMAGE_MAGIC_TYPES = new Set(['JPEG', 'PNG', 'GIF', 'BMP', 'WEBP', 'ICO']);
 
@@ -36,8 +36,8 @@ function defaultPreviewTab(row: ClassifiedFileRow, file: FileEntryRow): PreviewV
 export function useFileClassificationBoardModel() {
   const currentCase = useCurrentCase();
   const caseId = currentCase.data?.id;
-  const [selection, setSelection] = useState<{ caseId: string; row: ClassifiedFileRow }>();
-  const selected = selection?.caseId === caseId ? selection?.row : undefined;
+  const [selection, setSelection] = useState<ClassifiedFileRow>();
+  const selected = selection?.evidenceRef && evidenceCaseId(selection.evidenceRef) === caseId ? selection : undefined;
   const [viewerTab, setViewerTab] = useState<PreviewViewerTab>('hex');
   const selectedFile = useMemo(() => (selected ? toFileEntryRow(selected) : undefined), [selected]);
   const preview = useFilePreview({
@@ -48,10 +48,10 @@ export function useFileClassificationBoardModel() {
 
   const selectRow = useCallback(
     (row: ClassifiedFileRow) => {
-      if (!caseId) return;
+      if (!caseId || evidenceCaseId(requireFileReference(row.evidenceRef)) !== caseId) return;
       const file = toFileEntryRow(row);
       setViewerTab(defaultPreviewTab(row, file));
-      setSelection({ caseId, row });
+      setSelection(row);
     },
     [caseId],
   );
