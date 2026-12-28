@@ -120,6 +120,8 @@ impl Coordinator<'_> {
                 (PublicationQueues::default(), BTreeSet::new());
             loop {
                 self.refresh_target_control()?;
+                let resource_change = resources.pool().changes();
+                let resource_version = resource_change.version();
                 let mut waiting_for_resources = false;
                 let mut advanced = false;
                 if self.start.cancel.load(Ordering::Acquire) {
@@ -171,7 +173,7 @@ impl Coordinator<'_> {
                     }
                 }
                 if waiting_for_resources && !advanced && workers.snapshot().outstanding == 0 {
-                    std::thread::park_timeout(MAX_COMPLETION_WAIT);
+                    resource_change.wait_for_change(resource_version, MAX_COMPLETION_WAIT);
                 }
             }
             workers.drain()?;
@@ -203,10 +205,11 @@ impl Coordinator<'_> {
                     TargetFailure::RequiredDependencyFailed,
                 )?;
             }
-            waiting_for_resources |= self.submit_ready(
-                workers,
-                publications.len() + self.recovery.resident() + retained.len(),
-            )?;
+            // Retained output must be prepared before fresh work can pin another page.
+            if retained.is_empty() {
+                waiting_for_resources |=
+                    self.submit_ready(workers, publications.len() + self.recovery.resident())?;
+            }
         }
         if publications.len() + self.recovery.resident() > 0 {
             // Queued namespace work may also open and write its checkpoint.
@@ -230,20 +233,61 @@ impl Coordinator<'_> {
         let mut waiting = false;
         for _ in 0..retained.len() {
             let completion = retained.pop_front().expect("retained completion exists");
-            if self.readiness.waiting_on_backoff(&completion.key) {
+            if self.states[&completion.key].is_terminal() {
+                continue;
+            }
+            let Some(cancel) = self.admission_cancel(&completion.key)? else {
+                continue;
+            };
+            if workers.snapshot().outstanding >= workers.limits().workers()
+                || self.readiness.waiting_on_admission(
+                    &completion.key,
+                    self.resources.pool().changes().version(),
+                )
+            {
                 waiting = true;
                 retained.push_back(completion);
                 continue;
             }
+            let pool = completion.permit.pool();
+            let output = completion
+                .result
+                .as_ref()
+                .map_err(|_| RuntimeError::InvalidOutput)?;
+            let workspace = match crate::evidence_lineage::worker_resources(
+                output,
+                self.start.request.resource_policy.page_bytes,
+            )?
+            .map(|floor| {
+                let mut required = floor;
+                required.bytes = required.bytes.saturating_add(pool.snapshot().0.bytes);
+                self.resources.check_projection_capacity(required)?;
+                pool.try_workspace_alongside_live(floor, &cancel)
+            })
+            .transpose()
+            {
+                Ok(workspace) => workspace,
+                Err(ResourceError::Busy) => {
+                    self.defer_admission(&completion.key, "preparation");
+                    waiting = true;
+                    retained.push_back(completion);
+                    continue;
+                }
+                Err(error) => {
+                    self.fail_operation(
+                        &completion.key,
+                        super::proof_state::classify(error.into_io()),
+                    )?;
+                    continue;
+                }
+            };
             let completion = *completion;
             let definition = self
                 .dag
                 .get(&completion.key)
                 .ok_or(RuntimeError::InvalidDefinition)?
                 .clone();
-            let cancel = self.target_control.token(&self.dag, &completion.key)?;
             let consumers = self.target_control.consumers(&completion.key)?;
-            let pool = completion.permit.pool();
             let item = ActivityWorkItem::new(
                 definition,
                 &self.proofs,
@@ -253,7 +297,8 @@ impl Coordinator<'_> {
             .with_cancel(cancel)
             .with_consumers(consumers)?
             .with_output(completion.result?)
-            .with_resource_pool(pool);
+            .with_resource_pool(pool)
+            .with_preparation_workspace(workspace);
             workers.try_submit(item).map_err(|error| match error {
                 SubmitError::Rejected { error, .. } => error,
                 _ => RuntimeError::InvalidOutput,
@@ -302,16 +347,14 @@ impl Coordinator<'_> {
                 )?;
                 continue;
             }
-            let cancel = self.target_control.token(&self.dag, &key)?;
-            if let Err(error) = source_kernel::source_runtime::check_active(
-                &cancel,
-                self.start.request.resource_policy.deadline_unix_ms,
-            ) {
-                self.fail_operation(&key, super::proof_state::classify(error))?;
+            let Some(cancel) = self.admission_cancel(&key)? else {
                 continue;
-            }
+            };
             use super::readiness::DispatchDeferral;
-            let deferral = if self.readiness.waiting_on_backoff(&key) {
+            let deferral = if self
+                .readiness
+                .waiting_on_admission(&key, self.resources.pool().changes().version())
+            {
                 Some(DispatchDeferral::Backoff)
             } else if self.awaiting_publication(&key)? {
                 Some(DispatchDeferral::Publication)
@@ -338,9 +381,10 @@ impl Coordinator<'_> {
                 continue;
             };
             let floor = operation.dispatch_floor();
-            let permit = match self.resources.try_activity_with_floor(floor, &cancel) {
+            let permit = match self.reserve_execution(floor, &cancel) {
                 Ok(permit) => permit,
                 Err(ResourceError::Busy) => {
+                    self.defer_admission(&key, "execution");
                     self.readiness
                         .note_dispatch_deferral(&key, DispatchDeferral::Resources);
                     deferred.push(key);

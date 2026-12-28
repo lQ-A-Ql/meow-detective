@@ -107,4 +107,17 @@ impl RunResources {
         floor.bytes = floor.bytes.saturating_add(self.page_bytes);
         self.pool().try_workspace(floor, cancel)
     }
+
+    /// A live run retains a projection page across every dispatch. Waiting for
+    /// other workers cannot release it, even when the worker queue is empty.
+    pub(super) fn check_projection_capacity(
+        &self,
+        mut floor: Resources,
+    ) -> Result<(), ResourceError> {
+        floor.bytes = floor.bytes.saturating_add(self.page_bytes);
+        match floor.limit_violation(self.pool().static_limits()) {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
 }

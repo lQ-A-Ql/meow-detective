@@ -56,6 +56,16 @@ impl StructureOperation for NativeCatalogOperation {
         }
     }
 
+    fn dispatch_floor(&self) -> source_kernel::resources::Resources {
+        let mut floor = if self.role == BLUESTORE_CANDIDATE_ROLE {
+            source_kernel::resources::Resources::default()
+        } else {
+            evidence_access::datasource_service::catalog_reader_floor()
+        };
+        floor.catalogs = 1;
+        floor
+    }
+
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
         if !matches!(
             context.request.version_selection,

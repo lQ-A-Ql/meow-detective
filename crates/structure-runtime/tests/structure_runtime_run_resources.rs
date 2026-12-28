@@ -49,15 +49,41 @@ fn native_catalog_first_reader_is_reserved_before_dispatch_without_double_chargi
     let run = RunResources::new(&policy()).unwrap();
     let mut registry = structure_runtime::structure_runtime::registered_registry().unwrap();
     structure_runtime::structure_runtime::register_native_discovery(&mut registry).unwrap();
-    let floor = registry
+    structure_runtime::structure_runtime::register_native_catalog(
+        &mut registry,
+        Vec::new(),
+        None,
+        None,
+    )
+    .unwrap();
+    let materialization_floor = registry
         .get("native-materialize", "materialize-native-plan")
         .unwrap()
         .dispatch_floor();
+    let floor = registry
+        .get("native-catalog", "build-source-catalog")
+        .unwrap()
+        .dispatch_floor();
+    let reader_floor = evidence_access::datasource_service::catalog_reader_floor();
+    assert_eq!(materialization_floor, reader_floor);
     assert_eq!(
         floor,
-        evidence_access::datasource_service::catalog_reader_floor()
+        Resources {
+            catalogs: 1,
+            ..reader_floor
+        }
     );
-    assert_eq!(floor.workers, 1);
+    let inventory_floor = registry
+        .get("native-catalog", "build-bluestore-catalog")
+        .unwrap()
+        .dispatch_floor();
+    assert_eq!(
+        inventory_floor,
+        Resources {
+            catalogs: 1,
+            ..Default::default()
+        }
+    );
 
     let occupied = run
         .pool()
@@ -90,7 +116,23 @@ fn native_catalog_first_reader_is_reserved_before_dispatch_without_double_chargi
         source_kernel::resources::current_pool().try_acquire(floor, None),
         Err(ResourceError::Limit { .. } | ResourceError::Busy)
     ));
+    activity.pool().reduce_reservation_floor(Resources {
+        bytes: policy().page_bytes,
+        ..Default::default()
+    });
+    assert_eq!(
+        run.pool().snapshot().0.workers,
+        1,
+        "live reader remains charged"
+    );
     drop(reader);
+    assert_eq!(
+        run.pool().snapshot().0,
+        Resources {
+            bytes: policy().page_bytes,
+            ..Default::default()
+        }
+    );
     drop(scope);
     drop(activity);
     assert_eq!(run.pool().snapshot().0, Resources::default());

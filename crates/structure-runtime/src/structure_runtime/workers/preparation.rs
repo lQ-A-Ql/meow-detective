@@ -4,7 +4,7 @@ use source_kernel::resources::current_pool;
 
 pub(super) fn prepare<P>(
     context: &WorkerContext<'_>,
-    item: &ActivityWorkItem<P>,
+    item: &mut ActivityWorkItem<P>,
     output: &ActivityOutput,
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> Result<PreparedCompletion, RuntimeError> {
@@ -15,22 +15,21 @@ pub(super) fn prepare<P>(
     );
     output.validate_binding(&item.definition)?;
     let cancel = item.cancel.as_ref().unwrap_or(context.cancel);
-    let preparation = crate::evidence_lineage::worker_resources(
-        output,
-        context.request.resource_policy.page_bytes,
-    )?
-    .map(|resources| {
-        let pool = current_pool();
-        // Native completions already pin their output page. Return Busy before
-        // paging rather than tying up a worker waiting on other completions.
-        if output.native.is_some() {
-            pool.try_workspace(resources, cancel)
-        } else {
-            pool.workspace_for(resources, cancel)
-        }
-        .map_err(|error| super::super::proof_state::classify(error.into_io()))
-    })
-    .transpose()?;
+    let preparation = match item.preparation_workspace.take() {
+        Some(workspace) => Some(workspace),
+        None => crate::evidence_lineage::worker_resources(
+            output,
+            context.request.resource_policy.page_bytes,
+        )?
+        .map(|resources| {
+            // Completed payloads stay pinned. Never hold a worker while waiting
+            // for another completion or publication to release capacity.
+            current_pool()
+                .try_workspace_alongside_live(resources, cancel)
+                .map_err(|error| super::super::proof_state::classify(error.into_io()))
+        })
+        .transpose()?,
+    };
     let _preparation_scope = preparation
         .as_ref()
         .map(|workspace| workspace.pool().enter());

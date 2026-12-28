@@ -43,6 +43,30 @@ impl ResourcePool {
         ))
     }
 
+    /// Nonblocking preparation admission with an explicit hard limit for its
+    /// already-live payload plus its required preparation working set.
+    pub fn try_workspace_alongside_live(
+        &self,
+        reservation_floor: Resources,
+        cancel: &AtomicBool,
+    ) -> Result<Workspace, ResourceError> {
+        if let Some(pool) = self.routed() {
+            return pool.try_workspace_alongside_live(reservation_floor, cancel);
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Err(ResourceError::Cancelled);
+        }
+        if let Some(error) = self
+            .snapshot()
+            .0
+            .plus(reservation_floor)
+            .limit_violation(self.static_limits())
+        {
+            return Err(error);
+        }
+        self.try_workspace(reservation_floor, cancel)
+    }
+
     /// Admit preparation before it allocates work, retaining existing allocations in this scope.
     pub fn workspace_for(
         &self,
@@ -78,11 +102,13 @@ impl ResourcePool {
     ) -> Workspace {
         Workspace(Self(Arc::new(Inner {
             limits,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                reservation_floor,
+                ..State::default()
+            }),
             changes: self.0.changes.clone(),
             transaction: self.0.transaction.clone(),
             parent: Some(Mutex::new(parent)),
-            reservation_floor,
             retired: AtomicBool::new(false),
             host_headroom: None,
             reclaim_requested: AtomicBool::new(false),
@@ -161,7 +187,7 @@ impl ResourcePool {
             let remaining = if self.0.retired.load(Ordering::Acquire) {
                 state.current
             } else {
-                state.current.maximum(self.0.reservation_floor)
+                state.current.maximum(state.reservation_floor)
             };
             let mut root = parent
                 .pool

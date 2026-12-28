@@ -194,6 +194,14 @@ fn failed_partition(
         source_kernel::resources::ResourceError::find(&error),
         Some(source_kernel::resources::ResourceError::Busy)
     ) {
+        tracing::debug!(
+            partition_index = index,
+            reason = "resource_busy",
+            "Partition enumeration deferred"
+        );
+        if let Err(error) = staging::set_staging_meta(conn, "status", "waiting_resources") {
+            return PartitionResult::failed(index, error.into());
+        }
         return PartitionResult::failed(index, error);
     }
     tracing::warn!(partition_index = index, error = %error, "Partition enumeration failed");
@@ -201,3 +209,7 @@ fn failed_partition(
 
     PartitionResult::failed(index, error)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/parallel_enum/partition_work.rs"]
+mod tests;

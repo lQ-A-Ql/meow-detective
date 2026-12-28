@@ -4,7 +4,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use source_kernel::resources::ResourcePool;
+use source_kernel::resources::{ResourcePool, Workspace};
 
 use super::super::{
     target_control::ActivityConsumers, ActivityDefinition, ActivityOutput, ActivityProof,
@@ -22,6 +22,7 @@ pub struct ActivityWorkItem<P = ()> {
     pub(super) permit: P,
     pub(super) output: Option<ActivityOutput>,
     pub(super) dispatch_reservation: Option<Box<dyn Send>>,
+    pub(super) preparation_workspace: Option<Workspace>,
 }
 
 impl<P> ActivityWorkItem<P> {
@@ -54,6 +55,7 @@ impl<P> ActivityWorkItem<P> {
             permit,
             output: None,
             dispatch_reservation: None,
+            preparation_workspace: None,
         })
     }
 
@@ -85,6 +87,14 @@ impl<P> ActivityWorkItem<P> {
         consumers.validate_work(&self.definition)?;
         self.consumers = consumers;
         Ok(self)
+    }
+
+    pub(in crate::structure_runtime) fn with_preparation_workspace(
+        mut self,
+        workspace: Option<Workspace>,
+    ) -> Self {
+        self.preparation_workspace = workspace;
+        self
     }
 
     pub(in crate::structure_runtime) fn with_output(mut self, output: ActivityOutput) -> Self {

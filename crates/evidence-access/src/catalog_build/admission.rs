@@ -56,8 +56,12 @@ pub fn prepare_readers(
             return Err(ResourceError::Cancelled.into_io().into());
         }
         let open = || -> DbResult<_> {
-            let permit = reserve_buffers(floor, scope)?;
-            let reader = factory()?;
+            let permit = reserve_buffers(floor, scope).inspect_err(|error| {
+                log_reader_admission(error, "reader_working_set", floor.bytes, floor.workers);
+            })?;
+            let reader = factory().inspect_err(|error| {
+                log_reader_admission(error, "reader_open", reader_bytes, 0);
+            })?;
             Ok((reader, permit))
         };
         match open() {
@@ -80,6 +84,23 @@ pub fn prepare_readers(
         "Catalog filesystem readers admitted"
     );
     Ok(admitted)
+}
+
+fn log_reader_admission(
+    error: &(dyn std::error::Error + 'static),
+    purpose: &'static str,
+    bytes: u64,
+    workers: u64,
+) {
+    if let Some(resource) = ResourceError::find(error) {
+        tracing::debug!(
+            purpose,
+            bytes,
+            workers,
+            ?resource,
+            "Catalog reader admission failed"
+        );
+    }
 }
 
 fn reserve_buffers(

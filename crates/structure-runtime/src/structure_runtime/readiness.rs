@@ -14,7 +14,7 @@ pub(crate) struct Readiness {
     ready: BTreeSet<String>,
     blocked: BTreeSet<String>,
     dispatch_wait: BTreeMap<String, DispatchWait>,
-    admission_retries: BTreeMap<String, (u32, Instant)>,
+    admission_waits: BTreeMap<String, AdmissionWait>,
 }
 
 #[derive(Clone, Copy)]
@@ -22,6 +22,14 @@ pub(super) enum DispatchDeferral {
     Backoff,
     Publication,
     Resources,
+}
+
+struct AdmissionWait {
+    stage: &'static str,
+    since: Instant,
+    resource_version: u64,
+    retry_after: Instant,
+    refresh_at: Instant,
 }
 
 struct DispatchWait {
@@ -84,7 +92,7 @@ impl Readiness {
         self.dispatch_wait.remove(key);
         self.blocked.remove(key);
         self.outstanding.remove(key);
-        self.admission_retries.remove(key);
+        self.admission_waits.remove(key);
         self.dependents.retain(|_, dependents| {
             dependents.remove(key);
             !dependents.is_empty()
@@ -163,28 +171,47 @@ impl Readiness {
         }
     }
 
-    pub(super) fn back_off_admission(&mut self, key: &str) -> bool {
-        const MAX_RETRIES: u32 = 8;
+    pub(super) fn defer_admission(
+        &mut self,
+        key: &str,
+        stage: &'static str,
+        resource_version: u64,
+    ) {
         let now = Instant::now();
-        let (attempts, ready_at) = self.admission_retries.entry(key.into()).or_insert((0, now));
-        if *attempts == MAX_RETRIES {
-            return false;
-        }
-        *ready_at = now + Duration::from_millis(100 << (*attempts).min(5));
-        *attempts += 1;
-        true
+        let since = self
+            .admission_waits
+            .get(key)
+            .filter(|wait| wait.stage == stage)
+            .map_or(now, |wait| wait.since);
+        self.admission_waits.insert(
+            key.into(),
+            AdmissionWait {
+                stage,
+                since,
+                resource_version,
+                // A failed attempt itself drops leases and generates notifications.
+                retry_after: now + Duration::from_millis(100),
+                // Host headroom can recover without an in-process release.
+                refresh_at: now + Duration::from_secs(1),
+            },
+        );
     }
 
-    pub(super) fn admission_retry_count(&self, key: &str) -> u32 {
-        self.admission_retries
-            .get(key)
-            .map_or(0, |(attempts, _)| *attempts)
+    pub(super) fn admission_expired(&self, key: &str) -> bool {
+        self.admission_waits.get(key).is_some_and(|wait| {
+            wait.since.elapsed() >= import_core::pipeline::IMPORT_ADMISSION_TIMEOUT
+        })
     }
 
-    pub(super) fn waiting_on_backoff(&self, key: &str) -> bool {
-        self.admission_retries
-            .get(key)
-            .is_some_and(|(_, ready_at)| Instant::now() < *ready_at)
+    pub(super) fn waiting_on_admission(&self, key: &str, resource_version: u64) -> bool {
+        self.waiting_on_admission_at(key, resource_version, Instant::now())
+    }
+
+    fn waiting_on_admission_at(&self, key: &str, resource_version: u64, now: Instant) -> bool {
+        self.admission_waits.get(key).is_some_and(|wait| {
+            now < wait.retry_after
+                || (resource_version == wait.resource_version && now < wait.refresh_at)
+        })
     }
 
     pub fn pop_blocked(&mut self) -> Option<String> {

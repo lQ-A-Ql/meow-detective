@@ -16,6 +16,38 @@ pub(super) enum CompletionStatus {
 }
 
 impl<'case> Coordinator<'case> {
+    pub(super) fn reserve_execution(
+        &self,
+        floor: source_kernel::resources::Resources,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Workspace, source_kernel::resources::ResourceError> {
+        let mut required = floor;
+        required.bytes = required
+            .bytes
+            .saturating_add(self.start.request.resource_policy.page_bytes);
+        self.resources.check_projection_capacity(required)?;
+        self.resources.try_activity_with_floor(floor, cancel)
+    }
+
+    pub(super) fn admission_cancel(
+        &mut self,
+        key: &str,
+    ) -> Result<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>, RuntimeError> {
+        let cancel = self.target_control.token(&self.dag, key)?;
+        if let Err(error) = source_kernel::source_runtime::check_active(
+            &cancel,
+            self.start.request.resource_policy.deadline_unix_ms,
+        ) {
+            self.fail_operation(key, super::proof_state::classify(error))?;
+            return Ok(None);
+        }
+        if self.readiness.admission_expired(key) {
+            self.fail_operation(key, RuntimeError::Target(TargetFailure::DeadlineExceeded))?;
+            return Ok(None);
+        }
+        Ok(Some(cancel))
+    }
+
     pub(super) fn restore_persisted(&mut self) -> Result<(), RuntimeError> {
         let connection =
             persistence_sqlite::CaseReadSession::open(&self.start.case_root.join("app.db"))?;
@@ -99,11 +131,9 @@ impl<'case> Coordinator<'case> {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
                 return Ok(CompletionStatus::Finished);
             }
-            if self.readiness.back_off_admission(&key) {
-                self.readiness.defer_ready(key);
-                return Ok(CompletionStatus::Waiting);
-            }
-            Err(self.backoff_exhausted(&key, "execution"))
+            self.defer_admission(&key, "execution");
+            self.readiness.defer_ready(key);
+            return Ok(CompletionStatus::Waiting);
         } else {
             match result {
                 Ok(output) => {
@@ -113,10 +143,8 @@ impl<'case> Coordinator<'case> {
                         .expect("completed activity is absent")
                         .clone();
                     match preparation.ok_or(RuntimeError::InvalidOutput)? {
-                        Err(error)
-                            if super::proof_state::is_admission_busy(&error)
-                                && self.readiness.back_off_admission(&key) =>
-                        {
+                        Err(error) if super::proof_state::is_admission_busy(&error) => {
+                            self.defer_admission(&key, "preparation");
                             return Ok(CompletionStatus::Retry(Box::new(ActivityCompletion {
                                 key,
                                 result: Ok(output),
@@ -124,9 +152,6 @@ impl<'case> Coordinator<'case> {
                                 preparation: None,
                                 ready_to_send_at: None,
                             })));
-                        }
-                        Err(error) if super::proof_state::is_admission_busy(&error) => {
-                            Err(self.backoff_exhausted(&key, "preparation"))
                         }
                         Err(error) => Err(error),
                         Ok(prepared) => {
@@ -175,18 +200,14 @@ impl<'case> Coordinator<'case> {
         self.fail(key, state, failure)
     }
 
-    fn backoff_exhausted(&self, key: &str, stage: &'static str) -> RuntimeError {
-        log_backoff_exhausted(key, self.readiness.admission_retry_count(key), stage)
+    pub(super) fn defer_admission(&mut self, key: &str, stage: &'static str) {
+        let version = self.resources.pool().changes().version();
+        self.readiness.defer_admission(key, stage, version);
+        tracing::debug!(
+            work_key = %key,
+            stage,
+            resource_version = version,
+            "Activity waiting for resource admission"
+        );
     }
-}
-
-pub(super) fn log_backoff_exhausted(key: &str, attempts: u32, stage: &'static str) -> RuntimeError {
-    tracing::warn!(
-        work_key = %key,
-        attempts,
-        stage,
-        reason = "admission_backoff_exhausted",
-        "Activity resource admission backoff exhausted; failing as IoUnavailable"
-    );
-    RuntimeError::Target(TargetFailure::IoUnavailable)
 }

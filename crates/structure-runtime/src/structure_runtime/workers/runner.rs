@@ -40,10 +40,16 @@ pub(super) fn run<P: Send>(
                 execute(&context, &mut connection, &mut item)
             };
         drop(item.dispatch_reservation.take());
+        if let Some(pool) = &item.resource_pool {
+            pool.reduce_reservation_floor(source_kernel::resources::Resources {
+                bytes: context.request.resource_policy.page_bytes,
+                ..Default::default()
+            });
+        }
         let preparation = result.as_ref().ok().map(|output| {
             super::preparation::prepare(
                 &context,
-                &item,
+                &mut item,
                 output,
                 connection.as_ref().expect("worker connection was opened"),
             )

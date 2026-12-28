@@ -17,6 +17,15 @@ use std::{
     },
 };
 
+fn directory_admission_error(
+    error: ResourceError,
+    purpose: &'static str,
+    bytes: usize,
+) -> io::Error {
+    tracing::debug!(purpose, bytes, ?error, "Catalog directory admission failed");
+    error.into_io()
+}
+
 pub(super) fn read_directory(
     reader: &dyn FileSystemReader,
     work: DirectoryWork,
@@ -32,7 +41,7 @@ pub(super) fn read_directory(
             &mut |bytes| {
                 reservation
                     .grow(&pool, bytes)
-                    .map_err(ResourceError::into_io)
+                    .map_err(|error| directory_admission_error(error, "directory_entries", bytes))
             },
             &mut |bytes| {
                 pool.try_acquire(
@@ -43,7 +52,7 @@ pub(super) fn read_directory(
                     None,
                 )
                 .map(|hold| Some(Box::new(hold) as CatalogMemoryHold))
-                .map_err(ResourceError::into_io)
+                .map_err(|error| directory_admission_error(error, "directory_scratch", bytes))
             },
         ),
     );

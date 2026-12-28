@@ -166,6 +166,7 @@ struct State {
     current: Resources,
     peak: Resources,
     host_charges: host::HostCharges,
+    reservation_floor: Resources,
 }
 struct Inner {
     limits: Resources,
@@ -176,7 +177,6 @@ struct Inner {
     // operation; the per-pool state locks alone only protect individual counters.
     transaction: Arc<Mutex<()>>,
     parent: Option<Mutex<ResourcePermit>>,
-    reservation_floor: Resources,
     retired: AtomicBool,
     host_headroom: Option<Arc<dyn Fn() -> Option<host::HostObservation> + Send + Sync>>,
     reclaim_requested: AtomicBool,
@@ -197,7 +197,6 @@ impl ResourcePool {
             changes: ResourceChange::default(),
             transaction: Arc::new(Mutex::new(())),
             parent: None,
-            reservation_floor: Resources::default(),
             retired: AtomicBool::new(false),
             host_headroom: None,
             reclaim_requested: AtomicBool::new(false),
@@ -219,6 +218,25 @@ impl ResourcePool {
         let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
         self.limits_locked(&mut self.0.state.lock().unwrap_or_else(|p| p.into_inner()))
     }
+    /// Release unused execution reservations without releasing live reader or output charges.
+    pub fn reduce_reservation_floor(&self, floor: Resources) {
+        let changed = {
+            let _transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            let next = state.reservation_floor.minimum(floor);
+            if next == state.reservation_floor {
+                false
+            } else {
+                state.reservation_floor = next;
+                self.update_parent(&state);
+                true
+            }
+        };
+        if changed {
+            self.0.changes.notify();
+        }
+    }
+
     pub fn changes(&self) -> ResourceChange {
         self.0.changes.clone()
     }
