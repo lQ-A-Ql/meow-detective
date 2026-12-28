@@ -67,13 +67,12 @@ fn source_inputs(
 ) -> DbResult<Vec<SourceProjectionInput>> {
     let mut inputs = Vec::new();
     let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(connection);
-    let sources = source_kernel::source_db::open_ready_source_connections_read_only(
-        connection,
-        root,
-        &domain::CaseId(case_id.into()),
-    )
-    .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
-    for (source, source_connection) in sources {
+    let case = domain::CaseId(case_id.into());
+    let sources = source_kernel::source_db::ready_source_reads(connection, root, &case)
+        .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
+    for item in sources {
+        let (source, source_connection) =
+            item.map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
         let native = persistence_source::runtime::open_source_for_read(&source_connection)?;
         let snapshot = native.snapshot();
         let read_error = |error: persistence_source::runtime::StorageRuntimeError| {

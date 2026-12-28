@@ -17,7 +17,7 @@ pub use ready::{
     open_ready_source_by_id, open_ready_source_connections,
     open_ready_source_connections_read_only, open_ready_source_read_only_by_id,
     open_reconstruction_source_by_id, open_reconstruction_source_for_write_by_id,
-    resolve_ready_source_platform, ReadySourceConnection, ReadySourceError,
+    ready_source_reads, resolve_ready_source_platform, ReadySourceConnection, ReadySourceError,
     ReconstructionSourceConnection, SourceConnectionManager,
 };
 

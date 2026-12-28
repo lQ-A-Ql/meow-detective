@@ -16,9 +16,8 @@ pub fn get_case_metrics_for_case(
         timeline_event_count: 0,
         artifact_count: 0,
     };
-    for (source_id, source_conn) in
-        source_kernel::source_db::open_ready_source_connections_read_only(conn, case_root, case_id)?
-    {
+    for source in source_kernel::source_db::ready_source_reads(conn, case_root, case_id)? {
+        let (source_id, source_conn) = source?;
         let counts = source_kernel::source_db::ready_source_counts(&source_conn, &source_id)
             .map_err(|error| DbError::System(error.to_string()))?;
         metrics.indexed_file_count = metrics.indexed_file_count.saturating_add(counts.files);

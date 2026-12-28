@@ -93,10 +93,8 @@ pub(super) fn read_case_sources<T, R>(
     use crate::case_projection_service::publication::visibility;
     source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
     let publication = visibility(case_conn, case_root, &case_id.0)?.require_readable()?;
-    let sources = source_kernel::source_db::open_ready_source_connections_read_only(
-        case_conn, case_root, case_id,
-    )?;
-    for (source_id, source_conn) in sources {
+    for source in source_kernel::source_db::ready_source_reads(case_conn, case_root, case_id)? {
+        let (source_id, source_conn) = source?;
         let binding = super::read_binding::CorrelationReadBinding::capture(
             case_conn,
             case_id,

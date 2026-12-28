@@ -276,7 +276,8 @@ pub fn open_ready_source_connections(
         case_root,
         case_id,
         SourceWriteSession::open_registered_with_storage,
-    )
+    )?
+    .collect()
 }
 
 /// Read-only variant of [`open_ready_source_connections`] for pure query
@@ -287,6 +288,19 @@ pub fn open_ready_source_connections_read_only(
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<Vec<(DataSourceId, SourceReadSession)>, ReadySourceError> {
+    ready_source_reads(case_conn, case_root, case_id)?.collect()
+}
+
+/// Enumerate eligible sources up front and verify each catalog immediately
+/// before opening it. Aggregators can drop a session before requesting the next.
+pub fn ready_source_reads<'a>(
+    case_conn: &'a (impl CaseReadAccess + ?Sized),
+    case_root: &'a std::path::Path,
+    case_id: &'a CaseId,
+) -> Result<
+    impl Iterator<Item = Result<(DataSourceId, SourceReadSession), ReadySourceError>> + 'a,
+    ReadySourceError,
+> {
     open_ready_source_connections_with(
         case_conn,
         case_root,
@@ -295,23 +309,22 @@ pub fn open_ready_source_connections_read_only(
     )
 }
 
-fn open_ready_source_connections_with<S: SourceReadAccess>(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &std::path::Path,
-    case_id: &CaseId,
+fn open_ready_source_connections_with<'a, S: SourceReadAccess + 'a>(
+    case_conn: &'a (impl CaseReadAccess + ?Sized),
+    case_root: &'a std::path::Path,
+    case_id: &'a CaseId,
     open: fn(&std::path::Path, &DataSourceId, &DataSourceStorage) -> Result<S, DbError>,
-) -> Result<Vec<(DataSourceId, S)>, ReadySourceError> {
+) -> Result<impl Iterator<Item = Result<(DataSourceId, S), ReadySourceError>> + 'a, ReadySourceError>
+{
     let sources = super::ready_data_sources(case_conn, case_id)?;
-    let mut connections = Vec::with_capacity(sources.len());
-    for (source, storage) in sources {
+    Ok(sources.into_iter().map(move |(source, storage)| {
         persistence_source::publication::verify_registered_catalog(
             case_conn, case_root, case_id, &source.id,
         )
         .map_err(|error| DbError::System(error.to_string()))?;
         let connection = open(case_root, &source.id, &storage)?;
-        connections.push((source.id, connection));
-    }
-    Ok(connections)
+        Ok((source.id, connection))
+    }))
 }
 
 #[derive(Debug, Clone)]
