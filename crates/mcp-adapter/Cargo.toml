@@ -19,7 +19,10 @@ persistence-sqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time", "macros"] }
+tokio-util.workspace = true
 transport.workspace = true
 
 [dev-dependencies]
@@ -31,5 +34,4 @@ persistence-source = { workspace = true, features = ["test-fixtures"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 png.workspace = true
 source-kernel.workspace = true
-tempfile.workspace = true
 uuid.workspace = true

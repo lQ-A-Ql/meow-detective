@@ -3,6 +3,7 @@ use crate::state::AppState;
 use domain::mcp::{HostPolicy, ToolCallRequest};
 use serde_json::{json, Value};
 
+mod admission;
 mod files;
 mod image_steg;
 mod isolation;

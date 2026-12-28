@@ -1,5 +1,4 @@
 //! Application-owned loopback MCP server and desktop access to its tools.
-mod admission;
 mod audit;
 mod context;
 mod execution;

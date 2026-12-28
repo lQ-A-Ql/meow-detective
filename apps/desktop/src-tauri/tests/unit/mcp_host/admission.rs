@@ -1,10 +1,13 @@
-use super::*;
 use crate::{
     mcp_host::{context::CaseContext, execution::call_tool_as, invocation::Invocation},
     state::AppState,
 };
 use domain::mcp::ToolCallRequest;
+use mcp_adapter::McpAdmission as Admission;
 use serde_json::json;
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 async fn wait_pending(admission: &Admission, expected: u32) {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {

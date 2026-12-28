@@ -4,12 +4,12 @@ use tokio_util::sync::CancellationToken;
 use transport::CommandError;
 
 #[derive(Default)]
-pub(super) struct Admission {
+pub struct McpAdmission {
     pending: Mutex<u32>,
 }
 
 struct Waiting {
-    admission: Arc<Admission>,
+    admission: Arc<McpAdmission>,
 }
 
 impl Drop for Waiting {
@@ -18,17 +18,20 @@ impl Drop for Waiting {
             .admission
             .pending
             .lock()
-            .expect("MCP admission lock poisoned");
-        *pending -= 1;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *pending = pending.saturating_sub(1);
     }
 }
 
-impl Admission {
-    pub(super) fn pending_total(&self) -> u32 {
-        *self.pending.lock().expect("MCP admission lock poisoned")
+impl McpAdmission {
+    pub fn pending_total(&self) -> u32 {
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(super) async fn acquire(
+    pub async fn acquire(
         self: &Arc<Self>,
         requests: Arc<Semaphore>,
         cancel: &CancellationToken,
@@ -64,7 +67,3 @@ impl Admission {
         permit
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/mcp_host/admission.rs"]
-mod tests;

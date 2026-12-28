@@ -20,7 +20,7 @@ struct RunningServer {
 }
 
 pub struct McpHostRuntime {
-    pub(super) admission: Arc<super::admission::Admission>,
+    pub(super) admission: Arc<mcp_adapter::McpAdmission>,
     pub(super) execution_cancel: Mutex<CancellationToken>,
     settings_path: PathBuf,
     settings: Mutex<HostPolicy>,

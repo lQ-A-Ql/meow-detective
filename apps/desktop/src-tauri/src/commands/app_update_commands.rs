@@ -6,11 +6,22 @@ use transport::{proto::meow::application::update::v1 as wire, CommandError};
 
 mod codec;
 
-#[tauri::command]
-pub fn get_app_update_info(app: AppHandle, request: Request<'_>) -> Response {
-    let result = super::protobuf::decode::<wire::GetUpdateInfoRequest>(&request)
-        .and_then(|_| crate::app_update::info(&app));
-    Response::new(codec::info(result))
+#[tauri::command(async)]
+pub fn get_app_update_info(
+    app: AppHandle,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = super::protobuf::decode::<wire::GetUpdateInfoRequest>(&request);
+    async move {
+        let result = match decoded {
+            Ok(_) => tauri::async_runtime::spawn_blocking(move || crate::app_update::info(&app))
+                .await
+                .map_err(CommandError::from_join_error)
+                .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        Response::new(codec::info(result))
+    }
 }
 
 #[tauri::command(async)]
