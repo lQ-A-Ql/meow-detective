@@ -1,6 +1,6 @@
 use super::{
-    index_deletes, index_writes, record_key, validate, ParserRecord, ParserRecordStore, RECORD_KIND,
-    SCHEMA_VERSION,
+    index_deletes, index_writes, record_key, validate, ParserRecord, ParserRecordStore,
+    RECORD_KIND, SCHEMA_VERSION,
 };
 use crate::{
     codec::VersionedEnvelope,
