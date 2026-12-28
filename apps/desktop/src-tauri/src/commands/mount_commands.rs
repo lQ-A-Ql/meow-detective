@@ -60,9 +60,9 @@ pub fn mount_image(
                     .logical(
                         &domain::DataSourceId(input.data_source_id),
                         input.partition_index as usize,
-                        evidence_mount::MountReadPolicy::default(),
+                        app_services::evidence::MountReadPolicy::default(),
                     )
-                    .map_err(crate::mount_registry::MountRegistryError::Session)
+                    .map_err(app_services::evidence::MountRegistryError::Session)
                     .map_err(CommandError::from_typed_service_error)
             })?;
             let registry = state.mount_registry();

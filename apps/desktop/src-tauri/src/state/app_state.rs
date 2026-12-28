@@ -17,11 +17,9 @@ use super::hex_search::HexSearchJobRegistry;
 use super::task_manager::TaskManager;
 #[cfg(feature = "emulation")]
 use crate::emulation_registry::EmulationRegistry;
-#[cfg(feature = "mount")]
-use crate::mount_registry::MountRegistry;
-#[cfg(feature = "mount")]
-use crate::physical_mount_registry::PhysicalMountRegistry;
 use app_services::evidence::PreviewRuntimeRegistry;
+#[cfg(feature = "mount")]
+use app_services::evidence::{MountRegistry, PhysicalMountRegistry};
 
 /// Application state shared across Tauri commands.
 #[derive(Clone)]

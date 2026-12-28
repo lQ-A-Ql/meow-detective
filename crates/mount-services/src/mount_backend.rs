@@ -2,7 +2,7 @@ use evidence_mount::MountSession;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub(crate) enum MountBackendError {
+pub enum MountBackendError {
     #[error("read-only logical mounts are unsupported on this platform")]
     #[cfg(not(windows))]
     UnsupportedPlatform,

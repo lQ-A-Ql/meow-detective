@@ -35,7 +35,8 @@ pub use evidence_access::digest_service::list_digest_results;
 #[cfg(feature = "mount")]
 pub use mount_services::{
     record_image_unmount_audit, record_logical_mount_audit, record_physical_mount_audit,
-    MountService, MountServiceError, PreparedPhysicalMount,
+    MountReadPolicy, MountRegistry, MountRegistryError, MountService, MountServiceError,
+    PhysicalMountRegistry, PhysicalMountRegistryError, PreparedPhysicalMount,
 };
 pub use source_reconstruction::deleted_recovery::{
     list_deleted_recoveries, search_deleted_recoveries_by_hash, DeletedRecoveryContext,

@@ -1,4 +1,4 @@
-use super::PhysicalMountRegistryError;
+use crate::PhysicalMountRegistryError;
 use domain::error::ServiceErrorCategory;
 
 #[test]

@@ -23,7 +23,7 @@ struct MountEntry {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum MountRegistryError {
+pub enum MountRegistryError {
     #[error("mount registry lock is poisoned")]
     LockPoisoned,
     #[error("mount {0} was not found")]
@@ -33,7 +33,7 @@ pub(crate) enum MountRegistryError {
     #[error("mount backend error: {0}")]
     Backend(#[from] MountBackendError),
     #[error("mount session error: {0}")]
-    Session(#[from] app_services::evidence::MountServiceError),
+    Session(#[from] crate::MountServiceError),
 }
 
 impl domain::error::ServiceErrorCategory for MountRegistryError {
@@ -74,11 +74,7 @@ impl Drop for MountRegistry {
 }
 
 impl MountRegistry {
-    pub(crate) fn require_case(
-        &self,
-        case_id: &str,
-        mount_id: &str,
-    ) -> Result<(), MountRegistryError> {
+    pub fn require_case(&self, case_id: &str, mount_id: &str) -> Result<(), MountRegistryError> {
         let entries = self
             .entries
             .lock()
@@ -93,10 +89,7 @@ impl MountRegistry {
         }
     }
 
-    pub(crate) fn list_for_case(
-        &self,
-        case_id: &str,
-    ) -> Result<Vec<MountStatusDto>, MountRegistryError> {
+    pub fn list_for_case(&self, case_id: &str) -> Result<Vec<MountStatusDto>, MountRegistryError> {
         let mut entries = self
             .entries
             .lock()
@@ -112,7 +105,7 @@ impl MountRegistry {
         Ok(statuses)
     }
 
-    pub(crate) fn mount_session(
+    pub fn mount_session(
         &self,
         session: MountSession,
         requested_mount_point: Option<&str>,
@@ -183,7 +176,7 @@ impl MountRegistry {
         }
     }
 
-    pub(crate) fn unmount(&self, mount_id: &str) -> Result<(), MountRegistryError> {
+    pub fn unmount(&self, mount_id: &str) -> Result<(), MountRegistryError> {
         let mut entry = self
             .entries
             .lock()
@@ -205,7 +198,7 @@ impl MountRegistry {
         Ok(())
     }
 
-    pub(crate) fn list(&self) -> Result<Vec<MountStatusDto>, MountRegistryError> {
+    pub fn list(&self) -> Result<Vec<MountStatusDto>, MountRegistryError> {
         let mut entries = self
             .entries
             .lock()
@@ -218,7 +211,7 @@ impl MountRegistry {
         Ok(result)
     }
 
-    pub(crate) fn status(&self, mount_id: &str) -> Result<MountStatusDto, MountRegistryError> {
+    pub fn status(&self, mount_id: &str) -> Result<MountStatusDto, MountRegistryError> {
         let mut entries = self
             .entries
             .lock()
@@ -232,7 +225,7 @@ impl MountRegistry {
             .ok_or_else(|| MountRegistryError::NotFound(mount_id.to_string()))
     }
 
-    pub(crate) fn cleanup_case(&self, case_id: &str) -> Result<(), MountRegistryError> {
+    pub fn cleanup_case(&self, case_id: &str) -> Result<(), MountRegistryError> {
         let ids = {
             let entries = self
                 .entries
@@ -250,7 +243,7 @@ impl MountRegistry {
         Ok(())
     }
 
-    pub(crate) fn cleanup_source(
+    pub fn cleanup_source(
         &self,
         case_id: &str,
         data_source_id: &str,
@@ -274,7 +267,7 @@ impl MountRegistry {
         Ok(())
     }
 
-    pub(crate) fn cleanup_all(&self) -> Result<(), MountRegistryError> {
+    fn cleanup_all(&self) -> Result<(), MountRegistryError> {
         let ids = self
             .entries
             .lock()

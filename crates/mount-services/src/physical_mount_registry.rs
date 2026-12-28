@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use app_services::evidence::{MountServiceError, PreparedPhysicalMount};
+use crate::{MountServiceError, PreparedPhysicalMount};
 use domain::mount::{
     MountMode as MountModeDto, MountState as MountStateDto, MountStatus as MountStatusDto,
     MountTarget as MountTargetDto,
@@ -22,7 +22,7 @@ struct PhysicalMountEntry {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum PhysicalMountRegistryError {
+pub enum PhysicalMountRegistryError {
     #[error("physical mount registry lock is poisoned")]
     LockPoisoned,
     #[error("physical mount {0} was not found")]
@@ -62,7 +62,7 @@ impl domain::error::ServiceErrorCategory for PhysicalMountRegistryError {
 }
 
 impl PhysicalMountRegistry {
-    pub(crate) fn status_for_release(
+    pub fn status_for_release(
         &self,
         case_id: &str,
         mount_id: &str,
@@ -78,7 +78,7 @@ impl PhysicalMountRegistry {
             .ok_or_else(|| PhysicalMountRegistryError::NotFound(mount_id.into()))
     }
 
-    pub(crate) fn require_case(
+    pub fn require_case(
         &self,
         case_id: &str,
         mount_id: &str,
@@ -97,7 +97,7 @@ impl PhysicalMountRegistry {
         }
     }
 
-    pub(crate) fn list_for_case(
+    pub fn list_for_case(
         &self,
         case_id: &str,
     ) -> Result<Vec<MountStatusDto>, PhysicalMountRegistryError> {
@@ -115,7 +115,7 @@ impl PhysicalMountRegistry {
             .collect()
     }
 
-    pub(crate) fn mount_prepared(
+    pub fn mount_prepared(
         &self,
         prepared: PreparedPhysicalMount,
     ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
@@ -164,7 +164,7 @@ impl PhysicalMountRegistry {
         Ok(status)
     }
 
-    pub(crate) fn unmount(&self, mount_id: &str) -> Result<(), PhysicalMountRegistryError> {
+    pub fn unmount(&self, mount_id: &str) -> Result<(), PhysicalMountRegistryError> {
         let mut entry = self
             .entries
             .lock()
@@ -175,10 +175,7 @@ impl PhysicalMountRegistry {
         Ok(())
     }
 
-    pub(crate) fn status(
-        &self,
-        mount_id: &str,
-    ) -> Result<MountStatusDto, PhysicalMountRegistryError> {
+    pub fn status(&self, mount_id: &str) -> Result<MountStatusDto, PhysicalMountRegistryError> {
         self.entries
             .lock()
             .map_err(|_| PhysicalMountRegistryError::LockPoisoned)?
@@ -190,7 +187,7 @@ impl PhysicalMountRegistry {
             })
     }
 
-    pub(crate) fn binding(
+    pub fn binding(
         &self,
         mount_id: &str,
     ) -> Result<domain::structure::SourceBinding, PhysicalMountRegistryError> {
@@ -205,7 +202,7 @@ impl PhysicalMountRegistry {
         Ok(entry.source.binding())
     }
 
-    pub(crate) fn list(&self) -> Result<Vec<MountStatusDto>, PhysicalMountRegistryError> {
+    pub fn list(&self) -> Result<Vec<MountStatusDto>, PhysicalMountRegistryError> {
         let mut mounts = self
             .entries
             .lock()
@@ -220,11 +217,11 @@ impl PhysicalMountRegistry {
         Ok(mounts)
     }
 
-    pub(crate) fn cleanup_case(&self, case_id: &str) -> Result<(), PhysicalMountRegistryError> {
+    pub fn cleanup_case(&self, case_id: &str) -> Result<(), PhysicalMountRegistryError> {
         self.cleanup_matching(|entry| entry.case_id == case_id)
     }
 
-    pub(crate) fn cleanup_source(
+    pub fn cleanup_source(
         &self,
         case_id: &str,
         data_source_id: &str,
@@ -234,7 +231,7 @@ impl PhysicalMountRegistry {
         })
     }
 
-    pub(crate) fn reject_duplicate(
+    pub fn reject_duplicate(
         &self,
         case_id: &domain::CaseId,
         data_source_id: &domain::DataSourceId,

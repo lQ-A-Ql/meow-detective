@@ -9,6 +9,8 @@ pub(crate) mod source_fixture;
 #[cfg(feature = "emulation")]
 mod emulation_integration;
 mod extension_commands;
+#[cfg(feature = "mount")]
+mod mount_registry;
 #[path = "../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 pub(crate) mod unified_import;
 

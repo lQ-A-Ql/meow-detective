@@ -28,7 +28,7 @@ pub fn mount_physical_image(
             let prepared = state.with_case_read_session(&active, |connection| {
                 MountService::new(connection, &active.case_root, &active.meta.id)
                     .physical(&source_id)
-                    .map_err(crate::physical_mount_registry::PhysicalMountRegistryError::Source)
+                    .map_err(app_services::evidence::PhysicalMountRegistryError::Source)
                     .map_err(CommandError::from_typed_service_error)
             })?;
             let status = registry

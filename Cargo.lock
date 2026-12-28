@@ -2479,7 +2479,6 @@ dependencies = [
  "ceph-reconstruction",
  "chrono",
  "dirs 6.0.0",
- "dokan-adapter",
  "domain",
  "embed-resource",
  "emulation-services",
@@ -2497,7 +2496,6 @@ dependencies = [
  "mimalloc",
  "persistence-source",
  "persistence-sqlite",
- "physical-mount",
  "png",
  "portable-updater",
  "prost",
@@ -4432,6 +4430,7 @@ name = "mount-services"
 version = "0.1.1"
 dependencies = [
  "chrono",
+ "dokan-adapter",
  "domain",
  "evidence-access",
  "evidence-block",
@@ -4441,6 +4440,7 @@ dependencies = [
  "hex",
  "persistence-source",
  "persistence-sqlite",
+ "physical-mount",
  "serde_json",
  "sha2 0.10.9",
  "source-kernel",

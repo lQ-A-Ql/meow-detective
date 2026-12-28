@@ -12,8 +12,7 @@ use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseReadSession;
 
-use super::{MountRegistry, MountRegistryError};
-use crate::mount_backend::MountBackendError;
+use app_services::evidence::MountRegistry;
 
 #[path = "mount_registry/live.rs"]
 mod live;
@@ -22,19 +21,6 @@ const CASE_ROOT_ENV: &str = "FORENSICS_MOUNT_CASE_ROOT";
 const DATA_SOURCE_ID_ENV: &str = "FORENSICS_MOUNT_DATA_SOURCE_ID";
 const PARTITION_INDEX_ENV: &str = "FORENSICS_MOUNT_PARTITION_INDEX";
 const MOUNT_POINT_ENV: &str = "FORENSICS_MOUNT_POINT";
-
-#[test]
-fn invalid_mount_points_are_validation_errors() {
-    use domain::error::ServiceErrorCategory;
-
-    let error = MountRegistryError::Backend(MountBackendError::InvalidMountPoint(
-        "drive is occupied".to_string(),
-    ));
-    assert!(matches!(
-        error.category(),
-        domain::error::ErrorCategory::Validation
-    ));
-}
 
 #[test]
 #[ignore = "requires an imported E01 case and the Dokan runtime"]
@@ -61,13 +47,9 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
         mountable_dense_directory(&source_db, &data_source_id, partition_index);
     let relative_path = readable_file_path(&source_db, &data_source_id, partition_index);
     let mount_path = MountPath::parse(&relative_path).expect("catalog path must be mountable");
-    let session = app_services::evidence::MountService::new(
-        &mut case_conn,
-        &case_root,
-        &case_id,
-    )
-    .logical(&data_source_id, partition_index, MountReadPolicy::default())
-    .expect("real E01 mount session must open");
+    let session = app_services::evidence::MountService::new(&mut case_conn, &case_root, &case_id)
+        .logical(&data_source_id, partition_index, MountReadPolicy::default())
+        .expect("real E01 mount session must open");
     let (catalog_dense_entries, catalog_dense_elapsed) =
         enumerate_session_directory(&session, &dense_directory);
     eprintln!(
@@ -158,13 +140,9 @@ fn real_e01_mount_streams_a_large_file_with_bounded_latency() {
         .expect("case row must exist")
         .id;
     let source_db = source_db_path(&case_conn, &case_root, &data_source_id);
-    let session = app_services::evidence::MountService::new(
-        &mut case_conn,
-        &case_root,
-        &case_id,
-    )
-    .logical(&data_source_id, partition_index, MountReadPolicy::default())
-    .expect("real E01 mount session must open");
+    let session = app_services::evidence::MountService::new(&mut case_conn, &case_root, &case_id)
+        .logical(&data_source_id, partition_index, MountReadPolicy::default())
+        .expect("real E01 mount session must open");
     let (relative_path, expected_size) =
         readable_large_file_path(&source_db, &data_source_id, partition_index, &session);
 

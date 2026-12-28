@@ -41,14 +41,14 @@ impl AppState {
     }
 
     #[cfg(feature = "mount")]
-    pub(crate) fn mount_registry(&self) -> &Arc<crate::mount_registry::MountRegistry> {
+    pub(crate) fn mount_registry(&self) -> &Arc<app_services::evidence::MountRegistry> {
         &self.mount_registry
     }
 
     #[cfg(feature = "mount")]
     pub(crate) fn physical_mount_registry(
         &self,
-    ) -> &Arc<crate::physical_mount_registry::PhysicalMountRegistry> {
+    ) -> &Arc<app_services::evidence::PhysicalMountRegistry> {
         &self.physical_mount_registry
     }
 

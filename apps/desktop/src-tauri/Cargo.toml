@@ -21,7 +21,7 @@ bench = false
 [features]
 default = ["full"]
 full = ["mount", "emulation", "mcp"]
-mount = ["app-services/mount", "dep:evidence-mount", "dep:physical-mount", "dep:dokan-adapter"]
+mount = ["app-services/mount"]
 emulation = ["dep:evidence-emulation", "dep:emulation-services", "dep:sha2"]
 mcp = ["app-services/mcp", "dep:mcp-adapter", "dep:axum", "dep:rmcp", "dep:tokio-util"]
 
@@ -43,10 +43,8 @@ transport.workspace = true
 prost.workspace = true
 app-services = { workspace = true, features = ["bolt-worker"] }
 mcp-adapter = { workspace = true, optional = true }
-evidence-mount = { workspace = true, optional = true }
 evidence-emulation = { workspace = true, optional = true }
 emulation-services = { workspace = true, optional = true }
-physical-mount = { workspace = true, optional = true }
 domain.workspace = true
 infrastructure.workspace = true
 uuid.workspace = true
@@ -63,10 +61,10 @@ tokio-util = { workspace = true, optional = true }
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-dokan-adapter = { workspace = true, optional = true, features = ["logical"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+evidence-mount.workspace = true
 testing.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 source-kernel.workspace = true

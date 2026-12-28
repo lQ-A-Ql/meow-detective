@@ -49,7 +49,7 @@ foreach ($coreRoot in @($evidenceMountRoot, (Join-Path $repoRoot 'crates/evidenc
   }
 }
 
-$backendMod = Read-RepoFile 'apps/desktop/src-tauri/src/mount_backend/mod.rs'
+$backendMod = Read-RepoFile 'crates/mount-services/src/mount_backend.rs'
 $dokan = Read-RepoFile 'crates/dokan-adapter/src/logical.rs'
 $drive = Read-RepoFile 'crates/dokan-adapter/src/logical/drive.rs'
 $extent = Read-RepoFile 'crates/dokan-adapter/src/extent.rs'
@@ -57,7 +57,7 @@ $extentDirectory = Read-RepoFile 'crates/dokan-adapter/src/extent/directory.rs'
 $dokanLifecycle = Read-RepoFile 'crates/dokan-adapter/src/lifecycle.rs'
 $adapter = Read-RepoFile 'crates/dokan-adapter/src/lib.rs'
 $emulation = Read-RepoFile 'crates/emulation-services/src/emulation_backend/mod.rs'
-$mountRegistry = Read-RepoFile 'apps/desktop/src-tauri/src/mount_registry.rs'
+$mountRegistry = Read-RepoFile 'crates/mount-services/src/mount_registry.rs'
 if (-not $adapter.Contains('#![cfg(windows)]') -or
     -not $backendMod.Contains('dokan_adapter::mount_logical(') -or
     -not $emulation.Contains('dokan_adapter::mount_extent(')) {
@@ -66,7 +66,7 @@ if (-not $adapter.Contains('#![cfg(windows)]') -or
 if (-not $backendMod.Contains('#[cfg(not(windows))]')) {
   $errors.Add('non-Windows mount backend must fail closed with an explicit unsupported branch')
 }
-Add-ForbiddenMatches 'apps/desktop/src-tauri/src/mount_backend/mod.rs' $backendMod
+Add-ForbiddenMatches 'crates/mount-services/src/mount_backend.rs' $backendMod
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/dokan-adapter/src') -File -Recurse -Filter '*.rs') {
   Add-ForbiddenMatches $file.FullName ([System.IO.File]::ReadAllText($file.FullName))
 }
