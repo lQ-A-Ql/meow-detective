@@ -23,6 +23,7 @@ import type { ImportDataSourceRequest } from '@/types/models';
 import type { DataSourceSummary, RecentCase } from '@/types/models';
 import { create } from '@bufbuild/protobuf';
 import { DigestRequestSchema, DigestAlgorithm as WireDigestAlgorithm } from '@/gen/proto/meow/digest/v1/digest_pb';
+import { createDataSourcesPanelModel } from './data-sources-panel-model';
 
 function mutationError(error: unknown): string | null {
   return error == null ? null : errorMessage(error);
@@ -33,6 +34,7 @@ export function useCaseHomeModel() {
   const { t } = useTranslation();
   const currentCaseQuery = useCurrentCase();
   const dataSourcesQuery = useDataSources();
+  const sourcesPanel = useMemo(() => createDataSourcesPanelModel(dataSourcesQuery.data, t), [dataSourcesQuery.data, t]);
   const recentCasesQuery = useRecentCases();
   const jobsQuery = useJobsSnapshot(currentCaseQuery.data?.id);
   const appSettingsQuery = useAppSettings();
@@ -170,7 +172,7 @@ export function useCaseHomeModel() {
     createCaseError: mutationError(createCaseMutation.error),
     createCasePending: createCaseMutation.isPending,
     currentCase,
-    dataSources: dataSourcesQuery.data,
+    sourcesPanel,
     deleteCase,
     deleteCaseDialogOpen,
     setDeleteCaseDialogOpen,

@@ -6,7 +6,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { Button } from '@/app/components/ui/button';
 import { useTranslation } from 'react-i18next';
-import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
+import { DataSourcesPanel } from './DataSourcesPanel';
 import type { CaseHomeModel } from '@/features/case/use-case-home-model';
 import { BrandWatermark } from '@/components/brand';
 import { RecentCasesDialog } from './RecentCasesDialog';
@@ -95,7 +95,7 @@ export function CaseHomeWorkspace({ model, confirmation, importDialogs, renderSt
             <div className="flex h-full min-h-0 flex-col overflow-hidden bg-forensics-paper">
               <div className="flex min-h-0 flex-1 flex-col">
                 <DataSourcesPanel
-                  dataSources={model.dataSources}
+                  model={model.sourcesPanel}
                   showHeader={false}
                   editingDataSourceId={model.editingDataSourceId}
                   editingDataSourceName={model.editingDataSourceName}

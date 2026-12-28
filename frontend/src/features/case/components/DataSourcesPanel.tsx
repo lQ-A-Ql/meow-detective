@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { PencilLine, Trash2 } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
@@ -12,16 +12,15 @@ import { formatPartitionDisplayName, partitionDisplayLabel } from '@/lib/partiti
 import { DIGEST_ALGORITHMS } from '@/lib/digest-algorithms';
 import type { DataSourceSummary, DataSourcePartition } from '@/types/models';
 import { TaskDigestAlgorithm, type DigestAlgorithm, type TaskEvidenceDigest as EvidenceDigest } from '@/types/digest';
-import { orderDataSourcesByLineage } from '../data-source-lineage-model';
+import type { DataSourcesPanelModel } from '../data-sources-panel-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
-import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
 import { sourceKindLabel } from '@/lib/data-source-utils';
 import { partitionLengthLabel } from '@/features/case/partition-length';
 import type { useEvidenceTask } from '@/features/jobs';
 import { EvidenceTaskStatus } from '@/features/jobs';
 
 export interface DataSourcesPanelProps {
-  dataSources: DataSourceSummary[] | undefined;
+  model: DataSourcesPanelModel;
   editingDataSourceId: string | undefined;
   editingDataSourceName: string;
   setEditingDataSourceId: (id: string | undefined) => void;
@@ -39,7 +38,7 @@ export interface DataSourcesPanelProps {
 }
 
 export function DataSourcesPanel({
-  dataSources,
+  model,
   editingDataSourceId,
   editingDataSourceName,
   setEditingDataSourceId,
@@ -56,8 +55,6 @@ export function DataSourcesPanel({
   renderStructureRun,
 }: DataSourcesPanelProps) {
   const { t } = useTranslation();
-  const orderedSources = useMemo(() => orderDataSourcesByLineage(dataSources ?? []), [dataSources]);
-  const derivedCount = orderedSources.filter(({ source }) => Boolean(source.derivation)).length;
   return (
     <>
       {showHeader ? (
@@ -65,17 +62,16 @@ export function DataSourcesPanel({
           <span>{t('caseHome.dataSources.title')}</span>
           <span className="font-mono text-[10px] text-forensics-muted-light">
             {t('caseHome.dataSources.rootsDerived', {
-              roots: (dataSources?.length ?? 0) - derivedCount,
-              derived: derivedCount,
+              roots: model.roots,
+              derived: model.derived,
             })}
           </span>
         </div>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        {orderedSources.length ? (
-          orderedSources.map(({ source, depth }) => {
+        {model.rows.length ? (
+          model.rows.map(({ source, depth, partitionCount, linuxRootMounts }) => {
             const isEditing = editingDataSourceId === source.id;
-            const partitionCount = source.partitions?.length ?? 0;
             return (
               <div
                 key={source.id}
@@ -186,7 +182,7 @@ export function DataSourcesPanel({
                         {t('caseHome.dataSources.gptDiskGuid', { value: source.gptDiskGuid })}
                       </div>
                     ) : null}
-                    <LinuxRootMounts model={createLinuxRootMountViewModel(source, t)} />
+                    <LinuxRootMounts model={linuxRootMounts} />
                     {['e01', 'raw', 'local_disk'].includes(source.kind) ? (
                       <StatusNotice
                         tone="warning"

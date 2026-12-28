@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render as renderComponent, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
+import { DataSourcesPanel } from '@/features/case/components/DataSourcesPanel';
+import { createDataSourcesPanelModel } from '@/features/case/data-sources-panel-model';
+import i18n from '@/i18n';
 import { StructureRunStatusContainer } from '@/features/structure-runs';
 import type { DataSourceSummary } from '@/types/models';
 import { structureRunStatus } from '../../../fixtures/structure-run-status';
@@ -53,7 +55,7 @@ describe('DataSourcesPanel', () => {
   it('renders the shared processing status and keeps result pages deferred until expansion', () => {
     render(
       <DataSourcesPanel
-        dataSources={[dataSource]}
+        model={createDataSourcesPanelModel([dataSource], i18n.t)}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
@@ -80,7 +82,7 @@ describe('DataSourcesPanel', () => {
   it('does not infer a processing state for a source without a run', () => {
     render(
       <DataSourcesPanel
-        dataSources={[{ ...dataSource, structureRun: undefined }]}
+        model={createDataSourcesPanelModel([{ ...dataSource, structureRun: undefined }], i18n.t)}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
@@ -98,7 +100,10 @@ describe('DataSourcesPanel', () => {
   it('shares the related run status across sources without fetching result pages', () => {
     render(
       <DataSourcesPanel
-        dataSources={[dataSource, { ...dataSource, id: 'second-source', name: 'Second source' }]}
+        model={createDataSourcesPanelModel(
+          [dataSource, { ...dataSource, id: 'second-source', name: 'Second source' }],
+          i18n.t,
+        )}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
@@ -120,7 +125,7 @@ describe('DataSourcesPanel', () => {
   it('does not render an automatic evidence hash progress row', () => {
     render(
       <DataSourcesPanel
-        dataSources={[{ ...dataSource, hashStatus: 'pending' }]}
+        model={createDataSourcesPanelModel([{ ...dataSource, hashStatus: 'pending' }], i18n.t)}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
@@ -138,7 +143,10 @@ describe('DataSourcesPanel', () => {
     const onCalculate = vi.fn();
     render(
       <DataSourcesPanel
-        dataSources={[{ ...dataSource, id: 'physical-0', kind: 'raw', sourcePath: 'disk.raw' }]}
+        model={createDataSourcesPanelModel(
+          [{ ...dataSource, id: 'physical-0', kind: 'raw', sourcePath: 'disk.raw' }],
+          i18n.t,
+        )}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
@@ -180,7 +188,7 @@ describe('DataSourcesPanel', () => {
     };
     render(
       <DataSourcesPanel
-        dataSources={[derived, root]}
+        model={createDataSourcesPanelModel([derived, root], i18n.t)}
         editingDataSourceId={undefined}
         editingDataSourceName=""
         setEditingDataSourceId={vi.fn()}
