@@ -149,7 +149,7 @@ pub fn retry_capability(
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<RetryOutcome, PostImportError> {
-    queue::retry(runtime, connection, case, root, source, kind)
+    queue::retry(runtime, connection, case, root, source, kind, None)
 }
 
 pub fn cancel_capability(

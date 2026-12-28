@@ -3,6 +3,7 @@ use domain::structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef}
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 mod ancestors;
+mod ready;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataSourceRevisionParentRow {

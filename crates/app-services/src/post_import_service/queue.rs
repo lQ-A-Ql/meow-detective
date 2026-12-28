@@ -115,9 +115,19 @@ pub(super) fn retry(
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
+    expected: Option<&domain::structure::SourceCaptureRef>,
 ) -> Result<RetryOutcome, PostImportError> {
     settle_previous_interruption(runtime, connection, case, root, source, kind)?;
     let (outcome, run) = connection.with_immediate_tx(|transaction| {
+        if let Some(capture) = expected {
+            if capture.source.case_id != case.0
+                || capture.source.source_id != source
+                || !persistence_sqlite::repositories::SourceRevisionRepo::new(transaction)
+                    .is_ready_capture(capture)?
+            {
+                return Err(crate::search_service::SearchError::InputChanged.into());
+            }
+        }
         let runs = StructureRunRepo::new(transaction);
         let previous =
             runs.find_processing_run(&case.0, source, kind.selection().profile_id(), false)?;
