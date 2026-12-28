@@ -43,7 +43,7 @@ dokan-adapter = { workspace = true, features = ["extent"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [dev-dependencies]
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 fs-xfs.workspace = true
 fs-lvm.workspace = true
 fs-fat.workspace = true

@@ -1,4 +1,4 @@
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 use artifact_storage::ObjectAddress;
 use artifact_storage::{ArtifactStorageError, ArtifactStore};
 use persistence_fjall::{
@@ -224,7 +224,7 @@ impl<Mode> SourceStorageHandle<Mode> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn read_artifact(&self, address: &ObjectAddress) -> Result<Vec<u8>, StorageRuntimeError> {
         self.artifact_store
             .read(address)
@@ -357,7 +357,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn catalog_upsert(
         &self,
         record: &FileEntryRecord,
@@ -368,7 +368,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn timeline_upsert(
         &self,
         record: &TimelineRecord,
@@ -379,7 +379,7 @@ impl SourceStorageHandle<ReadWrite> {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn timeline_delete(
         &self,
         source_id: &str,

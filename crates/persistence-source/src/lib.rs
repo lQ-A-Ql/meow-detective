@@ -17,7 +17,7 @@ pub mod runtime;
 mod session;
 pub mod staging;
 pub mod store;
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 pub mod test_fixtures;
 
 pub use error::{Result, SourceError};

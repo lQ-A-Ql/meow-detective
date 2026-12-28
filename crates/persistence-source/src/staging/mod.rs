@@ -2,7 +2,7 @@
 mod catalog;
 mod policy;
 pub(crate) mod session;
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 pub(crate) mod test_fixtures;
 mod writers;
 

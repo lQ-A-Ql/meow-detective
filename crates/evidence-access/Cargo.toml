@@ -65,7 +65,7 @@ windows-sys = { workspace = true, features = ["Win32_System_IO"] }
 libc.workspace = true
 
 [dev-dependencies]
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 tracing-subscriber.workspace = true
 img-parts.workspace = true

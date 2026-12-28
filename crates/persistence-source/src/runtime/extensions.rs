@@ -1,7 +1,7 @@
 use super::partition_marker::partition_projection_marker;
 use super::search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION};
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 use persistence_fjall::ArtifactRecord;
 use persistence_fjall::{
     ArtifactPage, ArtifactRecordStore, CatalogPage, CatalogRecordStore, FileEntryRecord,
@@ -291,7 +291,7 @@ impl ReadWriteSourceStorageHandle {
             .upsert_batch(records, mode)
             .map_err(StorageRuntimeError::Source)
     }
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn artifact_upsert_batch(
         &self,
         records: &[ArtifactRecord],

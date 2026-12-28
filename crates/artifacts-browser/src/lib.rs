@@ -5,7 +5,7 @@ pub mod firefox;
 pub mod history;
 pub mod profile_detect;
 pub mod sqlite;
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 pub mod test_support;
 
 pub use decryption::BrowserSecretDecryptor;

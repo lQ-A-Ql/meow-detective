@@ -80,7 +80,7 @@ ceph-reconstruction.workspace = true
 flate2.workspace = true
 fs-ntfs.workspace = true
 hex.workspace = true
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 png.workspace = true
 sha2.workspace = true

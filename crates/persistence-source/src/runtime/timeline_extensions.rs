@@ -1,5 +1,5 @@
 use super::{ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError};
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-fixtures")]
 use persistence_fjall::{PersistMode, TimelineRecord};
 use persistence_fjall::{SourceReadSnapshot, TimelineRecordStore};
 
@@ -51,7 +51,7 @@ impl ReadWriteSourceStorageHandle {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn timeline_rebuild_count_indexes_with_control(
         &self,
         source_id: &str,
@@ -64,7 +64,7 @@ impl ReadWriteSourceStorageHandle {
             .map_err(StorageRuntimeError::Source)
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub fn timeline_upsert_batch(
         &self,
         records: &[TimelineRecord],

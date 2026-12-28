@@ -45,9 +45,9 @@ analysis-plugins.workspace = true
 plugin-api.workspace = true
 
 [dev-dependencies]
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 transport.workspace = true
-artifacts-browser = { workspace = true, features = ["test-support"] }
+artifacts-browser = { workspace = true, features = ["test-fixtures"] }
 tempfile.workspace = true
 sha2.workspace = true
 flate2.workspace = true

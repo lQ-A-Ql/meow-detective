@@ -38,7 +38,7 @@ image-android.workspace = true
 image-e01.workspace = true
 fs-ntfs.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 transport.workspace = true
 structure-runtime.workspace = true
 volume-bitlocker.workspace = true

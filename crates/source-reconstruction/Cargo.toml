@@ -43,7 +43,7 @@ fs-ext4.workspace = true
 flate2.workspace = true
 image-e01.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 tempfile.workspace = true
 sha2.workspace = true
 testing.workspace = true

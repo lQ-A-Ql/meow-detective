@@ -9,7 +9,7 @@ authors.workspace = true
 license.workspace = true
 
 [features]
-test-support = []
+test-fixtures = []
 
 [dependencies]
 chrono.workspace = true
@@ -33,5 +33,5 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 # Enable the fixture facade for this package's own integration tests only.
-persistence-source = { path = ".", features = ["test-support"] }
+persistence-source = { path = ".", features = ["test-fixtures"] }
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }

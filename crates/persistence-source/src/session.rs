@@ -33,7 +33,7 @@ pub struct SourceReadSession {
 }
 
 impl SourceReadSession {
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "test-fixtures")]
     pub(crate) fn test_connection_mut(&mut self) -> &mut Connection {
         &mut self.conn
     }

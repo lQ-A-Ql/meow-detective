@@ -57,7 +57,7 @@ windows-sys.workspace = true
 [dev-dependencies]
 fs-ntfs.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
-persistence-source = { workspace = true, features = ["test-support"] }
+persistence-source = { workspace = true, features = ["test-fixtures"] }
 transport.workspace = true
 artifacts-browser.workspace = true
 prost.workspace = true
