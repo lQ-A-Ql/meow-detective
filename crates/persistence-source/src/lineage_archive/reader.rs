@@ -5,8 +5,8 @@ mod registration;
 mod scratch;
 
 use super::{
-    index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
-    NativeRecord, Result,
+    index_key, matches_index, merkle, node_key, open_store, record_key, storage_error, Error,
+    Index, NativeRecord, Result,
 };
 pub(super) use cache::ProofNodes;
 use cache::ReadView;
@@ -205,10 +205,7 @@ pub(super) fn read_verified_record(
         let record = super::scan::decode_record(seal, &bytes)?;
         (record, Some((bytes, siblings)))
     };
-    if !indexes(&record)?
-        .iter()
-        .any(|(stored, key)| *stored == index && key == id)
-    {
+    if !matches_index(&record, index, id)? {
         return Err(Error::Conflict("archive index identity"));
     }
     if let Some((bytes, siblings)) = raw {

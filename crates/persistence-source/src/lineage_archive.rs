@@ -110,6 +110,21 @@ fn index_key(scope: &str, index: Index, id: &str, ordinal: Option<u64>) -> Resul
     encode_key(family(index), &parts).map_err(storage_error)
 }
 
+pub(in crate::lineage_archive) fn matches_index(
+    record: &NativeRecord,
+    index: Index,
+    id: &str,
+) -> Result<bool> {
+    match index {
+        Index::Version => Ok(record.version.identity().version_id() == id),
+        Index::Head => Ok(record.version.identity().logical_key() == id),
+        Index::Execution => Ok(record.execution.id() == id),
+        _ => Ok(indexes(record)?
+            .iter()
+            .any(|(stored, key)| *stored == index && key == id)),
+    }
+}
+
 fn indexes(record: &NativeRecord) -> Result<Vec<(Index, String)>> {
     let identity = record.version.identity();
     let def = record.version.definition();

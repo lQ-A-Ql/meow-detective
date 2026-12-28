@@ -148,10 +148,18 @@ impl ArchiveWriter {
     ) -> Result<()> {
         let lookup_started = self.buffer.profile.then(Instant::now);
         let identity = record.version.identity();
-        record.previous = self
-            .lookup_or_history(Index::Head, identity.logical_key(), &mut history)?
+        let head = self.lookup_or_history(Index::Head, identity.logical_key(), &mut history)?;
+        record.previous = head
+            .as_ref()
             .map(|record| record.version.identity().clone());
-        let prior = self.lookup_or_history(Index::Version, identity.version_id(), &mut history)?;
+        let prior = if head
+            .as_ref()
+            .is_some_and(|record| record.version.identity().version_id() == identity.version_id())
+        {
+            head
+        } else {
+            self.lookup_or_history(Index::Version, identity.version_id(), &mut history)?
+        };
         if prior
             .as_ref()
             .is_some_and(|r| r.version != record.version || r.relation != record.relation)
