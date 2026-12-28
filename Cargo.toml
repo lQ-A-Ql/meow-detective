@@ -52,6 +52,7 @@ members = [
   "crates/source-kernel",
   "crates/ceph-reconstruction",
   "crates/evidence-access",
+  "crates/evidence-sqlite",
   "crates/analysis-core",
   "crates/analysis-plugins",
   "crates/emulation-services",
@@ -264,6 +265,7 @@ artifact-storage = { path = "crates/artifact-storage" }
 source-kernel = { path = "crates/source-kernel" }
 ceph-reconstruction = { path = "crates/ceph-reconstruction" }
 evidence-access = { path = "crates/evidence-access", default-features = false }
+evidence-sqlite = { path = "crates/evidence-sqlite" }
 analysis-core = { path = "crates/analysis-core", default-features = false }
 analysis-plugins = { path = "crates/analysis-plugins" }
 plugin-api = { path = "crates/plugin-api" }

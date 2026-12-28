@@ -19,8 +19,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lib/RustGuard.Common.ps1')
-$ownerNames = @('persistence-sqlite', 'persistence-source', 'artifacts-browser', 'artifacts-windows')
-$storageNames = @('persistence-sqlite', 'persistence-source')
+$ownerNames = @('persistence-sqlite', 'persistence-source', 'artifacts-browser', 'evidence-sqlite')
 
 function Test-SqliteOwner {
   param([Parameter(Mandatory = $true)]$Package, [string]$Root = $repoRoot)
@@ -153,7 +152,7 @@ function Get-SqliteRustViolations {
     $rules += @{ Pattern = '(?:\b(?:Connection|Transaction)\s*::\s*(?:new_unchecked|open\w*)\b|\bunchecked_transaction\b)'; Message = 'raw SQLite openers and unchecked transactions are prohibited' }
     $rules += @{ Pattern = '(?:(?<!:):(?!:)\s*|&\s*(?:mut\s+)?|->\s*|[<,]\s*|\btype\s+' + $identifier + '\s*=\s*)' + $rawType + '(?!\s*\()'; Message = 'raw SQLite handle types must be replaced by opaque sessions' }
     $rules += @{ Pattern = '\b' + $backdoor + '\b'; Message = 'raw connection and arbitrary SQL helper backdoors are prohibited' }
-  } elseif ($storageNames -ccontains [string]$Package.name) {
+  } else {
     # Scoped pub(crate)/pub(super) internals and private fields stay allowed.
     $public = '\bpub\s+(?!\()'
     $rules += @{ Pattern = $public + '(?:use|extern\s+crate)\s+[^;]*\b(?:' + $drivers + '|' + $raw + ')\b[^;]*;'; Message = 'public raw SQLite handle or driver reexports are prohibited' }
@@ -412,4 +411,4 @@ $violations = @(Get-SqliteWorkspaceViolations -Root $repoRoot -Metadata $metadat
 if ($violations.Count -gt 0) {
   throw ("SQLite encapsulation guard failed:`n- " + ($violations -join "`n- "))
 }
-Write-Host 'SQLite encapsulation guard passed: only persistence-sqlite, persistence-source, artifacts-browser and artifacts-windows own the driver; consumers use opaque sessions.'
+Write-Host 'SQLite encapsulation guard passed: only persistence-sqlite, persistence-source, artifacts-browser and evidence-sqlite own the driver; consumers use opaque sessions.'

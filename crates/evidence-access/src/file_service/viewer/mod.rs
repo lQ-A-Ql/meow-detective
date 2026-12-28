@@ -18,7 +18,6 @@ mod path;
 mod preview_bytes;
 mod range;
 mod range_fs;
-mod sqlite_preview;
 mod text;
 mod validation;
 

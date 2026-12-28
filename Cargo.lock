@@ -2152,6 +2152,7 @@ dependencies = [
  "domain",
  "encoding_rs",
  "evidence-core",
+ "evidence-sqlite",
  "flate2",
  "fs-btrfs",
  "fs-erofs",
@@ -2180,7 +2181,6 @@ dependencies = [
  "quick-xml",
  "rayon",
  "riff",
- "rusqlite",
  "ruzstd",
  "serde",
  "serde_json",
@@ -2241,6 +2241,15 @@ dependencies = [
  "domain",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "evidence-sqlite"
+version = "0.1.1"
+dependencies = [
+ "domain",
+ "rusqlite",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

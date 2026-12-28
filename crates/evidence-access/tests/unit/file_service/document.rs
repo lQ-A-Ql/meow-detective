@@ -1,44 +1,6 @@
 use super::*;
 use std::io::Cursor;
 
-fn make_sqlite_bytes() -> Vec<u8> {
-    let mut connection = rusqlite::Connection::open_in_memory().expect("open SQLite fixture");
-    connection
-        .execute_batch(
-            "CREATE TABLE logins(id INTEGER PRIMARY KEY, url TEXT, username TEXT, note BLOB);
-             INSERT INTO logins(url, username, note) VALUES
-               ('http://3w.jlzb.vip/login', 'admin', X'0102'),
-               ('https://example.com', 'alice', NULL);
-             CREATE TABLE meta(key TEXT, value TEXT);
-             INSERT INTO meta VALUES ('schema', '1');",
-        )
-        .expect("seed SQLite fixture");
-    let bytes = connection
-        .serialize("main")
-        .expect("serialize SQLite fixture");
-    bytes.to_vec()
-}
-
-#[test]
-fn sqlite_preview_lists_tables_and_rows() {
-    let preview = preview_sqlite(&make_sqlite_bytes()).expect("sqlite preview");
-    assert_eq!(preview.kind, "sqlite");
-    assert_eq!(preview.summary, "2 tables");
-    assert_eq!(preview.sections.len(), 2);
-
-    let logins = &preview.sections[0];
-    assert_eq!(logins.title, "Table: logins");
-    assert_eq!(logins.lines[0], "id | url | username | note");
-    assert!(logins.lines[1].contains("http://3w.jlzb.vip/login"));
-    assert!(logins.lines[1].contains("admin"));
-    assert!(logins.lines[1].contains("[blob 2 bytes]"));
-    assert!(logins.lines[2].contains("NULL"));
-
-    let meta = &preview.sections[1];
-    assert_eq!(meta.title, "Table: meta");
-    assert!(meta.lines[1].contains("schema"));
-}
-
 #[test]
 fn sqlite_preview_rejects_garbage_as_validation() {
     use domain::error::{ErrorCategory, ServiceErrorCategory};

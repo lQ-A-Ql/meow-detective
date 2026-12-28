@@ -24,7 +24,7 @@ moka.workspace = true
 lru.workspace = true
 
 domain.workspace = true
-rusqlite.workspace = true
+evidence-sqlite.workspace = true
 containers-bolt.workspace = true
 prost.workspace = true
 infrastructure.workspace = true

@@ -1,0 +1,14 @@
+[lints]
+workspace = true
+
+[package]
+name = "evidence-sqlite"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+domain.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
