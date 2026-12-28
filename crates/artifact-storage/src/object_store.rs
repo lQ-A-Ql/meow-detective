@@ -1,9 +1,7 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-mod buffered;
 mod cleanup;
 mod location;
 mod writer;
@@ -15,7 +13,6 @@ use thiserror::Error;
 const ARTIFACTS_DIRECTORY: &str = "artifacts";
 const OBJECTS_DIRECTORY: &str = "objects";
 const DIGEST_HEX_LENGTH: usize = 64;
-static TEMPORARY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Error)]
 pub enum ArtifactStorageError {
@@ -156,15 +153,9 @@ impl ArtifactStore {
                 actual_digest: actual.to_string(),
             });
         }
-        self.publish_bytes(address, bytes)
-    }
-
-    pub fn write_bytes(
-        &self,
-        address: &ObjectAddress,
-        bytes: &[u8],
-    ) -> Result<StoredObject, ArtifactStorageError> {
-        self.write(address, bytes)
+        let mut file = self.stage()?;
+        file.write_all(bytes)?;
+        self.publish_temporary(file, address, bytes.len() as u64)
     }
 
     pub fn put_reader<R: Read>(&self, mut reader: R) -> Result<StoredObject, ArtifactStorageError> {
@@ -173,32 +164,10 @@ impl ArtifactStore {
         writer.finish()
     }
 
-    fn publish_bytes(
-        &self,
-        address: &ObjectAddress,
-        bytes: &[u8],
-    ) -> Result<StoredObject, ArtifactStorageError> {
-        let staging_dir = self.objects_root.join(".staging");
-        fs::create_dir_all(&staging_dir)?;
-        let temporary_path =
-            staging_dir.join(format!("{}.{}.tmp", std::process::id(), unique_suffix()));
-        let mut temporary = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary_path)?;
-        temporary.write_all(bytes)?;
-        temporary.sync_all()?;
-        drop(temporary);
-        let destination = self.object_path(address);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let result =
-            self.publish_temporary(&temporary_path, &destination, address, bytes.len() as u64);
-        if result.as_ref().map_or(true, |stored| stored.reused) {
-            let _ = fs::remove_file(&temporary_path);
-        }
-        result
+    fn stage(&self) -> Result<tempfile::NamedTempFile, ArtifactStorageError> {
+        let directory = self.objects_root.join(".staging");
+        fs::create_dir_all(&directory)?;
+        Ok(tempfile::NamedTempFile::new_in(directory)?)
     }
 
     pub fn read(&self, address: &ObjectAddress) -> Result<Vec<u8>, ArtifactStorageError> {
@@ -208,14 +177,6 @@ impl ArtifactStore {
         file.read_to_end(&mut bytes)?;
         self.verify_bytes(address, &bytes)?;
         Ok(bytes)
-    }
-
-    pub fn read_object(&self, address: &ObjectAddress) -> Result<Vec<u8>, ArtifactStorageError> {
-        self.read(address)
-    }
-
-    pub fn get(&self, address: &ObjectAddress) -> Result<Vec<u8>, ArtifactStorageError> {
-        self.read(address)
     }
 
     pub fn verify(&self, address: &ObjectAddress) -> Result<u64, ArtifactStorageError> {
@@ -252,28 +213,29 @@ impl ArtifactStore {
 
     fn publish_temporary(
         &self,
-        temporary: &Path,
-        destination: &Path,
+        temporary: tempfile::NamedTempFile,
         address: &ObjectAddress,
         length: u64,
     ) -> Result<StoredObject, ArtifactStorageError> {
-        if destination.exists() {
-            return self.reuse_existing(destination, address, length);
+        temporary.as_file().sync_all()?;
+        let destination = self.object_path(address);
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent)?;
         }
-        match fs::rename(temporary, destination) {
+        match temporary.into_temp_path().persist_noclobber(&destination) {
             Ok(()) => {
                 sync_directory(destination.parent())?;
                 Ok(StoredObject {
                     address: address.clone(),
                     length,
-                    path: destination.to_path_buf(),
+                    path: destination,
                     reused: false,
                 })
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                self.reuse_existing(destination, address, length)
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                self.reuse_existing(&destination, address, length)
             }
-            Err(error) => Err(ArtifactStorageError::Io(error)),
+            Err(error) => Err(ArtifactStorageError::Io(error.error)),
         }
     }
 
@@ -345,27 +307,6 @@ pub fn safe_relative_path(
     Ok(output)
 }
 
-fn copy_and_hash<R: Read, W: Write>(
-    reader: &mut R,
-    writer: &mut W,
-) -> Result<([u8; 32], u64), ArtifactStorageError> {
-    let mut hasher = Sha256::new();
-    let mut length = 0u64;
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        writer.write_all(&buffer[..read])?;
-        hasher.update(&buffer[..read]);
-        length = length
-            .checked_add(read as u64)
-            .ok_or_else(|| io::Error::other("object length overflow"))?;
-    }
-    Ok((hasher.finalize().into(), length))
-}
-
 fn open_object(path: &Path) -> Result<File, ArtifactStorageError> {
     let metadata = fs::symlink_metadata(path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
@@ -406,14 +347,6 @@ fn sync_directory(directory: Option<&Path>) -> Result<(), ArtifactStorageError> 
     #[cfg(not(unix))]
     let _ = directory;
     Ok(())
-}
-
-fn unique_suffix() -> u128 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    timestamp ^ u128::from(TEMPORARY_COUNTER.fetch_add(1, Ordering::Relaxed))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

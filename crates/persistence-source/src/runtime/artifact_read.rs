@@ -13,14 +13,6 @@ impl ReadOnlyArtifactStore<'_> {
         self.store.read(address)
     }
 
-    pub fn read_object(&self, address: &ObjectAddress) -> Result<Vec<u8>, ArtifactStorageError> {
-        self.store.read_object(address)
-    }
-
-    pub fn get(&self, address: &ObjectAddress) -> Result<Vec<u8>, ArtifactStorageError> {
-        self.store.get(address)
-    }
-
     pub fn verify(&self, address: &ObjectAddress) -> Result<u64, ArtifactStorageError> {
         self.store.verify(address)
     }

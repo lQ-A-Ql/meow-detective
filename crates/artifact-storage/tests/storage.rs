@@ -36,6 +36,39 @@ fn reuses_identical_object_and_rejects_conflicting_existing_object() {
 }
 
 #[test]
+fn concurrent_publications_verify_the_same_object_and_remove_staging_files() {
+    let root = tempdir().unwrap();
+    let store = ArtifactStore::new(root.path()).unwrap();
+    let bytes = b"shared object";
+    let address = content_address(bytes);
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            start.wait();
+            store.put_bytes(bytes).unwrap()
+        });
+        start.wait();
+        let first = store.write(&address, bytes).unwrap();
+        let second = other.join().unwrap();
+        assert_ne!(first.reused, second.reused);
+        assert_eq!(first.path, second.path);
+        assert_eq!(store.read(&address).unwrap(), bytes);
+    });
+    let blocked = content_address(b"blocked");
+    let parent = store.object_path(&blocked).parent().unwrap().to_owned();
+    fs::create_dir_all(parent.parent().unwrap()).unwrap();
+    fs::write(&parent, b"not a directory").unwrap();
+    assert!(store.write(&blocked, b"blocked").is_err());
+    assert_eq!(fs::read(parent).unwrap(), b"not a directory");
+    assert_eq!(
+        fs::read_dir(store.objects_root().join(".staging"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
 fn detects_tampering_when_reading() {
     let root = tempdir().unwrap();
     let store = ArtifactStore::new(root.path()).unwrap();
