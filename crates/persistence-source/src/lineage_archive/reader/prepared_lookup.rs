@@ -14,19 +14,28 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-const SCHEMA_SQL: &str = "CREATE TABLE locations(
-                 family TEXT NOT NULL,
-                 id TEXT NOT NULL,
-                 archive INTEGER NOT NULL,
-                 ordinal INTEGER NOT NULL,
-                 PRIMARY KEY(family,id,archive,ordinal)
-             ) WITHOUT ROWID;";
+const SCHEMA_SQL: &str = "
+    CREATE TABLE locations(
+        family TEXT NOT NULL,
+        id TEXT NOT NULL,
+        archive INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        PRIMARY KEY(family,id,archive,ordinal)
+    ) WITHOUT ROWID;
+    CREATE TABLE records(
+        archive INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        bytes BLOB NOT NULL,
+        PRIMARY KEY(archive,ordinal)
+    ) WITHOUT ROWID;
+";
 
 #[derive(Default)]
 pub(super) struct PreparedIndex {
     locator: Option<ScratchSqlite>,
     registrations: Vec<Registration>,
     serial: u64,
+    verified_sequence: Option<u64>,
 }
 
 struct PreparedLookupHandle {
@@ -97,39 +106,45 @@ impl PreparedIndex {
         cancel: &AtomicBool,
     ) -> Result<u64> {
         check_cancel(cancel)?;
+        let before = store.database().visible_sequence();
         let snapshot = store.database().read_snapshot();
+        let after = store.database().visible_sequence();
         for registration in registrations {
             check_cancel(cancel)?;
             validate_seal(&snapshot, &registration.seal)?;
         }
-        if self.registrations.starts_with(registrations) {
+        let snapshot_matches = before == after && self.verified_sequence == Some(before);
+        let prefix_changed = !registrations.starts_with(&self.registrations);
+        if self.registrations.starts_with(registrations) && snapshot_matches {
             return Ok(self.serial);
         }
         if self.locator.is_none() {
             self.locator = Some(ScratchSqlite::open(root, 16_384, SCHEMA_SQL)?);
         }
-        let reset = !registrations.starts_with(&self.registrations);
-        let start = if reset { 0 } else { self.registrations.len() };
+        let rebuild = prefix_changed || !snapshot_matches;
+        let start = if rebuild { 0 } else { self.registrations.len() };
         let tx = self
             .locator
             .as_mut()
             .expect("initialized archive locator")
             .connection
             .transaction()?;
-        if reset {
+        if rebuild {
             tx.execute("DELETE FROM locations", [])?;
+            tx.execute("DELETE FROM records", [])?;
         }
         for (slot, registration) in registrations.iter().enumerate().skip(start) {
             index_archive(&tx, &snapshot, registration, slot, cancel)?;
         }
         check_cancel(cancel)?;
         tx.commit()?;
-        if reset {
+        if prefix_changed {
             self.serial = self
                 .serial
                 .checked_add(1)
                 .ok_or(Error::Limit("archive lookup history"))?;
         }
+        self.verified_sequence = (before == after).then_some(before);
         self.registrations = registrations.to_vec();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
             reused_archives = start, indexed_archives = registrations.len() - start,
@@ -242,6 +257,9 @@ impl PreparedIndex {
         ordinal: u64,
     ) -> Result<NativeRecord> {
         let seal = &self.registrations[slot].seal;
+        if self.verified_sequence == Some(store.database().visible_sequence()) {
+            return self.read_cached_record(slot, seal, index, id, ordinal);
+        }
         let mut slot_view = view.borrow_mut();
         let view = slot_view.get_or_insert_with(|| ReadView::new(store));
         view.check_seal(store, seal)?;
@@ -263,6 +281,30 @@ impl PreparedIndex {
             id,
             ordinal,
         )
+    }
+
+    fn read_cached_record(
+        &self,
+        slot: usize,
+        seal: &persistence_sqlite::repositories::ArchiveSeal,
+        index: Index,
+        id: &str,
+        ordinal: u64,
+    ) -> Result<NativeRecord> {
+        let bytes: Vec<u8> = self
+            .locator
+            .as_ref()
+            .expect("prepared archive locator")
+            .connection
+            .prepare_cached("SELECT bytes FROM records WHERE archive=?1 AND ordinal=?2")?
+            .query_row(params![slot, ordinal], |row| row.get(0))
+            .optional()?
+            .ok_or(Error::Conflict("archive cached record"))?;
+        let record = super::super::scan::decode_record(seal, &bytes)?;
+        if !super::super::matches_index(&record, index, id)? {
+            return Err(Error::Conflict("archive index identity"));
+        }
+        Ok(record)
     }
 }
 
@@ -298,5 +340,13 @@ fn index_archive(
     if digest != seal.index_digest || count != seal.count {
         return Err(Error::Conflict("archive lookup index"));
     }
+    let mut insert_record =
+        tx.prepare_cached("INSERT INTO records(archive,ordinal,bytes) VALUES(?1,?2,?3)")?;
+    scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
+        check_cancel(cancel)?;
+        let _ = scan::decode_record(seal, bytes)?;
+        insert_record.execute(params![slot, ordinal, bytes])?;
+        Ok(())
+    })?;
     Ok(())
 }

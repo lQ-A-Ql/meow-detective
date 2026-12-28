@@ -353,7 +353,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             .unwrap();
         assert_eq!(head[0].ordinal, 1);
     }
-    assert_eq!(persistence_fjall::instrumentation::snapshot().scan_calls, 0);
+    let stats = persistence_fjall::instrumentation::snapshot();
+    assert_eq!(stats.scan_calls, 0);
+    assert_eq!(stats.point_reads, 0);
     persistence_fjall::instrumentation::disable();
     assert!(old_archive_lookup
         .scan(&first, Index::Head, "first", Some(0), 0, false)
