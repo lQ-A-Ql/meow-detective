@@ -402,7 +402,7 @@ if (Test-Path -LiteralPath $readySourcePath -PathType Leaf) {
     'pub fn open_ready_source_connections(',
     'pub fn open_ready_source_connections_read_only(',
     'let sources = super::ready_data_sources(case_conn, case_id)?;',
-    '.find_by_case(case_id)?',
+    '.find_by_id_with_storage(case_id, data_source_id)?',
     'eq_ignore_ascii_case("ready")',
     'DataSourcePlatform::parse_explicit(&storage.platform)'
   )) {

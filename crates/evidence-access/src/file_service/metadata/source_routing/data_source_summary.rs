@@ -3,7 +3,7 @@ use std::path::Path;
 use domain::source_query::{DataSourcePartition, DataSourceSummary, LinuxRootMount};
 use domain::{CaseId, DataSource, DataSourceId};
 use persistence_source::repositories::FileRepo;
-use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::{DataSourceRepo, DataSourceStorage};
 use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
@@ -30,11 +30,13 @@ pub fn get_data_sources_for_case(
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<DataSourceSummary>, FileServiceError> {
-    let sources = DataSourceRepo::new(case_conn).find_by_case(case_id)?;
+    let sources = DataSourceRepo::new(case_conn).find_by_case_with_storage(case_id)?;
     let mut summaries = Vec::with_capacity(sources.len());
 
-    for source in sources {
-        summaries.push(build_summary(case_conn, case_root, case_id, source)?);
+    for (source, storage) in sources {
+        summaries.push(build_summary(
+            case_conn, case_root, case_id, source, storage,
+        )?);
     }
     enrich(case_conn, case_id, &mut summaries)?;
     Ok(summaries)
@@ -46,10 +48,10 @@ pub fn get_data_source_for_case(
     case_id: &CaseId,
     source_id: &DataSourceId,
 ) -> Result<DataSourceSummary, FileServiceError> {
-    let source = DataSourceRepo::new(case_conn)
-        .find_by_id(case_id, source_id)?
+    let (source, storage) = DataSourceRepo::new(case_conn)
+        .find_by_id_with_storage(case_id, source_id)?
         .ok_or_else(|| FileServiceError::not_found("Data source not found"))?;
-    let mut summary = build_summary(case_conn, case_root, case_id, source)?;
+    let mut summary = build_summary(case_conn, case_root, case_id, source, storage)?;
     enrich(case_conn, case_id, std::slice::from_mut(&mut summary))?;
     Ok(summary)
 }
@@ -59,15 +61,8 @@ fn build_summary(
     case_root: &Path,
     case_id: &CaseId,
     source: DataSource,
+    storage: DataSourceStorage,
 ) -> Result<DataSourceSummary, FileServiceError> {
-    let storage = DataSourceRepo::new(case_conn)
-        .find_storage(&source.id)?
-        .ok_or_else(|| {
-            FileServiceError::other(format!(
-                "data source {} is missing storage metadata",
-                source.id.0
-            ))
-        })?;
     let platform = crate::file_service::data_sources::required_data_source_platform(&storage)?;
     let original_disk_sha256 = crate::digest_service::current_logical_disk_sha256(
         case_conn,

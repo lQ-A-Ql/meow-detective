@@ -13,13 +13,7 @@ pub fn ready_data_sources(
 ) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
     let repo = DataSourceRepo::new(case_conn);
     let mut ready = Vec::new();
-    for source in repo.find_by_case(case_id)? {
-        let storage = repo
-            .find_storage(&source.id)?
-            .ok_or_else(|| ReadySourceError::NotFound {
-                case_id: case_id.0.clone(),
-                data_source_id: source.id.0.clone(),
-            })?;
+    for (source, storage) in repo.find_by_case_with_storage(case_id)? {
         if storage.import_state.trim().eq_ignore_ascii_case("ready") {
             validate_ready_storage(&source.id, &storage)?;
             ready.push((source, storage));

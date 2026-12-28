@@ -27,6 +27,16 @@ fn source_queries_reject_invalid_stored_fields() {
             .unwrap();
         assert!(repository.find_by_case(&case_id).is_err(), "{update}");
         assert!(
+            repository.find_by_case_with_storage(&case_id).is_err(),
+            "{update}"
+        );
+        assert!(
+            repository
+                .find_by_id_with_storage(&case_id, &source.id)
+                .is_err(),
+            "{update}"
+        );
+        assert!(
             repository.find_by_id(&case_id, &source.id).is_err(),
             "{update}"
         );
@@ -37,6 +47,47 @@ fn source_queries_reject_invalid_stored_fields() {
             assert!(repository.source_evidence_size(&source.id).is_err());
         }
     }
+}
+
+#[test]
+fn registrations_keep_case_order_and_do_not_decode_unrelated_sources_on_point_reads() {
+    let connection = setup_db();
+    let repository = DataSourceRepo::new(&connection);
+    let case_id = CaseId("case-1".into());
+    let first = make_ds("source-a", "Alpha");
+    let mut second = make_ds("source-b", "Beta");
+    second.imported_at = first.imported_at;
+    let mut expected = storage(&first.id.0);
+    expected.profile = Some("metadata".into());
+    expected.last_error = Some("incomplete".into());
+    repository
+        .insert_with_storage(&case_id, &second, &storage(&second.id.0))
+        .unwrap();
+    repository
+        .insert_with_storage(&case_id, &first, &expected)
+        .unwrap();
+    let rows = repository.find_by_case_with_storage(&case_id).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0.id, first.id);
+    assert_eq!(rows[0].1, expected);
+    assert_eq!(rows[1].0.id, second.id);
+    assert!(repository
+        .find_by_id_with_storage(&CaseId("other".into()), &first.id)
+        .unwrap()
+        .is_none());
+    write_conn(&connection)
+        .execute(
+            "UPDATE data_sources SET provenance_warnings='invalid' WHERE id=?1",
+            params![second.id.0],
+        )
+        .unwrap();
+    assert!(repository.find_by_case_with_storage(&case_id).is_err());
+    let row = repository
+        .find_by_id_with_storage(&case_id, &first.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.0.id, first.id);
+    assert_eq!(row.1, expected);
 }
 
 #[test]

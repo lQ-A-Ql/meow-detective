@@ -22,10 +22,7 @@ fn unsupported_platform(
     case_id: &CaseId,
 ) -> persistence_sqlite::DbResult<Option<String>> {
     let repo = DataSourceRepo::new(conn);
-    for source in repo.find_by_case(case_id)? {
-        let Some(storage) = repo.find_storage(&source.id)? else {
-            return Ok(Some("missing storage metadata".to_string()));
-        };
+    for (_, storage) in repo.find_by_case_with_storage(case_id)? {
         match DataSourcePlatform::from_storage_str(Some(&storage.platform)) {
             Ok(
                 DataSourcePlatform::Windows

@@ -7,6 +7,7 @@ use domain::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 mod mapping;
+mod storage;
 use mapping::{data_source_from_row, str_to_kind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,36 +206,6 @@ impl<'a, M: crate::CaseAccessMode> DataSourceRepo<'a, M> {
             params![name, data_source_id.0],
         )?;
         Ok(())
-    }
-
-    pub fn find_storage(
-        &self,
-        data_source_id: &DataSourceId,
-    ) -> DbResult<Option<DataSourceStorage>> {
-        let result = self.conn.query_row(
-            "SELECT storage_model, source_db_rel_path, index_rel_path, staging_rel_path,
-                    platform, profile, import_state, schema_version, last_error
-             FROM data_sources WHERE id = ?1",
-            params![data_source_id.0],
-            |row| {
-                Ok(DataSourceStorage {
-                    storage_model: row.get(0)?,
-                    source_db_rel_path: row.get(1)?,
-                    index_rel_path: row.get(2)?,
-                    staging_rel_path: row.get(3)?,
-                    platform: row.get(4)?,
-                    profile: row.get(5)?,
-                    import_state: row.get(6)?,
-                    schema_version: row.get(7)?,
-                    last_error: row.get(8)?,
-                })
-            },
-        );
-        match result {
-            Ok(storage) => Ok(Some(storage)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(e.into()),
-        }
     }
 
     pub fn source_path(&self, data_source_id: &DataSourceId) -> DbResult<String> {

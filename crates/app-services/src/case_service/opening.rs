@@ -122,10 +122,7 @@ fn queue_retired_generation_cleanup(
     case_id: &CaseId,
 ) -> persistence_sqlite::DbResult<()> {
     let sources = persistence_sqlite::repositories::DataSourceRepo::new(conn);
-    for source in sources.find_by_case(case_id)? {
-        let Some(storage) = sources.find_storage(&source.id)? else {
-            continue;
-        };
+    for (source, storage) in sources.find_by_case_with_storage(case_id)? {
         if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
             continue;
         }
@@ -153,13 +150,7 @@ fn ensure_current_source_schemas(
     case_id: &CaseId,
 ) -> Result<()> {
     let repo = persistence_sqlite::repositories::DataSourceRepo::new(conn);
-    for source in repo.find_by_case(case_id)? {
-        let Some(storage) = repo.find_storage(&source.id)? else {
-            return Err(CaseServiceError::InvalidCaseDir(format!(
-                "data source '{}' is missing storage metadata; re-import is required",
-                source.id.0
-            )));
-        };
+    for (source, storage) in repo.find_by_case_with_storage(case_id)? {
         if !matches!(
             storage.import_state.trim().to_ascii_lowercase().as_str(),
             "ready" | "ready_metadata"
