@@ -7,3 +7,4 @@ pub mod logging;
 pub mod paging;
 pub mod paths;
 pub mod text;
+pub mod windows_platform;

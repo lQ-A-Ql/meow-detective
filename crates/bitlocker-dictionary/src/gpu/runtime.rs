@@ -293,5 +293,5 @@ impl Drop for SensitiveBuffer<'_> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/bitlocker_dictionary_gpu.rs"]
+#[path = "../../tests/unit/gpu.rs"]
 mod tests;

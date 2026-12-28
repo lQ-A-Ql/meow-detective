@@ -8,30 +8,30 @@ use volume_bitlocker::{
 };
 use zeroize::Zeroizing;
 
-use super::error::BitLockerServiceError;
+use crate::backend::DictionaryBackendError;
 
 // Share CPU workers across attacks so parallel jobs cannot each create a full
 // machine's worth of threads. The mutex is held only during initialization.
 static DICTIONARY_POOL: Mutex<Option<Arc<rayon::ThreadPool>>> = Mutex::new(None);
 
-pub(super) fn worker_count(candidate_count: usize) -> usize {
+pub fn worker_count(candidate_count: usize) -> usize {
     std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1)
         .min(candidate_count.max(1))
 }
 
-pub(super) struct DictionaryWorkers {
+pub struct DictionaryWorkers {
     pool: Arc<rayon::ThreadPool>,
 }
 
-pub(super) struct BatchResult {
-    pub(super) verified: Result<Option<VerifiedUnlock>, BitLockerError>,
-    pub(super) attempted: usize,
+pub struct BatchResult {
+    pub verified: Result<Option<VerifiedUnlock>, BitLockerError>,
+    pub attempted: usize,
 }
 
 impl DictionaryWorkers {
-    pub(super) fn new() -> Result<Self, BitLockerServiceError> {
+    pub(crate) fn new() -> Result<Self, DictionaryBackendError> {
         let mut shared = DICTIONARY_POOL
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -45,7 +45,7 @@ impl DictionaryWorkers {
                 .num_threads(worker_count(usize::MAX))
                 .thread_name(|index| format!("bitlocker-kdf-{index}"))
                 .build()
-                .map_err(BitLockerServiceError::DictionaryWorkers)?,
+                .map_err(DictionaryBackendError::Workers)?,
         );
         *shared = Some(Arc::clone(&pool));
         Ok(Self { pool })
@@ -94,5 +94,5 @@ impl DictionaryWorkers {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/bitlocker_dictionary_parallel.rs"]
+#[path = "../tests/unit/parallel.rs"]
 mod tests;

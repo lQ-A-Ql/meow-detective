@@ -4,4 +4,4 @@ mod runtime;
 mod worker;
 
 pub use runtime::GpuError;
-pub(super) use worker::GpuWorkers;
+pub(crate) use worker::GpuWorkers;

@@ -18,7 +18,7 @@ Rust 后端 · Tauri 2 桌面应用 · React 18 调查界面
 
 Meow~Detective 把证据接入、文件浏览、制品提取、全文检索、时间线与关联分析整合在同一个桌面工作台中。所有处理在本机离线完成，原始证据全程只读，调查员可以从镜像导入一路走到报告导出。
 
-后端由 57 Rust crates 组成（另有桌面应用，共 58 个成员），覆盖 12 frontend pages、157 Tauri commands、31 source modules、migration scripts (111)、205 test files。上述计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+后端由 59 Rust crates 组成（另有桌面应用，共 60 个成员），覆盖 12 frontend pages、157 Tauri commands、33 source modules、migration scripts (111)、206 test files。上述计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 ## 功能亮点
 
@@ -204,7 +204,7 @@ cargo build --release
 | `crates/evidence-mount/`、`mount-services/`、`dokan-adapter/`、`physical-mount/` | 只读镜像挂载：逻辑分区（Dokan）与整盘（loopback iSCSI） |
 | `crates/evidence-core/`、`image-e01/`、`fs-*/` | 证据 reader、E01、分区探测与文件系统 |
 | `crates/artifacts-windows/`、`artifacts-linux/`、`artifacts-android/`、`artifacts-browser/` | 平台制品解析 |
-| `crates/volume-bitlocker/`、`memory-windows/` | BitLocker 解密与 Windows 内存镜像原语 |
+| `crates/volume-bitlocker/`、`bitlocker-dictionary/`、`memory-windows/` | BitLocker 解密、并行/OpenCL 字典 KDF 与 Windows 内存镜像原语 |
 | `crates/search/`、`timeline/`、`reports/` | 检索、时间线、报告 |
 | `crates/mcp-adapter/` | 本机 MCP 适配层 |
 | `crates/persistence-source/`、`persistence-sqlite/`、`persistence-fjall/` | 数据源与案件存储 |

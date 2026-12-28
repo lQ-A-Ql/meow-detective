@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 //! Application services layer for the Forensics Workbench.
 //!
 //! This crate orchestrates backend business logic: case management, evidence

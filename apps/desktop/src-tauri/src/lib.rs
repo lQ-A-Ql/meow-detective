@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 mod analysis_task_jobs;
 mod app_update;
 mod application_logging;

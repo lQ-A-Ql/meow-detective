@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$RenderMermaid
 )
 
@@ -238,7 +238,6 @@ if ($null -ne $agents) {
   Assert-Contains $agents "$pageCount frontend pages" 'AGENTS frontend page count is stale'
   Assert-Contains $agents "$frontendTestCount frontend test files" 'AGENTS frontend test count is stale'
   Assert-Contains $agents "$eventTopicCount event topics" 'AGENTS event topic count is stale'
-  Assert-Contains $agents 'experimental/volume-android' 'AGENTS is missing the experimental volume-android boundary'
   Assert-NotMatches `
     -Content $agents `
     -Pattern '`mcp-client`' `

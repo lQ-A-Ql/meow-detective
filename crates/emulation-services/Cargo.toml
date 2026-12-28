@@ -40,7 +40,7 @@ artifacts-windows.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 dokan-adapter = { workspace = true, features = ["extent"] }
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
+windows-sys.workspace = true
 
 [dev-dependencies]
 persistence-source = { workspace = true, features = ["test-fixtures"] }

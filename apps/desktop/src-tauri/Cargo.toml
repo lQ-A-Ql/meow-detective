@@ -62,9 +62,6 @@ rmcp = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }
 tempfile.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
-
 [dev-dependencies]
 evidence-mount.workspace = true
 testing.workspace = true

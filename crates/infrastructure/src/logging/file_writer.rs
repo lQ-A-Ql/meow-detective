@@ -1,12 +1,9 @@
 use super::{session::LogSession, LogConfig, LogError, LogRecord};
 use crossbeam_channel::{Receiver, Sender};
-use flexi_logger::{
-    writers::{FileLogWriter, LogWriter},
-    Cleanup, Criterion, DeferredNow, FileSpec, Naming, WriteMode,
-};
 use std::{
-    io::Write,
-    path::PathBuf,
+    fs::{File, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -168,47 +165,32 @@ fn write_one(writer: &mut DiskWriter, input: FileRecord, health: &Mutex<WriterHe
 }
 
 struct DiskWriter {
-    writer: FileLogWriter,
+    file: Option<File>,
     directory: PathBuf,
     size: u64,
     limit: u64,
     archives: usize,
+    next_archive: u64,
     failure: Option<String>,
 }
 
+const CURRENT_LOG_FILE: &str = "runtime_rCURRENT.jsonl";
+
 impl DiskWriter {
     fn open(directory: PathBuf, limit: u64, archives: usize) -> Result<Self, LogError> {
-        let current = directory.join("runtime_rCURRENT.jsonl");
-        let size = std::fs::File::options()
-            .create(true)
-            .append(true)
-            .open(&current)?
-            .metadata()?
-            .len();
-        let writer = FileLogWriter::builder(
-            FileSpec::default()
-                .directory(&directory)
-                .basename("runtime")
-                .suppress_timestamp()
-                .suffix("jsonl"),
-        )
-        .format(json_format)
-        .write_mode(WriteMode::Direct)
-        .cleanup_in_background_thread(false)
-        .rotate(
-            Criterion::Size(limit),
-            Naming::Numbers,
-            Cleanup::KeepLogFiles(archives),
-        )
-        .append()
-        .try_build()
-        .map_err(|error| LogError::Writer(super::fields::sanitize(&error.to_string())))?;
+        let (file, size) = open_current_file(&directory)?;
+        let next_archive = existing_archives(&directory)?
+            .into_iter()
+            .map(|(index, _)| index.saturating_add(1))
+            .max()
+            .unwrap_or(0);
         Ok(Self {
-            writer,
+            file: Some(file),
             directory,
             size,
             limit,
             archives,
+            next_archive,
             failure: None,
         })
     }
@@ -226,28 +208,49 @@ impl DiskWriter {
         result
     }
 
-    fn write_record(&mut self, input: &FileRecord) -> Result<(), Box<dyn std::error::Error>> {
+    fn write_record(&mut self, input: &FileRecord) -> io::Result<()> {
         let bytes = input.json.len() as u64 + 1;
-        if self.size + bytes > self.limit {
-            self.writer.rotate()?;
-            self.size = 0;
+        if self.size.saturating_add(bytes) > self.limit {
+            self.rotate()?;
         }
-        let level = match input.record.level {
-            super::LogLevel::Info => log::Level::Info,
-            super::LogLevel::Warning => log::Level::Warn,
-            super::LogLevel::Error => log::Level::Error,
-        };
-        self.writer.write(
-            &mut DeferredNow::new(),
-            &log::Record::builder()
-                .level(level)
-                .args(format_args!("{}", input.json))
-                .build(),
-        )?;
-        self.size += bytes;
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("log file is closed"))?;
+        file.write_all(input.json.as_bytes())?;
+        file.write_all(b"\n")?;
+        self.size = self.size.saturating_add(bytes);
         if input.record.level == super::LogLevel::Error {
-            self.writer.flush()?;
+            file.flush()?;
         }
+        Ok(())
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        // Release our own handle first so Windows allows renaming the active file,
+        // while external holders without DELETE sharing still trigger a rotation error.
+        if let Some(mut file) = self.file.take() {
+            file.flush()?;
+            drop(file);
+        }
+        let current = self.directory.join(CURRENT_LOG_FILE);
+        if self.archives == 0 {
+            if let Err(error) = std::fs::remove_file(&current) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+            }
+        } else {
+            let archive = self
+                .directory
+                .join(format!("runtime_r{:05}.jsonl", self.next_archive));
+            std::fs::rename(&current, &archive)?;
+            self.next_archive = self.next_archive.saturating_add(1);
+            prune_archives(&self.directory, self.archives)?;
+        }
+        let (file, size) = open_current_file(&self.directory)?;
+        self.file = Some(file);
+        self.size = size;
         Ok(())
     }
 
@@ -255,10 +258,12 @@ impl DiskWriter {
         if let Some(error) = &self.failure {
             return Err(error.clone());
         }
-        let result = self
-            .writer
-            .flush()
-            .map_err(|error| super::fields::sanitize(&error.to_string()));
+        let result = match self.file.as_mut() {
+            Some(file) => file
+                .flush()
+                .map_err(|error| super::fields::sanitize(&error.to_string())),
+            None => Err("log file is closed".to_owned()),
+        };
         if let Err(error) = &result {
             self.failure = Some(error.clone());
         }
@@ -266,16 +271,56 @@ impl DiskWriter {
     }
 
     fn reopen(&mut self) -> Result<(), String> {
+        drop(self.file.take());
         *self = Self::open(self.directory.clone(), self.limit, self.archives)
             .map_err(|error| super::fields::sanitize(&error.to_string()))?;
         Ok(())
     }
 }
 
-fn json_format(
-    writer: &mut dyn Write,
-    _: &mut DeferredNow,
-    record: &log::Record<'_>,
-) -> std::io::Result<()> {
-    write!(writer, "{}", record.args())
+fn open_current_file(directory: &Path) -> io::Result<(File, u64)> {
+    let current = directory.join(CURRENT_LOG_FILE);
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&current)?;
+    let size = file.metadata()?.len();
+    Ok((file, size))
+}
+
+fn archive_index(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix("runtime_r")?.strip_suffix(".jsonl")?;
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()
+}
+
+fn existing_archives(directory: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
+    let mut archives = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some(index) = name.to_str().and_then(archive_index) {
+            archives.push((index, entry.path()));
+        }
+    }
+    archives.sort_by_key(|(index, _)| *index);
+    Ok(archives)
+}
+
+fn prune_archives(directory: &Path, keep: usize) -> io::Result<()> {
+    let archives = existing_archives(directory)?;
+    if archives.len() <= keep {
+        return Ok(());
+    }
+    let remove_count = archives.len() - keep;
+    for (_, path) in archives.into_iter().take(remove_count) {
+        if let Err(error) = std::fs::remove_file(path) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }

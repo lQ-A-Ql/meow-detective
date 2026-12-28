@@ -37,6 +37,7 @@ mount-services = { workspace = true, optional = true }
 structure-runtime.workspace = true
 evidence-core.workspace = true
 volume-bitlocker.workspace = true
+bitlocker-dictionary.workspace = true
 memory-windows.workspace = true
 search.workspace = true
 timeline.workspace = true
@@ -49,10 +50,6 @@ regex.workspace = true
 unicode-normalization = { workspace = true }
 zip.workspace = true
 base64.workspace = true
-libloading.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [dev-dependencies]
 fs-ntfs.workspace = true
@@ -91,6 +88,9 @@ fs-exfat.workspace = true
 artifacts-core.workspace = true
 artifacts-windows.workspace = true
 plugin-api.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys.workspace = true
 
 [features]
 default = ["mount", "mcp", "android"]

@@ -41,6 +41,7 @@ members = [
   "crates/fs-xfs",
   "crates/fs-lvm",
   "crates/volume-bitlocker",
+  "crates/bitlocker-dictionary",
   "crates/memory-windows",
   "crates/ceph-wire",
   "crates/rocksdb-wire",
@@ -62,7 +63,6 @@ members = [
   "crates/mcp-adapter",
 ]
 exclude = [
-  "experimental/volume-android",
   "vendor/iscsi-target",
   "vendor/bbolt-rs",
   "vendor/fjall-3.1.13",
@@ -117,7 +117,6 @@ rayon = "~1.12"
 petgraph = { version = "=0.8.3", default-features = false, features = ["std", "stable_graph"] }
 tracing = "~0.1"
 tracing-subscriber = { version = "~0.3", features = ["env-filter", "fmt", "json"] }
-flexi_logger = { version = "=0.31.10", default-features = false }
 log = "~0.4"
 tauri = { version = "~2.13.1", features = [] }
 tauri-build = { version = "~2", features = [] }
@@ -154,6 +153,7 @@ ruzstd = "=0.9.1"
 fs-xfs = { path = "crates/fs-xfs" }
 fs-lvm = { path = "crates/fs-lvm" }
 volume-bitlocker = { path = "crates/volume-bitlocker" }
+bitlocker-dictionary = { path = "crates/bitlocker-dictionary" }
 memory-windows = { path = "crates/memory-windows" }
 image-e01 = { path = "crates/image-e01" }
 image-android = { path = "crates/image-android" }
@@ -215,8 +215,7 @@ axum = { version = "~0.8", default-features = false, features = ["http1", "tokio
 rmcp = { version = "~3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tokio-util = { version = "~0.7", features = ["rt"] }
 unicode-normalization = "0.1"
-windows = { version = "0.58" }
-windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_Compression", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_Compression", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 iscsi-target = "1.0.0"
 dirs = "6"
 # Dynamic loading of parser plugin DLLs by the analysis-plugins plugin_loader host.

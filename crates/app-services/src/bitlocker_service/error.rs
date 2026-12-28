@@ -59,7 +59,19 @@ pub enum BitLockerServiceError {
     #[error("BitLocker dictionary workers could not be started")]
     DictionaryWorkers(#[source] rayon::ThreadPoolBuildError),
     #[error(transparent)]
-    DictionaryGpu(#[from] super::dictionary_gpu::GpuError),
+    DictionaryGpu(#[from] bitlocker_dictionary::GpuError),
+}
+
+impl From<bitlocker_dictionary::DictionaryBackendError> for BitLockerServiceError {
+    fn from(error: bitlocker_dictionary::DictionaryBackendError) -> Self {
+        match error {
+            bitlocker_dictionary::DictionaryBackendError::Workers(error) => {
+                Self::DictionaryWorkers(error)
+            }
+            bitlocker_dictionary::DictionaryBackendError::Gpu(error) => Self::DictionaryGpu(error),
+            bitlocker_dictionary::DictionaryBackendError::Volume(error) => Self::Volume(error),
+        }
+    }
 }
 
 impl ServiceErrorCategory for BitLockerServiceError {
@@ -107,7 +119,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::DictionaryInvalid { .. } => ErrorCategory::Validation,
             Self::DictionaryRead(_) => ErrorCategory::Io,
             Self::DictionaryWorkers(_) => ErrorCategory::Internal,
-            Self::DictionaryGpu(super::dictionary_gpu::GpuError::Unavailable) => {
+            Self::DictionaryGpu(bitlocker_dictionary::GpuError::Unavailable) => {
                 ErrorCategory::Unsupported
             }
             Self::DictionaryGpu(_) => ErrorCategory::External,
@@ -152,12 +164,10 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::DictionaryInvalid { .. } => Some("BITLOCKER_DICTIONARY_INVALID"),
             Self::DictionaryRead(_) => Some("BITLOCKER_DICTIONARY_READ_FAILED"),
             Self::DictionaryWorkers(_) => Some("BITLOCKER_DICTIONARY_WORKERS_UNAVAILABLE"),
-            Self::DictionaryGpu(super::dictionary_gpu::GpuError::Unavailable) => {
+            Self::DictionaryGpu(bitlocker_dictionary::GpuError::Unavailable) => {
                 Some("BITLOCKER_GPU_UNAVAILABLE")
             }
-            Self::DictionaryGpu(super::dictionary_gpu::GpuError::Busy) => {
-                Some("BITLOCKER_GPU_BUSY")
-            }
+            Self::DictionaryGpu(bitlocker_dictionary::GpuError::Busy) => Some("BITLOCKER_GPU_BUSY"),
             Self::DictionaryGpu(_) => Some("BITLOCKER_GPU_FAILED"),
             _ => None,
         }
@@ -165,8 +175,8 @@ impl ServiceErrorCategory for BitLockerServiceError {
 
     fn user_message(&self) -> Option<&'static str> {
         match self {
-            Self::DictionaryGpu(super::dictionary_gpu::GpuError::Unavailable) => Some("GPU acceleration requires a compatible OpenCL GPU driver. Select CPU or install the graphics driver."),
-            Self::DictionaryGpu(super::dictionary_gpu::GpuError::Busy) => Some("Another BitLocker GPU task is running. Wait for it to finish or select CPU."),
+            Self::DictionaryGpu(bitlocker_dictionary::GpuError::Unavailable) => Some("GPU acceleration requires a compatible OpenCL GPU driver. Select CPU or install the graphics driver."),
+            Self::DictionaryGpu(bitlocker_dictionary::GpuError::Busy) => Some("Another BitLocker GPU task is running. Wait for it to finish or select CPU."),
             Self::DictionaryGpu(_) => Some("GPU acceleration failed. Select CPU to retry."),
             Self::Volume(volume_bitlocker::BitLockerError::CredentialRejected) => {
                 Some("The BitLocker credential was rejected")

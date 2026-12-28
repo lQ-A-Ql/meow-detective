@@ -21,23 +21,32 @@ The published API and MIT license were reviewed on 2026-11-26. Validation
 uses actual imported images, concurrent production service calls and source
 change rejection.
 
-### flexi_logger — application runtime log files
+### Application runtime log files — std::fs rotating writer
 
-The application uses `flexi_logger 0.31.10` with default features disabled.
-Distribution selects MIT from its MIT OR Apache-2.0 license. The upstream
-notice is retained in `crates/infrastructure/THIRD-PARTY-NOTICES`.
+The application previously used `flexi_logger 0.31.10` and `log` only inside
+`crates/infrastructure/src/logging/file_writer.rs`. It has been replaced by a
+direct `std::fs` size-based JSONL rotating writer (`runtime_rCURRENT.jsonl` ->
+`runtime_r00000.jsonl`) with explicit handle release before Windows rename so
+external sharing violations still surface in writer health until explicit
+`reopen`. `flexi_logger` and `infrastructure`'s `log` dependency have been
+removed; `tracing-appender` was not adopted because it does not perform
+size-based rotation. (`log` remains in `[workspace.dependencies]` solely for
+`crates/evtx-patched`.)
 
-`FileLogWriter` supplies JSONL file output, numbered rotation and archive
-cleanup. A bounded application-owned channel moves file operations to a
-dedicated worker. The existing `tracing-subscriber` registry owns event
-capture and span context. The writer operates in Direct mode and performs
-explicit pre-write rotation so rotation errors reach application health.
+### Cache and Windows FFI boundaries
 
-The dependency is pinned in workspace dependencies and Cargo.lock. Validation
-uses actual concurrent tracing events, filesystem rotation, Windows file
-sharing errors, explicit reopen, and bounded-memory pressure tests.
-The published crate manifest, MIT license and `FileLogWriter` implementation
-were reviewed on 2026-11-26.
+- **Caches (`lru` vs `moka`)**: `lru` backs small single-threaded or externally
+  mutex-guarded caches (`query_sources`, `search_service`, `emulation_plan`,
+  `evidence-access`, `source-reconstruction`, `structure-runtime`). `moka`
+  (`sync` feature) is restricted to `evidence-access/src/lvm/mapping_cache.rs`
+  (128 MiB byte-weighted + TTI cache) and
+  `emulation-services/src/emulation_plan/preflight_cache.rs` (concurrent
+  fallible `try_get_with` coalescing).
+- **Windows bindings**: The workspace uses `windows-sys = "0.61"` exclusively
+  across all crates (including `infrastructure::windows_platform`,
+  `emulation-services`, and `dokan-adapter`). The `windows = "0.58"` crate has
+  been removed from the workspace. `winapi = "0.3.9"` remains solely in
+  `dokan-adapter` to match the callback signatures of `dokan = "0.3.1"`.
 
 ### indicatif — task progress estimates
 

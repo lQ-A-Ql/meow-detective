@@ -3,10 +3,7 @@ mod audit;
 pub(crate) mod catalog;
 mod context;
 mod dictionary;
-mod dictionary_backend;
-mod dictionary_gpu;
 mod dictionary_identity;
-mod dictionary_parallel;
 mod error;
 mod key_store;
 mod memory_recovery;
@@ -16,6 +13,7 @@ mod source;
 mod status;
 mod use_cases;
 
+pub use bitlocker_dictionary::GpuError as BitLockerGpuError;
 pub use catalog::{
     prepare_unlocked_bitlocker_catalog, unlocked_bitlocker_catalog_response,
     PreparedBitLockerCatalog,
@@ -25,7 +23,6 @@ pub use dictionary::{
     try_password_dictionary, validate_dictionary_path, DictionaryAttackOutcome,
     DictionaryAttackProgress, DictionaryAttackRequest,
 };
-pub use dictionary_gpu::GpuError as BitLockerGpuError;
 pub use error::BitLockerServiceError;
 pub use key_store::{BitLockerKeyStore, BitLockerKeyStoreError, BitLockerKeyStoreOperation};
 pub use memory_recovery::unlock_bitlocker_with_memory_image;

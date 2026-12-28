@@ -1,0 +1,19 @@
+[lints]
+workspace = true
+
+[package]
+name = "bitlocker-dictionary"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Parallel CPU and optional OpenCL GPU password-dictionary KDF engine for BitLocker"
+
+[dependencies]
+domain.workspace = true
+libloading.workspace = true
+rayon.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+volume-bitlocker.workspace = true
+zeroize.workspace = true

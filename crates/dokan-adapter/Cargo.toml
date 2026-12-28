@@ -22,7 +22,7 @@ thiserror.workspace = true
 tracing.workspace = true
 widestring.workspace = true
 winapi.workspace = true
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys.workspace = true
 
 [dev-dependencies]
 domain.workspace = true

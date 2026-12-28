@@ -44,25 +44,7 @@ fn install_panic_hook(panic_logs: LogRuntime) {
 }
 
 pub(crate) fn show_failure(message: &str) {
-    #[cfg(windows)]
-    {
-        use windows::core::{w, HSTRING};
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-
-        let message = HSTRING::from(message);
-        // SAFETY: both UTF-16 buffers are terminated and remain valid for this synchronous call.
-        unsafe {
-            MessageBoxW(
-                HWND::default(),
-                &message,
-                w!("Meow~Detective"),
-                MB_OK | MB_ICONERROR,
-            );
-        }
-    }
-    #[cfg(not(windows))]
-    eprintln!("{message}");
+    infrastructure::windows_platform::show_error_message_box("Meow~Detective", message);
 }
 
 #[cfg(test)]

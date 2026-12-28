@@ -5,8 +5,9 @@ use volume_bitlocker::{
 };
 use zeroize::Zeroizing;
 
-use super::super::dictionary_parallel::BatchResult;
 use super::{runtime, GpuError};
+use crate::backend::DictionaryBackendError;
+use crate::parallel::BatchResult;
 
 pub(crate) struct GpuWorkers {
     runtime: runtime::GpuRuntime,
@@ -14,9 +15,7 @@ pub(crate) struct GpuWorkers {
 }
 
 impl GpuWorkers {
-    pub(crate) fn new(
-        identities: &[VolumeIdentity],
-    ) -> Result<Self, super::super::BitLockerServiceError> {
+    pub(crate) fn new(identities: &[VolumeIdentity]) -> Result<Self, DictionaryBackendError> {
         let target = PasswordAccelerationTarget::new(identities)?;
         let runtime = runtime::GpuRuntime::new()?;
         // Validate driver/compiler output before admitting real candidates.

@@ -21,12 +21,12 @@ pub(super) use dictionary_input::{read_candidate_batch, DictionaryBatch};
 
 use super::{
     context::BitLockerRuntimeContext,
-    dictionary_backend::DictionaryBackend,
     dictionary_identity::{open_and_fingerprint, DictionaryIdentity},
     error::BitLockerServiceError,
     source::{open_partition_window, BitLockerSource},
     use_cases::{complete_verified_unlock, UnlockContext, UnlockMethod},
 };
+use bitlocker_dictionary::DictionaryBackend;
 
 /// Keep malformed dictionary files from causing an unbounded allocation for a
 /// single line.  Passwords longer than this are rejected as dictionary input.
