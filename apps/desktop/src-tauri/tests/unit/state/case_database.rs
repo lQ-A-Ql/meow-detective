@@ -24,7 +24,7 @@ fn case() -> (tempfile::TempDir, AppState) {
     let temp = tempfile::tempdir_in(parent).unwrap();
     let active = app_services::cases::create_case(temp.path(), "access", None).unwrap();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     (temp, state)
 }
 
@@ -159,7 +159,8 @@ fn missing_case_database_is_not_created_by_writer_checkout() {
         .lock()
         .unwrap()
         .as_mut()
-        .unwrap()
+        .and_then(Arc::get_mut)
+        .expect("the fixture is the only owner before checkout")
         .case_root = missing.clone();
     assert!(state.get_connection().is_err());
     assert!(!missing.exists());

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use app_services::cases::ActiveCase;
@@ -15,7 +16,7 @@ pub(crate) struct ActiveCaseIdentity {
 }
 
 pub(crate) struct ActiveCaseTransition {
-    previous: Option<ActiveCase>,
+    previous: Option<Arc<ActiveCase>>,
     previous_identity: Option<ActiveCaseIdentity>,
     next_identity: ActiveCaseIdentity,
 }
@@ -27,7 +28,7 @@ pub(crate) fn active_case_identity(
         .active_case
         .lock()
         .map_err(|error| CommandError::from_lock_error("Case", error))?;
-    Ok(guard.as_ref().map(identity_for))
+    Ok(guard.as_deref().map(identity_for))
 }
 
 pub(crate) fn require_case_identity(
@@ -69,13 +70,13 @@ pub(crate) fn begin_active_case_transition(
 
     let previous = match state.active_case.lock() {
         Ok(mut guard) => {
-            if !matches_identity(guard.as_ref(), previous_identity.as_ref()) {
+            if !matches_identity(guard.as_deref(), previous_identity.as_ref()) {
                 reactivate_previous_case(state, previous_identity.as_ref());
                 return Err(CommandError::conflict(
                     "Active case changed during a serialized case transition",
                 ));
             }
-            guard.replace(next)
+            guard.replace(Arc::new(next))
         }
         Err(error) => {
             reactivate_previous_case(state, previous_identity.as_ref());
@@ -111,7 +112,7 @@ impl ActiveCaseTransition {
 
         match state.active_case.lock() {
             Ok(mut guard) => {
-                if matches_identity(guard.as_ref(), Some(&self.next_identity)) {
+                if matches_identity(guard.as_deref(), Some(&self.next_identity)) {
                     *guard = self.previous;
                 } else {
                     tracing::error!(
@@ -141,7 +142,7 @@ pub(crate) fn clear_active_case_if_matches(
         .active_case
         .lock()
         .map_err(|error| CommandError::from_lock_error("Case", error))?;
-    if matches_identity(guard.as_ref(), Some(expected)) {
+    if matches_identity(guard.as_deref(), Some(expected)) {
         state.clear_case_read_pool()?;
         app_services::search::clear_case_file_search_cache(&expected.case_id)
             .map_err(CommandError::from_typed_service_error)?;

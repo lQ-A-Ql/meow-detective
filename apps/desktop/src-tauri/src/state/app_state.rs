@@ -27,7 +27,7 @@ pub struct AppState {
     pub(super) app_handle: Arc<OnceLock<AppHandle>>,
     pub(super) app_update: Arc<crate::app_update::UpdateRuntime>,
     /// Currently active case (if any).
-    pub(super) active_case: Arc<Mutex<Option<ActiveCase>>>,
+    pub(super) active_case: Arc<Mutex<Option<Arc<ActiveCase>>>>,
     /// Bounded read-only pool for case metadata queries and previews.
     pub(super) read_pool: super::case_database::SharedCaseReadPool,
     /// Serializes create/open/close/delete transitions across the active case.

@@ -9,7 +9,7 @@ impl AppState {
     }
 
     pub(crate) fn set_test_case(&self, active: Option<source_kernel::source_db::ActiveCase>) {
-        *self.active_case.lock().unwrap() = active;
+        *self.active_case.lock().unwrap() = active.map(std::sync::Arc::new);
         *self.read_pool.lock().unwrap() = None;
     }
 

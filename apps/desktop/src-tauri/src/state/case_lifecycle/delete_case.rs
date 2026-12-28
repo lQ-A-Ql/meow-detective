@@ -18,8 +18,17 @@ pub(crate) async fn execute(
     app: AppHandle,
     root: PathBuf,
 ) -> Result<(), CommandError> {
-    let _lifecycle =
+    let lifecycle =
         super::admission::begin(&app_state, super::admission::Retirement::Path(&root)).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle;
+        delete_owned(app_state, app, root)
+    })
+    .await
+    .map_err(CommandError::from_join_error)?
+}
+
+fn delete_owned(app_state: AppState, app: AppHandle, root: PathBuf) -> Result<(), CommandError> {
     let mut recent = read_recent_cases()?;
     let active =
         active_case_identity(&app_state)?.filter(|active| same_path(&active.case_root, &root));
@@ -46,14 +55,7 @@ pub(crate) async fn execute(
     if let Some(active) = &active {
         release_active_case_for_deletion(&app_state, active)?;
     }
-    let root_clone = root.clone();
-    let worker_lifecycle = _lifecycle.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _lifecycle = worker_lifecycle;
-        case_service::delete_case_in(&root_clone).map_err(CommandError::from_typed_service_error)
-    })
-    .await
-    .map_err(CommandError::from_join_error)??;
+    case_service::delete_case_in(&root).map_err(CommandError::from_typed_service_error)?;
 
     recent.retain(|item| !same_path(Path::new(&item.case_root), &root));
     save_recent_cases(&recent)?;

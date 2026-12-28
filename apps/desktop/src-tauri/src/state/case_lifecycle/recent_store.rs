@@ -6,6 +6,21 @@ const APP_CODE_NAME: &str = "Meow_Detective";
 const RECENT_CASES_FILE: &str = "Meow_Detective-recent-cases.json";
 const MAX_RECENT_CASES: usize = 8;
 
+/// Serialize standalone edits with the create, open and delete paths that
+/// already own the case transition. Keep ownership if the caller disconnects.
+pub(crate) async fn run<T: Send + 'static>(
+    state: crate::state::AppState,
+    operation: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let owner = state.case_transition_owner.clone().lock_owned().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _owner = owner;
+        operation()
+    })
+    .await
+    .map_err(CommandError::from_join_error)?
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecentCase {

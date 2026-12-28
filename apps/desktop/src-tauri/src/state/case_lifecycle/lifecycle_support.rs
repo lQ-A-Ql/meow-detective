@@ -15,22 +15,12 @@ pub(super) fn initialize_and_remember(
     remember_recent_case(case_root, meta)
 }
 
-pub(super) async fn rollback_created_case(case_root: PathBuf) {
-    let cleanup_root = case_root.clone();
-    let cleanup =
-        tauri::async_runtime::spawn_blocking(move || case_service::delete_case(&cleanup_root))
-            .await;
-    match cleanup {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::error!(
+pub(super) fn rollback_created_case(case_root: PathBuf) {
+    if let Err(error) = case_service::delete_case(&case_root) {
+        tracing::error!(
             case_root = %case_root.display(),
             %error,
             "Failed to roll back case creation"
-        ),
-        Err(error) => tracing::error!(
-            case_root = %case_root.display(),
-            %error,
-            "Case creation rollback worker failed"
-        ),
+        );
     }
 }

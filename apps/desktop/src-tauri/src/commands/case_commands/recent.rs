@@ -1,29 +1,50 @@
 use prost::Message;
 use std::path::Path;
 use tauri::ipc::{Request, Response};
+use tauri::State;
 use transport::{proto::meow::cases::v1 as wire, CommandError};
 
+use crate::state::case_lifecycle::recent_store;
 use crate::state::read_recent_cases;
 use crate::state::same_path;
 use crate::state::save_recent_cases;
-use crate::state::RecentCase;
+use crate::state::{AppState, RecentCase};
 
-#[tauri::command]
-pub fn get_recent_cases(request: Request<'_>) -> Response {
-    let result = super::super::protobuf::decode::<wire::GetRecentCasesRequest>(&request)
-        .and_then(|_| read_recent_cases());
-    Response::new(recent_response(result))
+#[tauri::command(async)]
+pub fn get_recent_cases(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::super::protobuf::decode::<wire::GetRecentCasesRequest>(&request);
+    let state = state.inner().clone();
+    async move {
+        let result =
+            recent_store::run(state, move || input.and_then(|_| read_recent_cases())).await;
+        Response::new(recent_response(result))
+    }
 }
 
-#[tauri::command]
-pub fn remove_case_from_list(request: Request<'_>) -> Response {
-    let result = super::super::protobuf::decode::<wire::RemoveCaseFromListRequest>(&request)
-        .and_then(|request| transport::cases::case_root(request.case_root))
-        .and_then(|root| {
+#[tauri::command(async)]
+pub fn remove_case_from_list(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::super::protobuf::decode::<wire::RemoveCaseFromListRequest>(&request)
+        .and_then(|request| transport::cases::case_root(request.case_root));
+    let state = state.inner().clone();
+    async move {
+        let result = recent_store::run(state, move || {
+            let root = input?;
             let mut recent = read_recent_cases()?;
             recent.retain(|item| !same_path(Path::new(&item.case_root), &root));
             save_recent_cases(&recent)
-        });
+        })
+        .await;
+        remove_response(result)
+    }
+}
+
+fn remove_response(result: Result<(), CommandError>) -> Response {
     use wire::remove_case_from_list_response::Result;
     Response::new(
         wire::RemoveCaseFromListResponse {

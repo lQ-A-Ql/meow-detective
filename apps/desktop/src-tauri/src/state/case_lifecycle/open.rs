@@ -25,20 +25,32 @@ pub(crate) async fn execute(
         super::admission::OpenAdmission::Transition(access) => access,
     };
     let open_root = root.clone();
-    let active = tauri::async_runtime::spawn_blocking(move || {
-        case_service::open_case(&open_root).map_err(CommandError::from_typed_service_error)
+    let worker = app_state.clone();
+    let access = _lifecycle.clone();
+    let (meta, transition) = tauri::async_runtime::spawn_blocking(move || {
+        let _access = access;
+        let active =
+            case_service::open_case(&open_root).map_err(CommandError::from_typed_service_error)?;
+        let meta = active.meta.clone();
+        let transition = begin_active_case_transition(&worker, active, Duration::from_secs(5))?;
+        if let Err(error) = initialize_and_remember(&worker, &open_root, &meta) {
+            transition.rollback(&worker, Duration::from_secs(5));
+            return Err(error);
+        }
+        Ok((meta, transition))
     })
     .await
     .map_err(CommandError::from_join_error)??;
-    let meta = active.meta.clone();
-    let transition = begin_active_case_transition(&app_state, active, Duration::from_secs(5))?;
-    if let Err(error) = initialize_and_remember(&app_state, &root, &meta) {
-        transition.rollback(&app_state, Duration::from_secs(5));
-        return Err(error);
-    }
     restore_enabled_bitlocker_volumes(&app_state, &root, &meta, _lifecycle.clone()).await;
-    transition.commit();
-    recover_interrupted_jobs(&app_state);
+    let worker = app_state.clone();
+    let access = _lifecycle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _access = access;
+        transition.commit();
+        recover_interrupted_jobs(&worker);
+    })
+    .await
+    .map_err(CommandError::from_join_error)?;
     let identity = super::transition::require_case_identity(&app_state, &meta.id.0)?;
     event_bridge::emit_case_opened(&app, &meta.id.0, &meta.name);
     drop(_lifecycle);
@@ -181,7 +193,8 @@ pub(crate) fn current_case_summary(
     let active = state
         .active_case
         .lock()
-        .map_err(|error| CommandError::from_lock_error("Case", error))?;
+        .map_err(|error| CommandError::from_lock_error("Case", error))?
+        .clone();
     Ok(active
         .as_ref()
         .filter(|active| same_path(&active.case_root, root))

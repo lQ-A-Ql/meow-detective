@@ -67,8 +67,21 @@ pub(crate) async fn execute(
     app: AppHandle,
     expected: super::transition::ActiveCaseIdentity,
 ) -> Result<(), CommandError> {
-    let _lifecycle =
+    let lifecycle =
         super::admission::begin(&app_state, super::admission::Retirement::Case(&expected)).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle;
+        close_owned(app_state, app, expected)
+    })
+    .await
+    .map_err(CommandError::from_join_error)?
+}
+
+fn close_owned(
+    app_state: AppState,
+    app: AppHandle,
+    expected: super::transition::ActiveCaseIdentity,
+) -> Result<(), CommandError> {
     let timeout = ACTIVE_CASE_DRAIN_TIMEOUT;
     let identity = active_case_identity(&app_state)?.ok_or_else(CommandError::no_active_case)?;
     if identity != expected {

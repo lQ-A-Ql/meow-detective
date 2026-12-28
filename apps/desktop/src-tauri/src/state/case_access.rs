@@ -48,7 +48,7 @@ pub(crate) fn require_case(
 /// pin a case across the protocol request; tool execution rechecks its session.
 #[derive(Clone)]
 pub(crate) struct CaseSessionReader {
-    active_case: Arc<Mutex<Option<ActiveCase>>>,
+    active_case: Arc<Mutex<Option<Arc<ActiveCase>>>>,
     lifecycle: Arc<tokio::sync::RwLock<()>>,
     pub(super) read_pool: super::case_database::SharedCaseReadPool,
 }
@@ -94,15 +94,17 @@ impl CaseSessionReader {
         expected: &ActiveCaseSnapshot,
         operation: impl FnOnce(&ActiveCase) -> Result<T, CommandError>,
     ) -> Result<T, CommandError> {
+        // The caller's snapshot holds lifecycle access until the operation returns.
         let active = self
             .active_case
             .lock()
-            .map_err(|error| CommandError::from_lock_error("Case", error))?;
-        let active = active.as_ref().ok_or_else(CommandError::no_active_case)?;
+            .map_err(|error| CommandError::from_lock_error("Case", error))?
+            .clone()
+            .ok_or_else(CommandError::no_active_case)?;
         if active.meta.id.0 != expected.case_id || active.session_id != expected.session_id {
             return Err(CommandError::conflict("Case context changed"));
         }
-        operation(active)
+        operation(&active)
     }
 }
 

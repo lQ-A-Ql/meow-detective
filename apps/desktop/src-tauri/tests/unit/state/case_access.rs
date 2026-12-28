@@ -17,6 +17,8 @@ fn active_case_operation_uses_the_captured_session_and_rejects_a_reopened_case()
     let expected = require_active_case(&state).unwrap();
     let session = state
         .with_active_case(&expected, |active| {
+            assert!(state.active_case.try_lock().is_ok());
+            assert!(state.try_case_transition().is_err());
             let connection = active.write_session().map_err(|error| {
                 CommandError::internal(format!("Case connection lock is unavailable: {error}"))
             })?;
