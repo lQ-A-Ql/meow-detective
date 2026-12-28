@@ -155,7 +155,10 @@ jobs:
           ./scripts/check-rust-test-layout.ps1
           ./scripts/check-private-real-sample-tests.ps1 -SelfTest
           ./scripts/check-private-real-sample-tests.ps1
-          ./scripts/check-stage0-boundary-guard.ps1
+          ./scripts/check-workspace-dep-hygiene.ps1 -SelfTest
+          ./scripts/check-workspace-dep-hygiene.ps1
+          ./scripts/check-stage0-boundary-guard.ps1 -StrictBackend
+          ./scripts/check-stage2-platform-boundary.ps1 -SelfTest
           ./scripts/check-stage2-platform-boundary.ps1
           ./scripts/check-stage4-service-boundary.ps1
           ./scripts/check-stage5-parser-boundary.ps1

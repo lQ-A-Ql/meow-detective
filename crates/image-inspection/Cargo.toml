@@ -18,6 +18,3 @@ skia-jpeg-scanner.workspace = true
 png.workspace = true
 thiserror.workspace = true
 tinybmp.workspace = true
-
-[dev-dependencies]
-png.workspace = true

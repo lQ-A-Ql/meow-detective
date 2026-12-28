@@ -28,6 +28,16 @@ function Test-UnusedNormalDependency {
   return $MaskedSource -notmatch ("\b" + [regex]::Escape($ident) + "\b")
 }
 
+function Get-DependencySignature($Dependency) {
+  # Cargo already makes normal dependencies available to tests. Keep distinct
+  # platform, source, alias and feature selections separate.
+  $fields = foreach ($field in 'name','rename','source','path','registry','target','req','optional','uses_default_features') {
+    $property = $Dependency.PSObject.Properties[$field]
+    if ($null -ne $property) { [string]$property.Value } else { '' }
+  }
+  return ($fields -join "`0") + "`0" + (@($Dependency.features | Sort-Object -CaseSensitive) -join "`0")
+}
+
 function Invoke-SelfTest {
   $maskedCommentOnly = [Stage0.RustGuardLexicalMasker]::Mask('// use fs_exfat::Reader; let s = "fs_exfat";')
   if (-not (Test-UnusedNormalDependency 'fs-exfat' $maskedCommentOnly)) {
@@ -82,10 +92,12 @@ foreach ($pkg in @($metadata.packages)) {
   $maskedAll = $maskedParts -join "`n"
 
   $checkedDeps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+  $production = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
   foreach ($dep in @($pkg.dependencies)) {
     if ($null -ne $dep.kind) {
       continue
     }
+    [void]$production.Add((Get-DependencySignature $dep))
     $depName = [string]$dep.name
     if (-not $workspaceNameSet.Contains($depName)) {
       continue
@@ -101,6 +113,11 @@ foreach ($pkg in @($metadata.packages)) {
     if (Test-UnusedNormalDependency $effectiveName $maskedAll) {
       $relManifest = ([string]$pkg.manifest_path).Substring($repoRoot.Length + 1).Replace('\', '/')
       $errors.Add("unused normal workspace dependency in ${relManifest}: $depName (move to [dev-dependencies] or remove)")
+    }
+  }
+  foreach ($dep in @($pkg.dependencies)) {
+    if ($dep.kind -eq 'dev' -and $production.Contains((Get-DependencySignature $dep))) {
+      $errors.Add("$($pkg.name) repeats the same dependency in [dev-dependencies]: $($dep.name)")
     }
   }
 }

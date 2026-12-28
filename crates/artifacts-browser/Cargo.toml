@@ -19,6 +19,3 @@ rusqlite.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 lz4_flex.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true

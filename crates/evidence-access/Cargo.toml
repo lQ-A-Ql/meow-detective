@@ -70,8 +70,6 @@ persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 tracing-subscriber.workspace = true
 img-parts.workspace = true
 riff.workspace = true
-tempfile.workspace = true
-sha2.workspace = true
 testing.workspace = true
 flate2.workspace = true
 ruzstd.workspace = true

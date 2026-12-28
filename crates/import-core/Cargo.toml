@@ -48,6 +48,5 @@ structure-runtime.workspace = true
 volume-bitlocker.workspace = true
 flate2.workspace = true
 tempfile.workspace = true
-sha2.workspace = true
 testing.workspace = true
 fs-ext4.workspace = true
