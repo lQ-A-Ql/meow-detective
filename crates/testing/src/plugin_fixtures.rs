@@ -2,9 +2,10 @@
 //! plugin workspace (real DLLs, real `LoadLibraryExW` path) once per test
 //! process and stages selected DLLs into isolated temp directories.
 //!
-//! The fixture workspace lives at `tests/fixtures/plugin-fixtures/`, is NOT a
-//! member of the repository workspace, and is built into
-//! `target/plugin-fixtures/` so repeated test runs reuse the cargo cache.
+//! The fixture workspace stays at
+//! `crates/app-services/tests/fixtures/plugin-fixtures/` so existing
+//! `.gitignore` and governance manifest paths remain unchanged, and is built
+//! into `target/plugin-fixtures/`.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -14,9 +15,6 @@ use std::sync::OnceLock;
 /// containing the built DLLs.
 pub fn fixture_plugins_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .try_init();
     DIR.get_or_init(build_fixture_plugins)
 }
 
@@ -36,7 +34,7 @@ pub fn stage_plugins(names: &[&str]) -> tempfile::TempDir {
 
 fn build_fixture_plugins() -> PathBuf {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let manifest = manifest_dir.join("tests/fixtures/plugin-fixtures/Cargo.toml");
+    let manifest = manifest_dir.join("../app-services/tests/fixtures/plugin-fixtures/Cargo.toml");
     let target = manifest_dir.join("../../target/plugin-fixtures");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let status = std::process::Command::new(cargo)

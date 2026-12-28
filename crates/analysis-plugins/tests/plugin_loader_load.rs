@@ -2,15 +2,14 @@
 //! loaded set, and matches paths per its declared patterns.
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::ArtifactExtractor;
 
 #[test]
 fn loads_fixture_plugin_and_matches_declared_patterns() {
-    let dir = plugin_fixture_util::stage_plugins(&["good"]);
+    let dir = plugin_fixtures::stage_plugins(&["good"]);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
 
     assert_eq!(plugins.len(), 1, "exactly one plugin must load");

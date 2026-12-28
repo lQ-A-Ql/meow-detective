@@ -2,8 +2,7 @@
 //! family was not declared in `families_json` are dropped with a warning.
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
@@ -15,7 +14,7 @@ fn load_single(
     tempfile::TempDir,
     analysis_plugins::plugin_loader::PluginExtractor,
 ) {
-    let dir = plugin_fixture_util::stage_plugins(&[name]);
+    let dir = plugin_fixtures::stage_plugins(&[name]);
     let mut plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     assert_eq!(plugins.len(), 1, "fixture {name} must load");
     (dir, plugins.remove(0))

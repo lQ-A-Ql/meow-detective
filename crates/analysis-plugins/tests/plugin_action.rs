@@ -3,8 +3,7 @@
 //! self-catch, all across the real DLL boundary.
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 
@@ -14,7 +13,7 @@ fn load_one(
     tempfile::TempDir,
     analysis_plugins::plugin_loader::PluginExtractor,
 ) {
-    let dir = plugin_fixture_util::stage_plugins(names);
+    let dir = plugin_fixtures::stage_plugins(names);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     assert_eq!(plugins.len(), 1);
     (dir, plugins.into_iter().next().expect("one plugin"))

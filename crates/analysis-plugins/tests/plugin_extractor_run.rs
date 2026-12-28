@@ -2,8 +2,7 @@
 //! timeline events, with provenance fields forcibly overwritten by the host.
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactCompanion, ArtifactContext, ArtifactExtractor, VecSink};
@@ -14,7 +13,7 @@ const FILE_ID: &str = "ds:1:42";
 const FILE_PATH: &str = "[P0]/Evidence/FOO.MFX";
 
 fn run_good_plugin() -> (VecSink, artifacts_core::ExtractorReport) {
-    let dir = plugin_fixture_util::stage_plugins(&["good"]);
+    let dir = plugin_fixtures::stage_plugins(&["good"]);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     assert_eq!(plugins.len(), 1);
     let ctx = ArtifactContext {
@@ -76,7 +75,7 @@ fn host_enforces_provenance_fields() {
 
 #[test]
 fn buffered_input_reaches_the_dll_without_copying_and_keeps_companions_alive() {
-    let dir = plugin_fixture_util::stage_plugins(&["good"]);
+    let dir = plugin_fixtures::stage_plugins(&["good"]);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     let bytes = vec![1, 3, 5, 7, 9];
     let companions = [ArtifactCompanion {

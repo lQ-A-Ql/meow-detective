@@ -19,3 +19,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 plugin-api.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+testing.workspace = true

@@ -1,7 +1,7 @@
 # Standalone fixture plugin workspace for app-services plugin_loader tests.
 # Deliberately NOT a member of the repository workspace (see
 # docs/plugin-development-contract.md): it is compiled on demand by
-# tests/support/plugin_fixture_util.rs into target/plugin-fixtures/.
+# crates/testing/src/plugin_fixtures.rs into target/plugin-fixtures/.
 [workspace]
 members = ["crates/*"]
 resolver = "2"

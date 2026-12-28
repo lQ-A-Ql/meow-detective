@@ -11,8 +11,7 @@ use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::runs::StructureRunServiceError;
 
 #[cfg(windows)]
-#[path = "../../support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 #[cfg(windows)]
 #[path = "../../support/report_plugin_case.rs"]
 mod report_plugin_case;
@@ -220,7 +219,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
             .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
-    let plugins = plugin_fixture_util::stage_plugins(&["good"]);
+    let plugins = plugin_fixtures::stage_plugins(&["good"]);
     let report = analysis_plugins::plugin_loader::load_plugins_from_dirs_reporting(&[plugins
         .path()
         .to_owned()]);

@@ -3,8 +3,7 @@
 //! (module grouping + paged family entries).
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_core::analysis_service::{
     discover_plugin_candidates, get_plugin_family_entries, list_plugin_modules,
@@ -39,7 +38,7 @@ fn source_connection(root: &std::path::Path) -> persistence_source::SourceWriteS
 
 #[test]
 fn fixture_plugin_flows_from_discovery_to_summary() {
-    let dir = plugin_fixture_util::stage_plugins(&["good"]);
+    let dir = plugin_fixtures::stage_plugins(&["good"]);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     assert_eq!(plugins.len(), 1);
     let plugin = &plugins[0];

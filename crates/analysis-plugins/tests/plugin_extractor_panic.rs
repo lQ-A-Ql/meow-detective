@@ -8,8 +8,7 @@
 //! panics; the host `catch_unwind` is defense in depth.
 #![cfg(windows)]
 
-#[path = "support/plugin_fixture_util.rs"]
-mod plugin_fixture_util;
+use testing::plugin_fixtures;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
@@ -27,7 +26,7 @@ fn ctx(file_id: &str, path: &str) -> ArtifactContext<'static> {
 
 #[test]
 fn plugin_panic_becomes_error_and_does_not_block_other_plugins() {
-    let dir = plugin_fixture_util::stage_plugins(&["panic_extract", "good"]);
+    let dir = plugin_fixtures::stage_plugins(&["panic_extract", "good"]);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
     assert_eq!(plugins.len(), 2);
     let by_id = |id: &str| {
@@ -63,7 +62,7 @@ fn plugin_panic_becomes_error_and_does_not_block_other_plugins() {
 #[test]
 fn cross_boundary_panic_aborts_the_process() {
     if std::env::var_os(CHILD_ENV).is_some() {
-        let dir = plugin_fixture_util::stage_plugins(&["panic_unwind"]);
+        let dir = plugin_fixtures::stage_plugins(&["panic_unwind"]);
         let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
         assert_eq!(plugins.len(), 1);
         let mut sink = VecSink::new();
