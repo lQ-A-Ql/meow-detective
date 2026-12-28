@@ -1037,6 +1037,9 @@ fn required_fixture_root() -> PathBuf {
 }
 
 fn assert_plan(fixture_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
+    let fixture_root = fixture_root
+        .canonicalize()
+        .expect("canonical PVE fixture root");
     assert_eq!(plan.root_path, fixture_root);
     assert_eq!(plan.members.len(), PVE_MEMBER_COUNT);
     for (expected_index, (member, expected_relative_path)) in plan
