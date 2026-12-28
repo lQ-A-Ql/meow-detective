@@ -200,6 +200,42 @@ fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &st
 }
 
 #[test]
+fn rebuild_checks_all_sources_before_cache_writes_and_honors_cancellation() {
+    use std::sync::atomic::AtomicBool;
+    let root = tempfile::tempdir().unwrap();
+    let conn = setup_case_db_without_source();
+    let case = CaseId("case-1".into());
+    register_source(&conn, &case, "absent");
+    register_source(&conn, &case, "available");
+    insert_source_correlation_fixture(root.path(), "available", "alpha");
+    let rebuild = |cancel| {
+        rebuild_correlation_snapshot_for_case(&conn, root.path(), &case, &AtomicBool::new(cancel))
+    };
+    assert!(matches!(rebuild(true), Err(CorrelationError::Cancelled)));
+    assert!(rebuild(false).is_err());
+    let source = persistence_source::SourceReadSession::open_registered(
+        &conn,
+        root.path(),
+        &DataSourceId("available".into()),
+    )
+    .unwrap();
+    assert!(
+        persistence_source::repositories::get_correlation_snapshot_cache(&source, &case.0)
+            .unwrap()
+            .is_none()
+    );
+    drop(source);
+    insert_source_correlation_fixture(root.path(), "absent", "beta");
+    rebuild(false).unwrap();
+    assert_eq!(
+        get_correlation_snapshot_read_only_for_case(&conn, root.path(), &case)
+            .unwrap()
+            .lead_count,
+        2
+    );
+}
+
+#[test]
 fn case_correlation_scopes_duplicate_local_ids_by_data_source() {
     let tmp = tempfile::TempDir::new().unwrap();
     let case_conn = setup_case_db_without_source();

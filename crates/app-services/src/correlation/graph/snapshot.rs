@@ -48,9 +48,27 @@ fn prepare_case_correlation(
     case_id: &domain::CaseId,
     cancel_token: &AtomicBool,
 ) -> Result<(), CorrelationError> {
-    for (source_id, source_conn) in
-        source_kernel::source_db::open_ready_source_connections(case_conn, case_root, case_id)?
-    {
+    let sources = source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
+    // A later source may have an invalid schema or a missing catalog. Validate
+    // the entire set before the first cache mutation, one writer at a time.
+    for (source, _) in &sources {
+        ensure_not_cancelled(cancel_token)?;
+        source_kernel::source_db::open_ready_source_by_id(
+            case_conn, case_root, case_id, &source.id,
+        )?;
+    }
+    for (source, storage) in sources {
+        ensure_not_cancelled(cancel_token)?;
+        let source_id = source.id;
+        let current = persistence_sqlite::repositories::DataSourceRepo::new(case_conn)
+            .find_by_id_with_storage(case_id, &source_id)?;
+        if !current.is_some_and(|(_, current)| current == storage) {
+            return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
+        }
+        let source_conn = source_kernel::source_db::open_ready_source_by_id(
+            case_conn, case_root, case_id, &source_id,
+        )?
+        .connection;
         ensure_not_cancelled(cancel_token)?;
         let binding = super::read_binding::CorrelationReadBinding::capture(
             case_conn,
@@ -58,6 +76,7 @@ fn prepare_case_correlation(
             &source_id,
             &source_conn,
         )?;
+        ensure_not_cancelled(cancel_token)?;
         let mut snapshot = get_correlation_snapshot(&source_conn)?;
         binding.finish(case_conn, &source_conn, &mut snapshot)?;
     }
