@@ -63,5 +63,3 @@ export function useSearchPreviewModel(caseId?: string) {
     viewerTab,
   };
 }
-
-export type SearchPreviewModel = ReturnType<typeof useSearchPreviewModel>;

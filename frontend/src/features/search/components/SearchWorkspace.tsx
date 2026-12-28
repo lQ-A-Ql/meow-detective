@@ -8,7 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { ContextBar } from '@/components/layout/ContextBar';
-import { SearchFilePreviewDialog } from '@/features/search/components/SearchFilePreviewDialog';
+import { FilePreviewDialog } from '@/components/preview/FilePreviewDialog';
+import { filePreviewDialogProps } from '@/components/preview/file-preview-dialog-model';
 import type { SearchWorkspaceModel } from '@/features/search/use-search-workspace-model';
 import { formatBytes } from '@/lib/format-bytes';
 import type { SearchFileHit } from '@/types/search';
@@ -322,7 +323,7 @@ export function SearchWorkspace({ model }: SearchWorkspaceProps) {
         </div>
         {!model.activeQuery ? <BrandWatermark motif="search" className="watermark-search" /> : null}
       </WorkspaceCard>
-      <SearchFilePreviewDialog model={model.preview} />
+      <FilePreviewDialog {...filePreviewDialogProps(model.preview)} />
     </WorkspaceFrame>
   );
 }

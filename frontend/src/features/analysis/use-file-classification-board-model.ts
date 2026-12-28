@@ -35,26 +35,32 @@ function defaultPreviewTab(row: ClassifiedFileRow, file: FileEntryRow): PreviewV
 
 export function useFileClassificationBoardModel() {
   const currentCase = useCurrentCase();
-  const [selected, setSelected] = useState<ClassifiedFileRow>();
+  const caseId = currentCase.data?.id;
+  const [selection, setSelection] = useState<{ caseId: string; row: ClassifiedFileRow }>();
+  const selected = selection?.caseId === caseId ? selection?.row : undefined;
   const [viewerTab, setViewerTab] = useState<PreviewViewerTab>('hex');
   const selectedFile = useMemo(() => (selected ? toFileEntryRow(selected) : undefined), [selected]);
   const preview = useFilePreview({
     selectedFile,
     viewerTab,
-    caseId: currentCase.data?.id,
+    caseId,
   });
 
-  const selectRow = useCallback((row: ClassifiedFileRow) => {
-    const file = toFileEntryRow(row);
-    setViewerTab(defaultPreviewTab(row, file));
-    setSelected(row);
-  }, []);
+  const selectRow = useCallback(
+    (row: ClassifiedFileRow) => {
+      if (!caseId) return;
+      const file = toFileEntryRow(row);
+      setViewerTab(defaultPreviewTab(row, file));
+      setSelection({ caseId, row });
+    },
+    [caseId],
+  );
 
   return {
     ...preview,
     open: Boolean(selectedFile),
     onOpenChange(open: boolean) {
-      if (!open) setSelected(undefined);
+      if (!open) setSelection(undefined);
     },
     selectRow,
     selectedFile,
@@ -63,5 +69,3 @@ export function useFileClassificationBoardModel() {
     viewerTab,
   };
 }
-
-export type FileClassificationBoardModel = ReturnType<typeof useFileClassificationBoardModel>;

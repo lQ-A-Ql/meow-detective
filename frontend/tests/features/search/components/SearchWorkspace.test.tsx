@@ -5,10 +5,6 @@ import type { SearchWorkspaceModel } from '@/features/search/use-search-workspac
 import type { SearchFileHit } from '@/types/search';
 import { fileReference } from '../../../support/evidence-reference';
 
-vi.mock('@/features/search/components/SearchFilePreviewDialog', () => ({
-  SearchFilePreviewDialog: ({ model }: { model: { open: boolean } }) => (model.open ? <div>搜索文件预览</div> : null),
-}));
-
 const hit: SearchFileHit = {
   dataSourceId: 'source-1',
   dataSourceName: '检材2.E01',
