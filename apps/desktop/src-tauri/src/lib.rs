@@ -19,7 +19,6 @@ mod mcp_host;
 #[cfg(feature = "mcp")]
 mod mcp_report_task;
 mod media_protocol;
-mod platform_security;
 mod post_import_scheduler;
 pub mod state;
 

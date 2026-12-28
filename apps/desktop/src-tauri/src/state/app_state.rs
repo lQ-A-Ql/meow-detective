@@ -14,7 +14,7 @@ use transport::CommandError;
 
 use super::bitlocker_dictionary::BitLockerDictionaryAttackRegistry;
 use super::hex_search::HexSearchJobRegistry;
-use super::task_manager::TaskManager;
+use super::TaskManager;
 #[cfg(feature = "emulation")]
 use crate::emulation_registry::EmulationRegistry;
 use app_services::evidence::PreviewRuntimeRegistry;

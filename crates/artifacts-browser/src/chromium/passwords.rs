@@ -1,6 +1,6 @@
-use super::sqlite::open_sqlite_from_bytes;
 use super::time::webkit_time_to_dt;
 use super::types::{BrowserDecryptionStatus, BrowserPassword};
+use crate::sqlite::open_sqlite_from_bytes;
 use crate::BrowserSecretDecryptor;
 use rusqlite::params;
 

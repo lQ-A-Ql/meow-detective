@@ -6,7 +6,7 @@ use tauri::{
 };
 use transport::{proto::meow::evidence::v1 as wire, CommandError};
 
-use super::super::support::run_read_case_command;
+use crate::commands::command_support::run_case_read_command;
 use crate::{commands::protobuf, state::AppState};
 
 #[tauri::command(async)]
@@ -25,7 +25,7 @@ pub fn get_file_metadata(
     async move {
         let result = match decoded {
             Ok(file_ref) => {
-                run_read_case_command(app_state, move |connection, active| {
+                run_case_read_command(app_state, move |connection, active| {
                     metadata(
                         &EvidenceContext {
                             connection: connection.read(),

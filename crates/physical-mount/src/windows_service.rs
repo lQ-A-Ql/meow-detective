@@ -343,9 +343,7 @@ fn last_api_error(operation: &'static str) -> PhysicalMountError {
     PhysicalMountError::WindowsApi { operation, code }
 }
 
-fn wide_null(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(std::iter::once(0)).collect()
-}
+use crate::wide_null;
 
 #[cfg(test)]
 #[path = "../tests/unit/windows_service.rs"]

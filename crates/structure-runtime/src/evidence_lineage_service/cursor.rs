@@ -1,13 +1,9 @@
-use std::{
-    collections::{BTreeSet, VecDeque},
-    num::NonZeroUsize,
-    sync::Mutex,
-};
+use std::collections::{BTreeSet, VecDeque};
 
 use domain::evidence_lineage::{EvidenceRef, LineageEntry, LineageSnapshot, LineageStopReason};
-use lru::LruCache;
 use persistence_sqlite::repositories::LineagePageCursor;
-use rand::{rngs::OsRng, RngCore};
+
+use crate::opaque_cursor::{OpaqueCursorError, OpaqueCursorStore};
 
 use super::{EvidenceLineageQueryError as Error, Result};
 
@@ -77,45 +73,31 @@ impl Continuation {
     }
 }
 
-pub(super) struct CursorStore(Mutex<LruCache<String, Continuation>>);
+pub(super) struct CursorStore(OpaqueCursorStore<Continuation>);
 
 impl Default for CursorStore {
     fn default() -> Self {
-        Self(Mutex::new(LruCache::new(
-            NonZeroUsize::new(CAPACITY).expect("positive lineage cursor capacity"),
-        )))
+        Self(OpaqueCursorStore::new(PREFIX, CAPACITY))
     }
 }
 
 impl CursorStore {
     pub(super) fn load(&self, token: &str, binding: &str) -> Result<Continuation> {
-        if token.len() != TOKEN_BYTES
-            || !token.starts_with(PREFIX)
-            || !token[PREFIX.len()..]
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err(Error::InvalidCursor);
-        }
-        let mut cursors = self.0.lock().map_err(|_| Error::SessionUnavailable)?;
-        let state = cursors.get(token).ok_or(Error::InvalidCursor)?;
+        let state = self.0.load(token).map_err(map_cursor_error)?;
         if state.binding != binding {
             return Err(Error::InvalidCursor);
         }
-        Ok(state.clone())
+        Ok(state)
     }
 
     pub(super) fn issue(&self, state: Continuation) -> Result<String> {
-        let mut bytes = [0u8; 32];
-        OsRng
-            .try_fill_bytes(&mut bytes)
-            .map_err(|_| Error::SessionUnavailable)?;
-        let token = format!("{PREFIX}{}", hex::encode(bytes));
-        let mut cursors = self.0.lock().map_err(|_| Error::SessionUnavailable)?;
-        if cursors.contains(&token) {
-            return Err(Error::SessionUnavailable);
-        }
-        cursors.put(token.clone(), state);
-        Ok(token)
+        self.0.issue(state).map_err(map_cursor_error)
+    }
+}
+
+fn map_cursor_error(error: OpaqueCursorError) -> Error {
+    match error {
+        OpaqueCursorError::Invalid => Error::InvalidCursor,
+        OpaqueCursorError::Unavailable => Error::SessionUnavailable,
     }
 }

@@ -6,7 +6,6 @@ mod extract_progress;
 mod media;
 mod ntfs;
 mod preview;
-mod support;
 mod viewer;
 
 pub use browse::{

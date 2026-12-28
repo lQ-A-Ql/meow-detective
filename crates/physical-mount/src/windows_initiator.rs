@@ -268,9 +268,7 @@ fn device_paths(
         .collect())
 }
 
-fn wide_null(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(std::iter::once(0)).collect()
-}
+use crate::wide_null;
 
 fn copy_wide_array<const N: usize>(
     target: &mut [u16; N],

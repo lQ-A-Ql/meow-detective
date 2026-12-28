@@ -10,7 +10,7 @@ use transport::{proto::meow::viewer::v1 as wire, CommandError};
 
 use crate::state::AppState;
 
-use super::support::run_read_case_command;
+use crate::commands::command_support::run_case_read_command;
 
 #[tauri::command(async)]
 pub fn open_file_handle_request(
@@ -27,7 +27,7 @@ pub fn open_file_handle_request(
                     app_state.preview_runtime().clone(),
                     app_state.bitlocker_runtime().clone(),
                 );
-                run_read_case_command(app_state, move |connection, active| {
+                run_case_read_command(app_state, move |connection, active| {
                     evidence
                         .open(
                             connection,

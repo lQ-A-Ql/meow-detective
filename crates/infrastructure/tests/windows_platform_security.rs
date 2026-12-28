@@ -1,4 +1,4 @@
-use super::*;
+use infrastructure::windows_platform::restrict_file_to_current_user;
 use std::io::Write;
 
 #[cfg(windows)]

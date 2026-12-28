@@ -8,7 +8,6 @@ pub(crate) mod downloads;
 mod history;
 mod passwords;
 mod session;
-mod sqlite;
 pub(crate) mod time;
 mod types;
 

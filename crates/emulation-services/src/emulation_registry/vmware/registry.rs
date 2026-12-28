@@ -7,14 +7,9 @@ pub(super) fn install_path(product: &str) -> Option<PathBuf> {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
-    let subkey: Vec<u16> = format!(r"SOFTWARE\VMware, Inc.\{product}")
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let value: Vec<u16> = "InstallPath"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let subkey =
+        infrastructure::windows_platform::wide_null(&format!(r"SOFTWARE\VMware, Inc.\{product}"));
+    let value = infrastructure::windows_platform::wide_null("InstallPath");
     let mut byte_len = 0u32;
     // SAFETY: all pointers reference valid NUL-terminated UTF-16 strings or
     // caller-owned buffers that outlive both calls; the first call sizes the

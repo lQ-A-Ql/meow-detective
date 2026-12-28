@@ -1,6 +1,6 @@
-use super::sqlite::{open_sqlite_from_bytes, table_exists};
 use super::time::unix_seconds_to_dt;
 use crate::chromium::{BrowserCookie, BrowserDecryptionStatus};
+use crate::sqlite::{open_sqlite_from_bytes, table_exists};
 use rusqlite::params;
 
 pub fn parse_firefox_cookies(data: &[u8]) -> crate::Result<Vec<BrowserCookie>> {

@@ -66,7 +66,7 @@ pub(crate) fn save_recent_cases(recent: &[RecentCase]) -> Result<(), CommandErro
         tracing::error!(%error, "Failed to write recent cases");
         CommandError::internal("Failed to save recent cases")
     })?;
-    crate::platform_security::restrict_file_to_current_user(&path).map_err(|error| {
+    infrastructure::windows_platform::restrict_file_to_current_user(&path).map_err(|error| {
         tracing::error!(%error, "Failed to restrict recent cases file ACL");
         CommandError::security("Failed to secure recent cases file")
     })

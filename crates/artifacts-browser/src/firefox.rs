@@ -9,7 +9,6 @@ mod extensions;
 mod history;
 mod passwords;
 mod session;
-mod sqlite;
 mod time;
 
 pub use cookies::parse_firefox_cookies;

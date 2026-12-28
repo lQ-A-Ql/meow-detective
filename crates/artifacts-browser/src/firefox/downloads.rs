@@ -1,6 +1,6 @@
-use super::sqlite::{open_sqlite_from_bytes, table_exists};
 use super::time::{firefox_time_to_dt, parse_iso_or_millis, unix_millis_to_dt};
 use crate::chromium::BrowserDownload;
+use crate::sqlite::{open_sqlite_from_bytes, table_exists};
 use rusqlite::params;
 use serde_json::Value;
 

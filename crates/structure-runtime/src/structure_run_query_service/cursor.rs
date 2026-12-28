@@ -1,12 +1,10 @@
-use std::{num::NonZeroUsize, sync::Mutex};
-
 use domain::structure::{canonical_blake3, RunKey};
 use domain::structure_query::RunPageRequest;
-use lru::LruCache;
 use persistence_sqlite::repositories::RunPageCursor;
 use persistence_sqlite::repositories::RunRecord;
-use rand::{rngs::OsRng, RngCore};
 use source_kernel::source_db::ActiveCase;
+
+use crate::opaque_cursor::{OpaqueCursorError, OpaqueCursorStore};
 
 use super::{Result, StructureRunQueryError};
 
@@ -85,33 +83,17 @@ pub(super) struct Continuation {
     pub(super) position: RunPageCursor,
 }
 
-pub(super) struct CursorStore(Mutex<LruCache<String, Continuation>>);
+pub(super) struct CursorStore(OpaqueCursorStore<Continuation>);
 
 impl Default for CursorStore {
     fn default() -> Self {
-        Self(Mutex::new(LruCache::new(
-            NonZeroUsize::new(CAPACITY).expect("positive cursor capacity"),
-        )))
+        Self(OpaqueCursorStore::new(PREFIX, CAPACITY))
     }
 }
 
 impl CursorStore {
     pub(super) fn load(&self, token: &str, binding: &Binding) -> Result<Continuation> {
-        if token.len() != TOKEN_BYTES
-            || !token.starts_with(PREFIX)
-            || !token[PREFIX.len()..]
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err(StructureRunQueryError::InvalidCursor);
-        }
-        let mut cursors = self
-            .0
-            .lock()
-            .map_err(|_| StructureRunQueryError::SessionUnavailable)?;
-        let state = cursors
-            .get(token)
-            .ok_or(StructureRunQueryError::InvalidCursor)?;
+        let state = self.0.load(token).map_err(map_cursor_error)?;
         if state.binding != *binding {
             if state.binding.key == binding.key
                 && state.binding.kind == binding.kind
@@ -122,23 +104,17 @@ impl CursorStore {
             }
             return Err(StructureRunQueryError::InvalidCursor);
         }
-        Ok(state.clone())
+        Ok(state)
     }
 
     pub(super) fn issue(&self, state: Continuation) -> Result<String> {
-        let mut nonce = [0u8; 32];
-        OsRng
-            .try_fill_bytes(&mut nonce)
-            .map_err(|_| StructureRunQueryError::SessionUnavailable)?;
-        let token = format!("{PREFIX}{}", hex::encode(nonce));
-        let mut cursors = self
-            .0
-            .lock()
-            .map_err(|_| StructureRunQueryError::SessionUnavailable)?;
-        if cursors.contains(&token) {
-            return Err(StructureRunQueryError::SessionUnavailable);
-        }
-        cursors.put(token.clone(), state);
-        Ok(token)
+        self.0.issue(state).map_err(map_cursor_error)
+    }
+}
+
+fn map_cursor_error(error: OpaqueCursorError) -> StructureRunQueryError {
+    match error {
+        OpaqueCursorError::Invalid => StructureRunQueryError::InvalidCursor,
+        OpaqueCursorError::Unavailable => StructureRunQueryError::SessionUnavailable,
     }
 }

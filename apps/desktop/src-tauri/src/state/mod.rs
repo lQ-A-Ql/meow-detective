@@ -7,7 +7,10 @@ mod evidence_resources;
 mod hex_search;
 mod host_resources;
 mod run_resources;
-mod task_manager;
+
+pub use app_services::tasks::{
+    TaskManager, TaskRegistrationError, TaskResult, TaskScope, UpdateTaskGuard,
+};
 
 pub use app_state::AppState;
 pub use bitlocker_dictionary::BitLockerDictionaryAttackRegistry;
@@ -24,9 +27,6 @@ pub(crate) use case_lifecycle::{
 };
 pub use hex_search::{
     HexSearchAdmission, HexSearchJobRegistry, MAX_ACTIVE_HEX_SEARCHES, MAX_HEX_SEARCH_JOBS,
-};
-pub use task_manager::{
-    TaskManager, TaskRegistrationError, TaskResult, TaskScope, UpdateTaskGuard,
 };
 
 #[cfg(test)]
