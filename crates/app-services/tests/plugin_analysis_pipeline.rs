@@ -3,6 +3,7 @@
 //! (module grouping + paged family entries).
 #![cfg(windows)]
 
+#[path = "support/plugin_fixture_util.rs"]
 mod plugin_fixture_util;
 
 use analysis_core::analysis_service::{

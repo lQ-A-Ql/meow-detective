@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+#[path = "support/plugin_fixture_util.rs"]
 mod plugin_fixture_util;
 #[path = "support/plugin_runtime.rs"]
 mod plugin_runtime;

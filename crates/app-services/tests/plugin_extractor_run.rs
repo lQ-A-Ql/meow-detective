@@ -2,6 +2,7 @@
 //! timeline events, with provenance fields forcibly overwritten by the host.
 #![cfg(windows)]
 
+#[path = "support/plugin_fixture_util.rs"]
 mod plugin_fixture_util;
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;

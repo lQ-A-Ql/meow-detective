@@ -1,4 +1,4 @@
-//! Shared helper for plugin_loader integration tests: compiles the fixture
+//! Shared helper for plugin_loader integration tests. Compiles the fixture
 //! plugin workspace (real DLLs, real `LoadLibraryExW` path) once per test
 //! process and stages selected DLLs into isolated temp directories.
 //!

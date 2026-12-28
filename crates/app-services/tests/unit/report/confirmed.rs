@@ -11,7 +11,7 @@ use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::runs::StructureRunServiceError;
 
 #[cfg(windows)]
-#[path = "../../plugin_fixture_util.rs"]
+#[path = "../../support/plugin_fixture_util.rs"]
 mod plugin_fixture_util;
 #[cfg(windows)]
 #[path = "../../support/report_plugin_case.rs"]
