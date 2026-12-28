@@ -23,7 +23,7 @@ const PARTITION_INDEX_ENV: &str = "FORENSICS_MOUNT_PARTITION_INDEX";
 const MOUNT_POINT_ENV: &str = "FORENSICS_MOUNT_POINT";
 
 #[test]
-#[ignore = "requires an imported E01 case and the Dokan runtime"]
+#[ignore = "requires FORENSICS_MOUNT_CASE_ROOT, FORENSICS_MOUNT_DATA_SOURCE_ID, FORENSICS_MOUNT_PARTITION_INDEX, FORENSICS_MOUNT_POINT, and Dokan runtime"]
 fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
     let case_root = PathBuf::from(required_env(CASE_ROOT_ENV));
     let data_source_id = DataSourceId(required_env(DATA_SOURCE_ID_ENV));
@@ -122,7 +122,7 @@ fn real_e01_mount_reads_through_a_read_only_drive_and_releases_it() {
 }
 
 #[test]
-#[ignore = "requires an imported E01 case and the Dokan runtime"]
+#[ignore = "requires FORENSICS_MOUNT_CASE_ROOT, FORENSICS_MOUNT_DATA_SOURCE_ID, FORENSICS_MOUNT_PARTITION_INDEX, FORENSICS_MOUNT_POINT, and Dokan runtime"]
 fn real_e01_mount_streams_a_large_file_with_bounded_latency() {
     let case_root = PathBuf::from(required_env(CASE_ROOT_ENV));
     let data_source_id = DataSourceId(required_env(DATA_SOURCE_ID_ENV));

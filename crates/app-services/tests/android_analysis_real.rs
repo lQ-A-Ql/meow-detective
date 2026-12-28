@@ -8,7 +8,7 @@ use domain::{CaseId, DataSourceId};
 mod confirmed_analysis;
 
 #[test]
-#[ignore = "requires an explicitly selected private Android source database"]
+#[ignore = "requires FORENSICS_ANDROID_CASE_ROOT, FORENSICS_ANDROID_CASE_ID, and FORENSICS_ANDROID_SOURCE_ID"]
 fn private_android_source_produces_package_metadata() {
     let case_root = required_path("FORENSICS_ANDROID_CASE_ROOT");
     let case_id = CaseId(required_value("FORENSICS_ANDROID_CASE_ID"));

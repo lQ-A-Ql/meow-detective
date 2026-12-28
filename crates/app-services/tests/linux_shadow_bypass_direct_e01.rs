@@ -23,7 +23,7 @@ fn sample_path() -> PathBuf {
 }
 
 #[test]
-#[ignore = "requires the private Linux E01 sample"]
+#[ignore = "requires FORENSICS_LINUX_E01_FIXTURE private Linux E01 sample"]
 fn linux_shadow_bypass_with_direct_partition_registration() {
     let image = sample_path();
     let image_size = std::fs::metadata(&image).unwrap().len();

@@ -7,7 +7,7 @@ use rocksdb_wire::{
 const PVE_WAL_ENV: &str = "FORENSICS_PVE_ROCKSDB_WAL_FIXTURE";
 
 #[test]
-#[ignore = "requires one exported private PVE OSD RocksDB WAL fixture"]
+#[ignore = "requires FORENSICS_PVE_ROCKSDB_WAL_FIXTURE exported private PVE OSD RocksDB WAL fixture"]
 fn pve_wal_matches_independent_ldb_oracle() {
     let path = fixture_path();
     assert!(

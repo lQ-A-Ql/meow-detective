@@ -68,7 +68,7 @@ fn cached_reads_preserve_seek_semantics() {
 }
 
 #[test]
-#[ignore = "requires an administrator-readable physical disk"]
+#[ignore = "requires FORENSICS_LOCAL_DISK_BENCHMARK_DEVICE and administrator-readable physical disk"]
 fn sequential_read_benchmark_reports_throughput() {
     let device = std::env::var("FORENSICS_LOCAL_DISK_BENCHMARK_DEVICE")
         .expect("set FORENSICS_LOCAL_DISK_BENCHMARK_DEVICE to \\\\.\\PhysicalDriveN");

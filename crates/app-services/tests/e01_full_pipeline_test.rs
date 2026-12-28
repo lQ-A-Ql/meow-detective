@@ -300,7 +300,7 @@ fn e01_fat_root_listing() {
 }
 
 #[test]
-#[ignore = "requires local multi-GB E01 sample and is excluded from default gate"]
+#[ignore = "requires FORENSICS_E01_FIXTURE multi-GB E01 sample and is excluded from default gate"]
 fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
     let tmp = TempDir::new().unwrap();
     let active =

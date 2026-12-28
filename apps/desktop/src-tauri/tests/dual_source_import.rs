@@ -34,13 +34,13 @@ const WINDOWS_E01_ENV: &str = "FORENSICS_STAGE2_WINDOWS_E01";
 const LINUX_E01_ENV: &str = "FORENSICS_STAGE2_LINUX_E01";
 
 #[test]
-#[ignore = "requires real Windows/Linux E01 fixtures and performs full serial imports"]
+#[ignore = "requires FORENSICS_STAGE2_WINDOWS_E01 and FORENSICS_STAGE2_LINUX_E01 real E01 fixtures"]
 fn real_samples_import_into_isolated_source_databases_serially() {
     run_real_samples(false);
 }
 
 #[test]
-#[ignore = "requires real Windows/Linux E01 fixtures and performs full serial imports"]
+#[ignore = "requires FORENSICS_STAGE2_WINDOWS_E01 and FORENSICS_STAGE2_LINUX_E01 real E01 fixtures"]
 fn real_samples_remain_isolated_when_linux_imports_first() {
     run_real_samples(true);
 }

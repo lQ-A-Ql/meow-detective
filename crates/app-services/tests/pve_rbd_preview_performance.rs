@@ -198,7 +198,7 @@ struct FixedRangeOracle {
 }
 
 #[test]
-#[ignore = "requires a retained PVE case with a ready derived RBD source"]
+#[ignore = "requires FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT and FORENSICS_PVE_RBD_PREVIEW_ORACLE"]
 fn retained_pve_rbd_preview_performance() {
     let case_root = required_case_root();
     let case_conn = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db"))

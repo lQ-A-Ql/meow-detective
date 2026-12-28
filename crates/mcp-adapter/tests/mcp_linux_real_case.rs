@@ -8,7 +8,7 @@ use serde_json::json;
 use std::time::Instant;
 
 #[test]
-#[ignore = "requires an explicitly selected imported Linux case and data source"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT and FORENSICS_MCP_SOURCE_ID"]
 fn linux_config_tools_match_the_analysis_service() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("case root"));
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
@@ -46,7 +46,7 @@ fn linux_config_tools_match_the_analysis_service() {
 }
 
 #[test]
-#[ignore = "requires an explicitly selected imported Linux case and data source"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT and FORENSICS_MCP_SOURCE_ID"]
 fn linux_summary_repeated_reads_preserve_the_published_first_page() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("case root"));
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
@@ -95,7 +95,7 @@ fn linux_summary_repeated_reads_preserve_the_published_first_page() {
 }
 
 #[test]
-#[ignore = "requires a materialized Linux case and explicit source ID"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT and FORENSICS_MCP_SOURCE_ID"]
 fn linux_summary_reads_existing_page_cache_in_a_cold_process() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("case root"));
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));

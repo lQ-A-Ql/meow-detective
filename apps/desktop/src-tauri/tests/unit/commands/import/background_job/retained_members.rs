@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[ignore = "requires an explicit disposable retained PVE case with one failed RBD output"]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT disposable retained PVE case with one failed RBD output"]
 fn real_pve_remove_failed_rbd_output() {
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
@@ -56,7 +56,7 @@ fn real_pve_remove_failed_rbd_output() {
 }
 
 #[test]
-#[ignore = "requires a retained PVE case with imported member and logical source databases"]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained PVE case with imported member and logical source databases"]
 fn real_pve_retained_member_catalogs_and_previews() {
     init_test_tracing();
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)

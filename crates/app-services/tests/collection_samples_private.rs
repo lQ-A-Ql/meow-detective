@@ -10,7 +10,7 @@ use std::{
 };
 
 #[test]
-#[ignore = "requires private E01 collection roots"]
+#[ignore = "requires FORENSICS_K8S_E01_ROOT, FORENSICS_PVE_CLUSTER_ROOT, and FORENSICS_RAID_E01_ROOT"]
 fn private_collection_native_identity_inventory() {
     for variable in [
         "FORENSICS_K8S_E01_ROOT",

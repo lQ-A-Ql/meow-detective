@@ -443,7 +443,7 @@ fn exfat_open_file_errors_on_chain_longer_than_cluster_count() {
 }
 
 #[test]
-#[ignore = "requires an administrator-readable exFAT physical volume"]
+#[ignore = "requires FORENSICS_EXFAT_DEVICE, FORENSICS_EXFAT_OFFSET, and administrator-readable exFAT volume"]
 fn exfat_real_physical_volume_is_read_only_parseable() {
     let device = std::env::var("FORENSICS_EXFAT_DEVICE")
         .expect("set FORENSICS_EXFAT_DEVICE to \\\\.\\PhysicalDriveN");

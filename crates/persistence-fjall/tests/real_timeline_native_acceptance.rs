@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{path::PathBuf, time::Instant};
 
 #[test]
-#[ignore = "requires explicit retained generation, source ID and workspace diagnostic output"]
+#[ignore = "requires FORENSICS_TIMELINE_GENERATION, FORENSICS_ANALYSIS_SOURCE_ID, and FORENSICS_PERF_OUTPUT"]
 fn retained_timeline_parallel_acceptance() {
     let generation = PathBuf::from(std::env::var_os("FORENSICS_TIMELINE_GENERATION").unwrap());
     let output = PathBuf::from(std::env::var_os("FORENSICS_PERF_OUTPUT").unwrap())

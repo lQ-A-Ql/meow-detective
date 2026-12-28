@@ -9,7 +9,7 @@ use persistence_source::control::GlobalFileId;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 #[test]
-#[ignore = "requires a private imported case, WOF file and explicit oracle export directory"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT, FORENSICS_MCP_WOF_FILE_ID, and FORENSICS_WOF_ORACLE_EXPORT_DIR"]
 fn export_owned_wof_stream_for_independent_oracle() {
     let root = PathBuf::from(
         std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("set FORENSICS_MCP_CASE_ROOT"),

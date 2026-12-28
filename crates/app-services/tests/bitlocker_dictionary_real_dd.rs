@@ -70,7 +70,7 @@ fn sha256_file(path: &PathBuf) -> String {
 }
 
 #[test]
-#[ignore = "requires real BitLocker raw image and dictionary paths"]
+#[ignore = "requires FORENSICS_BITLOCKER_DICTIONARY_IMAGE and FORENSICS_BITLOCKER_DICTIONARY_PATH"]
 fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     let image = env_path("FORENSICS_BITLOCKER_DICTIONARY_IMAGE");
     let dictionary = env_path("FORENSICS_BITLOCKER_DICTIONARY_PATH");

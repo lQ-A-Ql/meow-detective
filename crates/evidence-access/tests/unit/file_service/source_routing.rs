@@ -132,7 +132,7 @@ fn tree_wraps_duplicate_local_ids_by_data_source() {
 }
 
 #[test]
-#[ignore = "requires a retained PVE case with a ready derived RBD source"]
+#[ignore = "requires FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT retained PVE case with a ready derived RBD source"]
 fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     let case_root = std::env::var_os("FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT")
         .map(std::path::PathBuf::from)

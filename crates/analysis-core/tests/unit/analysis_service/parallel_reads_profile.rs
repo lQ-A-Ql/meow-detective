@@ -2,7 +2,7 @@ use super::*;
 use std::{sync::Barrier, time::Instant};
 
 #[test]
-#[ignore = "requires an explicit retained PVE case"]
+#[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained PVE case"]
 fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
     let root = std::path::PathBuf::from(
         std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").expect("explicit retained case"),

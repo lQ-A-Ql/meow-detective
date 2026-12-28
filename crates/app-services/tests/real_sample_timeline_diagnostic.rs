@@ -7,7 +7,7 @@ use serde_json::json;
 use std::{path::PathBuf, time::Instant};
 
 #[test]
-#[ignore = "requires explicit retained generation, source ID, copied control DB and workspace output"]
+#[ignore = "requires FORENSICS_TIMELINE_CONTROL_DB, FORENSICS_TIMELINE_GENERATION, FORENSICS_ANALYSIS_SOURCE_ID, and FORENSICS_PERF_OUTPUT"]
 fn retained_timeline_graph_diagnostic() {
     let generation = required_path("FORENSICS_TIMELINE_GENERATION");
     let database = required_path("FORENSICS_TIMELINE_CONTROL_DB");

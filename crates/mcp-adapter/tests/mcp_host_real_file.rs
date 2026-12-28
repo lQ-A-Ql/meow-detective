@@ -15,7 +15,7 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 
 #[test]
-#[ignore = "requires an explicitly selected private case, file and expected prefix"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT, FORENSICS_MCP_FILE_ID, and FORENSICS_MCP_EXPECTED_PREFIX_HEX"]
 fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
     let root = PathBuf::from(
         std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("set FORENSICS_MCP_CASE_ROOT"),
@@ -130,7 +130,7 @@ fn imported_e01_file_is_read_losslessly_through_mcp_in_bounded_chunks() {
 }
 
 #[test]
-#[ignore = "requires a private WOF-backed PE file and independently verified plaintext hash"]
+#[ignore = "requires FORENSICS_MCP_CASE_ROOT, FORENSICS_MCP_WOF_FILE_ID, and FORENSICS_MCP_WOF_EXPECTED_SHA256"]
 fn imported_wof_file_matches_independent_plaintext_oracle() {
     let root = PathBuf::from(
         std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("set FORENSICS_MCP_CASE_ROOT"),

@@ -104,7 +104,7 @@ fn assert_samples_match(label: &str, before: &[(u64, Vec<u8>)], after: &[(u64, V
 }
 
 #[test]
-#[ignore = "requires the private XFS E01 sample"]
+#[ignore = "requires FORENSICS_XFS_E01_FIXTURE private XFS E01 sample"]
 fn xfs_log_repair_and_materialization() {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)

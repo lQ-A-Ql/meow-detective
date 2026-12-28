@@ -12,7 +12,7 @@ const REPRESENTATIVE_FILE_NUMBER: u64 = 146;
 const REPRESENTATIVE_SST_ENV: &str = "FORENSICS_PVE_SST_FIXTURE";
 
 #[test]
-#[ignore = "requires an exported private PVE live SST fixture"]
+#[ignore = "requires FORENSICS_PVE_SST_FIXTURE exported private PVE live SST fixture"]
 fn representative_pve_sst_matches_independent_sst_dump_oracle() {
     let path = representative_sst_path();
     assert!(

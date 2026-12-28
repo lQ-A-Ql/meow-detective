@@ -43,7 +43,7 @@ struct Fixture {
 }
 
 #[test]
-#[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
+#[ignore = "requires FORENSICS_BITLOCKER_PRIVATE_LIUYANG_E01 and FORENSICS_BITLOCKER_PRIVATE_LIUYANG_RECOVERY_PASSWORD"]
 fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
     let mut fixture = Fixture::new();
     let (_, catalog_state) = fixture.execute_common();
@@ -408,7 +408,7 @@ impl Fixture {
 }
 
 #[test]
-#[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
+#[ignore = "requires FORENSICS_BITLOCKER_PRIVATE_LIUYANG_E01 and FORENSICS_BITLOCKER_PRIVATE_LIUYANG_RECOVERY_PASSWORD"]
 fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_receipts() {
     let mut fixture = Fixture::new();
     let independent = fixture.independent_capture();

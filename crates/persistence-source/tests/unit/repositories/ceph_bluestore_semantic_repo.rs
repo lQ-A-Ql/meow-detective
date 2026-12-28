@@ -10,7 +10,7 @@ const MAX_COMMIT_MS: u128 = 30_000;
 const MAX_PEAK_RSS_MB: u64 = 512;
 
 #[test]
-#[ignore = "requires a private source.db with a complete BlueStore semantic snapshot"]
+#[ignore = "requires FORENSICS_BLUESTORE_SOURCE_DB_FIXTURE private source.db with a complete BlueStore semantic snapshot"]
 fn real_bluestore_semantic_phase_performance() {
     let source_path = std::env::var_os(BLUESTORE_SOURCE_DB_ENV)
         .map(std::path::PathBuf::from)
