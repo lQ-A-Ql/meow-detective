@@ -1,5 +1,6 @@
 use super::*;
 mod cache_revision;
+mod coverage_order;
 mod lookup;
 use crate::tests::query_identity;
 crate::native_source_test_support!();

@@ -1,11 +1,9 @@
-use super::super::confidence_rank;
-use super::super::coverage::build_family_coverage;
+use super::super::coverage::{build_family_coverage, lead_order};
 use chrono::Utc;
 use domain::analysis_query::{
     CorrelationCluster, CorrelationEdge, CorrelationLead, CorrelationNode, CorrelationProvenance,
     CorrelationSnapshot,
 };
-use std::cmp::Reverse;
 
 pub(crate) fn empty_snapshot() -> CorrelationSnapshot {
     CorrelationSnapshot {
@@ -69,17 +67,7 @@ pub(crate) fn finalize_snapshot_counts(snapshot: &mut CorrelationSnapshot) {
 }
 
 pub(super) fn sort_leads(leads: &mut [CorrelationLead]) {
-    leads.sort_by(|left, right| {
-        Reverse(confidence_rank(&left.confidence))
-            .cmp(&Reverse(confidence_rank(&right.confidence)))
-            .then_with(|| {
-                right
-                    .supporting_node_ids
-                    .len()
-                    .cmp(&left.supporting_node_ids.len())
-            })
-            .then_with(|| left.title.cmp(&right.title))
-    });
+    leads.sort_by(|left, right| lead_order(left).cmp(&lead_order(right)));
 }
 
 fn scope_correlation_node(

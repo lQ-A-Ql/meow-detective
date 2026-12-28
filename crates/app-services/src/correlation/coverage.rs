@@ -1,149 +1,179 @@
-//! Family coverage computation for correlation snapshots.
-//!
-//! This module derives per-family coverage status from correlation leads and
-//! clusters. It is split out of `graph.rs` to keep the snapshot builder under
-//! the crate's file-size guideline.
+//! Family coverage shared by full graphs and source-at-a-time case overviews.
 
 use super::{
-    artifact_family, dedup_vec, has_family, CorrelationRuleGroup, CorrelationSourceGroup,
-    CORRELATION_RULE_FAMILIES, LINUX_RULE_FAMILIES,
+    artifact_family, confidence_rank, dedup_vec, has_family, CorrelationRuleGroup,
+    CorrelationSourceGroup, CORRELATION_RULE_FAMILIES, LINUX_RULE_FAMILIES,
 };
-use domain::analysis_query::{CorrelationCluster, CorrelationConfidence, CorrelationLead};
+use domain::analysis_query::{
+    CorrelationCluster, CorrelationConfidence, CorrelationLead, CorrelationProvenance,
+};
 use domain::analysis_query::{CorrelationCoverageStatusDto, CorrelationFamilyCoverageDto};
+use std::cmp::Reverse;
 
 pub(crate) fn build_family_coverage(
     leads: &[CorrelationLead],
     clusters: &[CorrelationCluster],
 ) -> Vec<CorrelationFamilyCoverageDto> {
-    declared_families(leads, clusters)
-        .iter()
-        .map(|(family, display_name)| {
-            let family_token = family.to_ascii_lowercase();
-            let related_leads = family_leads_for(leads, family, &family_token);
-            let cluster_count = family_clusters_for(clusters, family, &family_token);
-            let lead_count = related_leads.len() as u32;
-            let high_confidence_lead_count = family_high_confidence_lead_count(&related_leads);
-            let review_lead_count = family_review_lead_count(&related_leads);
-            let sample_signals = family_sample_signals(&related_leads, &family_token);
-            let status = family_coverage_status(lead_count, high_confidence_lead_count);
-
-            CorrelationFamilyCoverageDto {
-                family: (*family).to_string(),
-                display_name: (*display_name).to_string(),
-                status,
-                lead_count,
-                high_confidence_lead_count,
-                review_lead_count,
-                cluster_count,
-                sample_signals,
-            }
-        })
-        .collect()
+    let mut coverage = Coverage::default();
+    coverage.add(leads, clusters);
+    coverage.finish()
 }
 
-/// Always include the eight Windows families and add observed Linux families.
-fn declared_families(
-    leads: &[CorrelationLead],
-    clusters: &[CorrelationCluster],
-) -> Vec<(&'static str, &'static str)> {
-    let mut families = CORRELATION_RULE_FAMILIES.to_vec();
-    for &(family, display_name) in &LINUX_RULE_FAMILIES {
-        let observed = leads.iter().any(|lead| has_family(&lead.families, family))
-            || clusters
-                .iter()
-                .any(|cluster| has_family(&cluster.families, family));
-        if observed {
-            families.push((family, display_name));
+pub(super) fn lead_order(lead: &CorrelationLead) -> (Reverse<u8>, Reverse<usize>, &str) {
+    (
+        Reverse(confidence_rank(&lead.confidence)),
+        Reverse(lead.supporting_node_ids.len()),
+        &lead.title,
+    )
+}
+
+struct Sample {
+    confidence: Reverse<u8>,
+    support: Reverse<usize>,
+    title: String,
+    signal: String,
+}
+
+struct Family {
+    name: &'static str,
+    display: &'static str,
+    observed: bool,
+    leads: u32,
+    high: u32,
+    review: u32,
+    clusters: u32,
+    preferred: bool,
+    samples: Vec<Sample>,
+}
+
+pub(super) struct Coverage(Vec<Family>);
+
+impl Default for Coverage {
+    fn default() -> Self {
+        Self(
+            CORRELATION_RULE_FAMILIES
+                .into_iter()
+                .chain(LINUX_RULE_FAMILIES)
+                .enumerate()
+                .map(|(index, (name, display))| Family {
+                    name,
+                    display,
+                    observed: index < CORRELATION_RULE_FAMILIES.len(),
+                    leads: 0,
+                    high: 0,
+                    review: 0,
+                    clusters: 0,
+                    preferred: false,
+                    samples: Vec::new(),
+                })
+                .collect(),
+        )
+    }
+}
+
+impl Coverage {
+    pub(super) fn add(&mut self, leads: &[CorrelationLead], clusters: &[CorrelationCluster]) {
+        for family in &mut self.0 {
+            for lead in leads {
+                if family.related(&lead.families, &lead.provenance)
+                    || lead
+                        .match_signals
+                        .iter()
+                        .any(|signal| family.matches(signal))
+                {
+                    family.add_lead(lead);
+                }
+            }
+            for cluster in clusters {
+                if family.related(&cluster.families, &cluster.provenance)
+                    || family.matches(&cluster.summary)
+                {
+                    family.clusters += 1;
+                }
+            }
         }
     }
-    families
-}
 
-fn family_leads_for<'a>(
-    leads: &'a [CorrelationLead],
-    family: &str,
-    family_token: &str,
-) -> Vec<&'a CorrelationLead> {
-    leads
-        .iter()
-        .filter(|lead| {
-            has_family(&lead.families, family)
-                || lead.provenance.iter().any(|item| {
-                    item.source_label.eq_ignore_ascii_case(family)
-                        || item.source_kind.eq_ignore_ascii_case(family)
-                        || item
-                            .producer
-                            .as_deref()
-                            .map(|producer| producer.to_ascii_lowercase().contains(family_token))
-                            .unwrap_or(false)
-                })
-                || lead
-                    .match_signals
-                    .iter()
-                    .any(|signal| signal.to_ascii_lowercase().contains(family_token))
-        })
-        .collect()
-}
-
-fn family_clusters_for(clusters: &[CorrelationCluster], family: &str, family_token: &str) -> u32 {
-    clusters
-        .iter()
-        .filter(|cluster| {
-            has_family(&cluster.families, family)
-                || cluster.provenance.iter().any(|item| {
-                    item.source_label.eq_ignore_ascii_case(family)
-                        || item.source_kind.eq_ignore_ascii_case(family)
-                        || item
-                            .producer
-                            .as_deref()
-                            .map(|producer| producer.to_ascii_lowercase().contains(family_token))
-                            .unwrap_or(false)
-                })
-                || cluster.summary.to_ascii_lowercase().contains(family_token)
-        })
-        .count() as u32
-}
-
-fn family_high_confidence_lead_count(related_leads: &[&CorrelationLead]) -> u32 {
-    related_leads
-        .iter()
-        .filter(|lead| {
-            matches!(
-                lead.confidence,
-                CorrelationConfidence::Direct | CorrelationConfidence::Strong
-            )
-        })
-        .count() as u32
-}
-
-fn family_review_lead_count(related_leads: &[&CorrelationLead]) -> u32 {
-    related_leads
-        .iter()
-        .filter(|lead| {
-            !lead.caveats.is_empty()
-                || matches!(
-                    lead.confidence,
-                    CorrelationConfidence::Weak | CorrelationConfidence::Heuristic
-                )
-        })
-        .count() as u32
-}
-
-fn family_sample_signals(related_leads: &[&CorrelationLead], family_token: &str) -> Vec<String> {
-    let mut sample_signals = related_leads
-        .iter()
-        .flat_map(|lead| lead.match_signals.iter().cloned())
-        .filter(|signal| signal.to_ascii_lowercase().contains(family_token))
-        .take(3)
-        .collect::<Vec<_>>();
-    if sample_signals.is_empty() {
-        sample_signals = related_leads
-            .iter()
-            .flat_map(|lead| lead.match_signals.iter().cloned())
-            .take(3)
-            .collect::<Vec<_>>();
+    pub(super) fn finish(self) -> Vec<CorrelationFamilyCoverageDto> {
+        self.0
+            .into_iter()
+            .filter(|family| family.observed)
+            .map(|family| CorrelationFamilyCoverageDto {
+                family: family.name.to_owned(),
+                display_name: family.display.to_owned(),
+                status: family_coverage_status(family.leads, family.high),
+                lead_count: family.leads,
+                high_confidence_lead_count: family.high,
+                review_lead_count: family.review,
+                cluster_count: family.clusters,
+                sample_signals: family
+                    .samples
+                    .into_iter()
+                    .map(|sample| sample.signal)
+                    .collect(),
+            })
+            .collect()
     }
-    sample_signals
+}
+
+impl Family {
+    fn matches(&self, text: &str) -> bool {
+        text.as_bytes()
+            .windows(self.name.len())
+            .any(|part| part.eq_ignore_ascii_case(self.name.as_bytes()))
+    }
+
+    fn related(&mut self, declared: &[String], provenance: &[CorrelationProvenance]) -> bool {
+        if has_family(declared, self.name) {
+            self.observed = true;
+            return true;
+        }
+        provenance.iter().any(|item| {
+            item.source_label.eq_ignore_ascii_case(self.name)
+                || item.source_kind.eq_ignore_ascii_case(self.name)
+                || item
+                    .producer
+                    .as_deref()
+                    .is_some_and(|producer| self.matches(producer))
+        })
+    }
+
+    fn add_lead(&mut self, lead: &CorrelationLead) {
+        self.leads += 1;
+        let high = matches!(
+            lead.confidence,
+            CorrelationConfidence::Direct | CorrelationConfidence::Strong
+        );
+        self.high += u32::from(high);
+        self.review += u32::from(!high || !lead.caveats.is_empty());
+        let order = lead_order(lead);
+        for signal in &lead.match_signals {
+            if self.matches(signal) {
+                if !self.preferred {
+                    self.samples.clear();
+                    self.preferred = true;
+                }
+            } else if self.preferred {
+                continue;
+            }
+            // Insert after ties to preserve the stable case-wide lead and signal order.
+            let at = self
+                .samples
+                .partition_point(|s| (s.confidence, s.support, s.title.as_str()) <= order);
+            if at < 3 {
+                self.samples.insert(
+                    at,
+                    Sample {
+                        confidence: order.0,
+                        support: order.1,
+                        title: order.2.to_owned(),
+                        signal: signal.clone(),
+                    },
+                );
+                self.samples.truncate(3);
+            }
+        }
+    }
 }
 
 fn family_coverage_status(
