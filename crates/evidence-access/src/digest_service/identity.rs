@@ -222,20 +222,16 @@ fn source_base_with_capture(
     include_tree: bool,
     expected: Option<&SourceCaptureRef>,
 ) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
-    let source = DataSourceRepo::new(conn)
-        .find_by_case(case)?
-        .into_iter()
-        .find(|source| source.id == *source_id)
+    let (source, storage) = DataSourceRepo::new(conn)
+        .find_by_id_with_storage(case, source_id)?
         .ok_or(DigestServiceError::NotFound)?;
     let mut hasher = Sha256::new();
     hasher.update(b"evidence-revision-v3\0");
     hasher.update(case.0.as_bytes());
     hasher.update(source.id.0.as_bytes());
     hasher.update(format!("{:?}", source.kind).as_bytes());
-    if let Some(storage) = DataSourceRepo::new(conn).find_storage(source_id)? {
-        hasher.update(storage.source_db_rel_path.unwrap_or_default().as_bytes());
-        hasher.update(storage.schema_version.unwrap_or_default().as_bytes());
-    }
+    hasher.update(storage.source_db_rel_path.unwrap_or_default().as_bytes());
+    hasher.update(storage.schema_version.unwrap_or_default().as_bytes());
     if source.kind == DataSourceKind::NestedRange {
         let locator = persistence_sqlite::repositories::NestedEvidenceRepo::new(conn)
             .find_range(source_id)?

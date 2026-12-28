@@ -314,9 +314,7 @@ fn load_source(
             .to_string(),
     );
     DataSourceRepo::new(case_conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == id)
+        .find_by_id(case_id, &id)?
         .ok_or(DigestServiceError::NotFound)
 }
 #[cfg(test)]
