@@ -1,7 +1,7 @@
 use crate::errors::{FjallStorageError, Result};
 use fjall::{Keyspace, KeyspaceCreateOptions};
 
-pub const KEYSPACE_NAMES: [&str; 15] = [
+pub const KEYSPACE_NAMES: [&str; 13] = [
     "meta",
     "catalog_records",
     "artifact_records",
@@ -15,8 +15,6 @@ pub const KEYSPACE_NAMES: [&str; 15] = [
     "tombstones",
     "partition_records",
     "partition_indexes",
-    "recovery_records",
-    "recovery_indexes",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -34,8 +32,6 @@ pub enum KeyspaceName {
     Tombstones,
     PartitionRecords,
     PartitionIndexes,
-    RecoveryRecords,
-    RecoveryIndexes,
 }
 
 impl KeyspaceName {
@@ -54,8 +50,6 @@ impl KeyspaceName {
             Self::Tombstones => "tombstones",
             Self::PartitionRecords => "partition_records",
             Self::PartitionIndexes => "partition_indexes",
-            Self::RecoveryRecords => "recovery_records",
-            Self::RecoveryIndexes => "recovery_indexes",
         }
     }
 }
@@ -82,8 +76,6 @@ pub(crate) fn open_keyspaces(
                 10 => KeyspaceName::Tombstones,
                 11 => KeyspaceName::PartitionRecords,
                 12 => KeyspaceName::PartitionIndexes,
-                13 => KeyspaceName::RecoveryRecords,
-                14 => KeyspaceName::RecoveryIndexes,
                 _ => return Err(FjallStorageError::UnknownKeyspace((*name).to_owned())),
             };
             let keyspace = database

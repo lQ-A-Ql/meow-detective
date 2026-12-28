@@ -43,22 +43,19 @@ pub use persistence_fjall::{
     source_generation_catalog_path, source_generation_manifest_digest,
     verify_source_generation_with_control, ArtifactPage, ArtifactRecord, ArtifactRecordStore,
     BatchReceiptState, CatalogBrowsePage, CatalogBrowseQuery, CatalogEntryType, CatalogPage,
-    CatalogRecordStore, CatalogSort, CatalogStreamError, DeletedRecoveryAggregate,
-    DeletedRecoveryHashAlgorithm, DeletedRecoveryPage, DeletedRecoveryRecord,
-    DeletedRecoveryRecordStore, FacetSummary, FileEntryRecord, NativeWriteInput, NativeWriteReport,
-    ParserFieldQuery, ParserPage, ParserRecord, ParserRecordStore, PartitionPage, PartitionRecord,
-    PartitionRecordStore, PersistMode, PublishReceipt, ScanDirection, SegmentedReplaceOutcome,
-    SourceBuildLayout, SourceCloneProgress, SourceGenerationManifest, SourceGenerationReceipt,
-    SourceReadHandle, SourceReadSnapshot, SourceStore, TimelinePage, TimelineParentKind,
-    TimelineProjectionState, TimelineProjectionStatePayload, TimelineRecord,
-    TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError, TimelineTypeAfterQuery,
-    VerifiedGenerationClone, WriteBatchReceipt,
+    CatalogRecordStore, CatalogSort, CatalogStreamError, FacetSummary, FileEntryRecord,
+    NativeWriteInput, NativeWriteReport, ParserFieldQuery, ParserPage, ParserRecord,
+    ParserRecordStore, PartitionPage, PartitionRecord, PartitionRecordStore, PersistMode,
+    PublishReceipt, ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout, SourceCloneProgress,
+    SourceGenerationManifest, SourceGenerationReceipt, SourceReadHandle, SourceReadSnapshot,
+    SourceStore, TimelinePage, TimelineParentKind, TimelineProjectionState,
+    TimelineProjectionStatePayload, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,
+    TimelineStreamError, TimelineTypeAfterQuery, VerifiedGenerationClone, WriteBatchReceipt,
 };
 pub use persistence_fjall::{
-    ReadArtifactRecordStore, ReadCatalogRecordStore, ReadDeletedRecoveryRecordStore,
-    ReadParserRecordStore, ReadPartitionRecordStore, ReadTimelineRecordStore,
+    ReadArtifactRecordStore, ReadCatalogRecordStore, ReadParserRecordStore,
+    ReadPartitionRecordStore, ReadTimelineRecordStore,
 };
 pub use recovery::{
-    scan_recovery_consistency, RecoveryConsistencyReport, RecoveryIssueRecord, RecoveryScan,
-    RecoveryScanRecord, RecoveryState,
+    scan_recovery_consistency, RecoveryConsistencyReport, RecoveryScan, RecoveryState,
 };

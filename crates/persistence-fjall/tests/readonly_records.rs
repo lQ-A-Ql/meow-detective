@@ -1,10 +1,9 @@
 use persistence_fjall::{
     clone_verified_generation_from_read_with_control, close_shared_source_stores_under,
     instrumentation, open_shared_source_store, seal_source_generation_with_control, ArtifactRecord,
-    ArtifactRecordStore, CatalogEntryType, CatalogRecordStore, DatabaseConfig,
-    DeletedRecoveryRecordStore, FileEntryRecord, FjallStorageError, KeyspaceName, ParserRecord,
-    ParserRecordStore, PartitionRecordStore, PersistMode, ScanDirection, SourceReadHandle,
-    SourceStore, TimelineRecord, TimelineRecordStore,
+    ArtifactRecordStore, CatalogEntryType, CatalogRecordStore, DatabaseConfig, FileEntryRecord,
+    FjallStorageError, KeyspaceName, ParserRecord, ParserRecordStore, PartitionRecordStore,
+    PersistMode, ScanDirection, SourceReadHandle, SourceStore, TimelineRecord, TimelineRecordStore,
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
@@ -202,10 +201,6 @@ fn readonly_record_queries_keep_retained_artifacts_timeline_and_parser_records()
         .unwrap()
         .records
         .is_empty());
-    assert!(DeletedRecoveryRecordStore::from_read_handle(&handle)
-        .get_scan(&retained, "source", "missing")
-        .unwrap()
-        .is_none());
 }
 
 #[test]

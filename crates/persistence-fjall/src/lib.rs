@@ -2,8 +2,6 @@ mod artifact;
 mod catalog;
 mod codec;
 mod database;
-mod deleted_recovery;
-mod deleted_recovery_types;
 mod errors;
 pub mod instrumentation;
 mod keyspaces;
@@ -33,11 +31,6 @@ pub use database::{
     KeyspaceMemoryMetrics, NativeWriteInput, NativeWriteReport, PersistMode, SourceDatabase,
     SourceReadHandle, SourceReadSnapshot, SourceWriteSession, WriteAction, WriteBatchReceipt,
     WriteSessionConfig,
-};
-pub use deleted_recovery::{DeletedRecoveryRecordStore, ReadDeletedRecoveryRecordStore};
-pub use deleted_recovery_types::{
-    DeletedRecoveryAggregate, DeletedRecoveryHashAlgorithm, DeletedRecoveryPage,
-    DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord, RecoveryScanRecord,
 };
 pub use errors::{FjallStorageError, Result};
 pub use keyspaces::{KeyspaceName, KEYSPACE_NAMES};
