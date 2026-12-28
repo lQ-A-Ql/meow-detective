@@ -54,9 +54,10 @@
       "id": "D08", "name": "SST internal key",
       "owners": ["crates/rocksdb-wire/src/sst/internal_key.rs"],
       "references": [
-        {"path":"crates/rocksdb-wire/src/sst/data.rs","marker":"super::internal_key::decode_internal_key"},
-        {"path":"crates/rocksdb-wire/src/sst/visitor.rs","marker":"internal_key"}
-      ]
+        {"path":"crates/rocksdb-wire/src/sst/visitor.rs","marker":"use super::internal_key::"},
+        {"path":"crates/rocksdb-wire/src/sst/visitor.rs","marker":"decode_internal_key(entry.key)?"}
+      ],
+      "retired": ["crates/rocksdb-wire/src/sst/data.rs"]
     }
   ]
 }
