@@ -21,10 +21,10 @@ pub(super) fn append(
     edges: &mut Vec<Edge>,
 ) -> DbResult<()> {
     let repo = DataSourceRepo::new(conn);
-    let sources = repo.find_by_case(case)?;
+    let sources = repo.find_by_case_with_storage(case)?;
     let mut paths = BTreeMap::new();
     let mut versions = BTreeMap::new();
-    for source in &sources {
+    for (source, _) in &sources {
         versions.insert(
             source.id.0.clone(),
             StorageObjectRepo::new(conn).versions_for_source(&case.0, &source.id.0)?,
@@ -37,24 +37,21 @@ pub(super) fn append(
             paths.insert(path.to_string_lossy().into_owned(), source.id.0.clone());
         }
     }
-    for source in &sources {
+    for (source, storage) in &sources {
         let id = format!("data-source:{}", source.id.0);
-        let state = repo
-            .find_storage(&source.id)?
-            .map(|storage| storage.import_state)
-            .unwrap_or_else(|| "missing".into());
+        let state = storage.import_state.as_str();
         nodes.push(node(
             &id,
             &source.kind.to_string(),
             &source.name,
             &source.id.0,
-            &state,
+            state,
             "source.registry",
         ));
         if source.kind == DataSourceKind::LvmLogicalVolume {
             append_lvm(conn, case, source, &paths, &versions, nodes, edges)?;
         }
-        if !matches!(state.as_str(), "ready" | "ready_metadata") {
+        if !matches!(state, "ready" | "ready_metadata") {
             continue;
         }
         append_partitions(conn, root, case, source, nodes, edges)?;
