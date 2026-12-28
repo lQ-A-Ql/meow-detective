@@ -1,6 +1,5 @@
 //! Fixed ranges are independent of performance timing and evidence-container hashes.
-#[path = "support/import_ntfs_fixture.rs"]
-mod fixture;
+use testing::ntfs as fixture;
 #[path = "../../fs-ntfs/tests/support/initialized_data.rs"]
 mod initialized;
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};

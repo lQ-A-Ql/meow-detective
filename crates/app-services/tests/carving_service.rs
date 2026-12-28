@@ -1,8 +1,6 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
-#[path = "support/import_ntfs_fixture.rs"]
-#[allow(dead_code)]
-mod ntfs_fixture;
+use testing::ntfs as ntfs_fixture;
 
 use app_services::evidence::export_carved_artifact;
 use app_services::evidence::read_carved_artifact_range;

@@ -1,3 +1,4 @@
+//! GPT parsing and evidence-access partition discovery.
 use evidence_core::volume as gpt;
 
 #[test]

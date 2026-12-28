@@ -1,3 +1,4 @@
+//! Persistence of case-local RAID descriptors.
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use fs_lvm::mdraid::MdRaidSuperblock;

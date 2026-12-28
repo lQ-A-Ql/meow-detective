@@ -652,7 +652,7 @@
     {"id": "test.nested", "package": "app-services", "target": "nested_evidence", "filter": "nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes", "code": {"path": "crates/app-services/tests/nested_evidence.rs", "anchor": "fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes("}, "ignored": false, "environment": [], "limits": ["Fixed VHD parent file, child catalog and bytes; not general nested virtual formats"]},
     {"id": "test.sparse", "package": "image-android", "target": "sparse", "filter": "parses_and_reads_all_data_chunk_kinds", "code": {"path": "crates/image-android/tests/sparse.rs", "anchor": "fn parses_and_reads_all_data_chunk_kinds("}, "ignored": false, "environment": [], "limits": ["Authored RAW/FILL/DONT_CARE/CRC chunks"]},
     {"id": "test.android-import", "package": "import-core", "target": "lib", "filter": "android_sparse_images_reach_the_matching_filesystem_reader", "code": {"path": "crates/import-core/tests/unit/android_sparse_import.rs", "anchor": "fn android_sparse_images_reach_the_matching_filesystem_reader("}, "ignored": false, "environment": [], "limits": ["Direct sparse ext4/F2FS/EROFS; super and encryption are excluded"]},
-    {"id": "test.partition", "package": "app-services", "target": "gpt_partition_uuid", "filter": "gpt_unique_uuid_survives_probe_and_source_partition_storage", "code": {"path": "crates/app-services/tests/gpt_partition_uuid.rs", "anchor": "fn gpt_unique_uuid_survives_probe_and_source_partition_storage("}, "ignored": false, "environment": [], "limits": ["Authored GPT UUID, distinct from filesystem identity"]},
+    {"id": "test.partition", "package": "evidence-access", "target": "gpt_partition_uuid", "filter": "gpt_unique_uuid_survives_probe_and_source_partition_storage", "code": {"path": "crates/evidence-access/tests/gpt_partition_uuid.rs", "anchor": "fn gpt_unique_uuid_survives_probe_and_source_partition_storage("}, "ignored": false, "environment": [], "limits": ["Authored GPT UUID, distinct from filesystem identity"]},
     {"id": "test.ntfs", "package": "fs-ntfs", "target": "initialized_data", "filter": "buffered_and_range_reads_zero_uninitialized_tail_without_changing_eof", "code": {"path": "crates/fs-ntfs/tests/initialized_data.rs", "anchor": "fn buffered_and_range_reads_zero_uninitialized_tail_without_changing_eof("}, "ignored": false, "environment": [], "limits": ["Generated NTFS attributes and byte oracle; other streams have separate tests in this target"]},
     {"id": "test.md", "package": "fs-lvm", "target": "mdraid_native", "filter": "native_arrays_preserve_kernel_bytes_and_logical_capacity", "code": {"path": "crates/fs-lvm/tests/mdraid_native.rs", "anchor": "fn native_arrays_preserve_kernel_bytes_and_logical_capacity("}, "ignored": false, "environment": [], "limits": ["Only retained native array/profile/version combinations"]},
     {"id": "test.md-recovery", "package": "fs-lvm", "target": "mdraid_recovery_native", "filter": "real_missing_members_recover_native_steps_against_the_kernel_oracle", "code": {"path": "crates/fs-lvm/tests/mdraid_recovery_native.rs", "anchor": "fn real_missing_members_recover_native_steps_against_the_kernel_oracle("}, "ignored": false, "environment": [], "limits": ["Known degraded parity layouts and bounded ranges; no general recovery admission"]},
@@ -764,7 +764,7 @@
     {
       "id": "fixture.byte-windows",
       "status": "generated",
-      "paths": ["crates/app-services/tests/import_byte_oracle.rs", "crates/app-services/tests/support/import_ntfs_fixture.rs"],
+      "paths": ["crates/app-services/tests/import_byte_oracle.rs", "crates/testing/src/ntfs.rs"],
       "oracle_kind": "authored_bytes",
       "oracle_paths": ["crates/app-services/tests/import_byte_oracle.rs"],
       "test_ids": ["test.byte-oracle", "test.e01-segments"],
@@ -854,9 +854,9 @@
     {
       "id": "fixture.partition-ntfs",
       "status": "generated",
-      "paths": ["crates/app-services/tests/gpt_partition_uuid.rs", "crates/fs-ntfs/tests/support/initialized_data.rs"],
+      "paths": ["crates/evidence-access/tests/gpt_partition_uuid.rs", "crates/fs-ntfs/tests/support/initialized_data.rs"],
       "oracle_kind": "authored_bytes",
-      "oracle_paths": ["crates/app-services/tests/gpt_partition_uuid.rs", "crates/fs-ntfs/tests/initialized_data.rs"],
+      "oracle_paths": ["crates/evidence-access/tests/gpt_partition_uuid.rs", "crates/fs-ntfs/tests/initialized_data.rs"],
       "test_ids": ["test.partition", "test.ntfs"],
       "environment": [],
       "limits": ["Generated identity and initialized-data contracts; public-medium NTFS corruption matrix absent"]

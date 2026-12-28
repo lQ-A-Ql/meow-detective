@@ -3,9 +3,7 @@ use evidence_core::EvidenceReader;
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "../support/import_ntfs_fixture.rs"]
-mod import_ntfs_fixture;
+use testing::ntfs as import_ntfs_fixture;
 
 struct ShortReader(&'static [u8]);
 

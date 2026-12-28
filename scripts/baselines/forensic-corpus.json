@@ -39,7 +39,7 @@
   "generators": [
     {
       "id": "ntfs-import",
-      "source": "crates/app-services/tests/support/import_ntfs_fixture.rs",
+      "source": "crates/testing/src/ntfs.rs",
       "sourceSha256": "1d4721a8625077855ac5ab155efc2ff87a45babc027f727eac2cfed8b6a36f1a",
       "license": "Repository MIT",
       "features": [

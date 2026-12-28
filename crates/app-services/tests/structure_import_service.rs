@@ -3,9 +3,7 @@ mod fixture;
 
 #[path = "structure_import_service/acceptance.rs"]
 mod acceptance;
-#[path = "support/import_ntfs_fixture.rs"]
-#[allow(dead_code)]
-mod image_fixture;
+use testing::ntfs as image_fixture;
 #[path = "structure_import_service/transactions.rs"]
 mod transactions;
 

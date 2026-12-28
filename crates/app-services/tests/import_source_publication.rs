@@ -1,6 +1,3 @@
-#[path = "support/import_ntfs_fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
 use app_services::cases as case_service;
 use domain::import::{
     ImportPhase, ImportPhaseProgress, ImportPhaseState, IndexCacheStatus, JobCancellation,
@@ -21,6 +18,7 @@ use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
 use structure_runtime::runs::execute_structure_run;
 use structure_runtime::runs::StructureRunExecution;
+use testing::ntfs as fixture;
 
 struct RetireAt {
     case_id: String,

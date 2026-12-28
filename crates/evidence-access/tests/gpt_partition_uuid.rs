@@ -1,3 +1,4 @@
+//! Partition and filesystem identities across probe and source publication.
 use domain::DataSourceId;
 use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_access::datasource_service::PartitionQueryRepo;

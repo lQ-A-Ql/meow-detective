@@ -6,3 +6,4 @@
 pub mod builders;
 pub mod ewf;
 pub mod fixtures;
+pub mod ntfs;

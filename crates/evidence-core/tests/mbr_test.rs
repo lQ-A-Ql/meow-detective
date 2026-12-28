@@ -1,3 +1,4 @@
+//! MBR partition selection and empty-table behavior.
 use evidence_core::volume as mbr;
 
 #[test]

@@ -20,8 +20,7 @@ fn cached_e01_plan_returns_independent_handles_after_template_eviction() {
     clear_e01_reader_cache();
 }
 
-#[path = "support/import_ntfs_fixture.rs"]
-mod fixture;
+use testing::ntfs as fixture;
 
 #[test]
 fn factory_readers_match_raw_bytes_during_overlapping_random_reads() {

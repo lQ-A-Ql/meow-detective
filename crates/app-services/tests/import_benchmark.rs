@@ -1,5 +1,4 @@
-#[path = "support/import_ntfs_fixture.rs"]
-mod fixture;
+use testing::ntfs as fixture;
 #[path = "support/import_benchmark_oracle_tests.rs"]
 mod oracle_tests;
 #[path = "support/import_projection_policy.rs"]
