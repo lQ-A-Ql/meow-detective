@@ -127,10 +127,23 @@ fn assert_process_recovery(replace_parent: bool) {
                     == scenario.interrupted_view
         })
         .unwrap();
+    // The child exits before the dispatch transaction commits. All three
+    // transitions and their events must be absent after reopening the case.
     assert_eq!(
         interrupted.registration.activity.state,
-        ActivityState::Admitted
+        ActivityState::Pending
     );
+    let db = persistence_sqlite::CaseReadSession::open(&scenario.root.join("app.db")).unwrap();
+    let events = StructureRunRepo::new(&db)
+        .list_events(&scenario.owner.key, RunPageRequest::default())
+        .unwrap();
+    assert!(events.next_cursor.is_none());
+    assert!(!events.entries.iter().any(|entry| matches!(
+        &entry.event,
+        persistence_sqlite::repositories::RunEvent::ActivityStateChanged { work_key, .. }
+            if work_key == &interrupted.registration.activity.work_key
+    )));
+    drop(db);
     assert!(interrupted.registration.activity.output_receipt.is_none());
     assert!(interrupted.checkpoint.is_none());
     let parent = before
