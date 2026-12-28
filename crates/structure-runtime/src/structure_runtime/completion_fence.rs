@@ -61,17 +61,19 @@ impl<'case> Coordinator<'case> {
             .capabilities
             .prepare_batch(&output.capabilities, &mut self.frontier)
             .map_err(publication_error)?;
-        commit_success(
-            &mut self.start,
-            &self.target_control,
-            &self.dag,
-            key,
-            expected,
-            &mut output,
-            &inputs,
-            &checkpoint,
-            lineage.as_ref(),
-        )?;
+        crate::postprocess_timing::measure("commitActivity", || {
+            commit_success(
+                &mut self.start,
+                &self.target_control,
+                &self.dag,
+                key,
+                expected,
+                &mut output,
+                &inputs,
+                &checkpoint,
+                lineage.as_ref(),
+            )
+        })?;
         drop(capability_batch);
         self.publishing.insert(key.to_owned());
         Ok(Box::new(PendingPublication {
@@ -382,10 +384,12 @@ fn commit_success(
         |connection| {
             connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
                 require_owner(owner, &request.case_id, output)?;
-                for input in inputs {
-                    input.validate().map_err(proof_state::classify)?;
-                }
-                output.proof.validate().map_err(proof_state::classify)?;
+                crate::postprocess_timing::measure("validateProofsInTx", || {
+                    for input in inputs {
+                        input.validate().map_err(proof_state::classify)?;
+                    }
+                    output.proof.validate().map_err(proof_state::classify)
+                })?;
                 SourceRevisionRepo::new(transaction)
                     .require_current(output.proof.source_revision())?;
                 control.guard_publication(
@@ -399,11 +403,13 @@ fn commit_success(
                 let checkpoint =
                     super::stored_output::with_target_results(checkpoint, &output.target_results)?;
                 persist_receipt(transaction, owner, &output.proof)?;
-                StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
-                    owner,
-                    key,
-                    &checkpoint,
-                )?;
+                crate::postprocess_timing::measure("saveCheckpoint", || {
+                    StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
+                        owner,
+                        key,
+                        &checkpoint,
+                    )
+                })?;
                 super::lineage_completion::save_checkpoint(owner, transaction, key, lineage)?;
                 StructureRunRepo::new(transaction).transition_activity_in_transaction(
                     owner,

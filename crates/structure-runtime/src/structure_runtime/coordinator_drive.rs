@@ -195,9 +195,9 @@ impl Coordinator<'_> {
         )?;
         if !self.recovery.canonical_pending() || !self.target_control.is_retry() {
             self.retire_completed_window()?;
-            self.discover_frontier()?;
+            crate::postprocess_timing::measure("discoverFrontier", || self.discover_frontier())?;
             self.refresh_target_control()?;
-            self.register_demanded()?;
+            crate::postprocess_timing::measure("registerDemanded", || self.register_demanded())?;
             while let Some(key) = self.readiness.pop_blocked() {
                 self.fail(
                     &key,
@@ -419,7 +419,8 @@ impl Coordinator<'_> {
         reservation: Box<dyn Send>,
     ) -> Result<bool, RuntimeError> {
         let pool = permit.pool();
-        let definition = self.prepare_activity(key)?;
+        let definition =
+            crate::postprocess_timing::measure("startActivity", || self.prepare_activity(key))?;
         let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
             .with_resource_pool(pool)
             .with_cancel(cancel)

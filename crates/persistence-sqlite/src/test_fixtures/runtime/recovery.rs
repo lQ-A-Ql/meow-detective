@@ -72,13 +72,21 @@ pub fn before_archive_registration(
     Ok(())
 }
 
-pub fn exit_on_window_success(session: &CaseWriteSession, ordinal: u64, code: i32) -> DbResult<()> {
+pub fn exit_on_window_success(
+    session: &CaseWriteSession,
+    ordinal: u64,
+    code: i32,
+    before_exit: impl Fn() + Send + 'static,
+) -> DbResult<()> {
     let conn = crate::session::write_conn(session);
     conn.create_scalar_function(
         "fixture_window_process_exit",
         0,
         FunctionFlags::SQLITE_UTF8,
-        move |_| -> rusqlite::Result<i64> { std::process::exit(code) },
+        move |_| -> rusqlite::Result<i64> {
+            before_exit();
+            std::process::exit(code)
+        },
     )?;
     conn.execute_batch("CREATE TEMP TABLE fixture_completed_window_activities(count INTEGER NOT NULL,stop_at INTEGER NOT NULL); CREATE TEMP TRIGGER fixture_count_window_completions AFTER INSERT ON structure_run_events WHEN json_extract(NEW.event_json,'$.kind')='activity_state_changed' AND json_extract(NEW.event_json,'$.state')='succeeded' BEGIN UPDATE fixture_completed_window_activities SET count=count+1; SELECT fixture_window_process_exit() WHERE (SELECT count=stop_at FROM fixture_completed_window_activities); END;")?;
     conn.execute(

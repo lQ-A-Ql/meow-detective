@@ -182,10 +182,10 @@ pub(crate) fn run_validated(
         .capabilities
         .prepare_batch(&seeds, &mut runtime.frontier)?
         .publish();
-    runtime.restore_persisted()?;
+    crate::postprocess_timing::measure("restoreActivities", || runtime.restore_persisted())?;
     runtime.insert(initial)?;
     runtime.drive()?;
-    runtime.report()
+    crate::postprocess_timing::measure("collectRunReport", || runtime.report())
 }
 
 fn verification_batch(start: &RuntimeStart<'_>) -> Result<VerificationBatch, RuntimeError> {

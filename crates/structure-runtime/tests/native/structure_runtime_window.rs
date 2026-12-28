@@ -20,6 +20,8 @@ use structure_runtime::structure_runtime::{
 
 #[path = "structure_runtime_window/recovery.rs"]
 mod recovery;
+#[path = "structure_runtime_window/timing.rs"]
+mod timing;
 
 #[test]
 fn actual_ranges_continue_across_the_resident_activity_window() {
@@ -49,6 +51,7 @@ struct WindowScenario {
 }
 
 fn verify_window(count: usize, limit: usize, interrupt: bool) {
+    let started = std::time::Instant::now();
     let mut fixture = fixture::Fixture::new();
     fixture.root.disable_cleanup(true);
     let bytes = (0..count)
@@ -87,6 +90,7 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     .unwrap();
     let registry = registered_registry().unwrap();
     let submission = StructureSubmission::from_registered(&request).unwrap();
+    let setup = started.elapsed();
     let saved_receipts = if interrupt {
         let scenario = fixture.root.path().join("window-scenario.json");
         std::fs::write(
@@ -123,6 +127,8 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     } else {
         BTreeMap::new()
     };
+    let execution = std::time::Instant::now();
+    let profile = timing::WindowProfile::new();
     let outcome = run(
         RuntimeStart {
             connection: &mut fixture.connection,
@@ -136,6 +142,9 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
         vec![seed],
         vec![],
     );
+    let run_time = execution.elapsed();
+    profile.finish(if interrupt { "resume" } else { "execute" });
+    let checking = std::time::Instant::now();
     let report = match outcome {
         Ok(report) => report,
         Err(error) => {
@@ -280,9 +289,12 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     for target in targets {
         assert_eq!(sources[&target], expected);
     }
+    let verification = checking.elapsed();
+    let retry = std::time::Instant::now();
     if count * 2 > 4096 {
         retry_selected_after_large_history(&mut fixture, &request, &owner);
     }
+    println!("window phases setup={setup:?} interrupted_process_and_receipts={:?} run={run_time:?} verification={verification:?} selective_retry={:?}", execution.duration_since(started) - setup, retry.elapsed());
     fixture.root.disable_cleanup(false);
 }
 
@@ -368,7 +380,14 @@ fn interrupt_window_during_the_4098th_success_transaction() {
     let scenario: WindowScenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let mut connection =
         persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
-    persistence_sqlite::test_fixtures::exit_on_window_success(&connection, 4098, 73).unwrap();
+    let profile = timing::WindowProfile::new();
+    persistence_sqlite::test_fixtures::exit_on_window_success(
+        &connection,
+        4098,
+        73,
+        profile.before_exit(),
+    )
+    .unwrap();
     let seed = registered_source_seed(
         &connection,
         &scenario.request.source_scope[0],
