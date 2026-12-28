@@ -24,14 +24,14 @@ Meow~Detective 把证据接入、文件浏览、制品提取、全文检索、�
 
 | | |
 |---|---|
-| 🗂️ **多格式证据接入** | E01/EWF、RAW/dd/img、ISO9660/Joliet、VHD/VHDX、QCOW/QCOW2、flat VMDK、Android sparse、逻辑目录、tar/gzip 逻辑包、Linux 集群目录与 Windows 物理磁盘 |
-| 🔍 **深度文件浏览** | MBR/GPT 自动识别，NTFS、FAT、exFAT、ext4、XFS、Btrfs、F2FS、EROFS 与 LVM，多格式预览与按需提取 |
-| 🪟 **Windows 取证** | 注册表、EVTX、Prefetch、LNK、Jump List、Shellbags、浏览器、USB、邮件与 BitLocker |
-| 🐧 **Linux / PVE 取证** | journal、shell 历史、包管理、cron、Web/数据库服务、Docker、MD RAID、PVE/Ceph |
-| 📱 **Android 分析** | 设备属性、SettingsProvider、包信息与 APK 标签/图标 |
-| 🖥️ **仿真取证** | COW overlay 直通 VMware 虚拟机，原始证据保持只读 |
-| 🔗 **调查与关联** | 全文检索、时间线、实体归并与关联图，HTML/CSV/JSON/证据包报告 |
-| 🤖 **MCP 接入** | 内置本机 MCP 服务，51 个工具供外部智能体查询案件 |
+| **多格式证据接入** | E01/EWF、RAW/dd/img、ISO9660/Joliet、VHD/VHDX、QCOW/QCOW2、flat VMDK、Android sparse、逻辑目录、tar/gzip 逻辑包、Linux 集群目录与 Windows 物理磁盘 |
+| **深度文件浏览** | MBR/GPT 自动识别，NTFS、FAT、exFAT、ext4、XFS、Btrfs、F2FS、EROFS 与 LVM，多格式预览与按需提取 |
+| **Windows 取证** | 注册表、EVTX、Prefetch、LNK、Jump List、Shellbags、浏览器、USB、邮件与 BitLocker |
+| **Linux / PVE 取证** | journal、shell 历史、包管理、cron、Web/数据库服务、Docker、MD RAID、PVE/Ceph |
+| **Android 分析** | 设备属性、SettingsProvider、包信息与 APK 标签/图标 |
+| **仿真取证** | COW overlay 直通 VMware 虚拟机，原始证据保持只读 |
+| **调查与关联** | 全文检索、时间线、实体归并与关联图，HTML/CSV/JSON/证据包报告 |
+| **MCP 接入** | 内置本机 MCP 服务，51 个工具供外部智能体查询案件 |
 
 ## 界面展示
 
