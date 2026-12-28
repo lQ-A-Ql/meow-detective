@@ -1,5 +1,6 @@
 //! Bounded ZIP local-file/central-directory validation for carving.
 use super::{CarveCandidate, CarveError, CarveStatus, ScanRequest, ZIP_SIGNATURE};
+use byteorder::{ByteOrder, LittleEndian};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -124,11 +125,11 @@ fn parse_archive<R: Read + ?Sized>(
             input.read(&mut header)?;
             let flags = u16::from_le_bytes([header[2], header[3]]);
             let method = u16::from_le_bytes([header[4], header[5]]);
-            let compressed = u32::from_le_bytes(header[14..18].try_into().unwrap()) as u64;
-            let inflated = u32::from_le_bytes(header[18..22].try_into().unwrap()) as u64;
-            let name = u16::from_le_bytes(header[22..24].try_into().unwrap()) as u64;
-            let extra = u16::from_le_bytes(header[24..26].try_into().unwrap()) as u64;
-            if flags & 0x0009 != 0 || flags & 0x0008 != 0 {
+            let compressed = u64::from(LittleEndian::read_u32(&header[14..]));
+            let inflated = u64::from(LittleEndian::read_u32(&header[18..]));
+            let name = u64::from(LittleEndian::read_u16(&header[22..]));
+            let extra = u64::from(LittleEndian::read_u16(&header[24..]));
+            if flags & 0x0009 != 0 {
                 return Err(ZipError::Invalid("unsupportedZipFlags"));
             }
             if !matches!(method, 0 | 8) {
@@ -161,12 +162,12 @@ fn parse_archive<R: Read + ?Sized>(
         if &signature == CENTRAL {
             let mut header = [0u8; CENTRAL_SIZE - 4];
             input.read(&mut header)?;
-            let compressed = u32::from_le_bytes(header[16..20].try_into().unwrap());
-            let inflated = u32::from_le_bytes(header[20..24].try_into().unwrap());
+            let compressed = LittleEndian::read_u32(&header[16..]);
+            let inflated = LittleEndian::read_u32(&header[20..]);
             let name = u16::from_le_bytes([header[24], header[25]]) as u64;
             let extra = u16::from_le_bytes([header[26], header[27]]) as u64;
             let comment = u16::from_le_bytes([header[28], header[29]]) as u64;
-            let local_offset = u32::from_le_bytes(header[38..42].try_into().unwrap()) as u64;
+            let local_offset = u64::from(LittleEndian::read_u32(&header[38..]));
             if compressed == u32::MAX || inflated == u32::MAX || local_offset >= local_bytes {
                 return Err(ZipError::Invalid("unsupportedZip64"));
             }
@@ -189,8 +190,8 @@ fn parse_archive<R: Read + ?Sized>(
     let central_disk = u16::from_le_bytes([trailer[2], trailer[3]]);
     let disk_entries = u16::from_le_bytes([trailer[4], trailer[5]]) as u32;
     let total_entries = u16::from_le_bytes([trailer[6], trailer[7]]) as u32;
-    let central_size = u32::from_le_bytes(trailer[8..12].try_into().unwrap()) as u64;
-    let central_offset = u32::from_le_bytes(trailer[12..16].try_into().unwrap()) as u64;
+    let central_size = u64::from(LittleEndian::read_u32(&trailer[8..]));
+    let central_offset = u64::from(LittleEndian::read_u32(&trailer[12..]));
     let comment_len = u16::from_le_bytes([trailer[16], trailer[17]]) as u64;
     input.skip(comment_len)?;
     if disk != 0

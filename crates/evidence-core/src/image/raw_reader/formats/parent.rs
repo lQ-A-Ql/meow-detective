@@ -1,8 +1,9 @@
+use byteorder::{BigEndian, ByteOrder, LittleEndian};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
-use super::vhdx_guid;
+use super::{invalid_data, read_vhdx_regions, vhdx_guid, vhdx_item_offset};
 use crate::image::raw_reader::OpenAdmission;
 
 pub(in crate::image::raw_reader) fn read_qcow_backing_path(
@@ -15,8 +16,8 @@ pub(in crate::image::raw_reader) fn read_qcow_backing_path(
     if count < 32 || &header[..4] != b"QFI\xfb" {
         return Ok(None);
     }
-    let backing_offset = u64::from_be_bytes(header[8..16].try_into().unwrap());
-    let backing_size = u32::from_be_bytes(header[16..20].try_into().unwrap());
+    let backing_offset = BigEndian::read_u64(&header[8..]);
+    let backing_size = BigEndian::read_u32(&header[16..]);
     if backing_offset == 0 && backing_size == 0 {
         return Ok(None);
     }
@@ -47,29 +48,27 @@ pub(in crate::image::raw_reader) fn read_vhdx_parent_path(
         return Ok(None);
     }
     let _scratch = admission.scratch(4 * 64 * 1024)?;
-    let metadata_offset = read_vhdx_metadata_offset(&mut file)?;
+    let (_, _, metadata_offset) = read_vhdx_regions(&mut file)?;
     let mut table = vec![0u8; 64 * 1024];
     file.seek(SeekFrom::Start(metadata_offset))?;
     file.read_exact(&mut table)?;
     if &table[..8] != b"metadata" {
         return Err(invalid_data("invalid VHDX metadata table"));
     }
-    let count = u16::from_le_bytes(table[10..12].try_into().unwrap()) as usize;
+    let count = usize::from(LittleEndian::read_u16(&table[10..]));
     let parent_guid = vhdx_guid(
         0xa8d35f2d,
         0xb30b,
         0x454d,
         [0xab, 0xf7, 0xd3, 0xd8, 0x48, 0x34, 0xab, 0x00],
     );
-    for index in 0..count.min(2047) {
-        let start = 32 + index * 32;
-        if start + 32 > table.len() || table[start..start + 16] != parent_guid {
+    for entry in table[32..].as_chunks::<32>().0.iter().take(count) {
+        if entry[..16] != parent_guid {
             continue;
         }
-        let rel = u32::from_le_bytes(table[start + 16..start + 20].try_into().unwrap()) as u64;
-        let len = u32::from_le_bytes(table[start + 20..start + 24].try_into().unwrap()) as usize;
+        let len = LittleEndian::read_u32(&entry[20..]) as usize;
         let mut payload = vec![0u8; len.min(64 * 1024)];
-        file.seek(SeekFrom::Start(metadata_offset + rel))?;
+        file.seek(SeekFrom::Start(vhdx_item_offset(metadata_offset, entry)?))?;
         file.read_exact(&mut payload)?;
         if let Some(name) = decode_vhdx_parent_name(&payload) {
             return resolve_image_parent_path(path, &name).map(Some);
@@ -77,32 +76,6 @@ pub(in crate::image::raw_reader) fn read_vhdx_parent_path(
         return Err(invalid_data("VHDX parent locator does not contain a path"));
     }
     Ok(None)
-}
-
-fn read_vhdx_metadata_offset(file: &mut File) -> io::Result<u64> {
-    let mut region = vec![0u8; 64 * 1024];
-    file.seek(SeekFrom::Start(192 * 1024))?;
-    file.read_exact(&mut region)?;
-    if &region[..4] != b"regi" {
-        return Err(invalid_data("invalid VHDX region table"));
-    }
-    let count = u32::from_le_bytes(region[8..12].try_into().unwrap()) as usize;
-    let metadata_guid = vhdx_guid(
-        0x8b7ca206,
-        0x4790,
-        0x4b9a,
-        [0xb8, 0xfe, 0x57, 0x5f, 0x05, 0x0f, 0x88, 0x6e],
-    );
-    for index in 0..count.min(2047) {
-        let start = 16 + index * 32;
-        if start + 32 > region.len() || region[start..start + 16] != metadata_guid {
-            continue;
-        }
-        return Ok(u64::from_le_bytes(
-            region[start + 16..start + 24].try_into().unwrap(),
-        ));
-    }
-    Err(invalid_data("VHDX metadata region missing"))
 }
 
 fn decode_vhdx_parent_name(payload: &[u8]) -> Option<String> {
@@ -192,8 +165,4 @@ pub(crate) fn resolve_image_parent_path(child: &Path, name: &str) -> io::Result<
         ));
     }
     Ok(resolved)
-}
-
-fn invalid_data(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
 }

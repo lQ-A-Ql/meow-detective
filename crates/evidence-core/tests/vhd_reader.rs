@@ -386,6 +386,27 @@ fn write_synthetic_vhdx_with_virtual_size(
 }
 
 #[test]
+fn rejects_short_vhdx_metadata_before_reading_adjacent_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("short.vhdx");
+    write_synthetic_vhdx(&path, b"disk", false, None);
+    let original = std::fs::read(&path).unwrap();
+    for (index, minimum) in [8u32, 8, 4].into_iter().enumerate() {
+        let length = 256 * 1024 + 32 + index * 32 + 20;
+        let mut bytes = original.clone();
+        for declared in [0, minimum - 1] {
+            bytes[length..length + 4].copy_from_slice(&declared.to_le_bytes());
+            std::fs::write(&path, &bytes).unwrap();
+            let error = RawImageReader::open(&path).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert!(error
+                .to_string()
+                .contains("VHDX metadata item is too short"));
+        }
+    }
+}
+
+#[test]
 fn rejects_fixed_vhd_that_claims_bytes_beyond_data_before_footer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("truncated.vhd");

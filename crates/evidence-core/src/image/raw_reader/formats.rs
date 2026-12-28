@@ -1,3 +1,4 @@
+use byteorder::{BigEndian, ByteOrder, LittleEndian};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -334,9 +335,9 @@ pub(super) fn open_dynamic_vhd(
             "invalid VHD dynamic header",
         ));
     }
-    let table_offset = u64::from_be_bytes(header[16..24].try_into().unwrap());
-    let entries = u32::from_be_bytes(header[28..32].try_into().unwrap());
-    let block_size = u32::from_be_bytes(header[32..36].try_into().unwrap()) as u64;
+    let table_offset = BigEndian::read_u64(&header[16..]);
+    let entries = BigEndian::read_u32(&header[28..]);
+    let block_size = u64::from(BigEndian::read_u32(&header[32..]));
     if entries == 0 || block_size == 0 || !block_size.is_power_of_two() {
         return Err(invalid_data("invalid VHD dynamic geometry"));
     }
@@ -384,12 +385,12 @@ pub(super) fn open_qcow2(
     if file.read(&mut header)? < 32 || &header[..4] != b"QFI\xfb" {
         return Ok(None);
     }
-    let version = u32::from_be_bytes(header[4..8].try_into().unwrap());
+    let version = BigEndian::read_u32(&header[4..]);
+    let virtual_size = BigEndian::read_u64(&header[24..]);
+    let l1_offset = BigEndian::read_u64(&header[40..]);
     if version == 1 {
-        let virtual_size = u64::from_be_bytes(header[24..32].try_into().unwrap());
         let cluster_bits = u32::from(header[32]);
         let l2_bits = u32::from(header[33]);
-        let l1_offset = u64::from_be_bytes(header[40..48].try_into().unwrap());
         if virtual_size == 0 || !(9..=16).contains(&cluster_bits) || !(6..=13).contains(&l2_bits) {
             return Err(invalid_data("invalid QCOW v1 geometry"));
         }
@@ -411,10 +412,8 @@ pub(super) fn open_qcow2(
             "unsupported QCOW version",
         ));
     }
-    let virtual_size = u64::from_be_bytes(header[24..32].try_into().unwrap());
-    let cluster_bits = u32::from_be_bytes(header[20..24].try_into().unwrap());
-    let l1_size = u32::from_be_bytes(header[36..40].try_into().unwrap()) as usize;
-    let l1_offset = u64::from_be_bytes(header[40..48].try_into().unwrap());
+    let cluster_bits = BigEndian::read_u32(&header[20..]);
+    let l1_size = BigEndian::read_u32(&header[36..]) as usize;
     if !(9..=21).contains(&cluster_bits) || virtual_size == 0 {
         return Err(invalid_data("invalid QCOW2 geometry"));
     }
@@ -502,11 +501,12 @@ pub(super) fn open_vhdx(
     }
     let _scratch = admission.scratch(64 * 1024 + 128)?;
     let (bat_offset, bat_length, metadata_offset) = read_vhdx_regions(&mut file)?;
-    let (params, virtual_size, logical_sector) = read_vhdx_metadata(&mut file, metadata_offset)?;
+    let (block_size, virtual_size, logical_sector) =
+        read_vhdx_metadata(&mut file, metadata_offset)?;
     if !matches!(logical_sector, Some(512) | Some(4096)) {
         return Err(invalid_data("VHDX logical sector size is invalid"));
     }
-    let block_size = u64::from(u32::from_le_bytes(params[..4].try_into().unwrap()));
+    let block_size = u64::from(block_size);
     if !(1 << 20..=256 << 20).contains(&block_size) || !block_size.is_power_of_two() {
         return Err(invalid_data("invalid VHDX block size"));
     }
@@ -540,7 +540,7 @@ fn read_vhdx_regions(file: &mut File) -> io::Result<(u64, u32, u64)> {
     if &region[..4] != b"regi" {
         return Err(invalid_data("invalid VHDX region table"));
     }
-    let count = u32::from_le_bytes(region[8..12].try_into().unwrap()) as usize;
+    let count = LittleEndian::read_u32(&region[8..]) as usize;
     let bat_guid = vhdx_guid(
         0x2dc27766,
         0xf623,
@@ -555,14 +555,10 @@ fn read_vhdx_regions(file: &mut File) -> io::Result<(u64, u32, u64)> {
     );
     let mut bat = None;
     let mut metadata = None;
-    for index in 0..count.min(2047) {
-        let start = 16 + index * 32;
-        if start + 32 > region.len() {
-            break;
-        }
-        let guid = &region[start..start + 16];
-        let offset = u64::from_le_bytes(region[start + 16..start + 24].try_into().unwrap());
-        let length = u32::from_le_bytes(region[start + 24..start + 28].try_into().unwrap());
+    for entry in region[16..].as_chunks::<32>().0.iter().take(count) {
+        let guid = &entry[..16];
+        let offset = LittleEndian::read_u64(&entry[16..]);
+        let length = LittleEndian::read_u32(&entry[24..]);
         if guid == bat_guid {
             bat = Some((offset, length));
         } else if guid == metadata_guid {
@@ -577,28 +573,19 @@ fn read_vhdx_regions(file: &mut File) -> io::Result<(u64, u32, u64)> {
 fn read_vhdx_metadata(
     file: &mut File,
     metadata_offset: u64,
-) -> io::Result<(Vec<u8>, u64, Option<u32>)> {
+) -> io::Result<(u32, u64, Option<u32>)> {
     let mut table = vec![0u8; 64 * 1024];
     file.seek(SeekFrom::Start(metadata_offset))?;
     file.read_exact(&mut table)?;
     if &table[..8] != b"metadata" {
         return Err(invalid_data("invalid VHDX metadata table"));
     }
-    let count = u16::from_le_bytes(table[10..12].try_into().unwrap()) as usize;
-    let mut params = None;
+    let count = usize::from(LittleEndian::read_u16(&table[10..]));
+    let mut block_size = None;
     let mut virtual_size = None;
     let mut logical_sector = None;
-    for index in 0..count.min(2047) {
-        let start = 32 + index * 32;
-        if start + 32 > table.len() {
-            break;
-        }
-        let guid = &table[start..start + 16];
-        let rel = u32::from_le_bytes(table[start + 16..start + 20].try_into().unwrap()) as u64;
-        let len = u32::from_le_bytes(table[start + 20..start + 24].try_into().unwrap()) as usize;
-        let mut payload = vec![0u8; len.min(64)];
-        file.seek(SeekFrom::Start(metadata_offset + rel))?;
-        file.read_exact(&mut payload)?;
+    for entry in table[32..].as_chunks::<32>().0.iter().take(count) {
+        let guid = &entry[..16];
         if guid
             == vhdx_guid(
                 0xcaa16737,
@@ -607,7 +594,8 @@ fn read_vhdx_metadata(
                 [0xb3, 0xb6, 0x33, 0xf0, 0xaa, 0x44, 0xe7, 0x6b],
             )
         {
-            params = Some(payload);
+            let params = read_vhdx_item::<8>(file, metadata_offset, entry)?;
+            block_size = Some(LittleEndian::read_u32(&params));
         } else if guid
             == vhdx_guid(
                 0x2fa54224,
@@ -615,9 +603,12 @@ fn read_vhdx_metadata(
                 0x4876,
                 [0xb2, 0x11, 0x5d, 0xbe, 0xd8, 0x3b, 0xf4, 0xb8],
             )
-            && payload.len() >= 8
         {
-            virtual_size = Some(u64::from_le_bytes(payload[..8].try_into().unwrap()));
+            virtual_size = Some(u64::from_le_bytes(read_vhdx_item(
+                file,
+                metadata_offset,
+                entry,
+            )?));
         } else if guid
             == vhdx_guid(
                 0x8141bf1d,
@@ -625,14 +616,37 @@ fn read_vhdx_metadata(
                 0x4709,
                 [0xba, 0x47, 0xf2, 0x33, 0xa8, 0xfa, 0xab, 0x5f],
             )
-            && payload.len() >= 4
         {
-            logical_sector = Some(u32::from_le_bytes(payload[..4].try_into().unwrap()));
+            logical_sector = Some(u32::from_le_bytes(read_vhdx_item(
+                file,
+                metadata_offset,
+                entry,
+            )?));
         }
     }
-    let params = params.ok_or_else(|| invalid_data("VHDX file parameters missing"))?;
+    let block_size = block_size.ok_or_else(|| invalid_data("VHDX file parameters missing"))?;
     let virtual_size = virtual_size.ok_or_else(|| invalid_data("VHDX virtual size missing"))?;
-    Ok((params, virtual_size, logical_sector))
+    Ok((block_size, virtual_size, logical_sector))
+}
+
+fn read_vhdx_item<const N: usize>(
+    file: &mut File,
+    metadata_offset: u64,
+    entry: &[u8; 32],
+) -> io::Result<[u8; N]> {
+    if (LittleEndian::read_u32(&entry[20..]) as usize) < N {
+        return Err(invalid_data("VHDX metadata item is too short"));
+    }
+    let mut bytes = [0; N];
+    file.seek(SeekFrom::Start(vhdx_item_offset(metadata_offset, entry)?))?;
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn vhdx_item_offset(metadata_offset: u64, entry: &[u8; 32]) -> io::Result<u64> {
+    metadata_offset
+        .checked_add(u64::from(LittleEndian::read_u32(&entry[16..])))
+        .ok_or_else(|| invalid_data("VHDX metadata offset overflows u64"))
 }
 
 fn read_vhdx_bat(
@@ -687,9 +701,9 @@ pub(crate) fn read_vhd_footer(path: &Path) -> io::Result<Option<VhdFooter>> {
     if &footer[..8] != b"conectix" {
         return Ok(None);
     }
-    let disk_type = u32::from_be_bytes(footer[60..64].try_into().expect("fixed slice"));
-    let virtual_size = u64::from_be_bytes(footer[48..56].try_into().expect("fixed slice"));
-    let data_offset = u64::from_be_bytes(footer[16..24].try_into().expect("fixed slice"));
+    let disk_type = BigEndian::read_u32(&footer[60..]);
+    let virtual_size = BigEndian::read_u64(&footer[48..]);
+    let data_offset = BigEndian::read_u64(&footer[16..]);
     Ok(Some(VhdFooter {
         disk_type,
         virtual_size,

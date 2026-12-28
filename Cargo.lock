@@ -2215,6 +2215,7 @@ dependencies = [
 name = "evidence-core"
 version = "0.1.1"
 dependencies = [
+ "byteorder",
  "chrono",
  "crc32fast",
  "domain",
