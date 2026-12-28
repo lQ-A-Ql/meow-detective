@@ -11,7 +11,10 @@ pub mod ost;
 pub mod pst;
 
 pub use error::PstError;
-pub use types::{MboxMessage, PstAttachment, PstCalendar, PstContact, PstFolder, PstMessage};
+pub use types::{
+    ContainerMessage, ContainerMessage as MboxMessage, ContainerMessage as PstMessage,
+    PstAttachment, PstCalendar, PstContact, PstFolder,
+};
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
