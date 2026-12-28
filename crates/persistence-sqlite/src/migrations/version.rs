@@ -4,31 +4,41 @@ use rusqlite::Connection;
 
 use crate::connection::{DbError, DbResult};
 
-/// Registry order defines the version, even when an earlier migration was
-/// recorded later. Unknown versions must remain visible to read-only callers.
-pub fn migration_version(conn: &Connection, registry: &[(&str, &str)]) -> DbResult<Option<String>> {
-    let applied = recorded_names(conn)?;
-    let known = registry
-        .iter()
-        .map(|&(name, _)| name)
-        .collect::<HashSet<_>>();
-    if let Some(unknown) = applied
-        .iter()
-        .rev()
-        .find(|name| !known.contains(name.as_str()))
-    {
-        return Ok(Some(unknown.clone()));
-    }
-    let count = prefix_len(&applied, registry)?;
-    Ok(registry[..count].last().map(|&(name, _)| name.to_owned()))
+/// Both storage owners inspect the history on their current connection or transaction.
+pub trait MigrationHistory {
+    fn migration_version(&self, registry: &[(&str, &str)]) -> DbResult<Option<String>>;
+    fn pending_migrations<'a>(
+        &self,
+        registry: &'a [(&'a str, &'a str)],
+    ) -> DbResult<&'a [(&'a str, &'a str)]>;
 }
 
-pub fn pending_migrations<'a>(
-    conn: &Connection,
-    registry: &'a [(&'a str, &'a str)],
-) -> DbResult<&'a [(&'a str, &'a str)]> {
-    let applied = recorded_names(conn)?;
-    Ok(&registry[prefix_len(&applied, registry)?..])
+impl MigrationHistory for Connection {
+    /// Registry order defines the version. Unknown versions remain visible to read-only callers.
+    fn migration_version(&self, registry: &[(&str, &str)]) -> DbResult<Option<String>> {
+        let applied = recorded_names(self)?;
+        let known = registry
+            .iter()
+            .map(|&(name, _)| name)
+            .collect::<HashSet<_>>();
+        if let Some(unknown) = applied
+            .iter()
+            .rev()
+            .find(|name| !known.contains(name.as_str()))
+        {
+            return Ok(Some(unknown.clone()));
+        }
+        let count = prefix_len(&applied, registry)?;
+        Ok(registry[..count].last().map(|&(name, _)| name.to_owned()))
+    }
+
+    fn pending_migrations<'a>(
+        &self,
+        registry: &'a [(&'a str, &'a str)],
+    ) -> DbResult<&'a [(&'a str, &'a str)]> {
+        let applied = recorded_names(self)?;
+        Ok(&registry[prefix_len(&applied, registry)?..])
+    }
 }
 
 fn recorded_names(conn: &Connection) -> DbResult<Vec<String>> {

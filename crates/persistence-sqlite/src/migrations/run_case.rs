@@ -1,3 +1,4 @@
+use super::version::MigrationHistory;
 use rusqlite::Connection;
 
 use crate::connection::DbResult;
@@ -34,7 +35,7 @@ fn new_case_sql<'a>(name: &str, sql: &'a str) -> &'a str {
 }
 
 pub(crate) fn current_version(conn: &Connection) -> DbResult<Option<String>> {
-    super::version::migration_version(conn, super::runner::MIGRATIONS)
+    conn.migration_version(super::runner::MIGRATIONS)
 }
 
 pub fn latest_version() -> &'static str {

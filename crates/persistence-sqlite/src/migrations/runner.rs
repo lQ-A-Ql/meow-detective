@@ -336,10 +336,10 @@ pub(crate) use super::case_graph::run_all as run_case_graph_all;
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::latest_version;
 pub(crate) use super::run_case::{current_version, run_all, run_new_case};
-pub use super::version::{migration_version, pending_migrations};
+pub use super::version::MigrationHistory;
 
 pub(crate) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
-    let pending = pending_migrations(conn, migrations)?;
+    let pending = conn.pending_migrations(migrations)?;
     if pending.is_empty() {
         return Ok(0);
     }

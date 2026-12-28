@@ -1,4 +1,5 @@
 pub(crate) use super::source_registry::SOURCE_MIGRATIONS;
+use persistence_sqlite::runner::MigrationHistory;
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -52,9 +53,9 @@ fn pending_source_migrations<'a>(
             "source format requires Fjall detail ownership; re-import is required".into(),
         ));
     }
-    persistence_sqlite::runner::pending_migrations(conn, registry)
+    conn.pending_migrations(registry)
 }
 
 pub(crate) fn current_version(conn: &Connection) -> DbResult<Option<String>> {
-    persistence_sqlite::runner::migration_version(conn, SOURCE_MIGRATIONS)
+    conn.migration_version(SOURCE_MIGRATIONS)
 }
