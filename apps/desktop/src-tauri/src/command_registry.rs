@@ -1,5 +1,58 @@
 //! Re-exports the command identifiers needed by the desktop registration macro.
 
+// Keep a single command list and the same typed IPC error for unavailable extensions.
+macro_rules! extension_commands {
+    ($feature:literal, $module:ident, $($name:ident),+ $(,)?) => {
+        #[cfg(feature = $feature)]
+        pub(crate) use crate::commands::$module::{$($name),+};
+        $(
+            #[cfg(not(feature = $feature))]
+            #[tauri::command]
+            pub(crate) fn $name() -> Result<(), transport::CommandError> {
+                Err(transport::CommandError::unsupported(
+                    concat!("This edition does not include ", $feature, "."),
+                ))
+            }
+        )+
+    };
+}
+
+extension_commands!(
+    "mount",
+    mount_commands,
+    get_mount_status,
+    list_mounts,
+    mount_image,
+    mount_physical_image,
+    unmount_image,
+);
+extension_commands!(
+    "emulation",
+    emulation_commands,
+    apply_emulation_bypass,
+    apply_emulation_linux_bypass,
+    cleanup_emulation_osdata,
+    get_emulation_bypass_accounts,
+    get_emulation_linux_accounts,
+    get_emulation_preflight,
+    get_emulation_status,
+    inspect_emulation_linux_bypass,
+    install_emulation_efi_fallback,
+    launch_emulation,
+    list_emulation_sessions,
+    prepare_emulation,
+    release_emulation,
+    repair_emulation_fs_journals,
+);
+extension_commands!(
+    "mcp",
+    mcp_commands,
+    call_mcp_host_tool,
+    get_mcp_host_status,
+    list_mcp_host_tools,
+    set_mcp_host_settings,
+);
+
 pub(crate) use crate::commands::{
     analysis_commands::{
         get_android_device_info, get_android_package_summary, get_browser_history_summary,
@@ -42,13 +95,6 @@ pub(crate) use crate::commands::{
     },
     digest_commands::{calculate_evidence_digest, list_evidence_digests},
     disk_commands::list_local_disks,
-    emulation_commands::{
-        apply_emulation_bypass, apply_emulation_linux_bypass, cleanup_emulation_osdata,
-        get_emulation_bypass_accounts, get_emulation_linux_accounts, get_emulation_preflight,
-        get_emulation_status, inspect_emulation_linux_bypass, install_emulation_efi_fallback,
-        launch_emulation, list_emulation_sessions, prepare_emulation, release_emulation,
-        repair_emulation_fs_journals,
-    },
     event_commands::{subscribe_events, unsubscribe_events},
     evidence_lineage_query::get_evidence_lineage,
     evidence_task_commands::{
@@ -68,12 +114,6 @@ pub(crate) use crate::commands::{
     import::pipeline::import_data_source,
     infrastructure_commands::{get_infrastructure_graph, get_storage_range_plan},
     job_commands::get_jobs_snapshot,
-    mcp_commands::{
-        call_mcp_host_tool, get_mcp_host_status, list_mcp_host_tools, set_mcp_host_settings,
-    },
-    mount_commands::{
-        get_mount_status, list_mounts, mount_image, mount_physical_image, unmount_image,
-    },
     plugin_action_commands::list_plugin_actions,
     registry_browser_commands::{
         close_registry_hive, list_registry_hives, list_registry_subkeys, list_registry_values,

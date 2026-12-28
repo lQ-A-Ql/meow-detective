@@ -46,21 +46,21 @@ pub(crate) async fn execute(
     Ok(meta)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum OpenRecovery {
     Projection,
     PostImport,
     Search,
-    Mcp,
+    #[cfg(feature = "mcp")]
+    Mcp(crate::mcp_host::recovery::PendingDispatches),
 }
 
 impl OpenRecovery {
     fn run(
-        self,
+        &mut self,
         state: &AppState,
         app: &AppHandle,
         case: &crate::state::ActiveCaseSnapshot,
-        dispatches: &mut crate::mcp_host::recovery::PendingDispatches,
     ) -> Result<(), CommandError> {
         match self {
             Self::Projection => state.with_case_write_session(case, |connection| {
@@ -90,7 +90,8 @@ impl OpenRecovery {
             )
             .map(|_| ())
             .map_err(CommandError::from_typed_service_error),
-            Self::Mcp => dispatches.recover(state, case),
+            #[cfg(feature = "mcp")]
+            Self::Mcp(dispatches) => dispatches.recover(state, case),
         }
     }
 }
@@ -100,13 +101,13 @@ fn retain_pending_recovery(
     pending: &mut Vec<OpenRecovery>,
     expected: &ActiveCaseIdentity,
     active: Option<&ActiveCaseIdentity>,
-    mut run: impl FnMut(OpenRecovery) -> bool,
+    mut run: impl FnMut(&mut OpenRecovery) -> bool,
 ) {
     if active != Some(expected) {
         pending.clear();
         return;
     }
-    pending.retain(|step| !run(*step));
+    pending.retain_mut(|step| !run(step));
 }
 
 fn schedule_open_recovery(
@@ -120,9 +121,9 @@ fn schedule_open_recovery(
             OpenRecovery::Projection,
             OpenRecovery::PostImport,
             OpenRecovery::Search,
-            OpenRecovery::Mcp,
+            #[cfg(feature = "mcp")]
+            OpenRecovery::Mcp(Default::default()),
         ];
-        let mut dispatches = crate::mcp_host::recovery::PendingDispatches::default();
         let delays = [0, 250, 1000, 3000];
         for (index, delay) in delays.into_iter().enumerate() {
             tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -145,7 +146,7 @@ fn schedule_open_recovery(
                     _access: access,
                 };
                 retain_pending_recovery(&mut pending, &identity, current.as_ref(), |step| {
-                    match step.run(&worker, &app, &snapshot, &mut dispatches) {
+                    match step.run(&worker, &app, &snapshot) {
                         Ok(()) => true,
                         Err(error) => {
                             tracing::warn!(?step, attempt = index + 1, %error, "Case-open recovery step failed");
@@ -153,9 +154,9 @@ fn schedule_open_recovery(
                         }
                     }
                 });
-                Ok((pending, dispatches))
+                Ok(pending)
             }).await {
-                Ok(Ok(remaining)) => (pending, dispatches) = remaining,
+                Ok(Ok(remaining)) => pending = remaining,
                 Ok(Err(error)) => {
                     tracing::error!(%error, "Could not validate case-open recovery session");
                     return;

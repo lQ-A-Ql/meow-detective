@@ -24,12 +24,14 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
                         tracing::warn!(%error, %case_id, "Exit run recovery failed");
                     }
                 }
+                #[cfg(any(feature = "mount", feature = "emulation"))]
                 if let Err(error) = state.cleanup_mounts_for_case(&case_id) {
                     tracing::warn!(%error, %case_id, "Exit mount cleanup failed");
                 }
             } else {
                 state.task_manager().cancel_all();
             }
+            #[cfg(feature = "mcp")]
             state.mcp_host().shutdown();
             if let Err(error) = logs.shutdown() {
                 crate::application_logging::show_failure(&error.to_string());
@@ -47,6 +49,7 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
                 .build(),
         )
         .setup(|app| {
+            #[cfg(feature = "emulation")]
             if let Err(error) = crate::embedded_maintenance::initialize() {
                 tracing::warn!(%error, "Embedded maintenance tool unavailable");
             }
@@ -55,6 +58,7 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
             state
                 .set_app_handle(app.handle().clone())
                 .map_err(std::io::Error::other)?;
+            #[cfg(feature = "mcp")]
             tauri::async_runtime::spawn(async move {
                 state.mcp_host().clone().initialize(state).await;
             });

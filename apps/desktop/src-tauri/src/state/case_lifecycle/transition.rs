@@ -50,6 +50,7 @@ pub(crate) fn begin_active_case_transition(
     let previous_identity = active_case_identity(state)?;
     if let Some(previous) = &previous_identity {
         retire_case_runtime(state, previous, timeout)?;
+        #[cfg(any(feature = "mount", feature = "emulation"))]
         if let Err(error) = state.cleanup_mounts_for_case(&previous.case_id) {
             reactivate_previous_case(state, previous_identity.as_ref());
             return Err(error);

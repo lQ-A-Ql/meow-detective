@@ -74,6 +74,7 @@ impl CaseSessionReader {
         }))
     }
 
+    #[cfg(feature = "mcp")]
     pub(crate) fn current(&self) -> Result<Option<(String, String)>, CommandError> {
         let _access = self
             .lifecycle

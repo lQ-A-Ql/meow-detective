@@ -6,7 +6,9 @@ use syn::{parse::Parser, punctuated::Punctuated, visit::Visit, Token};
 
 pub(crate) mod source_fixture;
 
+#[cfg(feature = "emulation")]
 mod emulation_integration;
+mod extension_commands;
 #[path = "../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 pub(crate) mod unified_import;
 

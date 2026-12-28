@@ -61,6 +61,7 @@ pub(crate) async fn execute(
                     drain_started.elapsed(),
                 ));
             }
+            #[cfg(any(feature = "mount", feature = "emulation"))]
             worker_state.cleanup_mounts_for_source(&case_id.0, &data_source_id)?;
             app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
             let cleanup_pending =

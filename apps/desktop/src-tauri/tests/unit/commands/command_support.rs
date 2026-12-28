@@ -1,6 +1,8 @@
+#[cfg(feature = "emulation")]
 use super::*;
 use crate::state::require_active_case;
 use crate::state::require_case;
+use crate::state::AppState;
 use app_services::cases as case_service;
 use uuid::Uuid;
 
@@ -37,6 +39,7 @@ fn active_case_snapshot_and_pool_connection_stay_in_sync() {
     std::fs::remove_dir_all(root).ok();
 }
 
+#[cfg(feature = "emulation")]
 #[test]
 fn lifecycle_audit_uses_the_captured_case_and_session() {
     let workspace = tempfile::tempdir().unwrap();
@@ -67,6 +70,7 @@ fn lifecycle_audit_uses_the_captured_case_and_session() {
     );
 }
 
+#[cfg(feature = "emulation")]
 #[test]
 fn emulation_audit_events_map_to_their_persisted_actions() {
     assert_eq!(

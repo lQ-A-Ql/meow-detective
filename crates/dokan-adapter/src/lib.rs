@@ -1,5 +1,6 @@
 //! Windows Dokan adapters for read-only evidence trees and session-owned COW extents.
-#![cfg(all(windows, any(feature = "logical", feature = "extent")))]
+#![cfg(windows)]
+#![cfg(any(feature = "logical", feature = "extent"))]
 
 #[cfg(feature = "extent")]
 mod extent;

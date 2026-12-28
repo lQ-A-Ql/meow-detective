@@ -11,6 +11,7 @@ pub use crate::evidence_tasks::{
     EvidenceTaskPlan, PreparedRegistryInput, PreparedTaskInput,
 };
 
+#[cfg(feature = "mcp")]
 pub use crate::mcp_task_service::{
     pending_dispatches, submit_content_index, submit_report_export, McpTaskError,
     ReportTaskAdmission, TaskSubmission,

@@ -10,6 +10,7 @@ pub(crate) mod command_support;
 pub mod deleted_recovery_commands;
 pub mod digest_commands;
 pub mod disk_commands;
+#[cfg(feature = "emulation")]
 pub mod emulation_commands;
 pub(crate) mod event_commands;
 pub mod evidence_lineage_query;
@@ -20,7 +21,9 @@ pub mod hex_search_commands;
 pub mod import;
 pub mod infrastructure_commands;
 pub mod job_commands;
+#[cfg(feature = "mcp")]
 pub mod mcp_commands;
+#[cfg(feature = "mount")]
 pub mod mount_commands;
 pub mod plugin_action_commands;
 pub mod registry_browser_commands;

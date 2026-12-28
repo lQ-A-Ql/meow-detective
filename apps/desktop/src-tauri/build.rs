@@ -1,4 +1,5 @@
 fn main() {
+    #[cfg(feature = "emulation")]
     prepare_embedded_maintenance();
     let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
@@ -30,6 +31,7 @@ fn main() {
     }
 }
 
+#[cfg(feature = "emulation")]
 fn prepare_embedded_maintenance() {
     use sha2::{Digest, Sha256};
     println!("cargo:rerun-if-env-changed=MEOW_WINPE_HELPER");

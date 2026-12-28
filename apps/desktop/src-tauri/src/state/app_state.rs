@@ -15,8 +15,11 @@ use transport::CommandError;
 use super::bitlocker_dictionary::BitLockerDictionaryAttackRegistry;
 use super::hex_search::HexSearchJobRegistry;
 use super::task_manager::TaskManager;
+#[cfg(feature = "emulation")]
 use crate::emulation_registry::EmulationRegistry;
+#[cfg(feature = "mount")]
 use crate::mount_registry::MountRegistry;
+#[cfg(feature = "mount")]
 use crate::physical_mount_registry::PhysicalMountRegistry;
 use app_services::evidence::PreviewRuntimeRegistry;
 
@@ -35,6 +38,7 @@ pub struct AppState {
     /// Manager for background tasks.
     pub(super) task_manager: Arc<TaskManager>,
     /// Embedded loopback MCP listener and persisted tool policy.
+    #[cfg(feature = "mcp")]
     pub(super) mcp_host: Arc<crate::mcp_host::McpHostRuntime>,
     /// Application settings file path
     pub(super) app_settings_path: PathBuf,
@@ -55,10 +59,13 @@ pub struct AppState {
     /// In-memory progress and terminal state for whole-file hex searches.
     pub(super) hex_search_jobs: Arc<HexSearchJobRegistry>,
     /// Active user-mode read-only logical mounts.
+    #[cfg(feature = "mount")]
     pub(super) mount_registry: Arc<MountRegistry>,
     /// Active loopback iSCSI read-only physical-disk mounts.
+    #[cfg(feature = "mount")]
     pub(super) physical_mount_registry: Arc<PhysicalMountRegistry>,
     /// Active application-owned copy-on-write emulation sessions.
+    #[cfg(feature = "emulation")]
     pub(super) emulation_registry: Arc<EmulationRegistry>,
 }
 
@@ -70,7 +77,6 @@ impl Default for AppState {
 
 impl AppState {
     pub(crate) fn new(config_dir: PathBuf) -> Self {
-        let mcp_host_settings_path = config_dir.join("mcp-host.json");
         let app_settings_path = config_dir.join("app-settings.json");
         let task_manager = Arc::new(TaskManager::new());
         let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
@@ -88,7 +94,10 @@ impl AppState {
             case_lifecycle: Arc::new(RwLock::new(())),
             case_transition_owner: Arc::new(tokio::sync::Mutex::new(())),
             task_manager: Arc::clone(&task_manager),
-            mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::new(mcp_host_settings_path)),
+            #[cfg(feature = "mcp")]
+            mcp_host: Arc::new(crate::mcp_host::McpHostRuntime::new(
+                config_dir.join("mcp-host.json"),
+            )),
             app_settings_path,
             preview_runtime,
             registry_browser: Arc::new(app_services::analysis::RegistryBrowserRegistry::default()),
@@ -103,8 +112,11 @@ impl AppState {
             bitlocker_key_store: crate::bitlocker_key_store::platform_bitlocker_key_store(),
             bitlocker_dictionary_attacks: Arc::new(BitLockerDictionaryAttackRegistry::default()),
             hex_search_jobs: Arc::new(HexSearchJobRegistry::default()),
+            #[cfg(feature = "mount")]
             mount_registry: Arc::new(MountRegistry::default()),
+            #[cfg(feature = "mount")]
             physical_mount_registry: Arc::new(PhysicalMountRegistry::default()),
+            #[cfg(feature = "emulation")]
             emulation_registry: Arc::new(EmulationRegistry::new(crate::embedded_maintenance::path)),
         }
     }
@@ -123,6 +135,7 @@ impl AppState {
         case_id: &str,
         timeout: Duration,
     ) -> Result<bool, CommandError> {
+        #[cfg(feature = "emulation")]
         emulation_services::emulation_plan::clear_emulation_preflight_cache();
         self.registry_browser
             .invalidate_case(case_id)
@@ -139,40 +152,49 @@ impl AppState {
         Ok(drained)
     }
 
+    #[cfg(any(feature = "mount", feature = "emulation"))]
     pub fn cleanup_mounts_for_case(&self, case_id: &str) -> Result<(), CommandError> {
-        let logical = self
-            .mount_registry
-            .cleanup_case(case_id)
-            .map_err(CommandError::from_typed_service_error);
-        let physical = self
-            .physical_mount_registry
-            .cleanup_case(case_id)
-            .map_err(CommandError::from_typed_service_error);
-        let emulation = self
-            .emulation_registry
-            .cleanup_case(case_id)
-            .map_err(CommandError::from_typed_service_error);
-        logical.and(physical).and(emulation)
+        // Run every cleanup even when an earlier driver failed to detach.
+        [
+            #[cfg(feature = "mount")]
+            self.mount_registry
+                .cleanup_case(case_id)
+                .map_err(CommandError::from_typed_service_error),
+            #[cfg(feature = "mount")]
+            self.physical_mount_registry
+                .cleanup_case(case_id)
+                .map_err(CommandError::from_typed_service_error),
+            #[cfg(feature = "emulation")]
+            self.emulation_registry
+                .cleanup_case(case_id)
+                .map_err(CommandError::from_typed_service_error),
+        ]
+        .into_iter()
+        .collect()
     }
 
+    #[cfg(any(feature = "mount", feature = "emulation"))]
     pub fn cleanup_mounts_for_source(
         &self,
         case_id: &str,
         data_source_id: &str,
     ) -> Result<(), CommandError> {
-        let logical = self
-            .mount_registry
-            .cleanup_source(case_id, data_source_id)
-            .map_err(CommandError::from_typed_service_error);
-        let physical = self
-            .physical_mount_registry
-            .cleanup_source(case_id, data_source_id)
-            .map_err(CommandError::from_typed_service_error);
-        let emulation = self
-            .emulation_registry
-            .cleanup_source(case_id, data_source_id)
-            .map_err(CommandError::from_typed_service_error);
-        logical.and(physical).and(emulation)
+        [
+            #[cfg(feature = "mount")]
+            self.mount_registry
+                .cleanup_source(case_id, data_source_id)
+                .map_err(CommandError::from_typed_service_error),
+            #[cfg(feature = "mount")]
+            self.physical_mount_registry
+                .cleanup_source(case_id, data_source_id)
+                .map_err(CommandError::from_typed_service_error),
+            #[cfg(feature = "emulation")]
+            self.emulation_registry
+                .cleanup_source(case_id, data_source_id)
+                .map_err(CommandError::from_typed_service_error),
+        ]
+        .into_iter()
+        .collect()
     }
 
     pub fn retire_preview_source(

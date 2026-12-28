@@ -2,6 +2,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use super::AppState;
 
+#[cfg(feature = "mcp")]
 impl From<&AppState> for crate::mcp_host::HostContext {
     fn from(state: &AppState) -> Self {
         Self {
@@ -13,6 +14,7 @@ impl From<&AppState> for crate::mcp_host::HostContext {
     }
 }
 
+#[cfg(feature = "mcp")]
 impl From<AppState> for crate::mcp_host::HostContext {
     fn from(state: AppState) -> Self {
         Self::from(&state)
@@ -29,6 +31,7 @@ impl AppState {
         &self.app_update
     }
 
+    #[cfg(feature = "mcp")]
     pub(crate) fn mcp_host(&self) -> &Arc<crate::mcp_host::McpHostRuntime> {
         &self.mcp_host
     }
@@ -37,16 +40,19 @@ impl AppState {
         &self.app_settings_path
     }
 
+    #[cfg(feature = "mount")]
     pub(crate) fn mount_registry(&self) -> &Arc<crate::mount_registry::MountRegistry> {
         &self.mount_registry
     }
 
+    #[cfg(feature = "mount")]
     pub(crate) fn physical_mount_registry(
         &self,
     ) -> &Arc<crate::physical_mount_registry::PhysicalMountRegistry> {
         &self.physical_mount_registry
     }
 
+    #[cfg(feature = "emulation")]
     pub(crate) fn emulation_registry(&self) -> &Arc<crate::emulation_registry::EmulationRegistry> {
         &self.emulation_registry
     }

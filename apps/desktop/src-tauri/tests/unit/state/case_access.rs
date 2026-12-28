@@ -71,6 +71,7 @@ fn case_bound_commands_reject_a_different_or_empty_case_identity() {
     assert_eq!(missing.code, "INVALID_INPUT");
 }
 
+#[cfg(feature = "mcp")]
 #[test]
 fn case_session_reader_rejects_transitions_and_observes_reopen() {
     let parent =

@@ -6,15 +6,21 @@ mod cache_invalidation;
 mod case_projection_jobs;
 mod command_registry;
 mod commands;
+#[cfg(feature = "emulation")]
 mod emulation_registry;
 pub mod events;
 mod evidence_task_jobs;
 mod job_admission;
+#[cfg(feature = "mcp")]
 mod mcp_host;
+#[cfg(feature = "mcp")]
 mod mcp_report_task;
 mod media_protocol;
+#[cfg(feature = "mount")]
 mod mount_backend;
+#[cfg(feature = "mount")]
 mod mount_registry;
+#[cfg(feature = "mount")]
 mod physical_mount_registry;
 mod platform_security;
 mod post_import_scheduler;
@@ -26,6 +32,7 @@ use command_registry::*;
 mod command_handler;
 
 mod desktop_runtime;
+#[cfg(feature = "emulation")]
 mod embedded_maintenance;
 pub fn run() {
     let (logs, _log_guard) = application_logging::initialize();

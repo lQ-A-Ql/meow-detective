@@ -26,6 +26,7 @@ pub(crate) mod graph_service;
 pub mod import;
 pub(crate) mod infrastructure_graph_service;
 pub(crate) mod job_service;
+#[cfg(feature = "mcp")]
 pub(crate) mod mcp_task_service;
 pub(crate) mod nested_evidence_service;
 pub(crate) mod post_import_service;
@@ -51,6 +52,8 @@ mod tests;
 
 mod case_file_operations;
 mod case_query_operations;
+#[cfg(feature = "mcp")]
+mod case_submission_operations;
 mod case_task_operations;
 
 /// Stateless application entry point for case-scoped adapters.

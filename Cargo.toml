@@ -118,7 +118,7 @@ tauri-plugin-updater = { version = "~2.10.1", default-features = false, features
 minisign-verify = "~0.2"
 semver = "~1.0"
 transport = { path = "crates/transport" }
-app-services = { path = "crates/app-services" }
+app-services = { path = "crates/app-services", default-features = false }
 case-operations = { path = "crates/case-operations" }
 mcp-adapter = { path = "crates/mcp-adapter" }
 domain = { path = "crates/domain" }

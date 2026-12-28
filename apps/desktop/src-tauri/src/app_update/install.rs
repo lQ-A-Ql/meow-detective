@@ -30,6 +30,7 @@ pub(crate) async fn install(
         .task_manager()
         .begin_update()
         .ok_or_else(|| failure("UPDATE_TASKS_BUSY"))?;
+    #[cfg(feature = "mount")]
     if !state
         .mount_registry()
         .list()
@@ -40,11 +41,15 @@ pub(crate) async fn install(
             .list()
             .map_err(|_| failure("UPDATE_STATE"))?
             .is_empty()
-        || !state
-            .emulation_registry()
-            .list()
-            .map_err(|_| failure("UPDATE_STATE"))?
-            .is_empty()
+    {
+        return Err(failure("UPDATE_MOUNTS_BUSY"));
+    }
+    #[cfg(feature = "emulation")]
+    if !state
+        .emulation_registry()
+        .list()
+        .map_err(|_| failure("UPDATE_STATE"))?
+        .is_empty()
     {
         return Err(failure("UPDATE_MOUNTS_BUSY"));
     }

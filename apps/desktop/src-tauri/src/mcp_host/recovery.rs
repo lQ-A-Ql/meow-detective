@@ -13,6 +13,14 @@ pub(crate) struct PendingDispatches {
     settlements: HashMap<String, String>,
 }
 
+impl std::fmt::Debug for PendingDispatches {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingDispatches")
+            .field("count", &self.settlements.len())
+            .finish()
+    }
+}
+
 impl PendingDispatches {
     pub(crate) fn recover(
         &mut self,

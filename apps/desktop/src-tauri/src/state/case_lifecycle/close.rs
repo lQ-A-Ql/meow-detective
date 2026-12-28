@@ -83,6 +83,7 @@ pub(crate) async fn execute(
             "Timed out waiting for active preview reads to finish",
         ));
     }
+    #[cfg(any(feature = "mount", feature = "emulation"))]
     if let Err(error) = app_state.cleanup_mounts_for_case(&identity.case_id) {
         app_state.task_manager.reactivate_case(&identity.case_id);
         let _ = app_state.reactivate_preview_case(&identity.case_id);

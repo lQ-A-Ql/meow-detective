@@ -1,6 +1,8 @@
+#[cfg(feature = "emulation")]
 use app_services::cases::{record_audit, AuditAction};
 use transport::CommandError;
 
+#[cfg(feature = "emulation")]
 use crate::state::AppState;
 
 mod query;
@@ -8,6 +10,7 @@ mod write;
 pub(crate) use query::{run_bound_case_read_command, run_case_read_command};
 pub(crate) use write::{run_active_case_command, run_bound_case_write_command};
 
+#[cfg(feature = "emulation")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum EmulationAuditEvent {
     Prepare,
@@ -20,6 +23,7 @@ pub(crate) enum EmulationAuditEvent {
     FsRepair,
 }
 
+#[cfg(feature = "emulation")]
 impl EmulationAuditEvent {
     fn action(self) -> AuditAction {
         match self {
@@ -35,6 +39,7 @@ impl EmulationAuditEvent {
     }
 }
 
+#[cfg(feature = "emulation")]
 /// Get the case ID from the active case (if any).
 pub fn current_case_id(state: &AppState) -> Option<String> {
     state
@@ -44,6 +49,7 @@ pub fn current_case_id(state: &AppState) -> Option<String> {
         .map(|meta| meta.id.0)
 }
 
+#[cfg(feature = "emulation")]
 /// Write an audit log entry for the active case.
 pub fn write_audit_log(
     state: &AppState,
@@ -64,6 +70,7 @@ pub fn write_audit_log(
     }
 }
 
+#[cfg(feature = "emulation")]
 pub(crate) fn write_emulation_audit_log(
     active: &crate::state::ActiveCaseSnapshot,
     event: EmulationAuditEvent,
@@ -91,6 +98,7 @@ pub(crate) fn write_emulation_audit_log(
     }
 }
 
+#[cfg(feature = "emulation")]
 /// Bypass-style operations carry their own detail payload (partition,
 /// account, outcome) instead of the session-state shape.
 pub(crate) fn write_emulation_edit_audit_log(

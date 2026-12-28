@@ -1,10 +1,7 @@
-use crate::tasks::{self, McpTaskError, ReportTaskAdmission, TaskSubmission};
-use case_operations::{OperationError, SubmissionError, SubmissionOperations, TaskOperations};
+use crate::tasks;
+use case_operations::{OperationError, TaskOperations};
 use domain::{
-    evidence_task::EvidenceTask,
-    job_query::JobSnapshot,
-    report::{ReportFormat, ReportHistoryItem},
-    CaseId, JobId,
+    evidence_task::EvidenceTask, job_query::JobSnapshot, report::ReportHistoryItem, CaseId, JobId,
 };
 use persistence_sqlite::CaseReadView;
 
@@ -35,29 +32,5 @@ impl TaskOperations for crate::CaseOperations {
         case: &str,
     ) -> Result<Vec<ReportHistoryItem>, OperationError> {
         crate::investigation::get_report_history(&db, case).map_err(OperationError::new)
-    }
-}
-
-impl SubmissionOperations for crate::CaseOperations {
-    type Plan = tasks::EvidenceTaskPlan;
-    fn content(
-        &self,
-        context: TaskSubmission<'_>,
-        source_id: &str,
-    ) -> Result<Self::Plan, SubmissionError> {
-        tasks::submit_content_index(context, source_id).map_err(submission_error)
-    }
-    fn report(
-        &self,
-        context: TaskSubmission<'_>,
-        format: ReportFormat,
-    ) -> Result<ReportTaskAdmission, SubmissionError> {
-        tasks::submit_report_export(context, format).map_err(submission_error)
-    }
-}
-fn submission_error(error: McpTaskError) -> SubmissionError {
-    match error {
-        McpTaskError::Conflict(message) => SubmissionError::Conflict(message),
-        other => SubmissionError::Service(OperationError::new(other)),
     }
 }

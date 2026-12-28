@@ -20,6 +20,7 @@ pub(crate) enum Origin {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
+    #[cfg(feature = "mcp")]
     Report,
     Evidence,
 }
@@ -66,6 +67,7 @@ impl Admission {
     fn claim(&self, db: &mut CaseWriteSession) -> Result<JobAdmission, CommandError> {
         bounded(db, |db| {
             match self.kind {
+                #[cfg(feature = "mcp")]
                 Kind::Report => tasks::start_report_job(db, &self.case, &self.job),
                 Kind::Evidence => tasks::start_evidence_job(db, &self.case, &self.job),
             }
@@ -86,6 +88,7 @@ impl Admission {
             }
         }
         error.details = Some(Box::new(match self.kind {
+            #[cfg(feature = "mcp")]
             Kind::Report => serde_json::json!({"jobId":self.job.0}),
             Kind::Evidence => serde_json::json!({"taskId":self.job.0}),
         }));

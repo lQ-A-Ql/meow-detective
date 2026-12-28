@@ -1,3 +1,5 @@
+#![cfg(feature = "mcp")]
+
 use super::*;
 use persistence_sqlite::repositories::{JobRepo, McpTaskBindingRepo};
 

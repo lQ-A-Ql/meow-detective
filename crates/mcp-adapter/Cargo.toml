@@ -18,7 +18,7 @@ thiserror.workspace = true
 transport.workspace = true
 
 [dev-dependencies]
-app-services.workspace = true
+app-services = { workspace = true, features = ["mcp"] }
 chrono.workspace = true
 evidence-core.workspace = true
 hex.workspace = true

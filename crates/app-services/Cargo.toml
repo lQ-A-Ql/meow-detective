@@ -30,7 +30,7 @@ analysis-core.workspace = true
 analysis-plugins.workspace = true
 import-core.workspace = true
 source-reconstruction.workspace = true
-mount-services.workspace = true
+mount-services = { workspace = true, optional = true }
 structure-runtime.workspace = true
 evidence-core.workspace = true
 volume-bitlocker.workspace = true
@@ -91,4 +91,7 @@ artifacts-windows.workspace = true
 plugin-api.workspace = true
 
 [features]
+default = ["mount", "mcp"]
+mcp = []
+mount = ["dep:mount-services"]
 bolt-worker = ["evidence-access/bolt-worker"]
