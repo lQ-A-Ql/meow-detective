@@ -66,9 +66,6 @@ foreach ($dir in Get-ChildItem -LiteralPath $cratesRoot -Directory) {
 
 # 2. Reject normal workspace [dependencies] that have zero references in the package's src/.
 foreach ($pkg in @($metadata.packages)) {
-  if ([string]$pkg.name -ceq 'evtx-patched') {
-    continue
-  }
   $pkgRoot = Split-Path -Parent ([string]$pkg.manifest_path)
   $srcRoot = Join-Path $pkgRoot 'src'
   if (-not (Test-Path -LiteralPath $srcRoot -PathType Container)) {

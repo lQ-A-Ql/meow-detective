@@ -1,6 +1,6 @@
 # EVTX Dependency Decision
 
-**Updated**: 2026-12-27
+**Updated**: 2026-12-28
 **Owner**: `artifacts-windows` maintainers
 **Scope**: `artifacts-windows::evtx` structured-event adapter and local EVTX fork
 
@@ -70,7 +70,11 @@ The base is the registry release `evtx 0.11.2`, published from upstream commit
 `6adfa185789842d8d57f3542648563c0e96c11b8`. The original registry archive has
 SHA-256 `775d27b3ad8889149c6b72e6101347a11b935b82049c40dd08fac06e777542c6`.
 Both upstream license texts remain in `crates/evtx-patched/LICENSE-MIT` and
-`LICENSE-APACHE`. Source paths and packaging remain at `crates/evtx-patched`.
+`LICENSE-APACHE`. The fork remains a workspace member at `crates/evtx-patched`
+so its `serialized_records` target runs in the workspace test suite. The Rust
+source guards identify this fork by its exact path and package name. The
+dependency check verifies the workspace member, the normal dependency selected
+by `artifacts-windows`, the upstream version and both license files.
 
 Compared with that release, the functional patch surface is:
 
