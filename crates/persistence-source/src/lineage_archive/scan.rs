@@ -100,12 +100,20 @@ pub(super) fn verify_record_bytes(
     seal: &ArchiveSeal,
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
+    verify_record_bytes_with_ordinal(snapshot, seal, |_, value| visit(value))
+}
+
+pub(super) fn verify_record_bytes_with_ordinal(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
+) -> Result<()> {
     let mut tree = merkle::Frontier::default();
     walk_records(snapshot, seal, |ordinal, value| {
         tree.append(merkle::leaf(&seal.manifest, ordinal, value), |_, _, _| {
             Ok(())
         })?;
-        visit(value)
+        visit(ordinal, value)
     })?;
     if hex::encode(tree.finish(|_, _, _| Ok(()))?) != seal.root {
         return Err(Error::Conflict("archive content"));

@@ -6,13 +6,17 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-pub(super) struct ScratchSqlite {
-    pub(super) connection: Connection,
+pub(in crate::lineage_archive) struct ScratchSqlite {
+    pub(in crate::lineage_archive) connection: Connection,
     _path: tempfile::TempPath,
 }
 
 impl ScratchSqlite {
-    pub(super) fn open(root: &Path, cache_kib: u32, schema_sql: &str) -> Result<Self> {
+    pub(in crate::lineage_archive) fn open(
+        root: &Path,
+        cache_kib: u32,
+        schema_sql: &str,
+    ) -> Result<Self> {
         persistence_sqlite::ensure_sqlite_runtime_configured();
         let path = tempfile::NamedTempFile::new_in(root)
             .map_err(DbError::Io)?

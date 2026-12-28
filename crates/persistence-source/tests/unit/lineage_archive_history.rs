@@ -1,5 +1,5 @@
 use super::*;
-use crate::lineage_archive::index_key;
+use crate::lineage_archive::{family, index_key};
 
 #[test]
 fn a_verified_history_filter_only_excludes_absent_keys() {
@@ -58,7 +58,7 @@ fn history_memo_isolates_scopes_and_bounds_lru_entries() {
         let scope = (format!("source-{i}"), 1, "namespace".into());
         let mut keys = HistoryKeys::new();
         keys.remember(Index::Head, &format!("only-{i}"));
-        memo.record_scope(scope, &[], Rc::new(keys), false);
+        memo.record_scope_entry(scope, &[], Rc::new(keys), None, false);
     }
     assert_eq!(memo.entries.len(), MAX_HISTORY_MEMO_SCOPES);
     assert!(!memo
@@ -226,4 +226,144 @@ fn archive_writer_reuses_matching_head_and_checks_conflicts_and_version_fallback
             ("version", newer.version.identity().version_id().to_owned()),
         ]
     );
+}
+
+#[test]
+fn archive_history_hits_avoid_fjall_io_and_isolate_prefix_rewinds() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        FileEntryId,
+    };
+
+    let build_archive = |dir: &Path, logical_key: &str, label: &str, seq: u64, prior: u64| {
+        let source = SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: 1,
+        };
+        let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+        let receipt =
+            ReceiptRef::new(ReceiptKind::SnapshotAnalysis, generation.clone(), "receipt").unwrap();
+        let file = EvidenceRef::file(generation, FileEntryId(logical_key.into())).unwrap();
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id,
+            logical_key: logical_key.into(),
+            subject: file,
+            predicate: "observed".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({ "label": label }),
+        })
+        .unwrap();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let version_id = version.identity().version_id().to_owned();
+        let mut writer = super::super::ArchiveWriter::begin(
+            dir,
+            &format!("{seq:064x}"),
+            prior,
+            &receipt,
+            "namespace",
+            1,
+        )
+        .unwrap();
+        writer
+            .append(
+                NativeRecord {
+                    version,
+                    relation: LineageRelationKind::Observation,
+                    execution,
+                    page: "page".into(),
+                    position: 0,
+                    previous: None,
+                    first_publication: false,
+                },
+                |_, _| Ok(None),
+            )
+            .unwrap();
+        let seal = writer.seal(&receipt, "namespace").unwrap();
+        (
+            Registration {
+                intent: format!("intent-{seq}"),
+                sequence: seq,
+                seal,
+            },
+            version_id,
+        )
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let (first, v1) = build_archive(dir.path(), "k1", "v1", 1, 0);
+    let (second, v2) = build_archive(dir.path(), "k2", "v2", 2, 1);
+    let (branch, vb) = build_archive(dir.path(), "k3", "vb", 3, 1);
+    let store = open_store(dir.path(), true).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut memo = HistoryMemo::default();
+
+    let mut old_heads = memo
+        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .unwrap();
+    let mut extended = memo
+        .prepare(
+            dir.path(),
+            Arc::clone(&store),
+            vec![first.clone(), second],
+            &cancel,
+        )
+        .unwrap();
+
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    assert!(old_heads.lookup(Index::Head, "k1").unwrap().is_some());
+    assert!(old_heads.lookup(Index::Version, &v1).unwrap().is_some());
+    assert!(old_heads.lookup(Index::Head, "k2").unwrap().is_none());
+    assert!(old_heads.lookup(Index::Version, &v2).unwrap().is_none());
+    assert!(extended.lookup(Index::Head, "k2").unwrap().is_some());
+    assert!(extended.lookup(Index::Version, &v2).unwrap().is_some());
+    let stats = persistence_fjall::instrumentation::snapshot();
+    persistence_fjall::instrumentation::disable();
+    assert_eq!(stats.scan_calls, 0);
+    assert_eq!(stats.point_reads, 0);
+
+    let mut rewound = memo
+        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .unwrap();
+    assert!(rewound.lookup(Index::Head, "k1").unwrap().is_some());
+    assert!(rewound.lookup(Index::Head, "k2").unwrap().is_none());
+
+    let mut diverged = memo
+        .prepare(dir.path(), store, vec![first, branch], &cancel)
+        .unwrap();
+    assert!(diverged.lookup(Index::Head, "k1").unwrap().is_some());
+    assert!(diverged.lookup(Index::Head, "k2").unwrap().is_none());
+    assert!(diverged.lookup(Index::Head, "k3").unwrap().is_some());
+    assert!(diverged.lookup(Index::Version, &vb).unwrap().is_some());
+    assert!(old_heads.lookup(Index::Head, "k3").unwrap().is_none());
 }

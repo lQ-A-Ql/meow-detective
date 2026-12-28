@@ -2,7 +2,7 @@ mod cache;
 mod prepared_lookup;
 mod reference_lookup;
 mod registration;
-mod scratch;
+pub(super) mod scratch;
 
 use super::{
     index_key, matches_index, merkle, node_key, open_store, record_key, storage_error, Error,
@@ -281,6 +281,7 @@ impl ArchiveRead for Reader {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Box<HistoricalRecordLookup>> {
         let mut history = self.head_history.borrow_mut().prepare(
+            &self.root,
             Arc::clone(&self.store),
             registrations,
             cancel,
