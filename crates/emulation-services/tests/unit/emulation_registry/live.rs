@@ -19,6 +19,10 @@ impl Drop for ReleaseSession<'_> {
 #[ignore = "requires Windows, Dokan, VMware Workstation, and an elevated host session"]
 fn registered_raw_session_prepares_starts_reads_and_releases_real_vmware() {
     let mut original = vec![0u8; 4 * 1024 * 1024];
+    // A BIOS boot sector must execute valid guest code. An empty sector with
+    // just a signature can leave VIX waiting on the firmware's no-OS prompt.
+    // STI, HLT, JMP back to HLT keeps the synthetic guest idle until power-off.
+    original[..4].copy_from_slice(&[0xfb, 0xf4, 0xeb, 0xfd]);
     original[510..512].copy_from_slice(&[0x55, 0xaa]);
     let fixture = RegisteredSource::new(&original);
     let registry = EmulationRegistry::default();
@@ -65,6 +69,7 @@ fn registered_raw_session_prepares_starts_reads_and_releases_real_vmware() {
         log.contains("disk.vmdk"),
         "VMware must open the prepared evidence disk"
     );
+    assert!(!log.contains("No operating system was found"));
     assert_eq!(
         registry.release(&prepared.session_id).unwrap().state,
         EmulationState::Released
