@@ -50,11 +50,6 @@ impl<'a> QuerySources<'a> {
             .collect()
     }
 
-    #[cfg(test)]
-    pub(crate) fn resident_sessions(&self) -> usize {
-        self.sessions.len()
-    }
-
     pub(crate) fn get(&mut self, id: &str) -> Result<&SourceReadSession, ReadySourceError> {
         let (_, lease) = self
             .registrations
@@ -106,3 +101,7 @@ impl<'a> QuerySources<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/query_sources.rs"]
+mod tests;
