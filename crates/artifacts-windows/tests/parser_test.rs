@@ -1,4 +1,8 @@
-mod fixture_builder;
+#[cfg(windows)]
+#[path = "support/compressed_prefetch.rs"]
+mod compressed_prefetch;
+#[cfg(windows)]
+use compressed_prefetch::build_prefetch_mam_v30;
 #[path = "support/parser_fixtures.rs"]
 mod parser_fixtures;
 
@@ -10,8 +14,8 @@ use artifacts_windows::{
 };
 use chrono::{TimeZone, Utc};
 use domain::FileEntryId;
-use fixture_builder::*;
 use serde_json::json;
+use testing::builders::{build_lnk, build_prefetch_v30, build_recycle_bin_i};
 
 fn t(s: &str) -> FileEntryId {
     FileEntryId(s.to_string())

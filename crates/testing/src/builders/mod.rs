@@ -4,6 +4,7 @@ mod erofs;
 mod ext4;
 mod f2fs;
 mod registry;
+mod windows;
 
 pub use erofs::minimal_erofs_image;
 pub use ext4::{
@@ -19,3 +20,4 @@ pub use registry::{
     SOFTWARE_INSTALL_DATE, SOFTWARE_PRODUCT_ID, SOFTWARE_PRODUCT_NAME, SOFTWARE_REGISTERED_OWNER,
     SYSTEM_COMPUTER_NAME, SYSTEM_HIVE_NAME, SYSTEM_TIMEZONE,
 };
+pub use windows::{build_lnk, build_prefetch_v30, build_recycle_bin_i};

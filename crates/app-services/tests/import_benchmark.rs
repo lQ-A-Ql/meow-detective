@@ -54,11 +54,7 @@ use std::sync::{atomic::AtomicBool, Arc};
 // 100_000 records, another panics without FORENSICS_IMPORT_FIXTURE).
 static IMPORT_ORACLE_WINDOW: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn workspace() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/import-benchmark");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
-}
+use testing::fixtures::workspace;
 
 struct BenchmarkPhaseSink;
 

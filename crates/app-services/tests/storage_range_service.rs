@@ -24,11 +24,7 @@ fn request(source: &str, start: u64, length: u64) -> StorageRangeRequest {
     }
 }
 
-fn workspace() -> tempfile::TempDir {
-    let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");
-    std::fs::create_dir_all(&scratch).unwrap();
-    tempfile::tempdir_in(scratch).unwrap()
-}
+use testing::fixtures::workspace;
 
 fn bare_reader() -> (CaseReadSession, tempfile::TempDir) {
     let workspace = workspace();

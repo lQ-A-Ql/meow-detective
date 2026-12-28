@@ -24,12 +24,7 @@ fn fixture() -> Vec<u8> {
     .unwrap()
 }
 
-fn workspace() -> tempfile::TempDir {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.codex-tmp/bolt-reader-pipeline");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
-}
+use testing::fixtures::workspace;
 
 #[test]
 fn shared_worker_routes_containerd_and_etcd_with_evidence_values_redacted() {

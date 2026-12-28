@@ -32,11 +32,7 @@ use structure_runtime::structure_runtime::STORAGE_MEMBER_ROLE;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-fn workspace() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/lvm-source-isolation");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
-}
+use testing::fixtures::workspace;
 
 fn native_pvs(primary: &Path, supplementary: &Path) {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

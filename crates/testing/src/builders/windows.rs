@@ -1,13 +1,7 @@
-//! Synthetic binary fixtures for Windows artifact extractors.
-//!
-//! These helpers generate format-correct byte sequences for unit/integration
-//! tests. They are intentionally self-contained and mirror the builders used by
-//! `artifacts-windows` tests so that downstream crates can validate extractor
-//! behaviour without relying on real disk samples.
-
+//! Windows artifact fixtures shared by parser and application tests.
 use chrono::{DateTime, Utc};
 
-/// Build a Prefetch v30 file (Windows 10/11 format).
+/// Build a Prefetch v30 file (Windows 10/11 format)
 pub fn build_prefetch_v30(exe_name: &str, run_count: u32, last_runs: &[DateTime<Utc>]) -> Vec<u8> {
     let mut data = Vec::new();
     // Format version (0x00, 4 bytes) - v30 = 0x1E
@@ -29,22 +23,22 @@ pub fn build_prefetch_v30(exe_name: &str, run_count: u32, last_runs: &[DateTime<
     }
     data.extend_from_slice(&name_buf);
 
-    // Hash (0x4C, 4 bytes)
+    // Hash (0x4C, 4 bytes) - PE hash of executable
     data.extend_from_slice(&0xDEADBEEFu32.to_le_bytes());
-    // Flags (0x50, 4 bytes)
+    // Flags (0x50, 4 bytes) - 0 = normal prefetch
     data.extend_from_slice(&0u32.to_le_bytes());
 
     // File information v30 variant 2 (212 bytes) starts at 0x54.
     let mut file_info = vec![0u8; 212];
-    file_info[0..4].copy_from_slice(&0x128u32.to_le_bytes());
-    file_info[8..12].copy_from_slice(&0x128u32.to_le_bytes());
-    file_info[16..20].copy_from_slice(&0x128u32.to_le_bytes());
-    file_info[24..28].copy_from_slice(&0x128u32.to_le_bytes());
+    file_info[0..4].copy_from_slice(&0x128u32.to_le_bytes()); // file metrics offset
+    file_info[8..12].copy_from_slice(&0x128u32.to_le_bytes()); // trace chains offset
+    file_info[16..20].copy_from_slice(&0x128u32.to_le_bytes()); // filename strings offset
+    file_info[24..28].copy_from_slice(&0x128u32.to_le_bytes()); // volumes info offset
     file_info[116..120].copy_from_slice(&run_count.to_le_bytes());
     file_info[120..124].copy_from_slice(&1u32.to_le_bytes());
     file_info[124..128].copy_from_slice(&3u32.to_le_bytes());
-    file_info[128..132].copy_from_slice(&0x128u32.to_le_bytes());
-    file_info[132..136].copy_from_slice(&0u32.to_le_bytes());
+    file_info[128..132].copy_from_slice(&0x128u32.to_le_bytes()); // hash string offset
+    file_info[132..136].copy_from_slice(&0u32.to_le_bytes()); // hash string size
 
     for i in 0..8 {
         let offset = 44 + i * 8;
@@ -57,6 +51,7 @@ pub fn build_prefetch_v30(exe_name: &str, run_count: u32, last_runs: &[DateTime<
     }
     data.extend_from_slice(&file_info);
 
+    // Fill remaining (referenced file strings, etc.) with zeros to make a realistic size
     let target_size = 4096;
     while data.len() < target_size {
         data.push(0);
@@ -65,7 +60,7 @@ pub fn build_prefetch_v30(exe_name: &str, run_count: u32, last_runs: &[DateTime<
     data
 }
 
-/// Build a Windows Shell Link (.lnk) file with optional LinkInfo.
+/// Build a Windows Shell Link (.lnk) file with optional LinkInfo
 pub fn build_lnk(
     target_path: Option<&str>,
     creation_time: Option<DateTime<Utc>>,
@@ -74,16 +69,17 @@ pub fn build_lnk(
 ) -> Vec<u8> {
     let mut data = Vec::new();
 
-    // Header size
+    // Header size (0x4C = 76 bytes, standard)
     data.extend_from_slice(&0x4Cu32.to_le_bytes());
 
-    // Link CLSID: {00021401-0000-0000-C000-000000000046}
+    // Link CLSID: {00021401-0000-0000-C000-000000000046} (16 bytes)
     let clsid: [u8; 16] = [
         0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x46,
     ];
     data.extend_from_slice(&clsid);
 
+    // LinkFlags: set bits based on what we include
     let mut flags = 0u32;
     let has_linkinfo = target_path.is_some();
     if has_linkinfo {
@@ -91,53 +87,93 @@ pub fn build_lnk(
     }
     data.extend_from_slice(&flags.to_le_bytes());
 
-    data.extend_from_slice(&0x80u32.to_le_bytes()); // FileAttributes
+    // FileAttributes (4 bytes) - FILE_ATTRIBUTE_NORMAL
+    data.extend_from_slice(&0x80u32.to_le_bytes());
 
+    // Creation time (8 bytes FILETIME)
     let ct = creation_time.map(dt_to_filetime).unwrap_or(0);
     data.extend_from_slice(&ct.to_le_bytes());
-    data.extend_from_slice(&ct.to_le_bytes()); // Access time
 
+    // Access time (8 bytes FILETIME)
+    data.extend_from_slice(&ct.to_le_bytes());
+
+    // Write time (8 bytes FILETIME)
     let wt = write_time.map(dt_to_filetime).unwrap_or(0);
     data.extend_from_slice(&wt.to_le_bytes());
 
+    // File size (4 bytes)
     data.extend_from_slice(&file_size.to_le_bytes());
-    data.extend_from_slice(&0i32.to_le_bytes()); // Icon index
-    data.extend_from_slice(&1u32.to_le_bytes()); // Show command
-    data.extend_from_slice(&[0u8; 2]); // HotKey
-    data.extend_from_slice(&[0u8; 10]); // Reserved
 
+    // Icon index (4 bytes)
+    data.extend_from_slice(&0i32.to_le_bytes());
+
+    // Show command (4 bytes) - SW_NORMAL
+    data.extend_from_slice(&1u32.to_le_bytes());
+
+    // HotKey (2 bytes)
+    data.extend_from_slice(&[0u8; 2]);
+
+    // Reserved (10 bytes)
+    data.extend_from_slice(&[0u8; 10]);
+
+    // --- Optional sections beyond the fixed header ---
+
+    // LinkInfo (if target_path is provided)
     if let Some(path) = target_path {
         let path_bytes = path.as_bytes();
-        let volume_id_offset = 16u32;
+        // LinkInfo structure:
+        // LinkInfoSize (4), LinkInfoHeaderSize (4), LinkInfoFlags (4),
+        // VolumeIDOffset (4), LocalBasePathOffset (4), ...
+        // We'll embed the path as local_base_path
+
+        let volume_id_offset = 28u32;
         let local_base_path_offset = volume_id_offset + 16;
-        let linkinfo_size = local_base_path_offset + path_bytes.len() as u32 + 1;
+        let common_path_suffix_offset = local_base_path_offset + path_bytes.len() as u32 + 1;
+        let linkinfo_size = common_path_suffix_offset + 1;
 
         data.extend_from_slice(&linkinfo_size.to_le_bytes());
-        data.extend_from_slice(&0x1Cu32.to_le_bytes()); // LinkInfoHeaderSize
+        data.extend_from_slice(&0x1Cu32.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
         data.extend_from_slice(&volume_id_offset.to_le_bytes());
         data.extend_from_slice(&local_base_path_offset.to_le_bytes());
-        data.extend_from_slice(&[0u8; 16]); // VolumeID placeholder
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&common_path_suffix_offset.to_le_bytes());
+
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&3u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&16u32.to_le_bytes());
+
+        // Local base path (null-terminated)
         data.extend_from_slice(path_bytes);
+        data.push(0);
         data.push(0);
     }
 
     data
 }
 
-/// Build a Recycle Bin $I file (v2 format).
+/// Build a Recycle Bin $I file (v2 format)
 pub fn build_recycle_bin_i(
     original_path: &str,
     file_size: u64,
     deletion_time: DateTime<Utc>,
 ) -> Vec<u8> {
     let mut data = Vec::new();
+
     data.extend_from_slice(&2u64.to_le_bytes());
+
+    // Physical file size (8 bytes)
     data.extend_from_slice(&file_size.to_le_bytes());
+
+    // Deletion time (8 bytes FILETIME)
     let ft = dt_to_filetime(deletion_time);
     data.extend_from_slice(&ft.to_le_bytes());
+
     let name_len = original_path.encode_utf16().count() as u32 + 1;
     data.extend_from_slice(&name_len.to_le_bytes());
 
+    // Original path (UTF-16LE null-terminated)
     for c in original_path.encode_utf16() {
         data.extend_from_slice(&c.to_le_bytes());
     }

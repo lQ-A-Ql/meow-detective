@@ -5,8 +5,6 @@
 //! hives so that the invariant can be verified without relying on private real-
 //! world samples.
 
-mod fixture_builder;
-
 #[path = "../../import-core/tests/support/native_processing_fixture.rs"]
 mod native_fixture;
 
@@ -14,7 +12,7 @@ use analysis_core::analysis_service::{extract_registry_candidate, EvidenceCandid
 use artifacts_core::VecSink;
 use chrono::{TimeZone, Utc};
 use domain::FileEntryId;
-use fixture_builder::{build_lnk, build_prefetch_v30, build_recycle_bin_i};
+use testing::builders::{build_lnk, build_prefetch_v30, build_recycle_bin_i};
 
 fn fid(s: &str) -> FileEntryId {
     FileEntryId(s.to_string())

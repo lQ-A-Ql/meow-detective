@@ -1,6 +1,3 @@
-#[allow(dead_code)]
-mod fixture_builder;
-
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -9,24 +6,17 @@ use app_services::cases as case_service;
 use app_services::import as structure_run_capabilities;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::DataSourcePlatform;
-use fixture_builder::build_prefetch_v30;
 use import_core::pipeline as import_precheck;
 use import_core::processing::ImportAnalysisMode;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::TimelineRepo;
 use persistence_sqlite::repositories::JobRepo;
 use structure_run_capabilities::StructureRunCapabilityPort;
-use tempfile::TempDir;
+use testing::builders::build_prefetch_v30;
+use testing::fixtures::workspace;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
-
-fn workspace() -> TempDir {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.codex-tmp/import-analysis-platform-policy");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
-}
 
 #[derive(Debug, PartialEq, Eq)]
 struct PipelineOutcome {

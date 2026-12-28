@@ -25,11 +25,7 @@ mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
-fn workspace() -> tempfile::TempDir {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/read-only-queries");
-    std::fs::create_dir_all(&path).unwrap();
-    tempfile::tempdir_in(path).unwrap()
-}
+use testing::fixtures::workspace;
 
 fn source(
     case: &(impl CaseWriteAccess + ?Sized),

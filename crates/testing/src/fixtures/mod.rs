@@ -24,6 +24,13 @@ pub fn repo_root() -> PathBuf {
         .expect("canonicalize current repository checkout")
 }
 
+/// Create an isolated case directory on the same volume as the checkout.
+pub fn workspace() -> tempfile::TempDir {
+    let root = repo_root().join(".codex-tmp/test-workspaces");
+    std::fs::create_dir_all(&root).expect("create fixture workspace root");
+    tempfile::tempdir_in(root).expect("create isolated fixture workspace")
+}
+
 /// Tiny logical directory fixture with a few files and nested paths.
 pub fn tiny_logical_dir() -> PathBuf {
     repo_root().join(TINY_LOGICAL_REL)

@@ -1,12 +1,7 @@
 use app_services::{load_app_settings, save_app_settings, AppSettings, SettingsError};
 use import_core::processing::ImportAnalysisMode;
 
-fn workspace() -> tempfile::TempDir {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.codex-tmp/settings-service-tests");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
-}
+use testing::fixtures::workspace;
 
 #[test]
 fn settings_initialize_their_case_directory_and_atomically_replace_the_configuration() {
