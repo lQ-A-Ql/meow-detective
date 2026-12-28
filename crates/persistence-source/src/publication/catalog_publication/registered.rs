@@ -26,33 +26,29 @@ impl StructurePublicationValidator for RegisteredInputs {
     }
 }
 
+impl CatalogProjection {
+    pub fn for_kind(kind: &DataSourceKind) -> Option<Self> {
+        match kind {
+            DataSourceKind::CephFs | DataSourceKind::BtrfsPool => Some(Self::SourceOnly),
+            DataSourceKind::CephRbd | DataSourceKind::MdRaid | DataSourceKind::LvmLogicalVolume => {
+                Some(Self::Partition)
+            }
+            _ => None,
+        }
+    }
+}
+
 pub fn verify_registered_catalog(
     conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
 ) -> Result<(), StructurePublicationError> {
-    if !matches!(
-        DataSourceRepo::new(conn).source_kind(source_id)?,
-        DataSourceKind::CephFs
-            | DataSourceKind::CephRbd
-            | DataSourceKind::MdRaid
-            | DataSourceKind::LvmLogicalVolume
-            | DataSourceKind::BtrfsPool
-    ) {
-        return Ok(());
-    }
     let source = DataSourceRepo::new(conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == *source_id)
+        .find_by_id(case_id, source_id)?
         .ok_or(StructurePublicationError::InvalidPublication)?;
-    let projection = match source.kind {
-        DataSourceKind::CephFs | DataSourceKind::BtrfsPool => CatalogProjection::SourceOnly,
-        DataSourceKind::CephRbd | DataSourceKind::MdRaid | DataSourceKind::LvmLogicalVolume => {
-            CatalogProjection::Partition
-        }
-        _ => return Ok(()),
+    let Some(projection) = CatalogProjection::for_kind(&source.kind) else {
+        return Ok(());
     };
     let publication = CatalogPublicationRepo::new(conn)
         .find(source_id)?

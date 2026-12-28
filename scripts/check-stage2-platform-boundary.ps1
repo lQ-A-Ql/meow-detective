@@ -428,9 +428,6 @@ if (Test-Path -LiteralPath $readySourcePath -PathType Leaf) {
 
 foreach ($relativePath in @(
   'crates/app-services/src/artifact_service/aggregation/pagination.rs',
-  'crates/app-services/src/artifact_service/family_facets.rs',
-  'crates/app-services/src/timeline_service/fjall.rs',
-  'crates/app-services/src/timeline_service/facets/mod.rs',
   'crates/app-services/src/graph_service/source_aggregation.rs',
   'crates/app-services/src/correlation/graph/snapshot.rs',
   'crates/app-services/src/case_service/metrics.rs',
@@ -451,6 +448,19 @@ foreach ($relativePath in @(
     if ($content -match 'import_state\s*==\s*"failed"') {
       $errors.Add("case-wide aggregation still treats non-failed partial sources as readable: $relativePath")
     }
+  }
+}
+
+foreach ($relativePath in @(
+  'crates/app-services/src/artifact_service/family_facets.rs',
+  'crates/app-services/src/timeline_service/fjall.rs',
+  'crates/app-services/src/timeline_service/facets/mod.rs'
+)) {
+  $content = Read-StrictUtf8 (Join-Path $repoRoot $relativePath)
+  if (-not $content.Contains('source_db::verified_ready_sources(') -or
+      $content.Contains('source_db::ready_data_sources(') -or
+      $content -match 'import_state\s*==\s*"failed"') {
+    $errors.Add("native aggregation must verify derived catalog publication: $relativePath")
   }
 }
 

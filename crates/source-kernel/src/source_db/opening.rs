@@ -21,3 +21,22 @@ pub fn ready_data_sources(
     }
     Ok(ready)
 }
+
+/// Native projections do not open a source SQL session. Verify derived catalogs
+/// before their counts, facets or timeline rows can contribute to case results.
+pub fn verified_ready_sources(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    case_root: &std::path::Path,
+    case_id: &domain::CaseId,
+) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
+    let ready = ready_data_sources(case_conn, case_id)?;
+    for (source, _) in &ready {
+        if persistence_source::publication::CatalogProjection::for_kind(&source.kind).is_some() {
+            persistence_source::publication::verify_registered_catalog(
+                case_conn, case_root, case_id, &source.id,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        }
+    }
+    Ok(ready)
+}

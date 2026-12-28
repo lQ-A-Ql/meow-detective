@@ -11,7 +11,7 @@ pub use fjall_projection::{
     ready_source_artifact_count, ready_source_catalog_count, ready_source_counts,
     SourceProjectionCounts,
 };
-pub use opening::ready_data_sources;
+pub use opening::{ready_data_sources, verified_ready_sources};
 pub use ready::open_catalog_recovery_source_by_id;
 pub use ready::{
     open_ready_source_by_id, open_ready_source_connections,

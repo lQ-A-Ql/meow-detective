@@ -148,6 +148,73 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
 }
 
 #[test]
+fn native_case_queries_reject_a_derived_catalog_without_its_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let active = app_services::cases::create_case(root.path(), "catalog-check", None).unwrap();
+    active
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let case = &active.meta.id;
+            let source = DataSource {
+                id: DataSourceId("pool".into()),
+                name: "pool".into(),
+                kind: DataSourceKind::BtrfsPool,
+                source_path: active.case_root.join("pool"),
+                imported_at: chrono::Utc::now(),
+                provenance: DataSourceProvenance::unknown(),
+            };
+            let mut storage =
+                persistence_source::control::source_storage(&source.id.0, Some("linux"), None);
+            storage.import_state = "ready".into();
+            DataSourceRepo::new(connection).insert_with_storage(case, &source, &storage)?;
+            let db = persistence_source::SourceWriteSession::open_or_create(
+                &active.case_root,
+                &source.id,
+            )?;
+            persistence_source::repositories::DataSourceRepo::new(&db)
+                .upsert_source_local_metadata(case, &source)?;
+            publish_source(&db, &source.id);
+            drop(db);
+            let expected =
+                persistence_source::publication::StructurePublicationError::InvalidPublication
+                    .to_string();
+            let errors = [
+                timeline_service::query_timeline_for_case(
+                    connection,
+                    &active.case_root,
+                    case,
+                    0,
+                    10,
+                )
+                .unwrap_err()
+                .to_string(),
+                timeline_service::get_timeline_facets_for_case(
+                    connection,
+                    &active.case_root,
+                    case,
+                    None,
+                    None,
+                    None,
+                    10,
+                )
+                .unwrap_err()
+                .to_string(),
+                artifact_service::get_artifact_family_counts_for_case(
+                    connection,
+                    &active.case_root,
+                    case,
+                )
+                .unwrap_err()
+                .to_string(),
+            ];
+            for error in errors {
+                assert!(error.contains(&expected), "{error}");
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn ready_source_router_rejects_unsupported_platform_before_database_open() {
     let temp = tempfile::TempDir::new().expect("create case parent");
     let active = app_services::cases::create_case(

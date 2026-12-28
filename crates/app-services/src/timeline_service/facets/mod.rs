@@ -30,7 +30,7 @@ pub fn get_timeline_facets_for_case(
         }
     }
 
-    let mut ready_source_ids = source_db::ready_data_sources(case_conn, case_id)?
+    let mut ready_source_ids = source_db::verified_ready_sources(case_conn, case_root, case_id)?
         .into_iter()
         .map(|(source, _)| source.id)
         .collect::<Vec<DataSourceId>>();

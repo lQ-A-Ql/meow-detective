@@ -69,7 +69,7 @@ pub(super) fn query(
     case_id: &CaseId,
     query: TimelineQuery<'_>,
 ) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
-    let ready = source_db::ready_data_sources(case_conn, case_id)?;
+    let ready = source_db::verified_ready_sources(case_conn, case_root, case_id)?;
     if ready.is_empty() {
         return Ok(QueryPage {
             total: 0,
