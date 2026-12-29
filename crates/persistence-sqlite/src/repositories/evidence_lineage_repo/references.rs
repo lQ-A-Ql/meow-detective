@@ -98,7 +98,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         Ok(())
     }
 
-    fn reference_json(
+    pub(super) fn reference_json(
         &self,
         case_id: &str,
         reference_id: &str,

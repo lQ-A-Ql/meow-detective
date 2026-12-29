@@ -273,25 +273,62 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             has_outputs,
         )?;
         authority.validation.require_receipt_inputs(self, subject)?;
-        if subjects.get(subject, |id| {
-            let Some(previous) = self.bound_reference_with_archive_filter(
-                subject,
-                id,
-                filter.excludes(subject, id),
-            )?
-            else {
-                return Ok(false);
-            };
-            if &previous != subject {
-                return Err(LineageRepoError::Conflict("reference body"));
+        let subject_id = subject.canonical_id()?;
+        let lookup = self
+            .archive_lookup
+            .borrow()
+            .as_ref()
+            .filter(|(scope, _)| scope == subject.case_id())
+            .map(|(_, lookup)| std::rc::Rc::clone(lookup));
+        let preloaded = if !filter.excludes(subject, &subject_id)
+            && !subjects.entries.contains_key(&subject_id)
+            && self
+                .reference_json(subject.case_id(), &subject_id)?
+                .is_none()
+        {
+            if let Some((lookup, source)) = lookup.zip(subject.source()) {
+                let inspected = lookup.inspect_subject(subject.case_id(), source, &subject_id)?;
+                match inspected.matched_reference {
+                    Some(previous) => {
+                        if &previous != subject {
+                            return Err(LineageRepoError::Conflict("reference body"));
+                        }
+                        let _ = subjects.get(subject, |_| Ok(true))?;
+                        Some(inspected.outputs)
+                    }
+                    None => {
+                        let _ = subjects.get(subject, |_| Ok(false))?;
+                        return Ok(());
+                    }
+                }
+            } else {
+                None
             }
-            Ok(true)
-        })? {
+        } else {
+            None
+        };
+        if preloaded.is_some()
+            || subjects.get(subject, |id| {
+                let Some(previous) = self.bound_reference_with_archive_filter(
+                    subject,
+                    id,
+                    filter.excludes(subject, id),
+                )?
+                else {
+                    return Ok(false);
+                };
+                if &previous != subject {
+                    return Err(LineageRepoError::Conflict("reference body"));
+                }
+                Ok(true)
+            })?
+        {
             authority.validation.require_available_archive_subject(
                 self,
                 subject,
-                has_outputs.contains(&subject.canonical_id()?),
+                has_outputs.contains(&subject_id),
                 &proved_files,
+                preloaded,
             )?;
         }
         Ok(())

@@ -129,8 +129,29 @@ pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Op
 pub type HistoricalAssertionLookup =
     dyn FnMut(Index, &str) -> LineageRepoResult<Option<HistoricalAssertion>>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedOutputAssertion {
+    pub assertion: EvidenceRef,
+    pub subject: EvidenceRef,
+    pub fixed_inputs: Vec<EvidenceRef>,
+    pub relation: LineageRelationKind,
+    pub ledger_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ArchivedSubjectInspect {
+    pub matched_reference: Option<EvidenceRef>,
+    pub outputs: Vec<ArchivedOutputAssertion>,
+}
+
 pub trait PreparedArchiveLookup {
     fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
+    fn inspect_subject(
+        &self,
+        case: &str,
+        source: &domain::structure::SourceRevisionRef,
+        id: &str,
+    ) -> LineageRepoResult<ArchivedSubjectInspect>;
     fn scan(
         &self,
         registration: &Registration,

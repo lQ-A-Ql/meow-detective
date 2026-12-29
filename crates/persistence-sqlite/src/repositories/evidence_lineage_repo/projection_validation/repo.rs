@@ -18,7 +18,7 @@ impl super::ProjectionValidation {
         requirement: Requirement,
         key: super::ValidationKey,
         id: String,
-        children: Vec<(EvidenceRef, Option<super::super::AssertionVersionRecord>)>,
+        children: Vec<(EvidenceRef, Option<super::KnownAssertion>)>,
         skip_memo: bool,
     ) -> LineageRepoResult<()> {
         if children.len() > super::MAX_VALIDATED_REFERENCES
@@ -40,9 +40,10 @@ impl super::ProjectionValidation {
         if skip_memo {
             pending.push(super::Visit::PopActive(key));
             pending.extend(
-                children.into_iter().rev().map(|(child, version)| {
-                    super::Visit::Enter(child, None, version.map(Box::new))
-                }),
+                children
+                    .into_iter()
+                    .rev()
+                    .map(|(child, version)| super::Visit::Enter(child, None, version)),
             );
             return Ok(());
         }
@@ -52,7 +53,7 @@ impl super::ProjectionValidation {
             .map(|(child, version)| {
                 let id = child.canonical_id()?;
                 dependencies.insert(super::ValidationKey::Reference(requirement, id.clone()));
-                Ok(super::Visit::Enter(child, Some(id), version.map(Box::new)))
+                Ok(super::Visit::Enter(child, Some(id), version))
             })
             .collect::<LineageRepoResult<Vec<_>>>()?;
         let ordinal = self.memo.track(key.clone(), dependencies);
@@ -61,6 +62,7 @@ impl super::ProjectionValidation {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_requirement_children<M: crate::CaseWriteMode>(
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
@@ -68,8 +70,9 @@ impl super::ProjectionValidation {
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
         bound_root: RootBinding,
-        known_version: Option<super::super::AssertionVersionRecord>,
-    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::super::AssertionVersionRecord>)>> {
+        known_version: Option<super::KnownAssertion>,
+        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>> {
         match requirement {
             Requirement::Registered => {
                 repository.require_reference(reference)?;
@@ -90,6 +93,7 @@ impl super::ProjectionValidation {
                     self.timing.as_mut(),
                     bound_root,
                     known_version,
+                    preloaded_outputs,
                 )
             }
             Requirement::ReceiptInputs => Ok(repository
@@ -111,8 +115,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         registered: &RegisteredReferences,
         timing: Option<&mut timing::ValidationTiming>,
         bound_root: RootBinding,
-        known_version: Option<super::super::AssertionVersionRecord>,
-    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::super::AssertionVersionRecord>)>>
+        known_version: Option<super::KnownAssertion>,
+        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>>
     where
         M: crate::CaseWriteMode,
     {
@@ -140,8 +145,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 gap,
                 parents
                     .into_iter()
-                    .map(|parent| (EvidenceRef::source_revision(parent), None))
-                    .map(|(res, ver)| res.map(|r| (r, ver)))
+                    .map(|parent| EvidenceRef::source_revision(parent).map(|r| (r, None)))
                     .collect::<Result<Vec<_>, _>>()?,
             )
         } else {
@@ -183,14 +187,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 }
             ))
         {
-            let include_sql = !matches!(
-                bound_root,
-                RootBinding::Subject {
-                    has_sql_outputs: false
-                }
-            );
             let start = timing.as_ref().map(|_| std::time::Instant::now());
-            let outputs = self.output_assertions_with_records(reference, include_sql)?;
+            let outputs = self.collect_subject_outputs(reference, bound_root, preloaded_outputs)?;
             if let Some((timing, start)) = timing.zip(start) {
                 timing.record_output_query(outputs.len(), start.elapsed());
             }
@@ -199,13 +197,57 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         Ok(inputs)
     }
 
+    fn collect_subject_outputs(
+        &self,
+        reference: &EvidenceRef,
+        bound_root: RootBinding,
+        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>> {
+        let include_sql = !matches!(
+            bound_root,
+            RootBinding::Subject {
+                has_sql_outputs: false
+            }
+        );
+        if let (RootBinding::Subject { .. }, Some(archived)) = (bound_root, preloaded_outputs) {
+            let mut outputs = if include_sql {
+                self.sql_output_assertions(reference)?
+                    .into_iter()
+                    .map(|assertion| (assertion, None))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if outputs.len().saturating_add(archived.len()) > 4096 {
+                return Err(LineageRepoError::Limit("availability references"));
+            }
+            outputs.extend(archived.into_iter().map(|out| {
+                (
+                    out.assertion.clone(),
+                    Some(super::KnownAssertion::Archived(Box::new(out))),
+                )
+            }));
+            return Ok(outputs);
+        }
+        Ok(self
+            .output_assertions_with_records(reference, include_sql)?
+            .into_iter()
+            .map(|(assertion, record)| {
+                (
+                    assertion,
+                    record.map(|r| super::KnownAssertion::Version(Box::new(r))),
+                )
+            })
+            .collect())
+    }
+
     fn assertion_available_inputs(
         &self,
         reference: &EvidenceRef,
         identity: &domain::evidence_lineage::AssertionIdentity,
         published: Option<&AssertionSemanticVersion>,
-        known_version: Option<super::super::AssertionVersionRecord>,
-    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::super::AssertionVersionRecord>)>> {
+        known_version: Option<super::KnownAssertion>,
+    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>> {
         if let Some(version) = published.filter(|version| version.identity() == identity) {
             let subject = &version.definition().subject;
             let mut inputs = vec![(subject.clone(), None)];
@@ -217,9 +259,25 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             return Ok(inputs);
         }
         let record = match known_version {
-            Some(known) => self
+            Some(super::KnownAssertion::Archived(archived)) => {
+                if let Some(sql) = self.sql_version(identity.case_id(), identity.version_id())? {
+                    sql
+                } else {
+                    if archived.assertion.assertion_identity() != Some(identity) {
+                        return Err(LineageRepoError::Binding("assertion logical key"));
+                    }
+                    let mut inputs = vec![(archived.subject.clone(), None)];
+                    let mut required = self.sql_required_inputs(identity, &archived.subject)?;
+                    if required.is_empty() && archived.relation.requires_input() {
+                        required = archived.fixed_inputs;
+                    }
+                    inputs.extend(required.into_iter().map(|input| (input, None)));
+                    return Ok(inputs);
+                }
+            }
+            Some(super::KnownAssertion::Version(known)) => self
                 .sql_version(identity.case_id(), identity.version_id())?
-                .unwrap_or(known),
+                .unwrap_or(*known),
             None => self
                 .version(identity.case_id(), identity.version_id())?
                 .ok_or(LineageRepoError::NotFound("assertion reference"))?,

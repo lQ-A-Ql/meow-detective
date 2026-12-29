@@ -5,7 +5,7 @@ use super::{
     NativeRecord, Registration, Result,
 };
 use persistence_fjall::{KeyspaceName, SourceReadSnapshot, SourceStore};
-use persistence_sqlite::repositories::PreparedArchiveLookup;
+use persistence_sqlite::repositories::{ArchivedSubjectInspect, PreparedArchiveLookup};
 use rusqlite::{params, OptionalExtension, Transaction};
 use std::{
     cell::RefCell,
@@ -13,6 +13,8 @@ use std::{
     rc::Rc,
     sync::{atomic::AtomicBool, Arc},
 };
+
+mod inspect;
 
 const CACHE_KIB: u32 = 65_536;
 const SCHEMA_SQL: &str = "
@@ -74,6 +76,23 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
         self.index
             .borrow_mut()
             .lookup(&self.store, &self.view, self.serial, self.count, id)
+    }
+
+    fn inspect_subject(
+        &self,
+        case: &str,
+        source: &domain::structure::SourceRevisionRef,
+        id: &str,
+    ) -> Result<ArchivedSubjectInspect> {
+        self.index.borrow_mut().inspect_subject(
+            &self.store,
+            &self.view,
+            self.serial,
+            self.count,
+            case,
+            source,
+            id,
+        )
     }
 
     fn scan(
@@ -268,27 +287,49 @@ impl PreparedIndex {
         {
             return Ok(Some(Vec::new()));
         }
-        let after = after.filter(|cursor| *cursor <= registration.seal.count);
-        let sql = if reverse {
-            "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-             AND (?4 IS NULL OR ordinal<?4) ORDER BY ordinal DESC LIMIT ?5"
-        } else {
-            "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-             AND (?4 IS NULL OR ordinal>?4) ORDER BY ordinal LIMIT ?5"
-        };
         let Some(code) = family_code(index) else {
             return Ok(None);
         };
-        let ordinals = self
+        let after = after.filter(|cursor| *cursor <= registration.seal.count);
+        let conn = &self
             .locator
             .as_ref()
             .expect("prepared archive locator")
-            .connection
-            .prepare_cached(sql)?
-            .query_map(params![code, key, slot, after, limit], |row| {
-                row.get::<_, u64>(0)
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .connection;
+        let ordinals = match (reverse, after) {
+            (true, Some(cursor)) => conn
+                .prepare_cached(
+                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+                     AND ordinal<?4 ORDER BY ordinal DESC LIMIT ?5",
+                )?
+                .query_map(params![code, key, slot, cursor, limit], |row| {
+                    row.get::<_, u64>(0)
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+            (true, None) => conn
+                .prepare_cached(
+                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+                     ORDER BY ordinal DESC LIMIT ?4",
+                )?
+                .query_map(params![code, key, slot, limit], |row| row.get::<_, u64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+            (false, Some(cursor)) => conn
+                .prepare_cached(
+                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+                     AND ordinal>?4 ORDER BY ordinal LIMIT ?5",
+                )?
+                .query_map(params![code, key, slot, cursor, limit], |row| {
+                    row.get::<_, u64>(0)
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+            (false, None) => conn
+                .prepare_cached(
+                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
+                     ORDER BY ordinal LIMIT ?4",
+                )?
+                .query_map(params![code, key, slot, limit], |row| row.get::<_, u64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+        };
         let records = ordinals
             .into_iter()
             .map(|ordinal| {
@@ -346,22 +387,7 @@ impl PreparedIndex {
         )
     }
 
-    fn read_cached_record(
-        &mut self,
-        slot: usize,
-        index: Index,
-        id: &str,
-        ordinal: u64,
-    ) -> Result<NativeRecord> {
-        if let Some((cached_slot, cached_ordinal, cached)) = &self.last_record {
-            if *cached_slot == slot && *cached_ordinal == ordinal {
-                if !super::super::matches_index(cached, index, id)? {
-                    return Err(Error::Conflict("archive index identity"));
-                }
-                return Ok(cached.clone());
-            }
-        }
-        let seal = &self.registrations[slot].seal;
+    fn read_cached_raw_bytes(&self, slot: usize, ordinal: u64) -> Result<Vec<u8>> {
         let base = self
             .slot_bases
             .get(slot)
@@ -380,8 +406,27 @@ impl PreparedIndex {
             .query_row(params![row_id], |row| row.get(0))
             .optional()?
             .ok_or(Error::Conflict("archive cached record"))?;
-        let bytes = lz4_flex::decompress_size_prepended(&compressed)
-            .map_err(|_| Error::Conflict("archive cached record"))?;
+        lz4_flex::decompress_size_prepended(&compressed)
+            .map_err(|_| Error::Conflict("archive cached record"))
+    }
+
+    fn read_cached_record(
+        &mut self,
+        slot: usize,
+        index: Index,
+        id: &str,
+        ordinal: u64,
+    ) -> Result<NativeRecord> {
+        if let Some((cached_slot, cached_ordinal, cached)) = &self.last_record {
+            if *cached_slot == slot && *cached_ordinal == ordinal {
+                if !super::super::matches_index(cached, index, id)? {
+                    return Err(Error::Conflict("archive index identity"));
+                }
+                return Ok(cached.clone());
+            }
+        }
+        let bytes = self.read_cached_raw_bytes(slot, ordinal)?;
+        let seal = &self.registrations[slot].seal;
         let record = super::super::scan::decode_record(seal, &bytes)?;
         if !super::super::matches_index(&record, index, id)? {
             return Err(Error::Conflict("archive index identity"));

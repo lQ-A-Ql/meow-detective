@@ -50,12 +50,13 @@ pub(super) enum RootBinding {
     },
 }
 
+pub(super) enum KnownAssertion {
+    Version(Box<super::AssertionVersionRecord>),
+    Archived(Box<super::archive::ArchivedOutputAssertion>),
+}
+
 enum Visit {
-    Enter(
-        EvidenceRef,
-        Option<String>,
-        Option<Box<super::AssertionVersionRecord>>,
-    ),
+    Enter(EvidenceRef, Option<String>, Option<KnownAssertion>),
     Complete(ValidationKey, Option<u64>),
     PopActive(ValidationKey),
     CompleteReceiptInputs(String),
@@ -287,6 +288,7 @@ impl ProjectionValidation {
         subject: &EvidenceRef,
         has_sql_outputs: bool,
         proved_files: &[&EvidenceRef],
+        preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
     ) -> LineageRepoResult<()> {
         let bound_root = if self.archive_case.as_deref() == Some(subject.case_id())
             && matches!(
@@ -307,6 +309,7 @@ impl ProjectionValidation {
             None,
             bound_root,
             proved_files,
+            preloaded_outputs,
         )
     }
 
@@ -325,9 +328,11 @@ impl ProjectionValidation {
             published,
             bound_root,
             &[],
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn require_with_proved_files<M: crate::CaseWriteMode>(
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
@@ -336,6 +341,7 @@ impl ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         bound_root: RootBinding,
         proved_files: &[&EvidenceRef],
+        preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
     ) -> LineageRepoResult<()> {
         let start = self.timing_clock();
         let result = self.walk_requirements(
@@ -345,6 +351,7 @@ impl ProjectionValidation {
             published,
             bound_root,
             proved_files,
+            preloaded_outputs,
         );
         if let Some((timing, start)) = self.timing.as_mut().zip(start) {
             timing.record_check(requirement, start.elapsed());
@@ -352,6 +359,7 @@ impl ProjectionValidation {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk_requirements<M: crate::CaseWriteMode>(
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
@@ -360,6 +368,7 @@ impl ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         mut bound_root: RootBinding,
         proved_files: &[&EvidenceRef],
+        mut preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
     ) -> LineageRepoResult<()> {
         let archive_subject_walk = matches!(bound_root, RootBinding::Subject { .. });
         let mut pending = vec![Visit::Enter(reference.clone(), None, None)];
@@ -413,13 +422,20 @@ impl ProjectionValidation {
             if self.archive_case.as_deref() != Some(reference.case_id()) {
                 storage::require_case(repository.conn, reference.case_id())?;
             }
+            let current_bound = std::mem::take(&mut bound_root);
+            let root_outputs = if matches!(current_bound, RootBinding::Subject { .. }) {
+                preloaded_outputs.take()
+            } else {
+                None
+            };
             let children = self.resolve_requirement_children(
                 repository,
                 &reference,
                 requirement,
                 published,
-                std::mem::take(&mut bound_root),
-                known_version.map(|v| *v),
+                current_bound,
+                known_version,
+                root_outputs,
             )?;
             let skip_memo = archive_subject_walk
                 && matches!(

@@ -138,15 +138,11 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         self.required_inputs_with_record(assertion, subject, None)
     }
 
-    pub(super) fn required_inputs_with_record(
+    pub(super) fn sql_required_inputs(
         &self,
-        assertion: &EvidenceRef,
+        identity: &AssertionIdentity,
         subject: &EvidenceRef,
-        known_record: Option<&super::AssertionVersionRecord>,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
-        let identity = assertion
-            .assertion_identity()
-            .ok_or(LineageRepoError::Invalid("assertion reference"))?;
         let mut statement = self.conn.prepare_cached(
             "SELECT reference.reference_json FROM evidence_support_links AS link
                 INDEXED BY idx_evidence_support_links_required_assertion
@@ -164,9 +160,20 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             ],
             |row| row.get::<_, String>(0),
         )?;
-        let mut inputs = rows
-            .map(|row| super::storage::decode(&row?))
-            .collect::<LineageRepoResult<Vec<_>>>()?;
+        rows.map(|row| super::storage::decode(&row?))
+            .collect::<LineageRepoResult<Vec<_>>>()
+    }
+
+    pub(super) fn required_inputs_with_record(
+        &self,
+        assertion: &EvidenceRef,
+        subject: &EvidenceRef,
+        known_record: Option<&super::AssertionVersionRecord>,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
+        let identity = assertion
+            .assertion_identity()
+            .ok_or(LineageRepoError::Invalid("assertion reference"))?;
+        let mut inputs = self.sql_required_inputs(identity, subject)?;
         if inputs.is_empty()
             && matches!(
                 subject.kind(),
@@ -229,7 +236,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         Ok(outputs)
     }
 
-    fn sql_output_assertions(
+    pub(super) fn sql_output_assertions(
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
