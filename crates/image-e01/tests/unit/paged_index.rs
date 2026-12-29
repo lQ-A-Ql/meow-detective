@@ -124,7 +124,6 @@ fn mirrored_table_excludes_primary_metadata_from_last_chunk() {
     let mut last = [0; 512];
     reader.read_exact_at(1024, &mut last).unwrap();
     assert_eq!(last, [marker(2); 512]);
-    assert_eq!(reader.open_plan().unwrap().mirrored_table_count(), 1);
 }
 
 #[test]

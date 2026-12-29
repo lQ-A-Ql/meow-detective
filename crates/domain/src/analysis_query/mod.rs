@@ -41,8 +41,8 @@ pub use self::analysis_browser::{
     BrowserPasswordDto, BrowserSessionTabDto, BrowserVisitDto,
 };
 pub use self::analysis_classification::{
-    AnalysisClassifiedFileDto, AnalysisFileClassificationDto, EvidenceCategoryDto,
-    EvidenceClassificationSummaryDto, EvidenceClassificationTotalsDto, EvidenceSourceDto,
+    EvidenceCategoryDto, EvidenceClassificationSummaryDto, EvidenceClassificationTotalsDto,
+    EvidenceSourceDto,
 };
 pub use self::analysis_diagnostics::AnalysisDiagnosticCountsDto;
 pub use self::analysis_email::{

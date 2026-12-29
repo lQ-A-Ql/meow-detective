@@ -58,21 +58,17 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         .id;
     drop(conn);
     let mut reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-    let first = mount_service::emulation_preflight(
-        &mut reader,
-        &active.case_root,
-        &active.meta.id,
-        &source,
-    )
-    .unwrap();
+    let first =
+        mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .unwrap()
+            .preflight;
     let work = ProcessMeasurement::start().unwrap();
-    let second = mount_service::emulation_preflight(
-        &mut reader,
-        &active.case_root,
-        &active.meta.id,
-        &source,
-    )
-    .unwrap();
+    let second =
+        mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .unwrap()
+            .preflight;
     assert_eq!(
         serde_json::to_value(first).unwrap(),
         serde_json::to_value(second).unwrap()
@@ -81,7 +77,8 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
     drop(work);
     mount_service::clear_emulation_preflight_cache();
     let work = ProcessMeasurement::start().unwrap();
-    mount_service::emulation_preflight(&mut reader, &active.case_root, &active.meta.id, &source)
+    mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+        .preflight(&source)
         .unwrap();
     assert!(
         work.snapshot().scan_calls > 0,
@@ -94,32 +91,26 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         .unwrap()
         .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1))
         .unwrap();
-    assert!(mount_service::emulation_preflight(
-        &mut reader,
-        &active.case_root,
-        &active.meta.id,
-        &source
-    )
-    .is_err());
+    assert!(
+        mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .is_err()
+    );
     std::fs::OpenOptions::new()
         .write(true)
         .open(&image)
         .unwrap()
         .set_len(bytes.len() as u64 + 512)
         .unwrap();
-    assert!(mount_service::emulation_preflight(
-        &mut reader,
-        &active.case_root,
-        &active.meta.id,
-        &source
-    )
-    .is_err());
+    assert!(
+        mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .is_err()
+    );
     std::fs::remove_file(&image).unwrap();
-    assert!(mount_service::emulation_preflight(
-        &mut reader,
-        &active.case_root,
-        &active.meta.id,
-        &source
-    )
-    .is_err());
+    assert!(
+        mount_service::EmulationService::new(&mut reader, &active.case_root, &active.meta.id)
+            .preflight(&source)
+            .is_err()
+    );
 }

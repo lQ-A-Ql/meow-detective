@@ -10,10 +10,9 @@ use crate::analysis_service::artifact_builders::{base_attrs, make_artifact, make
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::ExtractionOutcome;
-use artifacts_windows::evtx::EvtxBootError;
 use artifacts_windows::{
     EvtxApplicationEvent, EvtxApplicationEventKind, EvtxBootEvent, EvtxBootEventKind,
-    EvtxSecurityEvent, EvtxSecurityEventKind, EvtxStructuredExtraction,
+    EvtxSecurityEvent, EvtxSecurityEventKind,
 };
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -24,34 +23,24 @@ const EVTX_EXTRACTOR_ID: &str = "evtx.structured";
 mod stream;
 pub(super) use stream::persist_reader;
 
+#[cfg(feature = "test-fixtures")]
 pub fn extract_evtx_candidate(
     candidate: &EvidenceCandidate,
     bytes: &[u8],
-) -> Result<ExtractionOutcome, EvtxBootError> {
+) -> Result<ExtractionOutcome, artifacts_windows::evtx::EvtxBootError> {
     let extraction = artifacts_windows::extract_structured_events(bytes, &candidate.path)?;
-    Ok(project_evtx_extraction(candidate, extraction))
-}
-
-fn project_evtx_extraction(
-    candidate: &EvidenceCandidate,
-    extraction: EvtxStructuredExtraction,
-) -> ExtractionOutcome {
     let mut outcome = ExtractionOutcome::default();
     outcome.warnings.extend(extraction.warnings.iter().cloned());
-    extract_boot_events(candidate, &extraction, &mut outcome);
-    extract_security_events(candidate, &extraction, &mut outcome);
-    extract_application_events(candidate, &extraction, &mut outcome);
-    outcome
-}
-
-fn extract_boot_events(
-    candidate: &EvidenceCandidate,
-    extraction: &EvtxStructuredExtraction,
-    outcome: &mut ExtractionOutcome,
-) {
     for event in &extraction.boot_events {
-        project_boot_event(candidate, event, outcome);
+        project_boot_event(candidate, event, &mut outcome);
     }
+    for event in &extraction.security_events {
+        project_security_event(candidate, event, &mut outcome);
+    }
+    for event in &extraction.application_events {
+        project_application_event(candidate, event, &mut outcome);
+    }
+    Ok(outcome)
 }
 
 fn project_boot_event(
@@ -95,16 +84,6 @@ fn project_boot_event(
     }
 }
 
-fn extract_security_events(
-    candidate: &EvidenceCandidate,
-    extraction: &EvtxStructuredExtraction,
-    outcome: &mut ExtractionOutcome,
-) {
-    for event in &extraction.security_events {
-        project_security_event(candidate, event, outcome);
-    }
-}
-
 fn project_security_event(
     candidate: &EvidenceCandidate,
     event: &EvtxSecurityEvent,
@@ -138,16 +117,6 @@ fn project_security_event(
             EVTX_EXTRACTOR_ID,
         );
         outcome.timeline_events.push(timeline_event);
-    }
-}
-
-fn extract_application_events(
-    candidate: &EvidenceCandidate,
-    extraction: &EvtxStructuredExtraction,
-    outcome: &mut ExtractionOutcome,
-) {
-    for event in &extraction.application_events {
-        project_application_event(candidate, event, outcome);
     }
 }
 

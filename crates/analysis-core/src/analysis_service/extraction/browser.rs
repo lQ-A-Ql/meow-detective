@@ -6,22 +6,19 @@ use crate::analysis_service::candidates::{
 
 mod chromium;
 mod extensions;
-mod firefox;
 mod history;
 pub(super) mod persistence;
 mod profile;
 mod records;
 
-use chromium::extract_chromium_history;
 use extensions::extract_firefox_extensions;
-use firefox::extract_firefox_history;
 use profile::browser_profile_from_path;
-use records::{extract_browser_cookies, extract_browser_passwords, extract_browser_sessions};
+use records::{extract_browser_passwords, extract_browser_sessions};
 
 pub(super) fn extract_browser_candidate(
     candidate: &EvidenceCandidate,
     bytes: &[u8],
-    browser_preload: &BrowserPreloadContext,
+    _browser_preload: &BrowserPreloadContext,
 ) -> ExtractionOutcome {
     let normalized = normalize_evidence_path(&candidate.path);
     if !is_browser_history_path(&normalized) {
@@ -47,15 +44,12 @@ pub(super) fn extract_browser_candidate(
             },
         };
     }
-    let decryptor = browser_preload.decryptor_for(candidate);
-    let parse_result = if normalized.ends_with("/places.sqlite") {
-        extract_firefox_history(bytes, candidate, &browser, &profile)
-    } else if normalized.ends_with("/history") || normalized.ends_with("/archived history") {
-        extract_chromium_history(bytes, candidate, &browser, &profile)
-    } else if normalized.ends_with("/cookies") || normalized.ends_with("/cookies.sqlite") {
-        extract_browser_cookies(candidate, bytes, &browser, &profile, decryptor)
-    } else if normalized.ends_with("/login data") || normalized.ends_with("/logins.json") {
-        extract_browser_passwords(candidate, bytes, &browser, &profile, decryptor)
+    let parse_result = if normalized.ends_with("/logins.json") {
+        extract_browser_passwords(candidate, bytes, &browser, &profile)
+    } else if is_sqlite_path(&normalized) {
+        Err(crate::analysis_service::error::AnalysisServiceError::Read(
+            "SQLite browser artifacts must use the streaming persistence path".to_string(),
+        ))
     } else {
         extract_browser_sessions(candidate, bytes, &browser, &profile)
     };

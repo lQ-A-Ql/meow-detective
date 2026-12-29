@@ -8,26 +8,11 @@ use evidence_access::structure_access as inspection;
 use evidence_core::FileSystemReader;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::{CaseReadAccess, CaseReadSession};
+use persistence_sqlite::CaseReadAccess;
 
 use super::EmulationPlanError;
 use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{self, ReadySourceError};
-
-/// Read-only pre-flight: locates the operating system installations and
-/// their bypass feasibility. The probe branches on the data source platform
-/// recorded at import: Windows installs are located from their registry
-/// hives (OSDATA/SAM/utilman), Linux installs from `/etc/os-release`. An
-/// `unknown` platform is probed for Windows first, then Linux — the
-/// persisted platform is never rewritten.
-pub fn emulation_preflight(
-    case_conn: &mut CaseReadSession,
-    case_root: &std::path::Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-) -> Result<EmulationPreflightDto, EmulationPlanError> {
-    super::preflight_cache::read(case_conn, case_root, case_id, data_source_id)
-}
 
 pub(super) fn inspect_preflight(
     case_conn: &impl CaseReadAccess,

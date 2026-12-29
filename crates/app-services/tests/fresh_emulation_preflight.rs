@@ -128,13 +128,14 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
                         persistence_sqlite::CaseReadSession::open(&active.case_root.join("app.db"))
                             .unwrap();
                     barrier.wait();
-                    mount_service::emulation_preflight(
+                    mount_service::EmulationService::new(
                         &mut conn,
                         &active.case_root,
                         &active.meta.id,
-                        source,
                     )
+                    .preflight(source)
                     .unwrap()
+                    .preflight
                 })
             })
             .collect();

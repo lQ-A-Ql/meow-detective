@@ -125,7 +125,7 @@ impl Fixture {
     }
 
     pub fn calculate_file_digest(&mut self) -> domain::evidence_task::EvidenceDigest {
-        crate::digest_service::calculate_evidence_digest(
+        crate::digest_service::calculate_with_scope(
             &mut self.conn,
             self.root.path(),
             &self.case,
@@ -136,6 +136,11 @@ impl Fixture {
                 file_id: Some(&self.global),
                 partition_index: None,
             },
+            crate::digest_service::DigestExecution {
+                cancelled: &std::sync::atomic::AtomicBool::new(false),
+                progress: &|_, _| {},
+            },
+            None,
         )
         .unwrap()
     }

@@ -11,11 +11,6 @@ use std::sync::atomic::AtomicBool;
 
 pub use aggregation::Summary as ReportSummaryAccumulator;
 
-pub fn summary_key(source_id: &str) -> Result<Vec<u8>, AnalysisServiceError> {
-    meta::report_summary_key(source_id)
-        .map_err(|error| AnalysisServiceError::Other(error.to_string()))
-}
-
 pub(crate) fn uses_family(family: &str) -> bool {
     fields::FAMILIES.contains(&family)
 }

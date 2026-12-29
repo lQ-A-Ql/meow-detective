@@ -1,6 +1,5 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
-pub mod browser;
 pub mod dpapi;
 pub mod evtx;
 pub mod jumplist;
@@ -11,7 +10,6 @@ pub mod registry;
 pub mod sru;
 pub mod thumbcache;
 
-pub use evtx::capability::{evtx_capability, EvtxCapability, EVTX_PARSER_ID, SUPPORTED_EVENT_IDS};
 pub use evtx::parser::{
     extract_boot_shutdown_events, extract_boot_shutdown_events_from_json_records,
     extract_structured_events, visit_structured_events_from_read_seek, EvtxApplicationEvent,
@@ -33,14 +31,11 @@ pub use registry::lookup::{
     extract_lsa_secrets_from_security_hive, extract_machine_run_keys_from_software_hive,
     extract_mounted_devices_from_system_hive, extract_muicache_from_usrclass_hive,
     extract_network_adapters_from_system_hive, extract_network_profiles_from_software_hive,
-    extract_ntuser_fields, extract_ntuser_fields_with_txlog,
-    extract_portable_devices_from_software_hive, extract_sam_fields, extract_sam_fields_with_txlog,
-    extract_security_policy_from_security_hive,
-    extract_security_policy_from_security_hive_with_txlog, extract_services_from_system_hive,
+    extract_ntuser_fields, extract_portable_devices_from_software_hive, extract_sam_fields,
+    extract_security_policy_from_security_hive, extract_services_from_system_hive,
     extract_shellbags_from_usrclass_hive, extract_shimcache_from_system_hive,
     extract_shutdown_time_from_system_hive, extract_software_hive_fields,
-    extract_software_hive_fields_with_txlog, extract_system_hive_fields,
-    extract_system_hive_fields_with_txlog, extract_usb_devices_from_system_hive,
+    extract_system_hive_fields, extract_usb_devices_from_system_hive,
     extract_winlogon_fields_from_software_hive, AmcacheApplicationEntry,
     AmcacheApplicationFileEntry, AmcacheInfo, AppCompatLayerEntry, CachedCredentialEntry,
     InstalledSoftwareInfo, LastVisitedMruEntry, LsaPackages, LsaSecretEntry, MountedDeviceEntry,

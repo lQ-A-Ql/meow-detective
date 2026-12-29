@@ -37,8 +37,10 @@ fn existing_case_direct_volume_preflight_is_read_only_and_explicit() {
     let mut conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
     let started = Instant::now();
     let preflight =
-        emulation_services::emulation_plan::emulation_preflight(&mut conn, &root, &case, &source)
-            .unwrap();
+        emulation_services::emulation_plan::EmulationService::new(&mut conn, &root, &case)
+            .preflight(&source)
+            .unwrap()
+            .preflight;
     let geometry = preflight.direct_volume.unwrap();
     assert!(geometry.declared_volume_bytes > 0);
     assert!(geometry.verified_extent_bytes.is_some());

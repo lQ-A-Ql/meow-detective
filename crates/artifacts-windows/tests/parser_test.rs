@@ -6,7 +6,7 @@ use compressed_prefetch::build_prefetch_mam_v30;
 #[path = "support/parser_fixtures.rs"]
 mod parser_fixtures;
 
-use artifacts_core::{ArtifactContext, ArtifactExtractor, ExtractorRegistry, VecSink};
+use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 use artifacts_windows::{
     extract_boot_shutdown_events, extract_boot_shutdown_events_from_json_records,
     JumpListExtractor, LnkExtractor, PrefetchExtractor, RecycleBinExtractor, SruExtractor,
@@ -442,34 +442,6 @@ fn lnk_public_xp_fixture_preserves_target_and_file_times() {
 }
 
 #[test]
-fn registry_runs_a_native_parser_with_borrowed_evidence_bytes() {
-    let data = parser_fixtures::bytes("notepad-xp.lnk");
-    let original = data.as_slice();
-    let mut registry = ExtractorRegistry::new();
-    registry.register(Box::new(LnkExtractor));
-    let extractors = registry.find_for_path("notepad-xp.lnk");
-    assert_eq!(extractors.len(), 1);
-    for extractor in extractors {
-        let context = ArtifactContext {
-            file_id: t("borrowed-lnk"),
-            file_path: "notepad-xp.lnk".into(),
-            reader: Box::new(std::io::Cursor::new(original)),
-        };
-        let mut sink = VecSink::new();
-        let report = extractor
-            .run(context, &mut sink)
-            .expect("parse borrowed LNK");
-        assert_eq!(report.artifacts_found, 1);
-        assert_eq!(report.timeline_events, 3);
-        assert_eq!(sink.artifacts[0].source_object_id, Some(t("borrowed-lnk")),);
-        assert_eq!(
-            sink.artifacts[0].attrs["target_path"],
-            "C:\\WINDOWS\\system32\\notepad.exe"
-        );
-    }
-}
-
-#[test]
 fn lnk_wrong_clsid_and_truncated_fixed_header_are_rejected() {
     let valid = build_lnk(None, None, None, 1);
     let mut wrong_clsid = valid.clone();
@@ -516,17 +488,4 @@ fn recycle_bin_public_versions_preserve_original_size_path_and_time() {
         assert_eq!(sink.artifacts[0].attrs["original_path"], path);
         assert_eq!(sink.timeline_events[0].timestamp.to_rfc3339(), timestamp);
     }
-}
-
-#[test]
-fn extractor_registry_matches_by_path() {
-    let mut reg = ExtractorRegistry::new();
-    reg.register(Box::new(PrefetchExtractor));
-    reg.register(Box::new(LnkExtractor));
-    reg.register(Box::new(RecycleBinExtractor));
-
-    assert_eq!(reg.find_for_path("CMD.EXE-1234.pf").len(), 1);
-    assert_eq!(reg.find_for_path("shortcut.lnk").len(), 1);
-    assert_eq!(reg.find_for_path("$Recycle.Bin/$Iabc.exe").len(), 1);
-    assert_eq!(reg.find_for_path("notes.txt").len(), 0);
 }

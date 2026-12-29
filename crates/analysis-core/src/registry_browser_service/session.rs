@@ -185,14 +185,6 @@ pub fn close_hive(
     Ok(())
 }
 
-pub fn source_for_session(
-    registry: &RegistryBrowserRegistry,
-    ctx: &RegistryBrowserContext<'_>,
-    id: &str,
-) -> Result<RegistryBrowserSource, RegistryBrowserError> {
-    with_session(registry, ctx, id, |session| Ok(session.source.clone()))
-}
-
 pub fn task_input_for_session(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,

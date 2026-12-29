@@ -108,8 +108,10 @@ fn retained_derived_source_preflight_requires_the_current_root_mount_and_complet
         std::env::var("FORENSICS_DATA_SOURCE_ID").expect("explicit source ID"),
     );
     let mut conn = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
-    let facts =
-        crate::emulation_plan::emulation_preflight(&mut conn, &root, &case, &source).unwrap();
+    let facts = crate::emulation_plan::EmulationService::new(&mut conn, &root, &case)
+        .preflight(&source)
+        .unwrap()
+        .preflight;
     let plan = facts.media_plan.unwrap();
     assert!(plan.blockers.is_empty(), "{:?}", plan.blockers);
     assert!(!plan.media.is_empty());

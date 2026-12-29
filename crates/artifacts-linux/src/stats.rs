@@ -10,13 +10,6 @@ pub struct LogLineStats {
     pub parsed_lines: u64,
 }
 
-impl LogLineStats {
-    /// Lines seen but not parsed into entries.
-    pub fn unparsed_lines(self) -> u64 {
-        self.total_lines.saturating_sub(self.parsed_lines)
-    }
-}
-
 /// Parse accounting for web access logs: line counters plus the number of
 /// parsed lines that carried a virtual-host (`%v`/`$host`) prefix.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,11 +21,4 @@ pub struct WebAccessLogStats {
     /// Parsed lines whose client address was recovered from the second field
     /// because a virtual-host name led the line.
     pub vhost_prefixed_lines: u64,
-}
-
-impl WebAccessLogStats {
-    /// Lines seen but not parsed into entries.
-    pub fn unparsed_lines(self) -> u64 {
-        self.total_lines.saturating_sub(self.parsed_lines)
-    }
 }

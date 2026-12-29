@@ -1137,10 +1137,12 @@ fn list_external_named_index_allocation_entries() {
     let img = build_external_index_allocation_fixture();
     let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
     let ntfs = NtfsReader::open(reader, 0).unwrap();
-    let entries = ntfs.list_root_directory_entries().unwrap();
+    let entries = ntfs
+        .list_directory_entries_with_sequence_by_inode(5)
+        .unwrap();
     let names = entries
         .iter()
-        .map(|entry| entry.name.as_str())
+        .map(|(entry, _)| entry.name.as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, vec!["SYSTEM", "SOFTWARE"]);
 }

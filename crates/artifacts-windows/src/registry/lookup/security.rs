@@ -36,20 +36,6 @@ pub fn extract_security_policy_from_security_hive(
     })
 }
 
-/// Extract policy metadata from the page-recovered SECURITY hive.
-pub fn extract_security_policy_from_security_hive_with_txlog(
-    bytes: &[u8],
-    hive_path: &str,
-    boot_key: Option<[u8; 16]>,
-    txlog1: Option<&[u8]>,
-    txlog2: Option<&[u8]>,
-) -> Result<SecurityPolicyEntry, RegistryError> {
-    let snapshot = crate::registry::RegistrySnapshot::prepare(bytes, txlog1, txlog2)?;
-    let mut entry = extract_security_policy_from_security_hive(&snapshot, hive_path, boot_key)?;
-    entry.txlog_applied = snapshot.logs_applied();
-    Ok(entry)
-}
-
 /// Enumerate LSA secrets under `Policy\Secrets` from the SECURITY hive.
 /// Only secret names, version labels (current/backup), encrypted blob hex,
 /// source key paths, and last-write timestamps are returned. Decryption is

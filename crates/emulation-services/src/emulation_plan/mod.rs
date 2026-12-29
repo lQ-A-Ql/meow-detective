@@ -18,9 +18,8 @@ mod emulation_root_binding;
 mod error;
 mod preflight_cache;
 
-pub use emulation::emulation_preflight;
 pub use emulation_linux::LinuxGuestProfile;
-pub use emulation_media::{media_source_scope, plan_emulation_media, EmulationMediaPlan};
+pub use emulation_media::{media_source_scope, EmulationMediaPlan};
 pub use emulation_parent::PreparedEmulationParent;
 pub use emulation_resources::{
     EmulationService, PreparedEmulationMedium, PreparedEmulationResources,

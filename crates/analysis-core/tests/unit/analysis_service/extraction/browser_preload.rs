@@ -213,9 +213,9 @@ fn prepare_browser_preload_propagates_resource_busy() {
 #[test]
 #[ignore = "requires FORENSICS_LIUYANG_E01_FIXTURE Liu Yang real sample"]
 fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
-    use artifacts_browser::BrowserDecryptionStatus;
-    use artifacts_windows::browser::{
+    use artifacts_browser::{
         parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
+        BrowserDecryptionStatus, BrowserSecretDecryptor,
     };
     use evidence_core::FileSystemReader as _;
 
@@ -306,7 +306,7 @@ fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
         .decryptor_for(&candidates[0])
         .expect("decryptor for the Chrome profile root");
     assert!(
-        decryptor.has_app_bound_key(),
+        decryptor.app_bound_error().is_none(),
         "App-Bound key must unwrap via the service path; error: {:?}",
         decryptor.app_bound_error()
     );
@@ -314,11 +314,12 @@ fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
     fn strip(path: &str) -> &str {
         path.strip_prefix("[P2]/").unwrap_or(path)
     }
+    let decryptor_ref: &dyn BrowserSecretDecryptor = decryptor;
     let cookies = parse_chrome_cookies_with_decryptor(
         &read_ntfs(strip(&candidates[0].path)),
         "Chrome",
         Some("Default"),
-        Some(decryptor),
+        Some(decryptor_ref),
     )
     .expect("parse cookies");
     let decrypted_cookies = cookies
@@ -335,7 +336,7 @@ fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
         &read_ntfs(strip(&candidates[1].path)),
         "Chrome",
         Some("Default"),
-        Some(decryptor),
+        Some(decryptor_ref),
     )
     .expect("parse passwords");
     let record = passwords

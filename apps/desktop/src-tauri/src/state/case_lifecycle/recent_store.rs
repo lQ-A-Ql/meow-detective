@@ -4,7 +4,7 @@ use transport::CommandError;
 
 const APP_CODE_NAME: &str = "Meow_Detective";
 const RECENT_CASES_FILE: &str = "Meow_Detective-recent-cases.json";
-const MAX_RECENT_CASES: usize = 8;
+use infrastructure::constants::MAX_RECENT_CASES;
 
 /// Serialize standalone edits with the create, open and delete paths that
 /// already own the case transition. Keep ownership if the caller disconnects.

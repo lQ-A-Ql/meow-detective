@@ -119,18 +119,6 @@ struct ReplicaRuntime {
 }
 
 impl SourceDbRadosObjectProvider {
-    pub fn new(
-        replicas: Vec<RadosReplicaSource>,
-        pool: i64,
-        namespace: Vec<u8>,
-        expected_replica_count: usize,
-    ) -> Result<Self, RadosProviderError> {
-        if expected_replica_count != super::STRICT_RBD_REPLICA_COUNT {
-            return Err(RadosProviderError::CoverageNotClosed);
-        }
-        Self::new_with_policy(replicas, pool, namespace, RbdReplicaPolicy::strict_legacy())
-    }
-
     pub fn new_with_policy(
         replicas: Vec<RadosReplicaSource>,
         pool: i64,
@@ -143,25 +131,6 @@ impl SourceDbRadosObjectProvider {
             namespace,
             policy,
             Box::new(FilesystemBluestoreDeviceOpener),
-        )
-    }
-
-    pub fn with_device_opener(
-        replicas: Vec<RadosReplicaSource>,
-        pool: i64,
-        namespace: Vec<u8>,
-        expected_replica_count: usize,
-        device_opener: Box<dyn BluestoreDeviceOpener>,
-    ) -> Result<Self, RadosProviderError> {
-        if expected_replica_count != super::STRICT_RBD_REPLICA_COUNT {
-            return Err(RadosProviderError::CoverageNotClosed);
-        }
-        Self::with_device_opener_with_policy(
-            replicas,
-            pool,
-            namespace,
-            RbdReplicaPolicy::strict_legacy(),
-            device_opener,
         )
     }
 

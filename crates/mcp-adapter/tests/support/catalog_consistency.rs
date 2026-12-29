@@ -161,7 +161,15 @@ impl Fixture {
 
     pub fn calculate_digest(&self) -> String {
         let mut writer = self.writer();
-        let digest = evidence_access::digest_service::calculate_evidence_digest(
+        let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&writer)
+            .current(&self.case.active.meta.id.0, SOURCE)
+            .unwrap();
+        let read_scope = source_kernel::source_runtime::acquire_published_scope(
+            &self.case.active.case_root,
+            &reference,
+        )
+        .unwrap();
+        let digest = evidence_access::digest_service::calculate_evidence_digest_with_scope(
             &mut writer,
             &self.case.active.case_root,
             &self.case.active.meta.id,
@@ -172,6 +180,11 @@ impl Fixture {
                 file_id: Some(&global(SOURCE, "file")),
                 partition_index: None,
             },
+            evidence_access::digest_service::DigestExecution {
+                cancelled: &std::sync::atomic::AtomicBool::new(false),
+                progress: &|_, _| {},
+            },
+            &read_scope,
         )
         .unwrap();
         assert_eq!(digest.byte_length, BYTES.len() as u64);

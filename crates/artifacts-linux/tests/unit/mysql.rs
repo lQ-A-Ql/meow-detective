@@ -81,5 +81,4 @@ fn mysql_log_stats_count_non_blank_lines() {
     assert_eq!(entries.len(), 2);
     assert_eq!(stats.total_lines, 2);
     assert_eq!(stats.parsed_lines, 2);
-    assert_eq!(stats.unparsed_lines(), 0);
 }

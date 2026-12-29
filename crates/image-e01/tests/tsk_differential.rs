@@ -18,11 +18,10 @@ fn tsk_logical_sector_ranges_match_independent_e01_readers() {
     let plan = reader.open_plan().unwrap();
     let size = plan.logical_size();
     println!(
-        "E01 plan openMs={} metadataBytes={} chunks={} mirroredTables={}",
+        "E01 plan openMs={} metadataBytes={} chunks={}",
         started.elapsed().as_millis(),
         plan.metadata_bytes(),
-        plan.chunk_count(),
-        plan.mirrored_table_count()
+        plan.chunk_count()
     );
     let mut readers = (0..4)
         .map(|_| plan.open_reader().unwrap())

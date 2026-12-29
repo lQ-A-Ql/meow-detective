@@ -404,12 +404,17 @@ fn assert_sparse_digest_capture_is_invalidated(
 ) {
     use domain::evidence_task::{DigestAlgorithm, DigestScope};
     use evidence_access::digest_service::{
-        calculate_evidence_digest, DigestServiceError, DigestTarget,
+        calculate_evidence_digest_with_scope, DigestExecution, DigestServiceError, DigestTarget,
     };
     use persistence_sqlite::repositories::EvidenceDigestRepo;
 
     let calculate = |fixture: &mut Fixture, scope| {
-        calculate_evidence_digest(
+        let read_scope = source_kernel::source_runtime::acquire_published_scope(
+            fixture.root.path(),
+            &capture.source,
+        )
+        .unwrap();
+        calculate_evidence_digest_with_scope(
             &mut fixture.connection,
             fixture.root.path(),
             &fixture.case,
@@ -420,6 +425,11 @@ fn assert_sparse_digest_capture_is_invalidated(
                 file_id: None,
                 partition_index: None,
             },
+            DigestExecution {
+                cancelled: &AtomicBool::new(false),
+                progress: &|_, _| {},
+            },
+            &read_scope,
         )
     };
     let scopes = [

@@ -45,15 +45,3 @@ pub fn extract_ntuser_fields(
 
     Ok(info)
 }
-
-/// Extract fields from the page-recovered NTUSER hive.
-pub fn extract_ntuser_fields_with_txlog(
-    bytes: &[u8],
-    hive_path: &str,
-    txlog_data: &[u8],
-) -> Result<NtuserInfo, RegistryError> {
-    let snapshot = crate::registry::RegistrySnapshot::prepare(bytes, Some(txlog_data), None)?;
-    let mut info = extract_ntuser_fields(&snapshot, hive_path)?;
-    info.txlog_applied = snapshot.logs_applied();
-    Ok(info)
-}

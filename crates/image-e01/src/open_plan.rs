@@ -165,10 +165,6 @@ impl E01OpenPlan {
     pub fn chunk_count(&self) -> usize {
         self.chunk_table.len()
     }
-    /// Number of validated table2 sections used by the bounded paged plan.
-    pub fn mirrored_table_count(&self) -> usize {
-        self.chunk_table.mirrored_tables()
-    }
     pub fn segment_count(&self) -> usize {
         self.segments.len()
     }

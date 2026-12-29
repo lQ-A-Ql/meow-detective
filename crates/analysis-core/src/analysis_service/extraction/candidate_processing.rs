@@ -369,13 +369,10 @@ fn parse_candidate(
             output,
         ),
         PreparedCandidateInput::Bytes(bytes) if candidate.category == "EventLogs" => {
-            match super::evtx::extract_evtx_candidate(&candidate, &bytes) {
-                Ok(outcome) => persist_candidate_outcome(output, outcome, Vec::new()),
-                Err(artifacts_windows::evtx::EvtxBootError::Cancelled) => {
-                    CandidateCompletionKind::Cancelled
-                }
-                Err(error) => CandidateCompletionKind::Deferred(error.to_string()),
-            }
+            let _ = bytes;
+            unreachable!(
+                "EVTX candidates use PreparedCandidateInput::Stream or PreparedWork::Ready"
+            )
         }
         PreparedCandidateInput::Bytes(bytes) => persist_candidate_outcome(
             output,

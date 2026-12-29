@@ -493,7 +493,12 @@ fn native_processing_respects_explicit_worker_settings_and_publishes_real_conten
     assert_eq!(result.details["content"]["readCount"], 2);
     assert_eq!(
         content_index(&fixture)
-            .search("nativeoracle", 10)
+            .file_query_session(&search::FileSearchOptions {
+                query: "nativeoracle".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .rank_after(None, 10)
             .unwrap()
             .total_count,
         2
@@ -525,7 +530,12 @@ fn native_analysis_writes_only_its_registered_source() {
         .unwrap();
     assert_eq!(
         content_index(&first)
-            .search("firstsourceoracle", 10)
+            .file_query_session(&search::FileSearchOptions {
+                query: "firstsourceoracle".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .rank_after(None, 10)
             .unwrap()
             .total_count,
         1

@@ -429,32 +429,6 @@ impl BoundedBytesProbe {
 }
 
 #[test]
-fn exact_length_magic_signatures_are_detected() {
-    let files = vec![
-        file("pdf", "doc.bin", 4),
-        file("zip", "archive.bin", 4),
-        file("reg", "NTUSER.DAT", 4),
-    ];
-    let classifications = classify_files_by_magic(&files, 100, |id| -> Result<Vec<u8>, String> {
-        match id.0.as_str() {
-            "pdf" => Ok(b"%PDF".to_vec()),
-            "zip" => Ok(b"PK\x03\x04".to_vec()),
-            "reg" => Ok(b"regf".to_vec()),
-            _ => Ok(Vec::new()),
-        }
-    });
-
-    let detected = classifications
-        .iter()
-        .flat_map(|cat| cat.files.iter())
-        .map(|file| file.file_type.as_str())
-        .collect::<Vec<_>>();
-    assert!(detected.contains(&"PDF"));
-    assert!(detected.contains(&"ZIP"));
-    assert!(detected.contains(&"REG"));
-}
-
-#[test]
 fn system_info_is_not_fabricated_without_parsers() {
     let (_tmp, conn, _ds_id) = setup_case_db();
     let info =
@@ -485,20 +459,6 @@ fn missing_system_info_preserves_absent_fields() {
     assert!(info.computer_name.is_none());
     assert!(info.os_version.is_none());
     assert!(info.build_number.is_none());
-}
-
-#[test]
-fn classification_uses_file_id_reader_and_limits_sample() {
-    let files = vec![file("a", "a.exe", 2), file("b", "b.pdf", 4)];
-    let mut requested = Vec::new();
-    let classifications = classify_files_by_magic(&files, 1, |id| -> Result<Vec<u8>, String> {
-        requested.push(id.0.clone());
-        Ok(b"MZ".to_vec())
-    });
-
-    assert_eq!(requested, vec!["a"]);
-    let count: usize = classifications.iter().map(|cat| cat.files.len()).sum();
-    assert_eq!(count, 1);
 }
 
 #[test]
@@ -699,32 +659,6 @@ fn malformed_evtx_source_is_not_parsed_and_generates_no_boot_records() {
                 .iter()
                 .any(|warning| warning.contains("EVTX parser initialization failed"))
     }));
-}
-
-#[test]
-fn classification_carries_read_error_provenance() {
-    let files = vec![file("bad", "bad.bin", 10)];
-    let classifications = classify_files_by_magic(&files, 10, |_id| {
-        Err("unsupported data source kind".to_string())
-    });
-
-    let other = classifications
-        .iter()
-        .find(|cat| cat.category == "Other")
-        .expect("unclassified bucket should be present");
-    assert_eq!(
-        other.files[0].provenance.status,
-        AnalysisParseStatusDto::Unavailable
-    );
-    assert!(other.files[0]
-        .provenance
-        .warnings
-        .iter()
-        .any(|warning| warning.contains("unsupported data source kind")));
-    assert!(other
-        .warnings
-        .iter()
-        .any(|warning| warning.contains("unsupported data source kind")));
 }
 
 #[test]

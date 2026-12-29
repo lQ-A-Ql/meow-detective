@@ -4,18 +4,6 @@ use super::{AnalysisParseStatusDto, AnalysisProvenanceDto};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AnalysisFileClassificationDto {
-    pub category: String,
-    pub files: Vec<AnalysisClassifiedFileDto>,
-    pub file_count: u64,
-    pub total_size: u64,
-    pub status: AnalysisParseStatusDto,
-    pub warnings: Vec<String>,
-    pub provenance: Vec<AnalysisProvenanceDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EvidenceClassificationSummaryDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<crate::evidence_lineage::ReceiptRef>,
@@ -61,16 +49,4 @@ pub struct EvidenceSourceDto {
     pub status: AnalysisParseStatusDto,
     pub artifact_count: u64,
     pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnalysisClassifiedFileDto {
-    pub file_id: String,
-    pub path: String,
-    pub name: String,
-    pub size: u64,
-    pub file_type: String,
-    pub magic_description: String,
-    pub provenance: AnalysisProvenanceDto,
 }

@@ -15,5 +15,5 @@ pub use scan::{
     HexScanSessionRequest, HEX_SCAN_CHUNK_BYTES,
 };
 
-pub(crate) use api::{file_id_from_handle, read_file_bytes_for_descriptor_with_context};
+pub(crate) use api::read_file_bytes_for_descriptor_with_context;
 pub(crate) use content::open_range_content_for_descriptor_with_context;

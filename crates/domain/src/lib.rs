@@ -47,12 +47,12 @@ pub mod timestamp;
 pub mod topology;
 
 pub use artifact::{Artifact, ArtifactFamily, ArtifactId};
-pub use case::{CaseId, CaseMeta, CaseSession};
+pub use case::{CaseId, CaseMeta};
 pub use datasource::{
     DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourcePlatform,
     DataSourcePlatformParseError, DataSourceProvenance, DataSourceProvenanceStatus,
 };
-pub use error::{ForensicsError, ForensicsResult};
+pub use error::{ErrorCategory, ServiceErrorCategory};
 pub use file_entry::{
     EntryType, FileEncryptionStatus, FileEntry, FileEntryId, InvalidEncryptionStatus,
 };

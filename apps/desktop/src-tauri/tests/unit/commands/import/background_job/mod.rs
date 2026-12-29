@@ -455,11 +455,11 @@ fn real_pve_rbd_head_image_byte_oracle() {
     assert_eq!(descriptor.context.operation_features, 0);
     assert!(!descriptor.context.has_parent);
 
-    let provider = SourceDbRadosObjectProvider::new(
+    let provider = SourceDbRadosObjectProvider::new_with_policy(
         replicas,
         descriptor.metadata.data_pool_id,
         Vec::new(),
-        PVE_RBD_REPLICA_COUNT,
+        ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
     )
     .expect("open closed RBD replica provider");
     let mut reader =

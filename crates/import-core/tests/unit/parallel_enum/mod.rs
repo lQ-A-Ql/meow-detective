@@ -625,11 +625,13 @@ fn real_e01_mft_parser_keeps_windows_parent_chain() {
         ntfs.offset,
     )
     .unwrap();
-    let root_entries = ntfs.list_root_directory_entries().unwrap();
+    let root_entries = ntfs
+        .list_directory_entries_with_sequence_by_inode(5)
+        .unwrap();
     let windows_record = root_entries
         .iter()
-        .find(|entry| entry.name.eq_ignore_ascii_case("Windows") && entry.is_dir)
-        .map(|entry| entry.mft_ref)
+        .find(|(entry, _)| entry.name.eq_ignore_ascii_case("Windows") && entry.is_dir)
+        .map(|(entry, _)| entry.mft_ref)
         .expect("root index must expose Windows directory");
     assert!(
         system32

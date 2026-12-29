@@ -78,9 +78,6 @@ impl ImportSourceConfig {
             prepared_probe: None,
         }
     }
-    pub fn is_image_backed(&self) -> bool {
-        matches!(self.mode, ImportSourceMode::Image { .. })
-    }
 
     pub fn staging_kind(&self) -> Option<&'static str> {
         match self.mode {

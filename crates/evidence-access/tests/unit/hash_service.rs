@@ -20,8 +20,8 @@ impl Read for ShortReader {
 fn sha256_reader_basic() {
     let data = b"test data for hashing";
     let mut cursor = Cursor::new(data);
-    let hash = HashService::sha256_reader(&mut cursor).unwrap();
-    assert_eq!(hash, HashService::sha256_bytes(data));
+    let hash = infrastructure::hashing::sha256_reader(&mut cursor).unwrap();
+    assert_eq!(hash, infrastructure::hashing::sha256_bytes(data));
 }
 
 #[test]
@@ -49,7 +49,14 @@ fn digest_file_supports_all_configured_algorithms() {
     ];
     for (algorithm, expected) in cases {
         assert_eq!(
-            HashService::digest_file(&path, algorithm).unwrap(),
+            infrastructure::hashing::digest_reader_with_cancel(
+                &mut std::fs::File::open(&path).unwrap(),
+                algorithm,
+                || false,
+                |_| {}
+            )
+            .map(|d| d.unwrap())
+            .unwrap(),
             expected
         );
     }
@@ -57,7 +64,7 @@ fn digest_file_supports_all_configured_algorithms() {
 
 #[test]
 fn sha256_bytes_hello_world() {
-    let hash = HashService::sha256_bytes(b"hello world");
+    let hash = infrastructure::hashing::sha256_bytes(b"hello world");
     assert_eq!(
         hash,
         "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
@@ -67,21 +74,21 @@ fn sha256_bytes_hello_world() {
 #[test]
 fn verify_sha256_correct() {
     let data = b"evidence data";
-    let hash = HashService::sha256_bytes(data);
-    assert!(HashService::verify_sha256(data, &hash));
+    let hash = infrastructure::hashing::sha256_bytes(data);
+    assert!(infrastructure::hashing::verify_sha256(data, &hash));
 }
 
 #[test]
 fn verify_sha256_incorrect() {
-    assert!(!HashService::verify_sha256(
+    assert!(!infrastructure::hashing::verify_sha256(
         b"hello",
-        &HashService::sha256_bytes(b"world")
+        &infrastructure::hashing::sha256_bytes(b"world")
     ));
 }
 
 #[test]
 fn sha256_file_nonexistent() {
-    let result = HashService::sha256_file(Path::new("/nonexistent/file"));
+    let result = infrastructure::hashing::sha256_file(Path::new("/nonexistent/file"));
     assert!(result.is_err());
 }
 
@@ -92,12 +99,14 @@ fn hash_evidence_raw_is_standard_sha256_and_reports_backend() {
     std::fs::write(&path, b"raw evidence").unwrap();
     let cancelled = AtomicBool::new(false);
     let progress = AtomicBool::new(false);
-    let result =
-        HashService::hash_evidence(&path, &domain::DataSourceKind::Raw, &cancelled, &|_, _| {
-            progress.store(true, Ordering::Release)
-        })
-        .unwrap();
-    assert_eq!(result.digest, HashService::sha256_bytes(b"raw evidence"));
+    let result = hash_evidence(&path, &domain::DataSourceKind::Raw, &cancelled, &|_, _| {
+        progress.store(true, Ordering::Release)
+    })
+    .unwrap();
+    assert_eq!(
+        result.digest,
+        infrastructure::hashing::sha256_bytes(b"raw evidence")
+    );
     assert_eq!(result.bytes_processed, 12);
     assert_eq!(result.parallel_segments, 1);
     assert_eq!(
@@ -117,16 +126,15 @@ fn hash_evidence_e01_uses_deterministic_manifest_for_multiple_segments() {
     std::fs::write(&second, b"second").unwrap();
     let cancelled = AtomicBool::new(false);
     let result =
-        HashService::hash_evidence(&first, &domain::DataSourceKind::E01, &cancelled, &|_, _| {})
-            .unwrap();
+        hash_evidence(&first, &domain::DataSourceKind::E01, &cancelled, &|_, _| {}).unwrap();
     let manifest = format!(
         "segment=00000000;length=5;sha256={}\nsegment=00000001;length=6;sha256={}\n",
-        HashService::sha256_bytes(b"first"),
-        HashService::sha256_bytes(b"second")
+        infrastructure::hashing::sha256_bytes(b"first"),
+        infrastructure::hashing::sha256_bytes(b"second")
     );
     assert_eq!(
         result.digest,
-        HashService::sha256_bytes(manifest.as_bytes())
+        infrastructure::hashing::sha256_bytes(manifest.as_bytes())
     );
     assert_eq!(result.bytes_processed, 11);
     assert_eq!(result.parallel_segments, 2);
@@ -144,7 +152,7 @@ fn hash_evidence_vmdk_covers_descriptor_and_flat_extent() {
     std::fs::write(&extent, &extent_bytes).unwrap();
 
     let cancelled = AtomicBool::new(false);
-    let result = HashService::hash_evidence(
+    let result = hash_evidence(
         &descriptor,
         &domain::DataSourceKind::Raw,
         &cancelled,
@@ -154,12 +162,12 @@ fn hash_evidence_vmdk_covers_descriptor_and_flat_extent() {
     let manifest = format!(
         "segment=00000000;length={};sha256={}\nsegment=00000001;length=512;sha256={}\n",
         descriptor_bytes.len(),
-        HashService::sha256_bytes(descriptor_bytes),
-        HashService::sha256_bytes(&extent_bytes),
+        infrastructure::hashing::sha256_bytes(descriptor_bytes),
+        infrastructure::hashing::sha256_bytes(&extent_bytes),
     );
     assert_eq!(
         result.digest,
-        HashService::sha256_bytes(manifest.as_bytes())
+        infrastructure::hashing::sha256_bytes(manifest.as_bytes())
     );
     assert_eq!(result.parallel_segments, 2);
     assert_eq!(
@@ -175,8 +183,7 @@ fn hash_evidence_honors_cancellation_before_reading() {
     std::fs::write(&path, b"evidence").unwrap();
     let cancelled = AtomicBool::new(true);
     let error =
-        HashService::hash_evidence(&path, &domain::DataSourceKind::Raw, &cancelled, &|_, _| {})
-            .unwrap_err();
+        hash_evidence(&path, &domain::DataSourceKind::Raw, &cancelled, &|_, _| {}).unwrap_err();
     assert!(matches!(error, EvidenceHashError::Cancelled));
 }
 
@@ -633,4 +640,19 @@ fn hash_evidence_directory_is_deterministic_and_includes_file_content() {
     .unwrap();
     assert_ne!(first.digest, second.digest);
     assert_eq!(first.bytes_processed, 2);
+}
+
+fn hash_evidence(
+    path: &Path,
+    kind: &domain::DataSourceKind,
+    cancelled: &AtomicBool,
+    progress: &(dyn Fn(u64, u64) + Sync),
+) -> Result<EvidenceHashResult, EvidenceHashError> {
+    HashService::hash_evidence_with_algorithm(
+        path,
+        kind,
+        infrastructure::hashing::HashAlgorithm::Sha256,
+        cancelled,
+        progress,
+    )
 }

@@ -38,6 +38,7 @@ mod systemd_preload;
 pub(crate) mod windows_native;
 
 pub use self::analysis_baseline::AnalysisBaseline;
+#[cfg(feature = "test-fixtures")]
 pub use self::evtx::extract_evtx_candidate;
 pub use self::linux::extract_linux_candidate;
 pub use self::native_output::{
@@ -57,6 +58,7 @@ pub use self::summary::{
     get_linux_artifact_summary, get_linux_system_config_page, get_plugin_family_entries,
     get_registry_extraction_summary, get_registry_structured_summary, list_plugin_modules,
 };
+#[cfg(feature = "test-fixtures")]
 pub use self::windows_native::extract as extract_windows_candidate;
 use super::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};

@@ -189,12 +189,6 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         .unwrap();
     drop(runtime);
 
-    let case_connection = active.write_session().unwrap();
-    let partitions = PartitionQueryRepo::from_case(&*case_connection)
-        .find_by_data_source(&source_id.0)
-        .unwrap();
-    assert_eq!(partitions.len(), 1);
-    assert_eq!(partitions[0].id, "partition-build");
     let published = PartitionQueryRepo::new(&source_connection)
         .find_by_data_source(&source_id.0)
         .unwrap();
@@ -202,33 +196,6 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     assert_eq!(published[0].id, "partition-published");
     assert!(PartitionQueryRepo::new(&source_connection)
         .find_by_data_source("wrong-source")
-        .is_err());
-    drop(case_connection);
-
-    let second_attempt = "00000000-0000-4000-8000-000000000002";
-    active
-        .with_write(|connection| {
-            StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-                operation_id: import_core::catalog::source_import_operation_id(
-                    &source_id,
-                    &domain::JobId(second_attempt.into()),
-                ),
-                case_id: active.meta.id.0.clone(),
-                source_id: Some(source_id.0.clone()),
-                attempt_id: second_attempt.into(),
-                operation_kind: "source_import".into(),
-                state: StorageOperationState::Running,
-                input_digest: None,
-                expected_batch_digest: None,
-                created_at: Utc::now().to_rfc3339(),
-                updated_at: Utc::now().to_rfc3339(),
-                last_error_code: None,
-            })
-        })
-        .unwrap();
-    let case_connection = active.write_session().unwrap();
-    assert!(PartitionQueryRepo::from_case(&*case_connection)
-        .find_by_data_source(&source_id.0)
         .is_err());
 }
 

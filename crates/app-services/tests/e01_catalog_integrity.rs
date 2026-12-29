@@ -454,19 +454,36 @@ fn assert_source_file_extraction(
         )
         .encode()
         .0;
-        let preview = domain::evidence_io::FileRangeRequest {
-            handle_id: format!("file:{global_id}"),
-            offset: 0,
-            length: size.min(4_096) as u32,
-        };
-        let preview = match file_service::read_file_range_for_source_case_with_bitlocker(
+        let preview_runtime = file_service::PreviewRuntimeRegistry::default();
+        let file_ref =
+            file_service::get_file_metadata_for_case(case_conn, case_root, case_id, &global_id)
+                .expect("read preview reference")
+                .evidence_ref;
+        let session = match file_service::open_preview_session_for_case_with_bitlocker(
             bitlocker_runtime,
+            &preview_runtime,
             case_conn,
             case_root,
             case_id,
-            &preview,
+            &file_ref,
         ) {
-            Ok(response) => response.raw_bytes,
+            Ok(session) => session,
+            Err(error) => {
+                failures.push(error.to_string());
+                continue;
+            }
+        };
+        let preview_request = domain::evidence_io::FileRangeRequest {
+            handle_id: session.handle_id,
+            offset: 0,
+            length: size.min(4_096) as u32,
+        };
+        let preview = match file_service::read_bound_preview_session_range_for_case(
+            &preview_runtime,
+            case_id,
+            &preview_request,
+        ) {
+            Ok(response) => response.range.raw_bytes,
             Err(error) => {
                 failures.push(error.to_string());
                 continue;

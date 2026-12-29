@@ -106,14 +106,7 @@ fn short_v_record_is_reported_without_panic() {
 fn corrupt_txlog_is_rejected() {
     let mut data = synthetic_sam_hive();
     data[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(extract_sam_fields_with_txlog(
-        &data,
-        "Windows/System32/config/SAM",
-        None,
-        Some(b"bad"),
-        None,
-    )
-    .is_err());
+    assert!(crate::registry::RegistrySnapshot::prepare(&data, Some(b"bad"), None).is_err());
 }
 
 #[test]

@@ -79,7 +79,15 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             let global = source_db::GlobalFileId::new(source_id.clone(), file.id.clone())
                 .encode()
                 .0;
-            let digest = digest_service::calculate_evidence_digest(
+            let (reference, _) =
+                persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+                    .current(&active.meta.id.0, &source_id.0)?;
+            let read_scope = source_kernel::source_runtime::acquire_published_scope(
+                &active.case_root,
+                &reference,
+            )
+            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let digest = digest_service::calculate_evidence_digest_with_scope(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -90,6 +98,11 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                     file_id: Some(&global),
                     partition_index: None,
                 },
+                digest_service::DigestExecution {
+                    cancelled: &AtomicBool::new(false),
+                    progress: &|_, _| {},
+                },
+                &read_scope,
             )
             .unwrap();
             assert_eq!(digest.byte_length, bytes.len() as u64);
@@ -144,7 +157,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 .hash_sha256
                 .is_none());
             let cancelled = AtomicBool::new(true);
-            let result = digest_service::calculate_evidence_digest_with_cancel(
+            let result = digest_service::calculate_evidence_digest_with_scope(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -159,6 +172,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                     cancelled: &cancelled,
                     progress: &|_, _| {},
                 },
+                &read_scope,
             );
             assert!(matches!(
                 result,

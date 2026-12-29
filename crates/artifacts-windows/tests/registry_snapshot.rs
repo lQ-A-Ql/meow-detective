@@ -59,11 +59,7 @@ fn snapshot_replays_pages_and_preserves_base_bytes_and_provenance() {
     assert!(snapshot.logs_applied());
     assert_eq!(snapshot.report().unwrap().state, RecoveryState::Recovered);
     assert!(!snapshot.provenance().is_empty());
-    let view = HiveSnapshot::open_with_provenance(
-        Arc::new(snapshot.bytes().to_vec()),
-        snapshot.provenance().to_vec(),
-    )
-    .unwrap();
+    let view = snapshot.view().unwrap();
     assert_eq!(view.value(value).unwrap().preview, "7");
     let original = HiveSnapshot::open(Arc::new(base)).unwrap();
     assert_eq!(original.value(value).unwrap().preview, "1");
@@ -113,12 +109,11 @@ fn system_extraction_and_browser_read_the_same_replayed_value() {
         "OLD-PC",
     );
     let log = replacement_log(&base, value, "NEW-PC");
-    let info =
-        artifacts_windows::extract_system_hive_fields_with_txlog(&base, "SYSTEM", &log).unwrap();
-    assert_eq!(info.computer_name.unwrap().value, "NEW-PC");
-    assert!(info.txlog_applied);
-    assert!(info.txlog_timestamps.is_empty());
     let snapshot = RegistrySnapshot::prepare(&base, Some(&log), None).unwrap();
+    let info = artifacts_windows::extract_system_hive_fields(&snapshot, "SYSTEM").unwrap();
+    assert_eq!(info.computer_name.unwrap().value, "NEW-PC");
+    assert!(snapshot.logs_applied());
+    assert!(info.txlog_timestamps.is_empty());
     let view = HiveSnapshot::open(Arc::new(snapshot.bytes().to_vec())).unwrap();
     assert_eq!(view.value(value).unwrap().preview, "NEW-PC");
 }
@@ -131,11 +126,10 @@ fn software_and_ntuser_queries_use_page_recovery() {
         "OLD-OS",
     );
     let log = replacement_log(&software, value, "NEW-OS");
-    let info =
-        artifacts_windows::extract_software_hive_fields_with_txlog(&software, "SOFTWARE", &log)
-            .unwrap();
+    let snapshot = RegistrySnapshot::prepare(&software, Some(&log), None).unwrap();
+    let info = artifacts_windows::extract_software_hive_fields(&snapshot, "SOFTWARE").unwrap();
     assert_eq!(info.product_name.unwrap().value, "NEW-OS");
-    assert!(info.txlog_applied);
+    assert!(snapshot.logs_applied());
     let (ntuser, value) = string_hive(
         &[
             "NTUSER",
@@ -149,10 +143,10 @@ fn software_and_ntuser_queries_use_page_recovery() {
         "old.exe",
     );
     let log = replacement_log(&ntuser, value, "new.exe");
-    let info =
-        artifacts_windows::extract_ntuser_fields_with_txlog(&ntuser, "NTUSER.DAT", &log).unwrap();
+    let snapshot = RegistrySnapshot::prepare(&ntuser, Some(&log), None).unwrap();
+    let info = artifacts_windows::extract_ntuser_fields(&snapshot, "NTUSER.DAT").unwrap();
     assert_eq!(info.run_keys[0].command, "new.exe");
-    assert!(info.txlog_applied);
+    assert!(snapshot.logs_applied());
     assert!(info.txlog_timestamps.is_empty());
 }
 
@@ -160,16 +154,12 @@ fn software_and_ntuser_queries_use_page_recovery() {
 fn security_query_uses_the_same_page_recovery() {
     let (base, value) = string_hive(&["SECURITY", "Policy"], "PolPrDmS", "OLD");
     let log = replacement_log(&base, value, "NEW");
-    let info = artifacts_windows::extract_security_policy_from_security_hive_with_txlog(
-        &base,
-        "SECURITY",
-        None,
-        Some(&log),
-        None,
-    )
-    .unwrap();
+    let snapshot = RegistrySnapshot::prepare(&base, Some(&log), None).unwrap();
+    let info =
+        artifacts_windows::extract_security_policy_from_security_hive(&snapshot, "SECURITY", None)
+            .unwrap();
     assert_eq!(info.domain_name.as_deref(), Some("NEW"));
-    assert!(info.txlog_applied);
+    assert!(snapshot.logs_applied());
     assert!(info.txlog_timestamps.is_empty());
 }
 

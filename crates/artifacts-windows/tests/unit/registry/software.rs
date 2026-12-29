@@ -78,12 +78,7 @@ fn committed_software_fixture_remains_compatible() {
 fn invalid_transaction_log_is_rejected() {
     let mut data = software_current_version_hive();
     data[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(extract_software_hive_fields_with_txlog(
-        &data,
-        "Windows/System32/config/SOFTWARE",
-        b"invalid"
-    )
-    .is_err());
+    assert!(crate::registry::RegistrySnapshot::prepare(&data, Some(b"invalid"), None).is_err());
 }
 
 fn set_last_write(data: &mut [u8], offset: u32, filetime: u64) {

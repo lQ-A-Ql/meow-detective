@@ -3,29 +3,10 @@ use crate::analysis_service::artifact_builders::{browser_attrs, make_artifact};
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::error::AnalysisServiceError;
 use artifacts_browser::{
-    parse_chrome_session, parse_firefox_cookies, parse_firefox_passwords, parse_firefox_session,
-    BrowserCookie, BrowserPassword, BrowserSessionTab,
-};
-use artifacts_windows::browser::{
-    parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
+    parse_chrome_session, parse_firefox_passwords, parse_firefox_session, BrowserCookie,
+    BrowserPassword, BrowserSessionTab,
 };
 use serde_json::Value;
-
-pub(super) fn extract_browser_cookies(
-    candidate: &EvidenceCandidate,
-    bytes: &[u8],
-    browser: &str,
-    profile: &str,
-    decryptor: Option<&artifacts_windows::dpapi::ChromiumDecryptor>,
-) -> Result<ExtractionOutcome, AnalysisServiceError> {
-    let cookies: Vec<BrowserCookie> = if browser == "Firefox" {
-        parse_firefox_cookies(bytes)?
-    } else {
-        parse_chrome_cookies_with_decryptor(bytes, browser, Some(profile), decryptor)
-            .map_err(AnalysisServiceError::from)?
-    };
-    Ok(project_cookies(candidate, browser, profile, cookies))
-}
 
 fn project_cookies(
     candidate: &EvidenceCandidate,
@@ -85,14 +66,13 @@ pub(super) fn extract_browser_passwords(
     bytes: &[u8],
     browser: &str,
     profile: &str,
-    decryptor: Option<&artifacts_windows::dpapi::ChromiumDecryptor>,
 ) -> Result<ExtractionOutcome, AnalysisServiceError> {
-    let passwords: Vec<BrowserPassword> = if browser == "Firefox" {
-        parse_firefox_passwords(bytes)?
-    } else {
-        parse_chrome_passwords_with_decryptor(bytes, browser, Some(profile), decryptor)
-            .map_err(AnalysisServiceError::from)?
-    };
+    if browser != "Firefox" {
+        return Err(AnalysisServiceError::Read(
+            "Chromium password artifacts must use the streaming persistence path".to_string(),
+        ));
+    }
+    let passwords: Vec<BrowserPassword> = parse_firefox_passwords(bytes)?;
     Ok(project_passwords(candidate, browser, profile, passwords))
 }
 

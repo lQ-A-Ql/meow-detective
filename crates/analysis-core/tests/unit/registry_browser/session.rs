@@ -223,9 +223,6 @@ fn actual_hive_session_keeps_the_opened_file_reference_and_reuses_snapshot() {
         session.source.input_fingerprint,
         session.source.source_revision.revision.to_string()
     );
-    let source =
-        source_for_session(&fixture.registry, &fixture.context(), &session.session_id).unwrap();
-    assert_eq!(source, session.source);
     let (input, scope) =
         task_input_for_session(&fixture.registry, &fixture.context(), &session.session_id).unwrap();
     assert_eq!(input.file_ref, fixture.file_ref);

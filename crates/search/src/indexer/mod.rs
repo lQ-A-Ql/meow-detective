@@ -16,7 +16,4 @@ pub use file_query_session::{
     FileSearchAfterKey, FileSearchHit, FileSearchQuerySession, FileSearchRankPage,
     FileSearchRankedHit,
 };
-pub use tantivy_writer::{
-    ChunkedIndexStats, IndexError, Result, SearchHighlight, SearchHit, SearchIndex, SearchResult,
-    SearchSnippet, CHUNK_COMMIT_INTERVAL,
-};
+pub use tantivy_writer::{IndexError, Result, SearchIndex};

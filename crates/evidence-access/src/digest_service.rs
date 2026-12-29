@@ -108,49 +108,6 @@ impl ServiceErrorCategory for DigestServiceError {
         }
     }
 }
-/// Calculates one digest against an active case without exposing a host path.
-///
-/// The command layer runs this use case on a blocking worker. Scope support is
-/// deliberately explicit: unsupported scopes return a typed error rather than
-/// falling back to a potentially misleading source hash.
-pub fn calculate_evidence_digest(
-    case_conn: &mut CaseWriteSession,
-    case_root: &Path,
-    case_id: &CaseId,
-    scope: DigestScope,
-    algorithm: DigestAlgorithm,
-    target: DigestTarget<'_>,
-) -> Result<EvidenceDigest, DigestServiceError> {
-    let cancelled = AtomicBool::new(false);
-    calculate_evidence_digest_with_cancel(
-        case_conn,
-        case_root,
-        case_id,
-        scope,
-        algorithm,
-        target,
-        DigestExecution {
-            cancelled: &cancelled,
-            progress: &|_, _| {},
-        },
-    )
-}
-/// Calculates a digest while allowing a task manager to cancel the read and
-/// observe byte progress. The `LogicalDisk` scope hashes the validated logical
-/// reader bytes; container bytes remain available through `ContainerSet`.
-pub fn calculate_evidence_digest_with_cancel(
-    case_conn: &mut CaseWriteSession,
-    case_root: &Path,
-    case_id: &CaseId,
-    scope: DigestScope,
-    algorithm: DigestAlgorithm,
-    target: DigestTarget<'_>,
-    execution: DigestExecution<'_>,
-) -> Result<EvidenceDigest, DigestServiceError> {
-    calculate_with_scope(
-        case_conn, case_root, case_id, scope, algorithm, target, execution, None,
-    )
-}
 
 #[allow(clippy::too_many_arguments)]
 pub fn calculate_evidence_digest_with_scope(

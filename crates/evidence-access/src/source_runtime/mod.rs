@@ -11,7 +11,6 @@ pub(crate) mod factory;
 pub(crate) mod identity;
 pub(crate) mod media;
 pub(crate) mod nested_range;
-pub(crate) mod partition;
 pub(crate) mod snapshot;
 
 pub use collection_input::{
@@ -32,7 +31,6 @@ pub use media::{
     open_for_scope as open_media_for_scope, SourceMediaError,
 };
 pub use nested_range::NestedRangeFactory;
-pub use partition::PartitionReadPlan;
 pub use snapshot::SourceSnapshot;
 pub(crate) use source_kernel::source_runtime as lease;
 pub(crate) use source_kernel::source_runtime as resources;

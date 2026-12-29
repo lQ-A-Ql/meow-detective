@@ -145,8 +145,7 @@ fn inline_image_preview_rejects_unknown_dimensions() {
 
 #[test]
 fn oversized_media_preview_returns_protocol_plan_without_host_path() {
-    let mut oversized =
-        vec![b'A'; infrastructure::constants::MAX_INLINE_MEDIA_PREVIEW_BYTES as usize + 1];
+    let mut oversized = vec![b'A'; 20 * 1024 * 1024 + 1];
     oversized[..12].copy_from_slice(b"\0\0\0\0ftypisom");
     with_logical_case_file(
         "large-media-preview",

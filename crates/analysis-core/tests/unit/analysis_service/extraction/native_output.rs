@@ -323,7 +323,7 @@ fn read_summary(store: &SourceStore) -> domain::report::ReportSourceSummary {
         .read_envelope(
             &store.database().read_snapshot(),
             persistence_source::test_fixtures::KeyspaceName::Meta,
-            &crate::analysis_service::report_summary::summary_key("source-1").unwrap(),
+            &persistence_source::store::report_summary_key("source-1").unwrap(),
         )
         .unwrap()
         .unwrap()

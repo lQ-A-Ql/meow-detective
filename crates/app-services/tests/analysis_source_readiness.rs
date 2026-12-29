@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use analysis_core::analysis_service::{classify_source_files, AnalysisServiceError};
+use analysis_core::analysis_service::{
+    get_file_classification_board, AnalysisServiceError, AnalysisSourceReadRuntime,
+};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::CaseRepo;
@@ -93,8 +95,16 @@ fn analysis_use_cases_reject_non_ready_sources_and_open_ready_sources() {
         "source-pending",
         "pending",
     );
-    let error = classify_source_files(&case_conn, case_root.path(), &case_id, &pending, 10)
-        .expect_err("pending source must fail closed");
+    let runtime = AnalysisSourceReadRuntime::default();
+    let error = get_file_classification_board(
+        &case_conn,
+        case_root.path(),
+        &case_id,
+        &pending,
+        10,
+        &runtime,
+    )
+    .expect_err("pending source must fail closed");
     assert!(matches!(error, AnalysisServiceError::InvalidInput(_)));
     assert!(matches!(error.category(), ErrorCategory::Validation));
 
@@ -105,7 +115,7 @@ fn analysis_use_cases_reject_non_ready_sources_and_open_ready_sources() {
         "source-ready",
         "ready",
     );
-    let classifications = classify_source_files(&case_conn, case_root.path(), &case_id, &ready, 10)
-        .expect("ready source should open");
-    assert!(classifications.is_empty());
+    let _board =
+        get_file_classification_board(&case_conn, case_root.path(), &case_id, &ready, 10, &runtime)
+            .expect("ready source should open");
 }

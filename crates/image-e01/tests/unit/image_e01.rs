@@ -731,7 +731,6 @@ fn reader_from_test_entries(
             entries_offset,
             last_end: offset + size,
             max_stored: size,
-            mirrored: false,
             page_checksums: vec![crate::checksum::page_digest(&raw)],
         });
     }

@@ -7,9 +7,14 @@ use super::*;
 
 #[test]
 fn rejects_empty_replica_coverage() {
-    let error = SourceDbRadosObjectProvider::new(Vec::new(), 8, Vec::new(), 3)
-        .err()
-        .expect("empty coverage should fail");
+    let error = SourceDbRadosObjectProvider::new_with_policy(
+        Vec::new(),
+        8,
+        Vec::new(),
+        RbdReplicaPolicy::strict_legacy(),
+    )
+    .err()
+    .expect("empty coverage should fail");
 
     assert!(matches!(error, RadosProviderError::CoverageNotClosed));
 }
@@ -30,9 +35,14 @@ fn rejects_duplicate_inventory_bindings() {
     .unwrap();
     let third = replica("source-c", "inventory-c");
 
-    let error = SourceDbRadosObjectProvider::new(vec![first, second, third], 8, Vec::new(), 3)
-        .err()
-        .expect("duplicate inventory should fail");
+    let error = SourceDbRadosObjectProvider::new_with_policy(
+        vec![first, second, third],
+        8,
+        Vec::new(),
+        RbdReplicaPolicy::strict_legacy(),
+    )
+    .err()
+    .expect("duplicate inventory should fail");
 
     assert!(matches!(
         error,
@@ -56,9 +66,14 @@ fn rejects_duplicate_data_source_bindings() {
     .unwrap();
     let third = replica("source-c", "inventory-c");
 
-    let error = SourceDbRadosObjectProvider::new(vec![first, second, third], 8, Vec::new(), 3)
-        .err()
-        .expect("duplicate data source should fail");
+    let error = SourceDbRadosObjectProvider::new_with_policy(
+        vec![first, second, third],
+        8,
+        Vec::new(),
+        RbdReplicaPolicy::strict_legacy(),
+    )
+    .err()
+    .expect("duplicate data source should fail");
 
     assert!(matches!(
         error,
@@ -75,9 +90,14 @@ fn rejects_non_closed_replica_count() {
     )
     .unwrap();
 
-    let error = SourceDbRadosObjectProvider::new(vec![source], 8, Vec::new(), 3)
-        .err()
-        .expect("incomplete coverage should fail");
+    let error = SourceDbRadosObjectProvider::new_with_policy(
+        vec![source],
+        8,
+        Vec::new(),
+        RbdReplicaPolicy::strict_legacy(),
+    )
+    .err()
+    .expect("incomplete coverage should fail");
 
     assert!(matches!(error, RadosProviderError::CoverageNotClosed));
 }
@@ -90,7 +110,7 @@ fn rejects_indeterminate_replica_identity_even_when_count_is_closed() {
         PathBuf::from("sources/a/source.db"),
     )
     .unwrap();
-    let result = SourceDbRadosObjectProvider::new(
+    let result = SourceDbRadosObjectProvider::new_with_policy(
         vec![
             incomplete,
             replica("source-b", "inventory-b"),
@@ -98,7 +118,7 @@ fn rejects_indeterminate_replica_identity_even_when_count_is_closed() {
         ],
         8,
         Vec::new(),
-        3,
+        RbdReplicaPolicy::strict_legacy(),
     );
     let error = match result {
         Ok(_) => panic!("incomplete identity must fail closed"),
@@ -120,7 +140,7 @@ fn source_db_open_failure_does_not_return_the_host_path() {
         ReplicaIdentity::from_inventory(Some(1), "uuid-inventory-a", Some("fsid-test".into())),
     )
     .unwrap();
-    let mut provider = SourceDbRadosObjectProvider::new(
+    let mut provider = SourceDbRadosObjectProvider::new_with_policy(
         vec![
             source,
             replica("source-b", "inventory-b"),
@@ -128,7 +148,7 @@ fn source_db_open_failure_does_not_return_the_host_path() {
         ],
         8,
         Vec::new(),
-        3,
+        RbdReplicaPolicy::strict_legacy(),
     )
     .unwrap();
     let request = RbdObjectReadRequest {
@@ -150,11 +170,11 @@ fn source_db_open_failure_does_not_return_the_host_path() {
 
 #[test]
 fn rejects_a_self_certified_single_replica_policy() {
-    let error = SourceDbRadosObjectProvider::new(
+    let error = SourceDbRadosObjectProvider::new_with_policy(
         vec![replica("source-a", "inventory-a")],
         8,
         Vec::new(),
-        1,
+        RbdReplicaPolicy::strict_legacy(),
     )
     .err()
     .expect("single-replica policy must not self-certify");
@@ -177,7 +197,12 @@ fn rejects_conflicting_replica_identity() {
         );
     }
 
-    let error = match SourceDbRadosObjectProvider::new(replicas, 8, Vec::new(), 3) {
+    let error = match SourceDbRadosObjectProvider::new_with_policy(
+        replicas,
+        8,
+        Vec::new(),
+        RbdReplicaPolicy::strict_legacy(),
+    ) {
         Ok(_) => panic!("conflicting identity must fail closed"),
         Err(error) => error,
     };

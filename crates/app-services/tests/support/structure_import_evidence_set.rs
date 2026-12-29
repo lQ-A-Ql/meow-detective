@@ -549,11 +549,15 @@ impl ImportedSet {
         assert!(!file.deleted);
         let id = DataSourceId(capture.source.source_id.clone());
         assert_eq!(file.data_source_id, id);
-        let partitions = evidence_access::datasource_service::PartitionQueryRepo::from_case(
+        let source_conn = persistence_source::SourceReadSession::open_registered(
             &self.case.connection,
+            &self.case.root,
+            &id,
         )
-        .find_by_data_source(&id.0)
         .unwrap();
+        let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(&source_conn)
+            .find_by_data_source(&id.0)
+            .unwrap();
         let [partition] = partitions.as_slice() else {
             panic!("the native derived source must retain its complete EXT4 partition");
         };

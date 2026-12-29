@@ -20,7 +20,6 @@ pub(crate) struct TableSpan {
     pub entries_offset: u64,
     pub last_end: u64,
     pub max_stored: u64,
-    pub mirrored: bool,
     pub page_checksums: Vec<[u8; 32]>,
 }
 
@@ -86,9 +85,6 @@ impl PagedIndex {
     }
     pub fn max_stored_chunk(&self) -> u64 {
         self.tables.iter().map(|t| t.max_stored).max().unwrap_or(0)
-    }
-    pub fn mirrored_tables(&self) -> usize {
-        self.tables.iter().filter(|t| t.mirrored).count()
     }
     pub fn lookup(&self, index: u64, files: &mut [File]) -> io::Result<ChunkEntry> {
         if index >= self.chunks as u64 {

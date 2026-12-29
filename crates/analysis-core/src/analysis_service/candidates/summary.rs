@@ -1,7 +1,6 @@
 use super::{
     discover_evidence_candidates, evidence_category_defs, EvidenceCandidate, EvidenceCategoryDef,
 };
-use crate::analysis_service::classification::metadata_category_stats;
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::platforms::evidence_summary_category_allowed;
 use crate::analysis_service::provenance::unknown_provenance;
@@ -24,9 +23,13 @@ pub fn get_evidence_classification_summary(
     let candidates = discover_evidence_candidates(&conn.connection())?;
     let artifact_counts = artifact_counts_by_family(conn)?;
     let source_artifact_counts = artifact_counts_by_source(conn)?;
-    let file_type_totals = metadata_category_stats(&conn.connection())?;
-    let file_type_count = file_type_totals.values().map(|(count, _)| *count).sum();
-    let file_type_size = file_type_totals.values().map(|(_, size)| *size).sum();
+    let (file_type_count, file_type_size) =
+        crate::analysis_service::collect_file_entries(&conn.connection())?
+            .into_iter()
+            .filter(|entry| entry.is_file())
+            .fold((0u64, 0u64), |(count, size), entry| {
+                (count + 1, size + entry.size_or_zero())
+            });
     let categories = build_categories(
         platform,
         &candidates,

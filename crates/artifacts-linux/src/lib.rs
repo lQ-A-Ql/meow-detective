@@ -21,7 +21,7 @@ mod wtmp;
 pub use apt::{parse_apt_history, parse_dpkg_log, parse_rpm_package_log, AptEvent};
 pub use bash::{parse_bash_history, BashCommand};
 pub use clock::{LogClock, LogTimeHint, UtcClock};
-pub use cron::{parse_crontab, parse_crontab_with_source_and_kind, CronJob, CrontabKind};
+pub use cron::{parse_crontab_with_source_and_kind, CronJob, CrontabKind};
 pub use error::LinuxArtifactError;
 pub use faillog::{parse_faillog, FaillogRecord};
 pub use git::{

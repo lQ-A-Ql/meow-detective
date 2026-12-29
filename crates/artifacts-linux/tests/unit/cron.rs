@@ -11,7 +11,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 30 2 * * * /usr/bin/backup.sh
 0 */6 * * * /usr/local/bin/cleanup.sh
 @daily /usr/bin/logrotate";
-    let jobs = parse_crontab(input).expect("should parse crontab");
+    let jobs = parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+        .expect("should parse crontab");
     assert_eq!(jobs.len(), 3);
     assert_eq!(jobs[0].schedule, "30 2 * * *");
     assert_eq!(jobs[0].user, None);
@@ -31,7 +32,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 17 * * * * root cd / && run-parts --report /etc/cron.hourly
 25 6 * * * root test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )
 @reboot root /usr/local/bin/startup.sh";
-    let jobs = parse_crontab(input).expect("should parse system crontab");
+    let jobs = parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+        .expect("should parse system crontab");
     assert_eq!(jobs.len(), 3);
     assert_eq!(jobs[0].schedule, "17 * * * *");
     assert_eq!(jobs[0].user.as_deref(), Some("root"));
@@ -63,7 +65,8 @@ fn parse_keyword_schedules() {
 @daily /usr/bin/daily-sync
 @hourly /usr/bin/hourly-check
 @reboot /usr/bin/startup";
-    let jobs = parse_crontab(input).expect("should parse");
+    let jobs = parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+        .expect("should parse");
     assert_eq!(jobs.len(), 6);
     assert_eq!(jobs[0].schedule, "@yearly");
     assert_eq!(jobs[5].schedule, "@reboot");
@@ -73,18 +76,28 @@ fn parse_keyword_schedules() {
 fn skip_comments_and_blanks() {
     let input =
         "\n# This is a comment\n# Another comment\n0 0 * * * /usr/bin/midnight-task\n\n# End\n";
-    assert_eq!(parse_crontab(input).expect("should parse").len(), 1);
+    assert_eq!(
+        parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+            .expect("should parse")
+            .len(),
+        1
+    );
 }
 
 #[test]
 fn empty_input() {
-    assert!(parse_crontab("").expect("should parse").is_empty());
+    assert!(
+        parse_crontab_with_source_and_kind("", "<unknown>", CrontabKind::System)
+            .expect("should parse")
+            .is_empty()
+    );
 }
 
 #[test]
 fn skip_env_assignments() {
     let input = "SHELL=/bin/bash\nMAILTO=admin@example.com\nHOME=/root\n0 0 * * * /usr/bin/task";
-    let jobs = parse_crontab(input).expect("should parse");
+    let jobs = parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+        .expect("should parse");
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].command, "/usr/bin/task");
 }
@@ -137,13 +150,6 @@ fn midnight_keyword_is_a_schedule() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].schedule, "@midnight");
     assert_eq!(jobs[0].command, "/usr/bin/nightly");
-}
-
-#[test]
-fn legacy_parse_crontab_defaults_to_system_semantics() {
-    let jobs = parse_crontab("0 0 * * * root /usr/bin/task").expect("should parse");
-    assert_eq!(jobs[0].user.as_deref(), Some("root"));
-    assert_eq!(jobs[0].command, "/usr/bin/task");
 }
 
 #[test]

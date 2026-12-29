@@ -30,14 +30,3 @@ impl domain::error::ServiceErrorCategory for ImportSourceConfigError {
         }
     }
 }
-
-impl ImportSourceConfigError {
-    pub fn is_invalid_input(&self) -> bool {
-        matches!(
-            self,
-            Self::MissingOrInaccessibleSource
-                | Self::UnsupportedSourceType
-                | Self::AndroidSparsePlatformMismatch
-        )
-    }
-}

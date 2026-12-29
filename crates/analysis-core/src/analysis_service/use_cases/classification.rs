@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use domain::analysis_query::AnalysisFileClassificationDto;
 use domain::file_classification::FileClassificationBoard;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::CaseReadAccess;
@@ -9,22 +8,10 @@ use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::file_classification::{
     build_file_classification_board, MAGIC_HEADER_BYTES,
 };
-use crate::analysis_service::{classify_files_by_metadata, AnalysisServiceError};
+use crate::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::SourceReadContext;
 
 use super::runtime::AnalysisSourceReadRuntime;
-
-pub fn classify_source_files(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    sample_size: u32,
-) -> Result<Vec<AnalysisFileClassificationDto>, AnalysisServiceError> {
-    let source =
-        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
-    classify_files_by_metadata(&source.connection, sample_size)
-}
 
 /// Two-level classification board: magic-byte detection on the largest
 /// `magic_read_limit` files, extension/path inference for the rest.

@@ -125,15 +125,31 @@ fn preview_candidate(
     context: &Context<'_, impl CaseReadAccess + ?Sized, impl SourceReadAccess + ?Sized>,
     global_id: &str,
 ) -> Result<(), String> {
+    let preview_runtime = file_service::PreviewRuntimeRegistry::default();
+    let file_ref = file_service::get_file_metadata_for_case(
+        context.case_conn,
+        context.case_root,
+        context.case_id,
+        global_id,
+    )
+    .map_err(|error| error.to_string())?
+    .evidence_ref;
+    let session = file_service::open_preview_session_for_case_with_bitlocker(
+        context.bitlocker_runtime,
+        &preview_runtime,
+        context.case_conn,
+        context.case_root,
+        context.case_id,
+        &file_ref,
+    )
+    .map_err(|error| error.to_string())?;
     let request = domain::evidence_io::FileRangeRequest {
-        handle_id: format!("file:{global_id}"),
+        handle_id: session.handle_id,
         offset: 0,
         length: 4_096,
     };
-    file_service::read_file_range_for_source_case_with_bitlocker(
-        context.bitlocker_runtime,
-        context.case_conn,
-        context.case_root,
+    file_service::read_bound_preview_session_range_for_case(
+        &preview_runtime,
         context.case_id,
         &request,
     )

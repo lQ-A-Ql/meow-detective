@@ -121,15 +121,3 @@ pub fn extract_lsa_packages_from_system_hive(
 
     Ok(result)
 }
-
-/// Extract fields from the page-recovered SYSTEM hive.
-pub fn extract_system_hive_fields_with_txlog(
-    bytes: &[u8],
-    hive_path: &str,
-    txlog_data: &[u8],
-) -> Result<SystemHiveInfo, RegistryError> {
-    let snapshot = crate::registry::RegistrySnapshot::prepare(bytes, Some(txlog_data), None)?;
-    let mut info = extract_system_hive_fields(&snapshot, hive_path)?;
-    info.txlog_applied = snapshot.logs_applied();
-    Ok(info)
-}

@@ -1,5 +1,3 @@
-use std::io::Read;
-
 #[derive(Debug, Clone)]
 pub struct ExtractedText {
     pub file_id: String,
@@ -12,24 +10,6 @@ pub struct ExtractedText {
 pub use evidence_core::{classify_text_bytes, TextContentStatus, CONTENT_SNIFF_BYTES};
 
 const MAX_TEXT_BYTES: u64 = 10 * 1024 * 1024;
-
-pub fn extract_text(reader: impl Read, file_id: &str, mime_hint: Option<&str>) -> ExtractedText {
-    let mut buf = Vec::new();
-    match reader.take(MAX_TEXT_BYTES).read_to_end(&mut buf) {
-        Ok(_) => {}
-        Err(_) => {
-            return ExtractedText {
-                file_id: file_id.to_string(),
-                content: String::new(),
-                encoding: "error".to_string(),
-                extractable: false,
-                byte_count: 0,
-            };
-        }
-    }
-
-    extract_text_bytes(buf, file_id, mime_hint)
-}
 
 pub fn extract_text_bytes(
     mut buf: Vec<u8>,

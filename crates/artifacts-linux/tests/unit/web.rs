@@ -92,7 +92,6 @@ fn access_log_stats_count_unparseable_lines() {
     assert_eq!(entries.len(), 1);
     assert_eq!(stats.total_lines, 3);
     assert_eq!(stats.parsed_lines, 1);
-    assert_eq!(stats.unparsed_lines(), 2);
     assert_eq!(stats.vhost_prefixed_lines, 0);
 }
 
@@ -103,5 +102,4 @@ fn error_log_stats_count_non_blank_lines() {
     assert_eq!(entries.len(), 2);
     assert_eq!(stats.total_lines, 2);
     assert_eq!(stats.parsed_lines, 2);
-    assert_eq!(stats.unparsed_lines(), 0);
 }

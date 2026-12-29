@@ -132,8 +132,9 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::source_db::Acti
             reader
                 .read_exact(&mut mft_rec)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("read MFT: {e}")))?;
-            let mft_data_size =
-                fs_ntfs::parse_mft_data_real_size(&mft_rec).unwrap_or(1024 * 1024 * 100);
+            let mft_data_size = fs_ntfs::parse_mft_data_attribute(&mft_rec)
+                .map(|attr| attr.real_size)
+                .unwrap_or(1024 * 1024 * 100);
 
             eprintln!(
                 "NTFS at offset {}: cluster_size={}, mft_cluster={}, mft_data_size={} bytes",

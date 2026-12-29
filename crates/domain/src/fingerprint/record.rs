@@ -1,6 +1,6 @@
 use super::encoding::normalize_sha256;
 use super::{ForensicMetadata, ForensicObjectType, FMD_SCHEMA_VERSION};
-use crate::{Artifact, DataSource, FileEntry};
+use crate::DataSource;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -67,40 +67,6 @@ impl ForensicFingerprint {
                 parser_version: None,
             },
             source.provenance.source_hash_sha256.as_deref(),
-        )
-    }
-
-    pub fn for_file_entry(entry: &FileEntry, case_id: Option<&str>) -> Self {
-        Self::new(
-            ForensicMetadata {
-                object_id: entry.id.0.clone(),
-                case_id: case_id.map(str::to_string),
-                source_id: Some(entry.data_source_id.0.clone()),
-                object_type: ForensicObjectType::FileEntry,
-                parent_object_id: entry.parent_id.as_ref().map(|id| id.0.clone()),
-                source_locator: Some(entry.path.clone()),
-                byte_length: entry.size,
-                parser_id: None,
-                parser_version: None,
-            },
-            entry.hash_sha256.as_deref(),
-        )
-    }
-
-    pub fn for_artifact(artifact: &Artifact, case_id: &str, source_id: &str) -> Self {
-        Self::new(
-            ForensicMetadata {
-                object_id: artifact.id.0.clone(),
-                case_id: Some(case_id.to_string()),
-                source_id: Some(source_id.to_string()),
-                object_type: ForensicObjectType::Artifact,
-                parent_object_id: artifact.source_object_id.as_ref().map(|id| id.0.clone()),
-                source_locator: artifact.source_attribution.clone(),
-                byte_length: None,
-                parser_id: artifact.extractor_id.clone(),
-                parser_version: artifact.extractor_version.clone(),
-            },
-            None,
         )
     }
 

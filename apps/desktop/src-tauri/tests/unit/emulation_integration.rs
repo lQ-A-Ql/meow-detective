@@ -213,13 +213,14 @@ fn validate_vm(
     output: &std::path::Path,
 ) {
     let start = Instant::now();
-    let preflight = emulation_services::emulation_plan::emulation_preflight(
+    let preflight = emulation_services::emulation_plan::EmulationService::new(
         conn,
         &case.case_root,
         &case.meta.id,
-        source,
     )
-    .unwrap();
+    .preflight(source)
+    .unwrap()
+    .preflight;
     std::fs::write(
         output.join("preflight.json"),
         serde_json::to_vec_pretty(&preflight).unwrap(),

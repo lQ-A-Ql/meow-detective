@@ -5,8 +5,8 @@
 //! timestamp compatibility.
 
 use artifacts_linux::{
-    parse_apt_history, parse_auth_log_sudo, parse_bash_history, parse_crontab, parse_dpkg_log,
-    parse_journal, parse_wtmp, LogTimeHint, SudoEvent, UtcClock,
+    parse_apt_history, parse_auth_log_sudo, parse_bash_history, parse_crontab_with_source_and_kind,
+    parse_dpkg_log, parse_journal, parse_wtmp, CrontabKind, LogTimeHint, SudoEvent, UtcClock,
 };
 use chrono::{TimeZone, Utc};
 
@@ -111,7 +111,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 @reboot root /usr/local/bin/startup.sh
 0 0 * * * root /usr/bin/system-maintenance";
 
-    let jobs = parse_crontab(input).expect("should parse crontab");
+    let jobs = parse_crontab_with_source_and_kind(input, "<unknown>", CrontabKind::System)
+        .expect("should parse crontab");
     assert!(
         jobs.len() >= 5,
         "expected at least 5 cron jobs, got {}",
@@ -279,7 +280,11 @@ fn bash_empty_input() {
 
 #[test]
 fn cron_empty_input() {
-    assert!(parse_crontab("").unwrap().is_empty());
+    assert!(
+        parse_crontab_with_source_and_kind("", "<unknown>", CrontabKind::System)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

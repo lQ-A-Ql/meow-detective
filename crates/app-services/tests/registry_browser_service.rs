@@ -179,10 +179,6 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 ),
                 Err(RegistryBrowserError::ExpiredSession)
             ));
-            assert_eq!(
-                source_for_session(&registry, &ctx, &session.session_id).unwrap(),
-                session.source
-            );
             let invalid = RegistryValuesRequest {
                 session_id: session.session_id.clone(),
                 key_id: "arbitrary-cell-offset".into(),

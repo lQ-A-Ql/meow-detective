@@ -3,9 +3,9 @@
 //! Every expected value below is an independently documented ground truth for
 //! the Liu Yang sample (TBAL LSA secret path, no memory forensics involved).
 
-use artifacts_browser::BrowserDecryptionStatus;
-use artifacts_windows::browser::{
+use artifacts_browser::{
     parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
+    BrowserDecryptionStatus, BrowserSecretDecryptor,
 };
 use artifacts_windows::dpapi::{
     decrypt_master_key_file, derive_user_prekeys_from_password_sha1, parse_cng_system_key_file,
@@ -175,7 +175,7 @@ fn liuyang_chrome147_app_bound_chain_from_pure_e01() {
     )
     .expect("build Chromium decryptor");
     assert!(
-        decryptor.has_app_bound_key(),
+        decryptor.app_bound_error().is_none(),
         "App-Bound key must unwrap; error: {:?}",
         decryptor.app_bound_error()
     );
@@ -192,7 +192,7 @@ fn liuyang_chrome147_app_bound_chain_from_pure_e01() {
         &login_data,
         "Chrome",
         Some("Default"),
-        Some(&decryptor),
+        Some(&decryptor as &dyn BrowserSecretDecryptor),
     )
     .expect("parse Login Data");
     let record = passwords
@@ -217,7 +217,7 @@ fn liuyang_chrome147_app_bound_chain_from_pure_e01() {
     )
     .expect("build Edge decryptor");
     assert!(
-        edge_decryptor.has_app_bound_key(),
+        edge_decryptor.app_bound_error().is_none(),
         "Edge App-Bound key must unwrap via the raw-key chain; error: {:?}",
         edge_decryptor.app_bound_error()
     );
@@ -229,7 +229,7 @@ fn liuyang_chrome147_app_bound_chain_from_pure_e01() {
             &edge_cookies,
             "Edge",
             Some("Default"),
-            Some(&edge_decryptor),
+            Some(&edge_decryptor as &dyn BrowserSecretDecryptor),
         )
         .expect("parse Edge cookies");
         let decrypted = cookies

@@ -255,7 +255,7 @@ fn revision_changes_during_explicit_hashing_publish_neither_result_nor_assertion
                 .unwrap();
         }
     };
-    let result = crate::digest_service::calculate_evidence_digest_with_cancel(
+    let result = crate::digest_service::calculate_with_scope(
         &mut fixture.connection,
         fixture.root.path(),
         &fixture.case,
@@ -270,6 +270,7 @@ fn revision_changes_during_explicit_hashing_publish_neither_result_nor_assertion
             cancelled: &AtomicBool::new(false),
             progress: &progress,
         },
+        None,
     );
     assert!(changed.load(Ordering::Acquire));
     assert!(matches!(result, Err(DigestServiceError::EvidenceChanged)));
@@ -329,7 +330,7 @@ fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_prove
                 .unwrap();
         }
     };
-    let result = crate::digest_service::calculate_evidence_digest_with_cancel(
+    let result = crate::digest_service::calculate_with_scope(
         &mut fixture.connection,
         fixture.root.path(),
         &fixture.case,
@@ -344,6 +345,7 @@ fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_prove
             cancelled: &AtomicBool::new(false),
             progress: &progress,
         },
+        None,
     );
     assert!(changed.load(Ordering::Acquire));
     assert_eq!(std::fs::metadata(&fixture.path).unwrap().len(), 16);

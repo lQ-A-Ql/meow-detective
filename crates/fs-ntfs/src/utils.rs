@@ -166,14 +166,6 @@ pub(crate) fn read_contiguous_mft_record(
     Ok(rec)
 }
 
-/// Parse the $DATA non-resident real_size from MFT record 0.
-/// Used by E01 import/enumeration code to determine $MFT data size.
-pub fn parse_mft_data_real_size(record: &[u8]) -> Option<u64> {
-    crate::data_runs::parse_mft_data_attribute(record)
-        .ok()
-        .map(|data| data.real_size)
-}
-
 #[cfg(test)]
 #[path = "../tests/unit/utils.rs"]
 mod tests;

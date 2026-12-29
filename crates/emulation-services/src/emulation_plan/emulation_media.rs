@@ -4,10 +4,10 @@ use std::{
 };
 
 use super::EmulationPlanError;
-use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, DataSourceKind};
+use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceKind};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
-use persistence_sqlite::{CaseReadAccess, CaseReadSession};
+use persistence_sqlite::CaseReadAccess;
 
 pub const MAX_EMULATION_MEDIA: usize = 15;
 
@@ -20,27 +20,6 @@ pub struct EmulationMediaPlan {
 pub struct EmulationMedium {
     pub(super) source: DataSource,
     pub(super) scope: source_kernel::source_runtime::SourceReadScope,
-}
-
-pub fn plan_emulation_media(
-    conn: &mut CaseReadSession,
-    root: &Path,
-    case: &CaseId,
-    source: &DataSourceId,
-) -> Result<EmulationMediaPlan, EmulationPlanError> {
-    let plan = conn.with_read_snapshot(|snapshot| {
-        let selected = DataSourceRepo::new(snapshot)
-            .find_by_id(case, source)?
-            .ok_or_else(|| EmulationPlanError::NotFound(source.0.clone()))?;
-        let reference = SourceRevisionRepo::new(snapshot)
-            .current(&case.0, &source.0)?
-            .0;
-        resolve_media(snapshot, root, case, selected, reference)
-    })?;
-    for medium in &plan.media {
-        medium.scope.validate_full()?;
-    }
-    Ok(plan)
 }
 
 pub(super) fn resolve_media(

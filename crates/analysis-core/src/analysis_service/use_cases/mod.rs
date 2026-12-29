@@ -25,7 +25,7 @@ pub use android::{
 pub use android_unavailable::{
     get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
 };
-pub use classification::{classify_source_files, get_file_classification_board};
+pub use classification::get_file_classification_board;
 pub use evidence::get_source_evidence_summary;
 pub use extraction::run_bound_analysis;
 pub use queries::{

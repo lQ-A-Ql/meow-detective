@@ -274,9 +274,12 @@ fn master_key_guid_lookup_is_case_insensitive() {
         guid: "BE5AEB96-A7E8-4C30-9BF6-3DA141DD6608".to_string(),
         key: [0x5A; 64],
     };
-    let decryptor = super::ChromiumDecryptor::from_local_state(
+    let decryptor = super::ChromiumDecryptor::from_local_state_with_app_bound(
         br#"{"os_crypt":{"encrypted_key":"invalid"}}"#,
         &[key],
+        super::ChromiumFamily::Chrome,
+        None,
+        None,
     );
     assert!(decryptor.is_err());
 }

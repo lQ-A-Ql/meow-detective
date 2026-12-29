@@ -4,7 +4,7 @@ use domain::emulation::EmulationPreflight as EmulationPreflightDto;
 use domain::{CaseId, DataSourceId};
 use moka::sync::Cache;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::{CaseReadAccess, CaseReadSession};
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -101,15 +101,4 @@ pub(super) fn prepare_resolved(
         ));
     }
     Ok(result)
-}
-
-pub(super) fn read(
-    conn: &mut CaseReadSession,
-    root: &Path,
-    case: &CaseId,
-    source: &DataSourceId,
-) -> Result<EmulationPreflightDto, EmulationPlanError> {
-    Ok(super::EmulationService::new(conn, root, case)
-        .preflight(source)?
-        .preflight)
 }

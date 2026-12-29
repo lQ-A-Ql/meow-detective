@@ -7,7 +7,7 @@ mod startup;
 mod values;
 
 pub use appcompat::extract_appcompat_layers_from_software_hive;
-pub use fields::{extract_software_hive_fields, extract_software_hive_fields_with_txlog};
+pub use fields::extract_software_hive_fields;
 pub use installed::extract_installed_software;
 pub use network::extract_network_profiles_from_software_hive;
 pub use portable_devices::extract_portable_devices_from_software_hive;

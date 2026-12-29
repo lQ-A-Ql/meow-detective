@@ -90,7 +90,6 @@ fn validate_table(
         entries_offset: start + 24,
         last_end: 0,
         max_stored: 0,
-        mirrored: section.kind == "table2",
         page_checksums: Vec::new(),
     };
     let mut checksum = Adler32::new();

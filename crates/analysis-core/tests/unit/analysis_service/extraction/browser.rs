@@ -1,4 +1,4 @@
-use super::{chromium::extract_chromium_history, history::visit_history};
+use super::history::visit_history;
 use crate::analysis_service::{candidates::EvidenceCandidate, error::AnalysisServiceError};
 use artifacts_browser::{
     sqlite::DatabaseSnapshot,
@@ -46,19 +46,31 @@ fn candidate() -> EvidenceCandidate {
 
 #[test]
 fn browser_database_projects_typed_history_rows() {
-    let outcome = extract_chromium_history(&database(), &candidate(), "Chrome", "Default").unwrap();
-    assert_eq!(outcome.artifacts.len(), 1);
-    assert_eq!(outcome.timeline_events.len(), 1);
-    assert_eq!(outcome.artifacts[0].attrs["visitId"], "1");
-    assert_eq!(
-        outcome.artifacts[0].attrs["rawTimestamp"],
-        "13300000000000001"
-    );
+    let mut database = DatabaseSnapshot::from_bytes(&database()).unwrap();
+    let mut artifacts = Vec::new();
+    let mut timeline_events = Vec::new();
+    super::chromium::visit(
+        &mut database,
+        &candidate(),
+        "Chrome",
+        "Default",
+        &AtomicBool::new(false),
+        &mut |mut outcome| {
+            artifacts.append(&mut outcome.artifacts);
+            timeline_events.append(&mut outcome.timeline_events);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(timeline_events.len(), 1);
+    assert_eq!(artifacts[0].attrs["visitId"], "1");
+    assert_eq!(artifacts[0].attrs["rawTimestamp"], "13300000000000001");
 }
 
 #[test]
 fn browser_database_rejects_invalid_bytes_and_propagates_sink_errors() {
-    assert!(extract_chromium_history(b"invalid", &candidate(), "Chrome", "Default").is_err());
+    assert!(DatabaseSnapshot::from_bytes(b"invalid").is_err());
     let mut database = DatabaseSnapshot::from_bytes(&database()).unwrap();
     let error = visit_history(
         &mut database,

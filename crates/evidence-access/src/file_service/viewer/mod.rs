@@ -62,7 +62,6 @@ pub use partition::preview_partition_candidate_from_record;
 pub(crate) use partition::{exact_partition_candidate, published_partition_candidates};
 pub use path::entry_image_path_candidates;
 pub(crate) use path::{descriptor_file_entry, descriptor_image_path_candidates};
-pub(crate) use range::file_id_from_handle;
 pub(crate) use range_fs::{
     open_filesystem_reader, try_read_bitlocker_ntfs_range_for_descriptor,
     try_read_exfat_image_range_for_descriptor, try_read_fat_image_range_for_descriptor,

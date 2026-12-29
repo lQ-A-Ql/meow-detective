@@ -75,13 +75,14 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
         .expect("import the Linux image");
 
     let mut query = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-    let preflight = emulation_services::emulation_plan::emulation_preflight(
+    let preflight = emulation_services::emulation_plan::EmulationService::new(
         &mut query,
         &active.case_root,
         &active.meta.id,
-        &data_source_id,
     )
-    .expect("preflight over the import catalog");
+    .preflight(&data_source_id)
+    .expect("preflight over the import catalog")
+    .preflight;
 
     assert!(
         !preflight.installs.is_empty(),

@@ -187,11 +187,11 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
             2 => descriptor.context.encrypted = true,
             _ => unreachable!(),
         }
-        let provider = SourceDbRadosObjectProvider::new(
+        let provider = SourceDbRadosObjectProvider::new_with_policy(
             inputs.replicas.clone(),
             descriptor.metadata.data_pool_id,
             vec![],
-            3,
+            ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
         )
         .unwrap();
         let error = open_rbd_head_image(&descriptor, Box::new(provider))

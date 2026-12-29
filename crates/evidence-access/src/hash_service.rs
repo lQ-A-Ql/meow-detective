@@ -53,48 +53,8 @@ impl HashService {
         hashing::digest_reader_with_cancel(reader, algorithm, cancelled, progress)
     }
 
-    pub fn digest_file(path: &Path, algorithm: hashing::HashAlgorithm) -> io::Result<String> {
-        let mut file = std::fs::File::open(path)?;
-        hashing::digest_reader_with_cancel(&mut file, algorithm, || false, |_| {}).and_then(
-            |digest| {
-                digest.ok_or_else(|| io::Error::new(io::ErrorKind::Interrupted, "digest cancelled"))
-            },
-        )
-    }
-
-    pub fn sha256_reader(reader: &mut dyn Read) -> io::Result<String> {
-        hashing::sha256_reader(reader)
-    }
-
-    pub fn sha256_file(path: &Path) -> io::Result<String> {
-        hashing::sha256_file(path)
-    }
-
-    pub fn sha256_bytes(data: &[u8]) -> String {
-        hashing::sha256_bytes(data)
-    }
-
-    pub fn verify_sha256(data: &[u8], expected_hash: &str) -> bool {
-        hashing::verify_sha256(data, expected_hash)
-    }
-
     pub fn sha256_acceleration() -> &'static str {
         hashing::sha256_acceleration().label()
-    }
-
-    pub fn hash_evidence(
-        path: &Path,
-        kind: &DataSourceKind,
-        cancelled: &AtomicBool,
-        progress: &(dyn Fn(u64, u64) + Sync),
-    ) -> Result<EvidenceHashResult, EvidenceHashError> {
-        Self::hash_evidence_with_algorithm(
-            path,
-            kind,
-            hashing::HashAlgorithm::Sha256,
-            cancelled,
-            progress,
-        )
     }
 
     pub fn hash_evidence_with_algorithm(

@@ -1,6 +1,6 @@
-use artifacts_browser::BrowserDecryptionStatus;
-use artifacts_windows::browser::{
+use artifacts_browser::{
     parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
+    BrowserDecryptionStatus, BrowserSecretDecryptor,
 };
 use artifacts_windows::dpapi::{
     decrypt_master_key_file, derive_user_prekeys, derive_user_prekeys_from_password_sha1,
@@ -418,7 +418,7 @@ fn liuyang_chromium_cookies_and_passwords_decrypt_offline() {
                 &bytes,
                 browser,
                 Some("Default"),
-                Some(decryptor),
+                Some(decryptor as &dyn BrowserSecretDecryptor),
             )
             .expect("parse Chromium Cookies");
             cookie_statuses.extend(cookies.into_iter().map(|cookie| cookie.decryption_status));
@@ -428,7 +428,7 @@ fn liuyang_chromium_cookies_and_passwords_decrypt_offline() {
                 &bytes,
                 browser,
                 Some("Default"),
-                Some(decryptor),
+                Some(decryptor as &dyn BrowserSecretDecryptor),
             )
             .expect("parse Chromium Login Data");
             password_statuses.extend(

@@ -1,10 +1,5 @@
 use domain::{DataSourceId, DataSourceKind};
-use evidence_access::datasource_service::{
-    ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
-};
-use evidence_access::source_runtime::{
-    open_factory, PartitionReadPlan, SourceIdentity, SourceRuntime,
-};
+use evidence_access::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
@@ -46,23 +41,6 @@ fn runtime_keeps_source_identity_when_its_generation_tag_changes() {
     assert_eq!(runtime.generation(), 1);
     assert_eq!(runtime.identity().revision, 7);
     assert_eq!(runtime.open_reader().unwrap().info().size, 512);
-}
-
-#[test]
-fn partition_plan_preserves_offsets_lengths_and_lvm_identity() {
-    let candidate = ImageFilesystemCandidate {
-        partition_index: Some(3),
-        partition_name: Some("root".into()),
-        kind: ImageFilesystemKind::Ntfs,
-        offset: 4096,
-        length: Some(8192),
-        source: ImageFilesystemSource::GptPartition,
-        lvm_identity: None,
-    };
-    let plan = PartitionReadPlan::from_candidate(3, &candidate, DataSourceKind::Raw);
-    assert_eq!(plan.offset, 4096);
-    assert_eq!(plan.length, Some(8192));
-    assert!(plan.is_direct_ntfs());
 }
 
 #[test]

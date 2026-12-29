@@ -18,7 +18,6 @@ fn import_source_config_classifies_logical_directory() {
     assert_eq!(config.source_name, "logical-evidence");
     assert_eq!(config.kind, DataSourceKind::LogicalDirectory);
     assert_eq!(config.mode, ImportSourceMode::LogicalDirectory);
-    assert!(!config.is_image_backed());
     assert_eq!(config.staging_kind(), None);
 }
 
@@ -60,7 +59,6 @@ fn import_source_config_classifies_raw_file() {
             staging_kind: "Raw"
         }
     );
-    assert!(config.is_image_backed());
     assert_eq!(config.staging_kind(), Some("Raw"));
 }
 
@@ -150,7 +148,6 @@ fn import_source_config_classifies_tar_by_extension() {
 
     assert_eq!(config.kind, DataSourceKind::LogicalArchive);
     assert_eq!(config.mode, ImportSourceMode::LogicalArchive);
-    assert!(!config.is_image_backed());
     assert_eq!(config.staging_kind(), None);
 }
 
@@ -186,7 +183,7 @@ fn import_source_config_classifies_android_sparse_by_magic() {
     .unwrap();
 
     assert_eq!(config.kind, DataSourceKind::AndroidSparse);
-    assert!(config.is_image_backed());
+    assert!(matches!(config.mode, ImportSourceMode::Image { .. }));
     assert_eq!(config.staging_kind(), Some("AndroidSparse"));
 }
 
@@ -236,7 +233,10 @@ fn android_sparse_requires_the_android_platform() {
         error,
         ImportSourceConfigError::AndroidSparsePlatformMismatch
     ));
-    assert!(error.is_invalid_input());
+    assert_eq!(
+        domain::error::ServiceErrorCategory::category(&error),
+        domain::error::ErrorCategory::Validation
+    );
 }
 
 #[test]
@@ -286,7 +286,10 @@ fn import_source_config_rejects_missing_source() {
         error,
         ImportSourceConfigError::MissingOrInaccessibleSource
     ));
-    assert!(error.is_invalid_input());
+    assert_eq!(
+        domain::error::ServiceErrorCategory::category(&error),
+        domain::error::ErrorCategory::Validation
+    );
     assert_eq!(
         error.to_string(),
         "sourcePath must exist and be accessible before import"

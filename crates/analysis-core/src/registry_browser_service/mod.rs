@@ -24,5 +24,4 @@ pub use registry::{RegistryBrowserRegistry, RegistryBrowserStats};
 pub use scope::RegistryBrowserContext;
 pub use search::{search_hive, search_hive_with_cancel};
 pub use session::close_hive;
-pub use session::source_for_session;
 pub use session::task_input_for_session;

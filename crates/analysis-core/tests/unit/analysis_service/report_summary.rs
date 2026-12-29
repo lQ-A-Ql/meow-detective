@@ -39,7 +39,7 @@ fn registry_fixture_projection_uses_extracted_system_fields() {
         .read_envelope(
             &store.database().read_snapshot(),
             KeyspaceName::Meta,
-            &summary_key("source-1").unwrap(),
+            &persistence_source::store::report_summary_key("source-1").unwrap(),
         )
         .unwrap()
         .unwrap();
@@ -69,7 +69,7 @@ fn cancelled_projection_does_not_publish_summary() {
         .read_envelope(
             &store.database().read_snapshot(),
             KeyspaceName::Meta,
-            &summary_key("source-1").unwrap()
+            &persistence_source::store::report_summary_key("source-1").unwrap()
         )
         .unwrap()
         .is_none());
@@ -99,7 +99,7 @@ fn unchanged_summary_is_initialized_once_and_reused_without_writing() {
     let store = SourceStore::open(root.path().join("source.fjall"), Default::default()).unwrap();
     let cancel = AtomicBool::new(false);
     rebuild_if_needed(&store, "source-1", false, &cancel).unwrap();
-    let key = summary_key("source-1").unwrap();
+    let key = persistence_source::store::report_summary_key("source-1").unwrap();
     let envelope = store
         .read_envelope(&store.database().read_snapshot(), KeyspaceName::Meta, &key)
         .unwrap()

@@ -228,21 +228,6 @@ impl NtfsReader {
         ))
     }
 
-    pub fn list_root_directory_entries(&self) -> io::Result<Vec<NtfsDirectoryEntry>> {
-        self.list_directory_entries_by_inode(5)
-    }
-
-    pub fn list_directory_entries_by_inode(
-        &self,
-        inode: u64,
-    ) -> io::Result<Vec<NtfsDirectoryEntry>> {
-        Ok(self
-            .list_directory_entries_with_sequence_by_inode(inode)?
-            .into_iter()
-            .map(|(entry, _)| entry)
-            .collect())
-    }
-
     pub fn list_directory_entries_with_sequence_by_inode(
         &self,
         inode: u64,

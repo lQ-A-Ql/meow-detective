@@ -71,13 +71,14 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
 
     let preflight = {
         let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-        emulation_services::emulation_plan::emulation_preflight(
+        emulation_services::emulation_plan::EmulationService::new(
             &mut case_reader,
             &active.case_root,
             &active.meta.id,
-            &data_source_id,
         )
+        .preflight(&data_source_id)
         .expect("preflight over the import catalog")
+        .preflight
     };
 
     assert!(
@@ -280,13 +281,14 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = {
         let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-        emulation_services::emulation_plan::emulation_preflight(
+        emulation_services::emulation_plan::EmulationService::new(
             &mut case_reader,
             &case_root,
             &case_id,
-            &data_source_id,
         )
+        .preflight(&data_source_id)
         .unwrap()
+        .preflight
     };
     let install = preflight
         .installs
@@ -487,13 +489,14 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = {
         let mut case_reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-        emulation_services::emulation_plan::emulation_preflight(
+        emulation_services::emulation_plan::EmulationService::new(
             &mut case_reader,
             &case_root,
             &case_id,
-            &data_source_id,
         )
+        .preflight(&data_source_id)
         .unwrap()
+        .preflight
     };
     let install = preflight
         .installs

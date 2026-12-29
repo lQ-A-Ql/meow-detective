@@ -1,10 +1,34 @@
-use crate::digest_service::{calculate_evidence_digest, DigestServiceError, DigestTarget};
+use crate::digest_service::{DigestServiceError, DigestTarget};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
+
+fn calculate_evidence_digest(
+    case_conn: &mut CaseWriteSession,
+    case_root: &Path,
+    case_id: &CaseId,
+    scope: DigestScope,
+    algorithm: DigestAlgorithm,
+    target: DigestTarget<'_>,
+) -> Result<EvidenceDigest, DigestServiceError> {
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    crate::digest_service::calculate_with_scope(
+        case_conn,
+        case_root,
+        case_id,
+        scope,
+        algorithm,
+        target,
+        crate::digest_service::DigestExecution {
+            cancelled: &cancelled,
+            progress: &|_, _| {},
+        },
+        None,
+    )
+}
 
 #[path = "digest_service/captured.rs"]
 mod captured;

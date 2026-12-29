@@ -160,8 +160,10 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
         0,
     )
     .unwrap();
-    let listing = ntfs.list_root_directory_entries().unwrap();
-    assert!(listing.iter().any(|e| e.name == "indexed-17.txt"));
+    let listing = ntfs
+        .list_directory_entries_with_sequence_by_inode(5)
+        .unwrap();
+    assert!(listing.iter().any(|(e, _)| e.name == "indexed-17.txt"));
     let mut logical = Vec::new();
     ntfs.open_file("mft:17")
         .unwrap()

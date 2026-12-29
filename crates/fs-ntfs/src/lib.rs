@@ -41,7 +41,7 @@ pub use recovery::{NtfsAllocationState, NtfsDataExtent, NtfsDeletedFileRecord};
 pub use technical::{
     ForensicDataRun, NtfsRecordSourceRange, NtfsTechnicalAttribute, NtfsTechnicalFile,
 };
-pub use utils::{apply_record_fixup, mft_record_bytes, parse_mft_data_real_size};
+pub use utils::{apply_record_fixup, mft_record_bytes};
 pub use write_map::NtfsFileExtent;
 
 pub(crate) use evidence_core::filesystem::{

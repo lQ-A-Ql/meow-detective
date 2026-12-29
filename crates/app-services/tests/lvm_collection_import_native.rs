@@ -163,22 +163,16 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     let logical = &logical;
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
     let mut emulation_reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
-    let media = emulation_services::emulation_plan::plan_emulation_media(
+    let error = match emulation_services::emulation_plan::EmulationService::new(
         &mut emulation_reader,
         &case.case_root,
         &case.meta.id,
-        &logical.id,
     )
-    .unwrap();
-    assert_eq!(media.media.len(), 2);
-    assert_eq!(media.dependencies.len(), 3);
-    let error = emulation_services::emulation_plan::emulation_preflight(
-        &mut emulation_reader,
-        &case.case_root,
-        &case.meta.id,
-        &logical.id,
-    )
-    .unwrap_err();
+    .preflight(&logical.id)
+    {
+        Ok(_) => panic!("nonbootable LVM media must fail preflight"),
+        Err(error) => error,
+    };
     let emulation_services::emulation_plan::EmulationPlanError::Preflight(error) = error else {
         panic!("nonbootable LVM media must fail preflight");
     };
@@ -566,7 +560,6 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     drop(content);
-    drop(media);
     drop(emulation_reader);
     let search = search_service::search_files_for_case(
         &*connection,

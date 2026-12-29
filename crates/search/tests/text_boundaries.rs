@@ -1,4 +1,4 @@
-use search::{classify_text_bytes, extract_text, TextContentStatus};
+use search::{classify_text_bytes, extract_text_bytes, TextContentStatus};
 #[test]
 fn valid_utf8_split_by_the_sniff_boundary_remains_indexable() {
     let mut bytes = vec![b'a'; 65535];
@@ -7,7 +7,7 @@ fn valid_utf8_split_by_the_sniff_boundary_remains_indexable() {
         classify_text_bytes(&bytes, None),
         TextContentStatus::TextUtf8
     );
-    let text = extract_text(std::io::Cursor::new(bytes), "file", None);
+    let text = extract_text_bytes(bytes, "file", None);
     assert!(text.extractable);
     assert!(text.content.ends_with('é'));
 }
@@ -24,15 +24,15 @@ fn utf16_surrogate_pairs_may_cross_the_sniff_boundary() {
         classify_text_bytes(&bytes, None),
         TextContentStatus::TextUtf16Le
     );
-    let text = extract_text(std::io::Cursor::new(bytes), "file", None);
+    let text = extract_text_bytes(bytes, "file", None);
     assert!(text.extractable);
     assert!(text.content.ends_with('🦀'));
 }
 #[test]
 fn empty_utf16_is_text_but_odd_or_unpaired_final_data_is_not() {
-    assert!(extract_text(std::io::Cursor::new([0xff, 0xfe]), "file", None).extractable);
+    assert!(extract_text_bytes(vec![0xff, 0xfe], "file", None).extractable);
     for bytes in [vec![0xff, 0xfe, 0x41], vec![0xff, 0xfe, 0x3e, 0xd8]] {
-        let text = extract_text(std::io::Cursor::new(bytes), "file", None);
+        let text = extract_text_bytes(bytes, "file", None);
         assert!(!text.extractable);
         assert_eq!(text.encoding, "unsupported_encoding");
     }

@@ -95,14 +95,3 @@ pub fn extract_software_hive_fields(
     );
     Ok(info)
 }
-
-pub fn extract_software_hive_fields_with_txlog(
-    bytes: &[u8],
-    hive_path: &str,
-    txlog_data: &[u8],
-) -> Result<SoftwareHiveInfo, RegistryError> {
-    let snapshot = crate::registry::RegistrySnapshot::prepare(bytes, Some(txlog_data), None)?;
-    let mut info = extract_software_hive_fields(&snapshot, hive_path)?;
-    info.txlog_applied = snapshot.logs_applied();
-    Ok(info)
-}

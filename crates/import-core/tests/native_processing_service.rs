@@ -262,7 +262,14 @@ fn search_content_mode_reads_actual_source_bytes_into_the_content_index() {
     )
     .unwrap();
     let index = search::SearchIndex::open(&metadata).unwrap();
-    let hits = index.search("contentoracleopensearch", 10).unwrap();
+    let hits = index
+        .file_query_session(&search::FileSearchOptions {
+            query: "contentoracleopensearch".into(),
+            ..Default::default()
+        })
+        .unwrap()
+        .rank_after(None, 10)
+        .unwrap();
     assert!(hits.total_count > 0);
     assert_eq!(result.details["content"]["indexedCount"], 1);
     assert_eq!(

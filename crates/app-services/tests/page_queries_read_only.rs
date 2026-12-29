@@ -179,9 +179,6 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
     assert_source_unchanged(&active.case_root, &id, || {
         let (root, key) = (&active.case_root, &active.meta.id);
         let receipt = retired_receipt(&case, key, &id);
-        assert!(!analysis::classify_source_files(&case, root, key, &id, 10)
-            .unwrap()
-            .is_empty());
         app_services::analysis::get_file_classification_board(&case, root, key, &id, 10, &runtime)
             .unwrap();
         assert!(app_services::analysis::get_source_evidence_summary(

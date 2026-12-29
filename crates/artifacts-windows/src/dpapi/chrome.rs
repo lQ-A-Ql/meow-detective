@@ -59,20 +59,6 @@ pub struct ChromiumDecryptor {
 }
 
 impl ChromiumDecryptor {
-    /// Build a decryptor from a Local State JSON document and recovered keys.
-    pub fn from_local_state(
-        local_state: &[u8],
-        master_keys: &[DecryptedMasterKey],
-    ) -> Result<Self, DpapiError> {
-        Self::from_local_state_with_app_bound(
-            local_state,
-            master_keys,
-            ChromiumFamily::Chrome,
-            None,
-            None,
-        )
-    }
-
     /// Build a decryptor that additionally attempts the App-Bound (v20) chain
     /// for the given Chromium family.
     ///
@@ -117,11 +103,6 @@ impl ChromiumDecryptor {
             app_bound_bound_to_elevation,
             app_bound_error,
         })
-    }
-
-    /// Whether an App-Bound (v20) key was successfully unwrapped.
-    pub fn has_app_bound_key(&self) -> bool {
-        self.app_bound_key.is_some()
     }
 
     /// Whether the App-Bound XOR constant was verified against the Chrome

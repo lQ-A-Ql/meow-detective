@@ -40,10 +40,6 @@ pub struct E01Reader {
 }
 
 impl E01Reader {
-    pub fn from_open_plan(plan: &crate::E01OpenPlan) -> io::Result<Self> {
-        plan.open_reader()
-    }
-
     pub(crate) fn from_parts(
         info: ReaderInfo,
         total_bytes: u64,
