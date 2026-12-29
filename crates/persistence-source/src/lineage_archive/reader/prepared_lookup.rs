@@ -58,6 +58,7 @@ pub(super) struct PreparedIndex {
     last_record: Option<(usize, u64, NativeRecord)>,
     serial: u64,
     verified_sequence: Option<u64>,
+    warned_live_fallback: bool,
 }
 
 struct PreparedLookupHandle {
@@ -128,15 +129,25 @@ impl PreparedIndex {
         cancel: &AtomicBool,
     ) -> Result<u64> {
         check_cancel(cancel)?;
-        let before = store.database().visible_sequence();
-        let snapshot = store.database().read_snapshot();
-        let after = store.database().visible_sequence();
+        let (before, snapshot, after) = {
+            let mut attempt = 0;
+            loop {
+                let before = store.database().visible_sequence();
+                let snapshot = store.database().read_snapshot();
+                let after = store.database().visible_sequence();
+                if before == after || attempt >= 2 {
+                    break (before, snapshot, after);
+                }
+                attempt += 1;
+            }
+        };
         for registration in registrations {
             check_cancel(cancel)?;
             validate_seal(&snapshot, &registration.seal)?;
         }
         if self.registrations.starts_with(registrations) {
             self.verified_sequence = (before == after).then_some(before);
+            self.warned_live_fallback = false;
             return Ok(self.serial);
         }
         if self.locator.is_none() {
@@ -183,6 +194,7 @@ impl PreparedIndex {
         self.slot_bases = slot_bases;
         self.next_record_id = next_id;
         self.verified_sequence = (before == after).then_some(before);
+        self.warned_live_fallback = false;
         self.registrations = registrations.to_vec();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
             reused_archives = start, indexed_archives = registrations.len() - start,
@@ -300,6 +312,15 @@ impl PreparedIndex {
     ) -> Result<NativeRecord> {
         if self.verified_sequence == Some(store.database().visible_sequence()) {
             return self.read_cached_record(slot, index, id, ordinal);
+        }
+        if !self.warned_live_fallback {
+            self.warned_live_fallback = true;
+            tracing::warn!(
+                target: "meow_import_postprocess",
+                expected_sequence = ?self.verified_sequence,
+                visible_sequence = store.database().visible_sequence(),
+                "PreparedIndex falling back to live Fjall verification"
+            );
         }
         let seal = &self.registrations[slot].seal;
         let mut slot_view = view.borrow_mut();

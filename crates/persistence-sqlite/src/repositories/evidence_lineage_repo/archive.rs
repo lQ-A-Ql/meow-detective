@@ -117,7 +117,17 @@ pub type HistoricalReferenceLookup =
         &[String],
     ) -> LineageRepoResult<std::collections::HashMap<String, HistoricalFileReference>>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoricalAssertion {
+    pub identity: AssertionIdentity,
+    pub content_sha256: String,
+    pub relation: LineageRelationKind,
+}
+
 pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
+
+pub type HistoricalAssertionLookup =
+    dyn FnMut(Index, &str) -> LineageRepoResult<Option<HistoricalAssertion>>;
 
 pub trait PreparedArchiveLookup {
     fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
@@ -144,6 +154,12 @@ pub trait ArchiveRead {
         registrations: Vec<Registration>,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> LineageRepoResult<Box<HistoricalRecordLookup>>;
+
+    fn prepare_assertion_history(
+        &self,
+        registrations: Vec<Registration>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<Box<HistoricalAssertionLookup>>;
 
     fn latest_head(
         &self,

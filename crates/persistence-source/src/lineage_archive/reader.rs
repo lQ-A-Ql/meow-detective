@@ -12,9 +12,10 @@ pub(super) use cache::ProofNodes;
 use cache::ReadView;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, HistoricalRecordLookup, HistoricalReferenceKeys,
-    HistoricalReferenceLookup, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
+    ArchiveRead, ArchiveSeal, HistoricalAssertionLookup, HistoricalRecordLookup,
+    HistoricalReferenceKeys, HistoricalReferenceLookup,
+    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
+    VerifiedArchiveRecords,
 };
 use std::{
     cell::RefCell,
@@ -28,6 +29,7 @@ struct Reader {
     view: Rc<RefCell<Option<ReadView>>>,
     reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
     head_history: RefCell<super::history::HistoryMemo>,
+    assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
 }
@@ -39,6 +41,7 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
         view: Default::default(),
         reference_history: Default::default(),
         head_history: Default::default(),
+        assertion_history: Default::default(),
         root: root.to_owned(),
         lookup: Default::default(),
     }))
@@ -289,6 +292,20 @@ impl ArchiveRead for Reader {
         Ok(Box::new(move |index, key| history.lookup(index, key)))
     }
 
+    fn prepare_assertion_history(
+        &self,
+        registrations: Vec<Registration>,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Box<HistoricalAssertionLookup>> {
+        let mut history = self.assertion_history.borrow_mut().prepare(
+            &self.root,
+            Arc::clone(&self.store),
+            registrations,
+            cancel,
+        )?;
+        Ok(Box::new(move |index, key| history.lookup(index, key)))
+    }
+
     fn latest_head(
         &self,
         registration: &Registration,
@@ -397,9 +414,9 @@ impl ArchiveRead for Reader {
         let record_started = profile.then(std::time::Instant::now);
         let mut decode_ns = 0u128;
         let mut prepare_ns = 0u128;
-        let mut records = Vec::new();
+        let mut records: Vec<registration::RegistrationRecord> = Vec::new();
         let mut batch_bytes = 0;
-        let mut flush = |records: &mut Vec<NativeRecord>| {
+        let mut flush = |records: &mut Vec<registration::RegistrationRecord>| {
             check()?;
             let started = profile.then(std::time::Instant::now);
             writer.push_batch(records, published_parents)?;
@@ -419,7 +436,7 @@ impl ArchiveRead for Reader {
                 batch_bytes = 0;
             }
             let started = profile.then(std::time::Instant::now);
-            records.push(super::scan::decode_record(seal, bytes)?);
+            records.push(registration::decode_registration_record(seal, bytes)?);
             if let Some(started) = started {
                 decode_ns += started.elapsed().as_nanos();
             }

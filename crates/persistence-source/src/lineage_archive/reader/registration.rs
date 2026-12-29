@@ -18,6 +18,65 @@ pub(super) const REGISTRATION_BATCH_ROWS: usize = 256;
 pub(super) const REGISTRATION_BATCH_BYTES: usize = 1024 * 1024;
 const REGISTRATION_TRACE_INTERVAL: u64 = 16_384;
 
+pub(super) trait RegistrationInput {
+    fn execution(&self) -> &ExecutionEvidenceLink;
+    fn subject(&self) -> &EvidenceRef;
+    fn fixed_inputs(&self) -> &[EvidenceRef];
+}
+
+impl RegistrationInput for NativeRecord {
+    fn execution(&self) -> &ExecutionEvidenceLink {
+        &self.execution
+    }
+    fn subject(&self) -> &EvidenceRef {
+        &self.version.definition().subject
+    }
+    fn fixed_inputs(&self) -> &[EvidenceRef] {
+        &self.version.definition().fixed_inputs
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct RegistrationRecord {
+    execution: ExecutionEvidenceLink,
+    version: RegistrationVersion,
+}
+
+#[derive(Deserialize)]
+struct RegistrationVersion {
+    definition: RegistrationDefinition,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistrationDefinition {
+    subject: EvidenceRef,
+    fixed_inputs: Vec<EvidenceRef>,
+}
+
+impl RegistrationInput for RegistrationRecord {
+    fn execution(&self) -> &ExecutionEvidenceLink {
+        &self.execution
+    }
+    fn subject(&self) -> &EvidenceRef {
+        &self.version.definition.subject
+    }
+    fn fixed_inputs(&self) -> &[EvidenceRef] {
+        &self.version.definition.fixed_inputs
+    }
+}
+
+pub(super) fn decode_registration_record(
+    seal: &persistence_sqlite::repositories::ArchiveSeal,
+    value: &[u8],
+) -> Result<RegistrationRecord> {
+    let record: RegistrationRecord = serde_json::from_slice(value)?;
+    if record.execution.verification().receipt().id() != seal.receipt_id {
+        return Err(Error::Conflict("archive execution receipt"));
+    }
+    Ok(record)
+}
+
 #[derive(Deserialize)]
 struct PreparedRow {
     execution_subject: EvidenceRef,
@@ -69,9 +128,9 @@ impl RegistrationWriter {
         })
     }
 
-    pub(super) fn push_batch(
+    pub(super) fn push_batch<R: RegistrationInput>(
         &mut self,
-        records: &[NativeRecord],
+        records: &[R],
         published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
     ) -> Result<()> {
         if records.is_empty() {
@@ -80,16 +139,10 @@ impl RegistrationWriter {
         let parents = records
             .iter()
             .flat_map(|record| {
-                let generation = record.execution.verification().receipt().generation();
-                record
-                    .version
-                    .definition()
-                    .fixed_inputs
-                    .iter()
-                    .filter(move |parent| {
-                        parent.kind() == EvidenceKind::File
-                            && parent.generation() == Some(generation)
-                    })
+                let generation = record.execution().verification().receipt().generation();
+                record.fixed_inputs().iter().filter(move |parent| {
+                    parent.kind() == EvidenceKind::File && parent.generation() == Some(generation)
+                })
             })
             .collect::<Vec<_>>();
         let answers = published_parents(&parents)?;
@@ -107,15 +160,15 @@ impl RegistrationWriter {
         Ok(())
     }
 
-    fn push(
+    fn push<R: RegistrationInput>(
         &mut self,
-        record: &NativeRecord,
+        record: &R,
         published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
     ) -> Result<()> {
-        let link = &record.execution;
+        let link = record.execution();
         if let Some(expected) = &self.execution {
             // A record's assertion is row-specific; the execution authority is not.
-            // NativeRecord has already validated each link's own identity.
+            // ExecutionEvidenceLink has already validated each link's own identity.
             if link.subject().case_id() != expected.subject().case_id()
                 || link.run_id() != expected.run_id()
                 || link.work_key() != expected.work_key()
@@ -127,16 +180,16 @@ impl RegistrationWriter {
         } else {
             self.execution = Some(link.clone());
         }
-        let definition = record.version.definition();
+        let subject = record.subject();
+        let fixed_inputs = record.fixed_inputs();
         if !matches!(
-            definition.subject.kind(),
+            subject.kind(),
             EvidenceKind::Artifact | EvidenceKind::Timeline
         ) {
             return Err(Error::Binding("processing archive evidence"));
         }
-        let generation = record.execution.verification().receipt().generation();
-        let historical_parents = definition
-            .fixed_inputs
+        let generation = link.verification().receipt().generation();
+        let historical_parents = fixed_inputs
             .iter()
             .map(|parent| {
                 if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
@@ -151,8 +204,8 @@ impl RegistrationWriter {
             &mut self.row,
             &RowRef {
                 execution_subject: link.subject(),
-                subject: &definition.subject,
-                fixed_inputs: &definition.fixed_inputs,
+                subject,
+                fixed_inputs,
                 historical_parents: &historical_parents,
             },
         )?;

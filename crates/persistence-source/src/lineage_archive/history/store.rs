@@ -127,7 +127,7 @@ impl HistoryStore {
     }
 }
 
-fn verify_indexes(
+pub(super) fn verify_indexes(
     snapshot: &SourceReadSnapshot,
     seal: &persistence_sqlite::repositories::ArchiveSeal,
     check: &impl Fn() -> Result<()>,

@@ -107,7 +107,7 @@ impl ArchiveWriter {
         history(index, key)
     }
 
-    fn lookup(&self, index: Index, key: &str) -> Result<Option<NativeRecord>> {
+    pub(super) fn lookup(&self, index: Index, key: &str) -> Result<Option<NativeRecord>> {
         if self.tree.count == 0 {
             return Ok(None);
         }

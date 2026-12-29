@@ -13,8 +13,10 @@ use std::{
     },
 };
 
+pub(super) use self::assertion_store::AssertionHistoryMemo;
 use self::store::HistoryStore;
 
+mod assertion_store;
 mod store;
 
 const HISTORY_WORDS: usize = 256 * 1024;

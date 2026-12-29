@@ -170,7 +170,61 @@ impl ArchiveWriter {
         if let Some(started) = lookup_started {
             self.lookup_ns += started.elapsed().as_nanos();
         }
+        self.finish_append(record)
+    }
 
+    pub fn append_with_assertion_history(
+        &mut self,
+        mut record: NativeRecord,
+        mut history: impl FnMut(
+            Index,
+            &str,
+        )
+            -> Result<Option<persistence_sqlite::repositories::HistoricalAssertion>>,
+    ) -> Result<()> {
+        use persistence_sqlite::repositories::HistoricalAssertion;
+        let lookup_started = self.buffer.profile.then(Instant::now);
+        let identity = record.version.identity();
+        let mut lookup = |index: Index, key: &str| -> Result<Option<HistoricalAssertion>> {
+            if let Some(existing) = self.lookup(index, key)? {
+                if existing.version.identity().version_id() == identity.version_id()
+                    && (existing.version != record.version || existing.relation != record.relation)
+                {
+                    return Err(Error::Conflict("archive version content or relation"));
+                }
+                return Ok(Some(HistoricalAssertion {
+                    identity: existing.version.identity().clone(),
+                    content_sha256: existing.version.content_sha256().to_owned(),
+                    relation: existing.relation,
+                }));
+            }
+            history(index, key)
+        };
+        let head = lookup(Index::Head, identity.logical_key())?;
+        record.previous = head.as_ref().map(|entry| entry.identity.clone());
+        let prior = if head
+            .as_ref()
+            .is_some_and(|entry| entry.identity.version_id() == identity.version_id())
+        {
+            head
+        } else {
+            lookup(Index::Version, identity.version_id())?
+        };
+        if prior.as_ref().is_some_and(|entry| {
+            entry.identity != *identity
+                || entry.content_sha256 != record.version.content_sha256()
+                || entry.relation != record.relation
+        }) {
+            return Err(Error::Conflict("archive version content or relation"));
+        }
+        record.first_publication = prior.is_none();
+        if let Some(started) = lookup_started {
+            self.lookup_ns += started.elapsed().as_nanos();
+        }
+        self.finish_append(record)
+    }
+
+    fn finish_append(&mut self, record: NativeRecord) -> Result<()> {
         let ordinal = self
             .tree
             .count

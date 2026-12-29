@@ -367,3 +367,163 @@ fn archive_history_hits_avoid_fjall_io_and_isolate_prefix_rewinds() {
     assert!(diverged.lookup(Index::Version, &vb).unwrap().is_some());
     assert!(old_heads.lookup(Index::Head, "k3").unwrap().is_none());
 }
+
+#[test]
+fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        FileEntryId,
+    };
+
+    let make = |logical_key: &str, label: &str, relation: LineageRelationKind| {
+        let source = SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: 1,
+        };
+        let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+        let receipt =
+            ReceiptRef::new(ReceiptKind::SnapshotAnalysis, generation.clone(), "receipt").unwrap();
+        let file = EvidenceRef::file(generation, FileEntryId(logical_key.into())).unwrap();
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id,
+            logical_key: logical_key.into(),
+            subject: file,
+            predicate: "observed".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({ "label": label }),
+        })
+        .unwrap();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let record = NativeRecord {
+            version,
+            relation,
+            execution,
+            page: "page".into(),
+            position: 0,
+            previous: None,
+            first_publication: false,
+        };
+        (receipt, record)
+    };
+
+    let build = |dir: &Path, logical_key: &str, label: &str, seq: u64, prior: u64| {
+        let (receipt, record) = make(logical_key, label, LineageRelationKind::Observation);
+        let version_id = record.version.identity().version_id().to_owned();
+        let mut writer = super::super::ArchiveWriter::begin(
+            dir,
+            &format!("{seq:064x}"),
+            prior,
+            &receipt,
+            "namespace",
+            1,
+        )
+        .unwrap();
+        writer
+            .append_with_assertion_history(record, |_, _| Ok(None))
+            .unwrap();
+        let seal = writer.seal(&receipt, "namespace").unwrap();
+        (
+            Registration {
+                intent: format!("intent-{seq}"),
+                sequence: seq,
+                seal,
+            },
+            version_id,
+        )
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let (first, v1) = build(dir.path(), "k1", "v1", 1, 0);
+    let (second, v2) = build(dir.path(), "k2", "v2", 2, 1);
+    let (branch, vb) = build(dir.path(), "k3", "vb", 3, 1);
+    let store = open_store(dir.path(), true).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut memo = AssertionHistoryMemo::default();
+
+    let mut old_heads = memo
+        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .unwrap();
+    let mut extended = memo
+        .prepare(
+            dir.path(),
+            Arc::clone(&store),
+            vec![first.clone(), second],
+            &cancel,
+        )
+        .unwrap();
+
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let hit = old_heads.lookup(Index::Head, "k1").unwrap().unwrap();
+    assert_eq!(hit.identity.version_id(), v1);
+    assert_eq!(hit.relation, LineageRelationKind::Observation);
+    assert!(old_heads.lookup(Index::Head, "k2").unwrap().is_none());
+    assert!(extended.lookup(Index::Head, "k2").unwrap().is_some());
+    assert!(extended.lookup(Index::Version, &v2).unwrap().is_some());
+    let stats = persistence_fjall::instrumentation::snapshot();
+    persistence_fjall::instrumentation::disable();
+    assert_eq!(stats.scan_calls, 0);
+    assert_eq!(stats.point_reads, 0);
+
+    let mut rewound = memo
+        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .unwrap();
+    assert!(rewound.lookup(Index::Head, "k1").unwrap().is_some());
+    assert!(rewound.lookup(Index::Head, "k2").unwrap().is_none());
+
+    let mut diverged = memo
+        .prepare(dir.path(), store, vec![first, branch], &cancel)
+        .unwrap();
+    assert!(diverged.lookup(Index::Head, "k3").unwrap().is_some());
+    assert!(diverged.lookup(Index::Version, &vb).unwrap().is_some());
+    assert!(old_heads.lookup(Index::Head, "k3").unwrap().is_none());
+
+    let (receipt, same) = make("k1", "v1", LineageRelationKind::Observation);
+    let (_, conflict) = make("k1", "v1", LineageRelationKind::Corroboration);
+    let mut writer = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &"9".repeat(64),
+        0,
+        &receipt,
+        "namespace",
+        2,
+    )
+    .unwrap();
+    writer
+        .append_with_assertion_history(same, |index, key| old_heads.lookup(index, key))
+        .unwrap();
+    assert!(matches!(
+        writer.append_with_assertion_history(conflict, |_, _| Ok(None)),
+        Err(Error::Conflict("archive version content or relation"))
+    ));
+}

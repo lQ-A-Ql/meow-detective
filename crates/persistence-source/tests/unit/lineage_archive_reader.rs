@@ -706,6 +706,20 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         )
         .unwrap();
     assert!(versions.lookup_version(&version_id).is_err());
+
+    let encoded = serde_json::to_vec(&records[0]).unwrap();
+    let decoded =
+        super::registration::decode_registration_record(&processing.seal, &encoded).unwrap();
+    use super::registration::RegistrationInput;
+    assert_eq!(decoded.execution(), records[0].execution());
+    assert_eq!(decoded.subject(), records[0].subject());
+    assert_eq!(decoded.fixed_inputs(), records[0].fixed_inputs());
+    let mut wrong_seal = processing.seal.clone();
+    wrong_seal.receipt_id = "other-receipt".into();
+    assert!(matches!(
+        super::registration::decode_registration_record(&wrong_seal, &encoded),
+        Err(Error::Conflict("archive execution receipt"))
+    ));
 }
 
 fn lookup_one(

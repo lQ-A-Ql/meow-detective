@@ -75,7 +75,7 @@ pub(super) fn investigate(
 
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
-    previous: Option<Box<persistence_sqlite::repositories::HistoricalRecordLookup>>,
+    previous: Option<Box<persistence_sqlite::repositories::HistoricalAssertionLookup>>,
     object_version: Option<domain::structure::StorageObjectVersion>,
     _permit: ResourcePermit,
 }
@@ -169,7 +169,7 @@ impl ArchiveBuild {
                 .filter(|r| r.seal.kind == kind)
                 .collect();
             Some(measure_wall("lineageArchiveHistoryIndex", || {
-                session.prepare_archive_history(connection, previous, cancel)
+                session.prepare_assertion_history(connection, previous, cancel)
             })?)
         } else {
             None
@@ -209,7 +209,7 @@ impl ArchiveBuild {
             }
             let link = super::super::publication::execution_link(&manifest.binding, fact)?;
             repo.validate_archive_record(fact, &link, evidence, self.object_version.as_ref())?;
-            self.writer.append(
+            self.writer.append_with_assertion_history(
                 NativeRecord {
                     version: fact.version.clone(),
                     relation: fact.relation,
