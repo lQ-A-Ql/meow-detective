@@ -5,13 +5,13 @@ use super::super::{
 use super::{
     reference_filter::RegistrationReferenceFilter,
     register_support::{
-        file_output_candidates, required_output_subjects, FileParent, RegistrationLookup,
-        OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES, SUBJECT_MEMO_ENTRIES,
+        archive_output_candidates, required_output_subjects, validate_archive_fixed_inputs,
+        FileParent, RegistrationLookup, OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
+        SUBJECT_MEMO_ENTRIES,
     },
     ArchiveSeal, PreparedArchiveRegistration, Registration,
 };
 use crate::repositories::AuditAction;
-use domain::evidence_lineage::EvidenceKind;
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
@@ -203,7 +203,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
             }
             let case = &authority.claim.case_id;
-            let ids = file_output_candidates(case, generation, batch)?;
+            let ids = archive_output_candidates(case, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
             let present = required_output_subjects(self.conn, case, &ids)?;
             if let Some(start) = started {
@@ -260,6 +260,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             return Err(LineageRepoError::Binding("processing archive evidence"));
         }
         let subject = record.subject;
+        if record.fixed_inputs.len() != record.historical_parents.len() {
+            return Err(LineageRepoError::Conflict("archive parent proofs"));
+        }
+        let proved_files = validate_archive_fixed_inputs(
+            self,
+            authority,
+            record,
+            generation,
+            catalog_contains,
+            parents,
+            has_outputs,
+        )?;
         authority.validation.require_receipt_inputs(self, subject)?;
         if subjects.get(subject, |id| {
             let Some(previous) = self.bound_reference_with_archive_filter(
@@ -275,53 +287,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             Ok(true)
         })? {
-            authority.validation.require_available(self, subject)?;
-        }
-        if record.fixed_inputs.len() != record.historical_parents.len() {
-            return Err(LineageRepoError::Conflict("archive parent proofs"));
-        }
-        for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
-            let route = if parent.kind() == EvidenceKind::File
-                && parent.generation() == Some(generation)
-            {
-                parents.get(parent, |id| {
-                    // The historical answer is bound to the checked archive list.
-                    // SQLite bodies may have appeared since preparation.
-                    if let Some(current) =
-                        self.bound_reference_with_archive_filter(parent, id, true)?
-                    {
-                        if &current != parent {
-                            return Err(LineageRepoError::Conflict("reference body"));
-                        }
-                        return Ok(FileParent::Published);
-                    }
-                    if *historical {
-                        return Ok(FileParent::Published);
-                    }
-                    // A matching catalog may prove a file before its
-                    // independent namespace projection is published.
-                    let file_id = parent
-                        .local_id()
-                        .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
-                    if !catalog_contains(file_id)? {
-                        return Err(LineageRepoError::Binding("archive parent file membership"));
-                    }
-                    Ok(FileParent::Catalog)
-                })?
-            } else {
-                authority.validation.require_available(self, parent)?;
-                authority.validation.require_receipt_inputs(self, parent)?;
-                continue;
-            };
-            match route {
-                FileParent::Published => authority.validation.require_available_with_bound_root(
-                    self,
-                    parent,
-                    has_outputs.contains(&parent.canonical_id()?),
-                )?,
-                FileParent::Catalog => authority.validation.require_generation(self, generation)?,
-            }
-            authority.validation.require_receipt_inputs(self, parent)?;
+            authority.validation.require_available_archive_subject(
+                self,
+                subject,
+                has_outputs.contains(&subject.canonical_id()?),
+                &proved_files,
+            )?;
         }
         Ok(())
     }

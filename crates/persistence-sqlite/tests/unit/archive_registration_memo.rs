@@ -54,6 +54,42 @@ fn registration_does_not_cache_failures_or_exceed_the_entry_cap() {
 }
 
 #[test]
+fn archive_output_candidates_collects_subjects_and_same_generation_file_parents() {
+    use crate::repositories::ArchiveRegistrationInput;
+    use domain::ArtifactId;
+    let source = SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "source".into(),
+        revision: 1,
+    };
+    let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+    let other_gen = GenerationRef::new(source, "b".repeat(64)).unwrap();
+    let subject = EvidenceRef::artifact(generation.clone(), ArtifactId("art-1".into())).unwrap();
+    let same_gen_file = EvidenceRef::file(generation.clone(), FileEntryId("f-1".into())).unwrap();
+    let other_gen_file = EvidenceRef::file(other_gen, FileEntryId("f-2".into())).unwrap();
+    let fixed_inputs = [same_gen_file.clone(), other_gen_file];
+    let historical = [true, false];
+    let batch = [ArchiveRegistrationInput {
+        execution_subject: &subject,
+        subject: &subject,
+        fixed_inputs: &fixed_inputs,
+        historical_parents: &historical,
+    }];
+    let got: std::collections::HashSet<_> = archive_output_candidates("case", &generation, &batch)
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        got,
+        std::collections::HashSet::from([
+            subject.canonical_id().unwrap(),
+            same_gen_file.canonical_id().unwrap(),
+        ])
+    );
+    assert!(archive_output_candidates("other-case", &generation, &batch).is_err());
+}
+
+#[test]
 fn archive_file_output_probe_respects_case_required_links_and_chunk_boundary() {
     use super::{required_output_subjects, OUTPUT_QUERY_SUBJECTS};
     use rusqlite::{params, Connection};

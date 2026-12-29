@@ -66,21 +66,23 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         .transpose()
     }
 
-    pub fn version(
+    pub(super) fn sql_version(
         &self,
         case_id: &str,
         version_id: &str,
     ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
         storage::text(case_id)?;
         storage::text(version_id)?;
-        let row: Option<(String, String, u64)> = self.conn.query_row(
-            "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
-             WHERE case_id=?1 AND version_id=?2",
-            params![case_id, version_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).optional()?;
-        if row.is_none() {
-            return self.archive_version(case_id, version_id);
-        }
+        let row: Option<(String, String, u64)> = self
+            .conn
+            .prepare_cached(
+                "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
+                 WHERE case_id=?1 AND version_id=?2",
+            )?
+            .query_row(params![case_id, version_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?;
         row.map(|(json, relation, ledger_sequence)| {
             let version: AssertionSemanticVersion = storage::decode(&json)?;
             if version.identity().case_id() != case_id
@@ -95,6 +97,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             })
         })
         .transpose()
+    }
+
+    pub fn version(
+        &self,
+        case_id: &str,
+        version_id: &str,
+    ) -> LineageRepoResult<Option<AssertionVersionRecord>> {
+        match self.sql_version(case_id, version_id)? {
+            Some(record) => Ok(Some(record)),
+            None => self.archive_version(case_id, version_id),
+        }
     }
 
     pub fn support_group(

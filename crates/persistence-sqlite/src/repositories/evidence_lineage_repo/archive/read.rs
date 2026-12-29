@@ -256,6 +256,46 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         reference: &EvidenceRef,
         outputs: &mut Vec<EvidenceRef>,
     ) -> LineageRepoResult<()> {
+        let mut count = outputs.len();
+        self.visit_archived_outputs(reference, |_, record| {
+            outputs.push(record.execution.subject().clone());
+            count += 1;
+            if count > 4096 {
+                return Err(LineageRepoError::Limit("availability references"));
+            }
+            Ok(())
+        })
+    }
+
+    pub(in super::super) fn archived_outputs_with_records(
+        &self,
+        reference: &EvidenceRef,
+        outputs: &mut Vec<(EvidenceRef, Option<super::super::AssertionVersionRecord>)>,
+    ) -> LineageRepoResult<()> {
+        let mut count = outputs.len();
+        self.visit_archived_outputs(reference, |sequence, record| {
+            let subject = record.execution.subject().clone();
+            outputs.push((
+                subject,
+                Some(super::super::AssertionVersionRecord {
+                    version: record.version,
+                    relation: record.relation,
+                    ledger_sequence: sequence,
+                }),
+            ));
+            count += 1;
+            if count > 4096 {
+                return Err(LineageRepoError::Limit("availability references"));
+            }
+            Ok(())
+        })
+    }
+
+    fn visit_archived_outputs(
+        &self,
+        reference: &EvidenceRef,
+        mut push: impl FnMut(u64, NativeRecord) -> LineageRepoResult<()>,
+    ) -> LineageRepoResult<()> {
         let Some(source) = reference.source() else {
             return Ok(());
         };
@@ -278,10 +318,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 for hit in records {
                     after = hit.ordinal;
                     if hit.record.relation.requires_input() && hit.record.first_publication {
-                        outputs.push(hit.record.execution.subject().clone());
-                        if outputs.len() > 4096 {
-                            return Err(LineageRepoError::Limit("availability references"));
-                        }
+                        push(registration.sequence, hit.record)?;
                     }
                 }
                 if done {

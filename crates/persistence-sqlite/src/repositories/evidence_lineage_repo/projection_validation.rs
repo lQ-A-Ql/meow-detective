@@ -45,11 +45,19 @@ pub(super) enum RootBinding {
     File {
         has_sql_outputs: bool,
     },
+    Subject {
+        has_sql_outputs: bool,
+    },
 }
 
 enum Visit {
-    Enter(EvidenceRef, Option<String>),
+    Enter(
+        EvidenceRef,
+        Option<String>,
+        Option<Box<super::AssertionVersionRecord>>,
+    ),
     Complete(ValidationKey, Option<u64>),
+    PopActive(ValidationKey),
     CompleteReceiptInputs(String),
 }
 
@@ -273,6 +281,35 @@ impl ProjectionValidation {
         )
     }
 
+    pub(super) fn require_available_archive_subject<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        subject: &EvidenceRef,
+        has_sql_outputs: bool,
+        proved_files: &[&EvidenceRef],
+    ) -> LineageRepoResult<()> {
+        let bound_root = if self.archive_case.as_deref() == Some(subject.case_id())
+            && matches!(
+                subject.kind(),
+                EvidenceKind::Artifact | EvidenceKind::Timeline
+            )
+            && subject.generation().is_some()
+            && subject.receipt_ref().is_none()
+        {
+            RootBinding::Subject { has_sql_outputs }
+        } else {
+            RootBinding::Unverified
+        };
+        self.require_with_proved_files(
+            repository,
+            subject,
+            Requirement::Available,
+            None,
+            bound_root,
+            proved_files,
+        )
+    }
+
     pub(super) fn require<M: crate::CaseWriteMode>(
         &mut self,
         repository: &EvidenceLineageRepo<'_, M>,
@@ -281,9 +318,34 @@ impl ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         bound_root: RootBinding,
     ) -> LineageRepoResult<()> {
+        self.require_with_proved_files(
+            repository,
+            reference,
+            requirement,
+            published,
+            bound_root,
+            &[],
+        )
+    }
+
+    fn require_with_proved_files<M: crate::CaseWriteMode>(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_, M>,
+        reference: &EvidenceRef,
+        requirement: Requirement,
+        published: Option<&AssertionSemanticVersion>,
+        bound_root: RootBinding,
+        proved_files: &[&EvidenceRef],
+    ) -> LineageRepoResult<()> {
         let start = self.timing_clock();
-        let result =
-            self.walk_requirements(repository, reference, requirement, published, bound_root);
+        let result = self.walk_requirements(
+            repository,
+            reference,
+            requirement,
+            published,
+            bound_root,
+            proved_files,
+        );
         if let Some((timing, start)) = self.timing.as_mut().zip(start) {
             timing.record_check(requirement, start.elapsed());
         }
@@ -297,14 +359,20 @@ impl ProjectionValidation {
         requirement: Requirement,
         published: Option<&AssertionSemanticVersion>,
         mut bound_root: RootBinding,
+        proved_files: &[&EvidenceRef],
     ) -> LineageRepoResult<()> {
-        let mut pending = vec![Visit::Enter(reference.clone(), None)];
+        let archive_subject_walk = matches!(bound_root, RootBinding::Subject { .. });
+        let mut pending = vec![Visit::Enter(reference.clone(), None, None)];
         let mut active = BTreeSet::new();
         while let Some(visit) = pending.pop() {
-            let (reference, known_id) = match visit {
+            let (reference, known_id, known_version) = match visit {
                 Visit::Complete(key, ordinal) => {
                     active.remove(&key);
                     self.memo.complete(&key, ordinal);
+                    continue;
+                }
+                Visit::PopActive(key) => {
+                    active.remove(&key);
                     continue;
                 }
                 Visit::CompleteReceiptInputs(id) => {
@@ -312,8 +380,18 @@ impl ProjectionValidation {
                     active.remove(&ValidationKey::Reference(Requirement::ReceiptInputs, id));
                     continue;
                 }
-                Visit::Enter(reference, known_id) => (reference, known_id),
+                Visit::Enter(reference, known_id, known_version) => {
+                    (reference, known_id, known_version)
+                }
             };
+            if requirement == Requirement::Available
+                && !proved_files.is_empty()
+                && reference.kind() == EvidenceKind::File
+                && self.archive_case.as_deref() == Some(reference.case_id())
+                && proved_files.contains(&&reference)
+            {
+                continue;
+            }
             let id = match known_id {
                 Some(id) => id,
                 None => reference.canonical_id()?,
@@ -341,75 +419,16 @@ impl ProjectionValidation {
                 requirement,
                 published,
                 std::mem::take(&mut bound_root),
+                known_version.map(|v| *v),
             )?;
-            if children.len() > MAX_VALIDATED_REFERENCES
-                || pending.len() + children.len() + 1 > MAX_PENDING_REFERENCES
-            {
-                return Err(LineageRepoError::Limit("projection pending references"));
-            }
-            if requirement == Requirement::ReceiptInputs {
-                // These checks bind immutable assertion/object versions to this authority's
-                // fixed receipt revisions. Evicting a child proof does not change the result
-                // of a completed parent proof. Keep mutable availability on the graph memo.
-                pending.push(Visit::CompleteReceiptInputs(id));
-                pending.extend(
-                    children
-                        .into_iter()
-                        .rev()
-                        .map(|child| Visit::Enter(child, None)),
+            let skip_memo = archive_subject_walk
+                && matches!(
+                    reference.kind(),
+                    EvidenceKind::Artifact | EvidenceKind::Timeline | EvidenceKind::Assertion
                 );
-            } else {
-                // Reuse the identity generated for the dependency edge on entry.
-                let mut dependencies = BTreeSet::new();
-                let children = children
-                    .into_iter()
-                    .map(|child| {
-                        let id = child.canonical_id()?;
-                        dependencies.insert(ValidationKey::Reference(requirement, id.clone()));
-                        Ok(Visit::Enter(child, Some(id)))
-                    })
-                    .collect::<LineageRepoResult<Vec<_>>>()?;
-                let ordinal = self.memo.track(key.clone(), dependencies);
-                pending.push(Visit::Complete(key, ordinal));
-                pending.extend(children.into_iter().rev());
-            }
+            self.schedule_children(&mut pending, requirement, key, id, children, skip_memo)?;
         }
         Ok(())
-    }
-
-    fn resolve_requirement_children<M: crate::CaseWriteMode>(
-        &mut self,
-        repository: &EvidenceLineageRepo<'_, M>,
-        reference: &EvidenceRef,
-        requirement: Requirement,
-        published: Option<&AssertionSemanticVersion>,
-        bound_root: RootBinding,
-    ) -> LineageRepoResult<Vec<EvidenceRef>> {
-        match requirement {
-            Requirement::Registered => {
-                repository.require_reference(reference)?;
-                Ok(vec![])
-            }
-            Requirement::Available => {
-                let generation = reference
-                    .generation()
-                    .filter(|_| reference.receipt_ref().is_none());
-                if let Some(generation) = generation {
-                    self.require_generation(repository, generation)?;
-                }
-                repository.projection_available_inputs(
-                    reference,
-                    published,
-                    generation,
-                    &self.registered,
-                    self.timing.as_mut(),
-                    bound_root,
-                )
-            }
-            Requirement::ReceiptInputs => {
-                repository.projection_receipt_inputs(reference, &self.dependencies, published)
-            }
-        }
     }
 
     pub(super) fn require_generation<M: crate::CaseAccessMode>(

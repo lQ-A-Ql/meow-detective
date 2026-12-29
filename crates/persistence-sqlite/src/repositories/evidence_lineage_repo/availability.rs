@@ -135,10 +135,19 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         assertion: &EvidenceRef,
         subject: &EvidenceRef,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
+        self.required_inputs_with_record(assertion, subject, None)
+    }
+
+    pub(super) fn required_inputs_with_record(
+        &self,
+        assertion: &EvidenceRef,
+        subject: &EvidenceRef,
+        known_record: Option<&super::AssertionVersionRecord>,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
         let identity = assertion
             .assertion_identity()
             .ok_or(LineageRepoError::Invalid("assertion reference"))?;
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT reference.reference_json FROM evidence_support_links AS link
                 INDEXED BY idx_evidence_support_links_required_assertion
              CROSS JOIN lineage_evidence_refs AS reference
@@ -164,7 +173,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 EvidenceKind::Artifact | EvidenceKind::Timeline
             )
         {
-            if let Some(record) = self.archive_version(identity.case_id(), identity.version_id())? {
+            let record = match known_record {
+                Some(record) => Some(Cow::Borrowed(record)),
+                None => self
+                    .archive_version(identity.case_id(), identity.version_id())?
+                    .map(Cow::Owned),
+            };
+            if let Some(record) = record {
                 if record.version.identity() != identity
                     || &record.version.definition().subject != subject
                 {
@@ -182,6 +197,42 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
+        let mut outputs = self.sql_output_assertions(reference)?;
+        if matches!(
+            reference.kind(),
+            EvidenceKind::Artifact | EvidenceKind::Timeline
+        ) {
+            self.archived_outputs(reference, &mut outputs)?;
+        }
+        Ok(outputs)
+    }
+
+    pub(super) fn output_assertions_with_records(
+        &self,
+        reference: &EvidenceRef,
+        include_sql: bool,
+    ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::AssertionVersionRecord>)>> {
+        let mut outputs = if include_sql {
+            self.sql_output_assertions(reference)?
+                .into_iter()
+                .map(|assertion| (assertion, None))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if matches!(
+            reference.kind(),
+            EvidenceKind::Artifact | EvidenceKind::Timeline
+        ) {
+            self.archived_outputs_with_records(reference, &mut outputs)?;
+        }
+        Ok(outputs)
+    }
+
+    fn sql_output_assertions(
+        &self,
+        reference: &EvidenceRef,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT DISTINCT version.logical_key,version.version_id FROM evidence_support_links AS link
                 INDEXED BY idx_evidence_support_links_required_subject
@@ -194,23 +245,15 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             params![reference.case_id(), reference.canonical_id()?],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
-        let mut outputs = rows
-            .map(|row| {
-                let (logical_key, version_id) = row?;
-                Ok(EvidenceRef::assertion(AssertionIdentity::new(
-                    reference.case_id(),
-                    logical_key,
-                    version_id,
-                )?)?)
-            })
-            .collect::<LineageRepoResult<Vec<_>>>()?;
-        if matches!(
-            reference.kind(),
-            EvidenceKind::Artifact | EvidenceKind::Timeline
-        ) {
-            self.archived_outputs(reference, &mut outputs)?;
-        }
-        Ok(outputs)
+        rows.map(|row| {
+            let (logical_key, version_id) = row?;
+            Ok(EvidenceRef::assertion(AssertionIdentity::new(
+                reference.case_id(),
+                logical_key,
+                version_id,
+            )?)?)
+        })
+        .collect::<LineageRepoResult<Vec<_>>>()
     }
 
     pub(super) fn reference_gap(

@@ -67,13 +67,76 @@ pub(super) enum FileParent {
     Catalog,
 }
 
-pub(super) fn file_output_candidates(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn validate_archive_fixed_inputs<'r, M: crate::CaseWriteMode>(
+    repo: &super::super::EvidenceLineageRepo<'_, M>,
+    authority: &mut super::super::ProjectionExecutionAuthority<'_, '_>,
+    record: &super::ArchiveRegistrationInput<'r>,
+    generation: &domain::evidence_lineage::GenerationRef,
+    catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
+    parents: &mut RegistrationLookup<FileParent>,
+    has_outputs: &HashSet<String>,
+) -> LineageRepoResult<Vec<&'r EvidenceRef>> {
+    let mut proved_files = Vec::new();
+    for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
+        if parent.kind() != EvidenceKind::File || parent.generation() != Some(generation) {
+            authority.validation.require_available(repo, parent)?;
+            authority.validation.require_receipt_inputs(repo, parent)?;
+            continue;
+        }
+        let route = parents.get(parent, |id| {
+            // The historical answer is bound to the checked archive list.
+            // SQLite bodies may have appeared since preparation.
+            if let Some(current) = repo.bound_reference_with_archive_filter(parent, id, true)? {
+                if &current != parent {
+                    return Err(LineageRepoError::Conflict("reference body"));
+                }
+                return Ok(FileParent::Published);
+            }
+            if *historical {
+                return Ok(FileParent::Published);
+            }
+            let file_id = parent
+                .local_id()
+                .ok_or(LineageRepoError::Binding("archive parent file identity"))?;
+            if !catalog_contains(file_id)? {
+                return Err(LineageRepoError::Binding("archive parent file membership"));
+            }
+            Ok(FileParent::Catalog)
+        })?;
+        match route {
+            FileParent::Published => {
+                let has_sql = has_outputs.contains(&parent.canonical_id()?);
+                authority
+                    .validation
+                    .require_available_with_bound_root(repo, parent, has_sql)?;
+                if !has_sql {
+                    proved_files.push(parent);
+                }
+            }
+            FileParent::Catalog => authority.validation.require_generation(repo, generation)?,
+        }
+        authority.validation.require_receipt_inputs(repo, parent)?;
+    }
+    Ok(proved_files)
+}
+
+pub(super) fn archive_output_candidates(
     case: &str,
     generation: &domain::evidence_lineage::GenerationRef,
     batch: &[super::ArchiveRegistrationInput<'_>],
 ) -> LineageRepoResult<Vec<String>> {
     let mut ids = HashSet::new();
     for record in batch {
+        if matches!(
+            record.subject.kind(),
+            EvidenceKind::Artifact | EvidenceKind::Timeline
+        ) {
+            if record.subject.case_id() != case {
+                return Err(LineageRepoError::Binding("archive subject scope"));
+            }
+            ids.insert(record.subject.canonical_id()?);
+        }
         for parent in record.fixed_inputs {
             if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
                 if parent.case_id() != case {
