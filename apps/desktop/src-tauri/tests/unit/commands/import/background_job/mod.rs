@@ -1542,13 +1542,36 @@ fn assert_derived_rbd_automatic_processing(
     );
     let retried = runtime_evidence::processing(case_conn, case_root, &replay_owner, &source.id);
     runtime_evidence::assert_linux_processing(&retried);
+    let mut expected_timeline = timeline_stats.clone();
+    expected_timeline["alreadyProjected"] = serde_json::json!(true);
+    expected_timeline["fileActivityInsertedCount"] = serde_json::json!(0);
     assert_eq!(
-        &retried["timeline"]["details"], timeline_stats,
+        retried["timeline"]["details"], expected_timeline,
         "ready-source retry changed Timeline phase stats"
     );
+
+    let retried_search_generation = retried["search"]["details"]["generation"]
+        .as_str()
+        .expect("retried Search generation");
+    assert!(
+        uuid::Uuid::parse_str(retried_search_generation).is_ok(),
+        "retried Search generation must be a canonical UUID: {retried_search_generation}"
+    );
+    assert_ne!(
+        Some(retried_search_generation),
+        search_stats["generation"].as_str(),
+        "ready-source retry should publish a fresh Search generation"
+    );
+    let mut expected_search = search_stats.clone();
+    expected_search["generation"] = serde_json::json!(retried_search_generation);
     assert_eq!(
-        &retried["search"]["details"], search_stats,
+        retried["search"]["details"], expected_search,
         "ready-source retry changed Search phase stats"
+    );
+    assert!(
+        app_services::search::is_current(&*case_conn, case_root, &source.id)
+            .expect("verify published Search generation after ready-source retry"),
+        "ready-source retry must leave the derived Search index current"
     );
 }
 
