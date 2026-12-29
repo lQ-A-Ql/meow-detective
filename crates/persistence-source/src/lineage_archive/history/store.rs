@@ -9,36 +9,38 @@ use super::super::{
 };
 use super::{history_id, HistoryKeys};
 
-const CACHE_KIB: u32 = 8_192;
+const CACHE_KIB: u32 = 32_768;
 const SCHEMA_SQL: &str = "
     CREATE TABLE records(
-        seq INTEGER NOT NULL,
-        ordinal INTEGER NOT NULL,
-        bytes BLOB NOT NULL,
-        PRIMARY KEY(seq, ordinal)
-    ) WITHOUT ROWID;
+        id INTEGER PRIMARY KEY,
+        bytes BLOB NOT NULL
+    );
     CREATE TABLE heads(
         id TEXT NOT NULL,
         seq INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
+        record_id INTEGER NOT NULL,
         PRIMARY KEY(id, seq, ordinal)
     ) WITHOUT ROWID;
     CREATE TABLE versions(
         id TEXT NOT NULL,
         seq INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
+        record_id INTEGER NOT NULL,
         PRIMARY KEY(id, seq, ordinal)
     ) WITHOUT ROWID;
 ";
 
 pub(super) struct HistoryStore {
     scratch: ScratchSqlite,
+    next_record_id: i64,
 }
 
 impl HistoryStore {
     pub(super) fn open(root: &Path) -> Result<Self> {
         Ok(Self {
             scratch: ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?,
+            next_record_id: 0,
         })
     }
 
@@ -53,29 +55,38 @@ impl HistoryStore {
         let seq =
             i64::try_from(registration.sequence).map_err(|_| Error::Invalid("archive sequence"))?;
         verify_indexes(snapshot, seal, &check)?;
+        let mut next_id = self.next_record_id;
         let tx = self.scratch.connection.transaction()?;
         {
             let mut insert_record =
-                tx.prepare_cached("INSERT INTO records(seq, ordinal, bytes) VALUES (?1, ?2, ?3)")?;
-            let mut insert_head =
-                tx.prepare_cached("INSERT INTO heads(id, seq, ordinal) VALUES (?1, ?2, ?3)")?;
-            let mut insert_version =
-                tx.prepare_cached("INSERT INTO versions(id, seq, ordinal) VALUES (?1, ?2, ?3)")?;
+                tx.prepare_cached("INSERT INTO records(id, bytes) VALUES (?1, ?2)")?;
+            let mut insert_head = tx.prepare_cached(
+                "INSERT INTO heads(id, seq, ordinal, record_id) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            let mut insert_version = tx.prepare_cached(
+                "INSERT INTO versions(id, seq, ordinal, record_id) VALUES (?1, ?2, ?3, ?4)",
+            )?;
             scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
                 check()?;
                 let record = scan::decode_record(seal, bytes)?;
                 let ord = i64::try_from(ordinal).map_err(|_| Error::Invalid("archive ordinal"))?;
+                let record_id = next_id;
+                next_id = next_id
+                    .checked_add(1)
+                    .ok_or(Error::Limit("archive history record count"))?;
+                let compressed = lz4_flex::compress_prepend_size(bytes);
                 let id = record.version.identity();
                 keys.remember(Index::Head, id.logical_key());
                 keys.remember(Index::Version, id.version_id());
-                insert_record.execute(params![seq, ord, bytes])?;
-                insert_head.execute(params![id.logical_key(), seq, ord])?;
-                insert_version.execute(params![id.version_id(), seq, ord])?;
+                insert_record.execute(params![record_id, compressed.as_slice()])?;
+                insert_head.execute(params![id.logical_key(), seq, ord, record_id])?;
+                insert_version.execute(params![id.version_id(), seq, ord, record_id])?;
                 Ok(())
             })?;
         }
         check()?;
         tx.commit()?;
+        self.next_record_id = next_id;
         Ok(())
     }
 
@@ -88,14 +99,14 @@ impl HistoryStore {
         let sql = match index {
             Index::Head => {
                 "SELECT r.bytes FROM heads h
-                 JOIN records r ON r.seq = h.seq AND r.ordinal = h.ordinal
+                 JOIN records r ON r.id = h.record_id
                  WHERE h.id = ?1 AND h.seq <= ?2
                  ORDER BY h.seq DESC, h.ordinal DESC
                  LIMIT 1"
             }
             Index::Version => {
                 "SELECT r.bytes FROM versions v
-                 JOIN records r ON r.seq = v.seq AND r.ordinal = v.ordinal
+                 JOIN records r ON r.id = v.record_id
                  WHERE v.id = ?1 AND v.seq <= ?2
                  ORDER BY v.seq ASC, v.ordinal ASC
                  LIMIT 1"
@@ -107,7 +118,11 @@ impl HistoryStore {
             .query_row(params![id, max_sequence], |row| row.get(0))
             .optional()?;
         bytes
-            .map(|value| serde_json::from_slice(&value).map_err(Error::from))
+            .map(|value| {
+                let raw = lz4_flex::decompress_size_prepended(&value)
+                    .map_err(|_| Error::Conflict("archive history record"))?;
+                serde_json::from_slice(&raw).map_err(Error::from)
+            })
             .transpose()
     }
 }

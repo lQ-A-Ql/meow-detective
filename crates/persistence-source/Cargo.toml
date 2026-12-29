@@ -27,6 +27,7 @@ persistence-fjall.workspace = true
 artifact-storage.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
+lz4_flex.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

@@ -115,13 +115,43 @@ pub(in crate::lineage_archive) fn matches_index(
     index: Index,
     id: &str,
 ) -> Result<bool> {
+    use domain::evidence_lineage::EvidenceKind;
     match index {
         Index::Version => Ok(record.version.identity().version_id() == id),
         Index::Head => Ok(record.version.identity().logical_key() == id),
         Index::Execution => Ok(record.execution.id() == id),
-        _ => Ok(indexes(record)?
-            .iter()
-            .any(|(stored, key)| *stored == index && key == id)),
+        Index::ByAssertion => Ok(record.execution.subject().canonical_id()? == id),
+        Index::BySubject => Ok(record.version.definition().subject.canonical_id()? == id),
+        Index::Reference => {
+            for reference in record.references() {
+                if reference.canonical_id()? == id {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Index::ByInput => {
+            for input in &record.version.definition().fixed_inputs {
+                if input.canonical_id()? == id {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Index::AnalysisObject => {
+            let subject = &record.version.definition().subject;
+            if matches!(
+                subject.kind(),
+                EvidenceKind::Artifact | EvidenceKind::Timeline
+            ) {
+                Ok(subject
+                    .local_id()
+                    .ok_or(Error::Binding("analysis object"))?
+                    == id)
+            } else {
+                Ok(false)
+            }
+        }
     }
 }
 

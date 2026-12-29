@@ -596,6 +596,82 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             .version,
         records[0].version
     );
+    let subject_id = records[0]
+        .version
+        .definition()
+        .subject
+        .canonical_id()
+        .unwrap();
+    assert!(versions
+        .scan(
+            &processing,
+            Index::Execution,
+            records[0].execution.id(),
+            Some(0),
+            2,
+            false
+        )
+        .unwrap()
+        .is_none());
+    assert!(versions
+        .scan(&processing, Index::ByInput, &id, Some(0), 2, false)
+        .unwrap()
+        .is_none());
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let by_ref = versions
+        .scan(&processing, Index::Reference, &id, Some(0), 2, false)
+        .unwrap()
+        .unwrap();
+    let by_subject = versions
+        .scan(
+            &processing,
+            Index::BySubject,
+            &subject_id,
+            Some(0),
+            2,
+            false,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(by_ref.len(), 1);
+    assert_eq!(by_subject.len(), 1);
+    assert_eq!(by_ref[0].record.version, by_subject[0].record.version);
+    assert_eq!(
+        persistence_fjall::instrumentation::snapshot().point_reads,
+        0
+    );
+    persistence_fjall::instrumentation::disable();
+    for (index, matched, mismatched) in [
+        (Index::Version, version_id.as_str(), "other-version"),
+        (
+            Index::Head,
+            records[0].version.identity().logical_key(),
+            "other-head",
+        ),
+        (Index::Execution, records[0].execution.id(), "other-exec"),
+        (
+            Index::ByAssertion,
+            records[0]
+                .execution
+                .subject()
+                .canonical_id()
+                .unwrap()
+                .as_str(),
+            "other-assert",
+        ),
+        (Index::BySubject, subject_id.as_str(), "other-subject"),
+        (Index::Reference, id.as_str(), "other-ref"),
+        (Index::ByInput, id.as_str(), "other-input"),
+        (
+            Index::AnalysisObject,
+            records[0].version.definition().subject.local_id().unwrap(),
+            "other-obj",
+        ),
+    ] {
+        assert!(super::super::matches_index(&records[0], index, matched).unwrap());
+        assert!(!super::super::matches_index(&records[0], index, mismatched).unwrap());
+    }
     let cold_versions = cold
         .prepare_lookup(std::slice::from_ref(&processing), &cancel)
         .unwrap();

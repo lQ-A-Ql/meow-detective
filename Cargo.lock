@@ -5084,6 +5084,7 @@ dependencies = [
  "chrono",
  "domain",
  "hex",
+ "lz4_flex 0.13.1",
  "persistence-fjall",
  "persistence-source",
  "persistence-sqlite",
