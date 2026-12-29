@@ -157,6 +157,7 @@ impl Readiness {
     }
 
     pub(super) fn finish_dispatch_wait(&mut self, key: &str, operation: &str) {
+        self.admission_waits.remove(key);
         if let Some(wait) = self.dispatch_wait.remove(key) {
             tracing::trace!(
                 target: "meow_import_postprocess",
@@ -168,6 +169,17 @@ impl Readiness {
                 saw_resource_busy = wait.resources,
                 "activity dispatched after entering the ready queue"
             );
+        }
+    }
+
+    pub(super) fn clear_admission_wait(&mut self, key: &str) {
+        self.admission_waits.remove(key);
+    }
+
+    pub(super) fn record_progress(&mut self) {
+        let now = Instant::now();
+        for wait in self.admission_waits.values_mut() {
+            wait.since = now;
         }
     }
 

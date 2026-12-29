@@ -45,12 +45,19 @@ impl<'case> Coordinator<'case> {
             self.fail_operation(key, error)?;
             return Ok(None);
         }
-        if self.readiness.admission_expired(key) {
-            self.readiness.log_admission_timeout(key);
-            self.fail_operation(key, RuntimeError::Target(TargetFailure::DeadlineExceeded))?;
-            return Ok(None);
-        }
         Ok(Some(cancel))
+    }
+
+    pub(super) fn expire_admission_if_timed_out(
+        &mut self,
+        key: &str,
+    ) -> Result<bool, RuntimeError> {
+        if !self.readiness.admission_expired(key) {
+            return Ok(false);
+        }
+        self.readiness.log_admission_timeout(key);
+        self.fail_operation(key, RuntimeError::Target(TargetFailure::DeadlineExceeded))?;
+        Ok(true)
     }
 
     pub(super) fn restore_persisted(&mut self) -> Result<(), RuntimeError> {
@@ -162,6 +169,7 @@ impl<'case> Coordinator<'case> {
                         Ok(prepared) => {
                             match self.complete(&key, &definition, output, permit, prepared) {
                                 Ok(publication) => {
+                                    self.readiness.record_progress();
                                     return Ok(CompletionStatus::Publishing(publication));
                                 }
                                 Err(error) => Err(error),
@@ -172,12 +180,16 @@ impl<'case> Coordinator<'case> {
                 Err(error) => Err(error),
             }
         };
-        match outcome {
+        let status = match outcome {
             Ok(()) => Ok(CompletionStatus::Finished),
             Err(error) => self
                 .fail_operation(&key, error)
                 .map(|()| CompletionStatus::Finished),
+        };
+        if status.is_ok() {
+            self.readiness.record_progress();
         }
+        status
     }
 
     pub(super) fn fail_operation(

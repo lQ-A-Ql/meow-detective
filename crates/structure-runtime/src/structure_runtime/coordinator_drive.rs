@@ -220,6 +220,9 @@ impl Coordinator<'_> {
                 })
             });
             advanced = publications.advance(self, namespace_writer_outstanding)?;
+            if advanced {
+                self.readiness.record_progress();
+            }
             waiting_for_resources |= !advanced;
         }
         Ok((waiting_for_resources, advanced))
@@ -245,6 +248,9 @@ impl Coordinator<'_> {
                     self.resources.pool().changes().version(),
                 )
             {
+                if self.expire_admission_if_timed_out(&completion.key)? {
+                    continue;
+                }
                 waiting = true;
                 retained.push_back(completion);
                 continue;
@@ -269,6 +275,9 @@ impl Coordinator<'_> {
                 Ok(workspace) => workspace,
                 Err(ResourceError::Busy) => {
                     self.defer_admission(&completion.key, "preparation");
+                    if self.expire_admission_if_timed_out(&completion.key)? {
+                        continue;
+                    }
                     waiting = true;
                     retained.push_back(completion);
                     continue;
@@ -303,6 +312,7 @@ impl Coordinator<'_> {
                 SubmitError::Rejected { error, .. } => error,
                 _ => RuntimeError::InvalidOutput,
             })?;
+            self.readiness.clear_admission_wait(&completion.key);
         }
         Ok(waiting)
     }
@@ -355,6 +365,9 @@ impl Coordinator<'_> {
                 .readiness
                 .waiting_on_admission(&key, self.resources.pool().changes().version())
             {
+                if self.expire_admission_if_timed_out(&key)? {
+                    continue;
+                }
                 Some(DispatchDeferral::Backoff)
             } else if self.awaiting_publication(&key)? {
                 Some(DispatchDeferral::Publication)
@@ -385,6 +398,9 @@ impl Coordinator<'_> {
                 Ok(permit) => permit,
                 Err(ResourceError::Busy) => {
                     self.defer_admission(&key, "execution");
+                    if self.expire_admission_if_timed_out(&key)? {
+                        continue;
+                    }
                     self.readiness
                         .note_dispatch_deferral(&key, DispatchDeferral::Resources);
                     deferred.push(key);

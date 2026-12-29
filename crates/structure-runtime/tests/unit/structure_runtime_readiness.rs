@@ -132,6 +132,25 @@ fn admission_wait_retries_on_release_or_host_refresh_instead_of_exhausting() {
     assert!(!readiness.waiting_on_admission(key, 14));
 }
 
+#[test]
+fn admission_wait_clears_on_dispatch_and_refreshes_on_forward_progress() {
+    let mut readiness = Readiness::default();
+    let timeout = import_core::pipeline::IMPORT_ADMISSION_TIMEOUT;
+    readiness.defer_admission("a", "execution", 1);
+    readiness.admission_waits.get_mut("a").unwrap().since -= timeout;
+    assert!(readiness.admission_expired("a"));
+    readiness.record_progress();
+    assert!(!readiness.admission_expired("a"));
+    readiness.admission_waits.get_mut("a").unwrap().since -= timeout;
+    assert!(readiness.admission_expired("a"));
+    readiness.finish_dispatch_wait("a", "op");
+    assert!(!readiness.admission_expired("a"));
+    assert!(!readiness.admission_waits.contains_key("a"));
+    readiness.defer_admission("b", "preparation", 2);
+    readiness.clear_admission_wait("b");
+    assert!(!readiness.admission_waits.contains_key("b"));
+}
+
 impl super::Readiness {
     pub(crate) fn register(
         &mut self,

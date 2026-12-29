@@ -1473,6 +1473,54 @@ fn assert_derived_rbd_automatic_processing(
         capabilities: &StructureRunCapabilityPort::ordinary(),
     })
     .expect("execute ready-source structure replay");
+    if state != RunState::Succeeded {
+        let runs = persistence_sqlite::repositories::StructureRunRepo::new(&*case_conn);
+        let mut cursor = None;
+        while let Ok(page) = runs.list_activities(
+            &replay_owner.key,
+            &replay_owner.attempt_id,
+            persistence_sqlite::repositories::RunPageRequest {
+                cursor,
+                ..Default::default()
+            },
+        ) {
+            for entry in &page.entries {
+                let act = &entry.registration.activity;
+                if act.state != domain::structure::ActivityState::Succeeded {
+                    eprintln!(
+                        "REPLAY non-succeeded activity: work_key={} state={:?} failure={:?} op={:?}",
+                        act.work_key,
+                        act.state,
+                        act.failure,
+                        entry.registration.definition.pointer("/work/operationId"),
+                    );
+                }
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        let mut t_cursor = None;
+        while let Ok(page) = runs.list_targets(
+            &replay_owner.key,
+            &replay_owner.attempt_id,
+            persistence_sqlite::repositories::RunPageRequest {
+                cursor: t_cursor,
+                ..Default::default()
+            },
+        ) {
+            for target in &page.entries {
+                if target.status != domain::structure::TargetStatus::Verified {
+                    eprintln!("REPLAY non-verified target: {target:?}");
+                }
+            }
+            t_cursor = page.next_cursor;
+            if t_cursor.is_none() {
+                break;
+            }
+        }
+    }
     assert_eq!(state, RunState::Succeeded);
     publish_import_outcome(case_conn, case_root, &replay_owner, state)
         .expect("publish ready-source replay outcome");
