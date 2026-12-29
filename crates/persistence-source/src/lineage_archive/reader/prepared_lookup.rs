@@ -1,19 +1,22 @@
-use super::super::{family, history, index_key, scan};
 use super::scratch::{check_cancel, ScratchSqlite};
 use super::{
-    cache::ReadView, read_verified_record, validate_seal, Error, Index, IndexedRecord,
-    NativeRecord, Registration, Result,
+    cache::ReadView,
+    read_verified_record, validate_seal,
+    verified_cache::{self, VerifiedIndexCache},
+    Error, Index, IndexedRecord, NativeRecord, Registration, Result,
 };
-use persistence_fjall::{KeyspaceName, SourceReadSnapshot, SourceStore};
+use persistence_fjall::{KeyspaceName, SourceStore};
 use persistence_sqlite::repositories::{ArchivedSubjectInspect, PreparedArchiveLookup};
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     path::Path,
     rc::Rc,
     sync::{atomic::AtomicBool, Arc},
 };
 
+mod blocks;
 mod inspect;
 
 const CACHE_KIB: u32 = 65_536;
@@ -34,7 +37,6 @@ const SCHEMA_SQL: &str = "
 fn family_code(index: Index) -> Option<u8> {
     match index {
         Index::Version => Some(0),
-        Index::Head => Some(1),
         Index::Reference => Some(2),
         Index::BySubject => Some(3),
         _ => None,
@@ -44,7 +46,6 @@ fn family_code(index: Index) -> Option<u8> {
 fn family_name_code(name: &str) -> Option<u8> {
     match name {
         "lineage.version.v1" => Some(0),
-        "lineage.head.v1" => Some(1),
         "lineage.reference.v1" => Some(2),
         "lineage.by-subject.v1" => Some(3),
         _ => None,
@@ -57,6 +58,7 @@ pub(super) struct PreparedIndex {
     registrations: Vec<Registration>,
     slot_bases: Vec<i64>,
     next_record_id: i64,
+    block_cache: blocks::BlockCache,
     last_record: Option<(usize, u64, NativeRecord)>,
     serial: u64,
     verified_meta_epoch: Option<u64>,
@@ -95,6 +97,23 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
         )
     }
 
+    fn inspect_subjects(
+        &self,
+        case: &str,
+        source: &domain::structure::SourceRevisionRef,
+        ids: &[String],
+    ) -> Result<HashMap<String, ArchivedSubjectInspect>> {
+        self.index.borrow_mut().inspect_subjects(
+            &self.store,
+            &self.view,
+            self.serial,
+            self.count,
+            case,
+            source,
+            ids,
+        )
+    }
+
     fn scan(
         &self,
         registration: &Registration,
@@ -124,12 +143,13 @@ pub(super) fn prepare(
     view: &Rc<RefCell<Option<ReadView>>>,
     root: &Path,
     store: Arc<SourceStore>,
+    verified: &Rc<RefCell<VerifiedIndexCache>>,
     registrations: &[Registration],
     cancel: &AtomicBool,
 ) -> Result<Rc<dyn PreparedArchiveLookup>> {
     let serial = history
         .borrow_mut()
-        .update(root, &store, registrations, cancel)?;
+        .update(root, &store, verified, registrations, cancel)?;
     Ok(Rc::new(PreparedLookupHandle {
         index: Rc::clone(history),
         view: Rc::clone(view),
@@ -144,35 +164,27 @@ impl PreparedIndex {
         &mut self,
         root: &Path,
         store: &SourceStore,
+        verified: &Rc<RefCell<VerifiedIndexCache>>,
         registrations: &[Registration],
         cancel: &AtomicBool,
     ) -> Result<u64> {
         check_cancel(cancel)?;
-        let (before, snapshot, after) = {
-            let mut attempt = 0;
-            loop {
-                let before = store.database().meta_mutation_epoch();
-                let snapshot = store.database().read_snapshot();
-                let after = store.database().meta_mutation_epoch();
-                if before == after || attempt >= 2 {
-                    break (before, snapshot, after);
-                }
-                attempt += 1;
-            }
-        };
+        let (stable_epoch, snapshot) = verified_cache::stable_snapshot(store);
         for registration in registrations {
             check_cancel(cancel)?;
             validate_seal(&snapshot, &registration.seal)?;
         }
-        if self.registrations.starts_with(registrations) {
-            self.verified_meta_epoch = (before == after).then_some(before);
+        let epoch_matches =
+            self.verified_meta_epoch.is_some() && self.verified_meta_epoch == stable_epoch;
+        if epoch_matches && self.registrations.starts_with(registrations) {
+            self.verified_meta_epoch = stable_epoch;
             self.warned_live_fallback = false;
             return Ok(self.serial);
         }
         if self.locator.is_none() {
             self.locator = Some(ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?);
         }
-        let reset = !registrations.starts_with(&self.registrations);
+        let reset = !epoch_matches || !registrations.starts_with(&self.registrations);
         let start = if reset { 0 } else { self.registrations.len() };
         let mut slot_bases = if reset {
             Vec::new()
@@ -191,13 +203,15 @@ impl PreparedIndex {
             tx.execute("DELETE FROM records", [])?;
         }
         for (slot, registration) in registrations.iter().enumerate().skip(start) {
-            index_archive(
+            blocks::index_archive_into(
                 &tx,
                 &snapshot,
                 registration,
                 slot,
                 &mut slot_bases,
                 &mut next_id,
+                stable_epoch,
+                verified,
                 cancel,
             )?;
         }
@@ -209,10 +223,11 @@ impl PreparedIndex {
                 .checked_add(1)
                 .ok_or(Error::Limit("archive lookup history"))?;
             self.last_record = None;
+            self.block_cache.clear();
         }
         self.slot_bases = slot_bases;
         self.next_record_id = next_id;
-        self.verified_meta_epoch = (before == after).then_some(before);
+        self.verified_meta_epoch = stable_epoch;
         self.warned_live_fallback = false;
         self.registrations = registrations.to_vec();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
@@ -358,7 +373,7 @@ impl PreparedIndex {
         let mut slot_view = view.borrow_mut();
         let view = slot_view.get_or_insert_with(|| ReadView::new(store));
         view.check_seal(store, seal)?;
-        let key = index_key(&seal.storage_key, index, id, Some(ordinal))?;
+        let key = super::super::index_key(&seal.storage_key, index, id, Some(ordinal))?;
         if view
             .snapshot
             .get(KeyspaceName::Meta, &key)
@@ -378,27 +393,40 @@ impl PreparedIndex {
         )
     }
 
-    fn read_cached_raw_bytes(&self, slot: usize, ordinal: u64) -> Result<Vec<u8>> {
+    fn with_cached_raw_bytes<T>(
+        &mut self,
+        slot: usize,
+        ordinal: u64,
+        decode: impl FnOnce(&persistence_sqlite::repositories::ArchiveSeal, &[u8]) -> Result<T>,
+    ) -> Result<T> {
         let base = self
             .slot_bases
             .get(slot)
             .copied()
             .ok_or(Error::Conflict("archive cached record slot"))?;
-        let offset = i64::try_from(ordinal).map_err(|_| Error::Invalid("archive ordinal"))?;
+        let zero_based = ordinal
+            .checked_sub(1)
+            .ok_or(Error::Invalid("archive ordinal"))?;
+        let block_offset = i64::try_from(zero_based / blocks::RECORDS_PER_BLOCK)
+            .map_err(|_| Error::Invalid("archive ordinal"))?;
+        let in_block = (zero_based % blocks::RECORDS_PER_BLOCK) as usize;
         let row_id = base
-            .checked_add(offset)
+            .checked_add(block_offset)
             .ok_or(Error::Limit("archive lookup record count"))?;
-        let compressed: Vec<u8> = self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection
-            .prepare_cached("SELECT bytes FROM records WHERE id=?1")?
-            .query_row(params![row_id], |row| row.get(0))
-            .optional()?
-            .ok_or(Error::Conflict("archive cached record"))?;
-        lz4_flex::decompress_size_prepended(&compressed)
-            .map_err(|_| Error::Conflict("archive cached record"))
+        let locator = self.locator.as_ref().expect("prepared archive locator");
+        let block = self.block_cache.get_or_load(row_id, || {
+            let compressed: Vec<u8> = locator
+                .connection
+                .prepare_cached("SELECT bytes FROM records WHERE id=?1")?
+                .query_row(params![row_id], |row| row.get(0))
+                .optional()?
+                .ok_or(Error::Conflict("archive cached record"))?;
+            lz4_flex::decompress_size_prepended(&compressed)
+                .map_err(|_| Error::Conflict("archive cached record"))
+        })?;
+        let bytes = blocks::slice_record(block, in_block)?;
+        let seal = &self.registrations[slot].seal;
+        decode(seal, bytes)
     }
 
     fn read_cached_record(
@@ -416,70 +444,12 @@ impl PreparedIndex {
                 return Ok(cached.clone());
             }
         }
-        let bytes = self.read_cached_raw_bytes(slot, ordinal)?;
-        let seal = &self.registrations[slot].seal;
-        let record = super::super::scan::decode_record(seal, &bytes)?;
+        let record =
+            self.with_cached_raw_bytes(slot, ordinal, super::super::scan::decode_record)?;
         if !super::super::matches_index(&record, index, id)? {
             return Err(Error::Conflict("archive index identity"));
         }
         self.last_record = Some((slot, ordinal, record.clone()));
         Ok(record)
     }
-}
-
-fn index_archive(
-    tx: &Transaction<'_>,
-    snapshot: &SourceReadSnapshot,
-    registration: &Registration,
-    slot: usize,
-    slot_bases: &mut Vec<i64>,
-    next_id: &mut i64,
-    cancel: &AtomicBool,
-) -> Result<()> {
-    let seal = &registration.seal;
-    let mut count = 0u64;
-    let mut insert =
-        tx.prepare_cached("INSERT INTO locations(family,id,archive,ordinal) VALUES(?1,?2,?3,?4)")?;
-    let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
-        check_cancel(cancel)?;
-        if name != "lineage.merkle.v1" {
-            let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-            let ordinal = u64::from_be_bytes(
-                value
-                    .try_into()
-                    .map_err(|_| Error::Conflict("archive index ordinal"))?,
-            );
-            if let Some(code) = family_name_code(name) {
-                insert.execute(params![code, id, slot, ordinal])?;
-            }
-            if name == family(Index::Version) {
-                count = count
-                    .checked_add(1)
-                    .ok_or(Error::Limit("archive version count"))?;
-            }
-        }
-        Ok(())
-    })?;
-    if digest != seal.index_digest || count != seal.count {
-        return Err(Error::Conflict("archive lookup index"));
-    }
-    let base = *next_id;
-    slot_bases.push(base);
-    let mut insert_record = tx.prepare_cached("INSERT INTO records(id,bytes) VALUES(?1,?2)")?;
-    scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
-        check_cancel(cancel)?;
-        let offset = i64::try_from(ordinal).map_err(|_| Error::Invalid("archive ordinal"))?;
-        let row_id = base
-            .checked_add(offset)
-            .ok_or(Error::Limit("archive lookup record count"))?;
-        let compressed = lz4_flex::compress_prepend_size(bytes);
-        insert_record.execute(params![row_id, compressed.as_slice()])?;
-        Ok(())
-    })?;
-    let added =
-        i64::try_from(seal.count).map_err(|_| Error::Limit("archive lookup record count"))?;
-    *next_id = base
-        .checked_add(added)
-        .ok_or(Error::Limit("archive lookup record count"))?;
-    Ok(())
 }

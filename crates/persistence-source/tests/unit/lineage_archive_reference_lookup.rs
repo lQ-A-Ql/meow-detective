@@ -183,12 +183,14 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
     corrupt.seal.index_digest = "0".repeat(64);
 
     let history = Rc::new(RefCell::new(ReferenceHistory::default()));
+    let verified = Default::default();
     let store = open_store(dir.path(), false).unwrap();
     let cancel = AtomicBool::new(false);
     let (_, mut lookup) = prepare(
         &history,
         dir.path(),
-        store.database().read_snapshot(),
+        &store,
+        &verified,
         &source,
         std::slice::from_ref(&first),
         &cancel,
@@ -210,7 +212,8 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
     assert!(prepare(
         &history,
         dir.path(),
-        store.database().read_snapshot(),
+        &store,
+        &verified,
         &source,
         &[first, corrupt],
         &cancel,

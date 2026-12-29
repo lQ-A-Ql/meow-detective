@@ -155,37 +155,36 @@ pub(in crate::lineage_archive) fn matches_index(
     }
 }
 
-fn indexes(record: &NativeRecord) -> Result<Vec<(Index, String)>> {
+pub(in crate::lineage_archive) fn visit_indexes(
+    record: &NativeRecord,
+    mut visit: impl FnMut(Index, &str) -> Result<()>,
+) -> Result<()> {
     let identity = record.version.identity();
     let def = record.version.definition();
-    let mut result = vec![
-        (Index::Version, identity.version_id().into()),
-        (Index::Head, identity.logical_key().into()),
-        (Index::Execution, record.execution.id().into()),
-        (
-            Index::ByAssertion,
-            record.execution.subject().canonical_id()?,
-        ),
-        (Index::BySubject, def.subject.canonical_id()?),
-    ];
+    visit(Index::Version, identity.version_id())?;
+    visit(Index::Head, identity.logical_key())?;
+    visit(Index::Execution, record.execution.id())?;
+    visit(
+        Index::ByAssertion,
+        record.execution.subject().canonical_id_str(),
+    )?;
+    visit(Index::BySubject, def.subject.canonical_id_str())?;
     for reference in record.references() {
-        result.push((Index::Reference, reference.canonical_id()?));
+        visit(Index::Reference, reference.canonical_id_str())?;
     }
     for input in &def.fixed_inputs {
-        result.push((Index::ByInput, input.canonical_id()?));
+        visit(Index::ByInput, input.canonical_id_str())?;
     }
     use domain::evidence_lineage::EvidenceKind;
     if matches!(
         def.subject.kind(),
         EvidenceKind::Artifact | EvidenceKind::Timeline
     ) {
-        result.push((
-            Index::AnalysisObject,
-            def.subject
-                .local_id()
-                .ok_or(Error::Binding("analysis object"))?
-                .into(),
-        ));
+        let local = def
+            .subject
+            .local_id()
+            .ok_or(Error::Binding("analysis object"))?;
+        visit(Index::AnalysisObject, local)?;
     }
-    Ok(result)
+    Ok(())
 }

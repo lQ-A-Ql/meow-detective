@@ -225,6 +225,10 @@ impl EvidenceRef {
         Ok(self.1.clone())
     }
 
+    pub fn canonical_id_str(&self) -> &str {
+        &self.1
+    }
+
     pub fn validate(&self) -> Result<(), EvidenceLineageError> {
         validation::text(self.case_id(), "case_id")?;
         if let Some(source) = self.source() {

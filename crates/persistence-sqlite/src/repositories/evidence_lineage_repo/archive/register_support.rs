@@ -149,6 +149,69 @@ pub(super) fn archive_output_candidates(
     Ok(ids.into_iter().collect())
 }
 
+pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
+    repo: &super::super::EvidenceLineageRepo<'_, M>,
+    case: &str,
+    source: &domain::structure::SourceRevisionRef,
+    filter: &super::reference_filter::RegistrationReferenceFilter,
+    subjects: &RegistrationLookup<bool>,
+    batch: &[super::ArchiveRegistrationInput<'_>],
+) -> LineageRepoResult<HashMap<String, super::ArchivedSubjectInspect>> {
+    let lookup = repo
+        .archive_lookup
+        .borrow()
+        .as_ref()
+        .filter(|(scope, _)| scope == case)
+        .map(|(_, lookup)| std::rc::Rc::clone(lookup));
+    let Some(lookup) = lookup else {
+        return Ok(HashMap::new());
+    };
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for record in batch {
+        let subject = record.subject;
+        if !matches!(
+            subject.kind(),
+            EvidenceKind::Artifact | EvidenceKind::Timeline
+        ) || subject.source() != Some(source)
+        {
+            continue;
+        }
+        let id = subject.canonical_id()?;
+        if !filter.excludes(subject, &id)
+            && !subjects.entries.contains_key(&id)
+            && seen.insert(id.clone())
+            && repo.reference_json(case, &id)?.is_none()
+        {
+            candidates.push(id);
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(HashMap::new());
+    }
+    lookup.inspect_subjects(case, source, &candidates)
+}
+
+pub(super) fn match_subject_inspection(
+    subject: &EvidenceRef,
+    inspected: super::ArchivedSubjectInspect,
+    subjects: &mut RegistrationLookup<bool>,
+) -> LineageRepoResult<Option<Vec<super::ArchivedOutputAssertion>>> {
+    match inspected.matched_reference {
+        Some(previous) => {
+            if &previous != subject {
+                return Err(LineageRepoError::Conflict("reference body"));
+            }
+            let _ = subjects.get(subject, |_| Ok(true))?;
+            Ok(Some(inspected.outputs))
+        }
+        None => {
+            let _ = subjects.get(subject, |_| Ok(false))?;
+            Ok(None)
+        }
+    }
+}
+
 /// A missing required link proves there are no SQLite outputs for this File.
 /// A hit still uses the normal assertion query and graph validation. Files
 /// never have archive-backed outputs in the availability graph.

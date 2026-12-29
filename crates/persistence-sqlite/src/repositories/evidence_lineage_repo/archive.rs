@@ -152,6 +152,18 @@ pub trait PreparedArchiveLookup {
         source: &domain::structure::SourceRevisionRef,
         id: &str,
     ) -> LineageRepoResult<ArchivedSubjectInspect>;
+    fn inspect_subjects(
+        &self,
+        case: &str,
+        source: &domain::structure::SourceRevisionRef,
+        ids: &[String],
+    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>> {
+        let mut out = std::collections::HashMap::with_capacity(ids.len());
+        for id in ids {
+            out.insert(id.clone(), self.inspect_subject(case, source, id)?);
+        }
+        Ok(out)
+    }
     fn scan(
         &self,
         registration: &Registration,

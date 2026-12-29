@@ -5,13 +5,16 @@ use self::locator::{check_cancel, GenerationInterner, Locator};
 use super::{
     super::{family, history, scan},
     registration::VerifiedRegistration,
-    validate_seal, ArchiveSeal, Error, Index, Registration, Result, SourceReadSnapshot,
+    validate_seal,
+    verified_cache::{self, VerifiedIndexCache},
+    ArchiveSeal, Error, Index, Registration, Result, SourceReadSnapshot,
 };
 use domain::{
     evidence_lineage::{EvidenceKind, GenerationRef},
     structure::SourceRevisionRef,
     FileEntryId,
 };
+use persistence_fjall::SourceStore;
 use persistence_sqlite::repositories::{
     HistoricalFileReference, HistoricalReferenceKeys, HistoricalReferenceLookup,
 };
@@ -53,10 +56,12 @@ struct Scope {
 
 /// A fresh reader owns the scratch index. Reuse only a fully verified prefix
 /// of the exact append-only registrations; any changed seal rebuilds that scope.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare(
     history: &Rc<RefCell<ReferenceHistory>>,
     root: &Path,
-    snapshot: SourceReadSnapshot,
+    store: &SourceStore,
+    verified: &Rc<RefCell<VerifiedIndexCache>>,
     scope: &SourceRevisionRef,
     registrations: &[Registration],
     cancel: &AtomicBool,
@@ -69,10 +74,16 @@ pub(super) fn prepare(
             Box::new(|_| Ok(HashMap::new())),
         ));
     }
-    let (slot, serial, keys) =
-        history
-            .borrow_mut()
-            .update(root, &snapshot, scope, registrations, cancel)?;
+    let (stable_epoch, snapshot) = verified_cache::stable_snapshot(store);
+    let (slot, serial, keys) = history.borrow_mut().update(
+        root,
+        &snapshot,
+        stable_epoch,
+        verified,
+        scope,
+        registrations,
+        cancel,
+    )?;
     let history = Rc::clone(history);
     Ok((
         keys,
@@ -100,10 +111,13 @@ impl ReferenceHistory {
         self.recent.push_back((seal.clone(), spill.clone()));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn update(
         &mut self,
         root: &Path,
         snapshot: &SourceReadSnapshot,
+        stable_epoch: Option<u64>,
+        verified: &Rc<RefCell<VerifiedIndexCache>>,
         scope: &SourceRevisionRef,
         registrations: &[Registration],
         cancel: &AtomicBool,
@@ -138,6 +152,8 @@ impl ReferenceHistory {
             let result = index_suffix(
                 &tx,
                 snapshot,
+                stable_epoch,
+                verified,
                 scope,
                 slot,
                 &registrations[prefix..],
@@ -268,6 +284,8 @@ fn validate_scope_registrations(
 fn index_suffix(
     tx: &Transaction<'_>,
     snapshot: &SourceReadSnapshot,
+    stable_epoch: Option<u64>,
+    verified: &Rc<RefCell<VerifiedIndexCache>>,
     scope: &SourceRevisionRef,
     slot: usize,
     registrations: &[Registration],
@@ -291,27 +309,17 @@ fn index_suffix(
     let mut replayed = 0;
     for registration in registrations {
         let seal = &registration.seal;
-        let mut prev_id = String::new();
-        let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
-            check_cancel(cancel)?;
-            if name == family(Index::Reference) {
-                let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-                if id != prev_id {
-                    let ordinal = u64::from_be_bytes(
-                        value
-                            .try_into()
-                            .map_err(|_| Error::Invalid("archive reference ordinal"))?,
-                    );
-                    keys.remember(scope, &id);
-                    insert.execute(params![slot, id, registration.sequence, ordinal])?;
-                    prev_id = id;
-                }
-            }
-            Ok(())
-        })?;
-        if digest != seal.index_digest {
-            return Err(Error::Conflict("archive indexes"));
-        }
+        scan_reference_entries(
+            &mut insert,
+            snapshot,
+            stable_epoch,
+            verified,
+            scope,
+            slot,
+            registration,
+            keys,
+            cancel,
+        )?;
         let cached = recent
             .iter()
             .find(|(cached, _)| cached == seal)
@@ -331,6 +339,74 @@ fn index_suffix(
         }
     }
     Ok((replayed, interner.inserted))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_reference_entries(
+    insert: &mut rusqlite::Statement<'_>,
+    snapshot: &SourceReadSnapshot,
+    stable_epoch: Option<u64>,
+    verified: &Rc<RefCell<VerifiedIndexCache>>,
+    scope: &SourceRevisionRef,
+    slot: usize,
+    registration: &Registration,
+    keys: &mut HistoricalReferenceKeys,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let seal = &registration.seal;
+    let mut prev_id = String::new();
+    let ref_family = family(Index::Reference);
+    let head_family = family(Index::Head);
+    let ver_family = family(Index::Version);
+    let mut record_ref = |key: &[u8], value: &[u8]| -> Result<()> {
+        let id = history::history_id(ref_family, &seal.storage_key, seal.count, key, value)?;
+        if id != prev_id {
+            let ordinal = u64::from_be_bytes(
+                value
+                    .try_into()
+                    .map_err(|_| Error::Invalid("archive reference ordinal"))?,
+            );
+            keys.remember(scope, &id);
+            insert.execute(params![slot, id, registration.sequence, ordinal])?;
+            prev_id = id;
+        }
+        Ok(())
+    };
+    let is_verified =
+        stable_epoch.is_some_and(|e| verified.borrow().contains(e, &seal.storage_key));
+    if is_verified {
+        scan::visit_family(snapshot, ref_family, &seal.storage_key, |key, value| {
+            check_cancel(cancel)?;
+            record_ref(key, value)
+        })?;
+        return Ok(());
+    }
+    let mut counts = [0u64; 2];
+    let mut counts_valid = true;
+    let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
+        check_cancel(cancel)?;
+        if name == ref_family {
+            record_ref(key, value)?;
+        } else if name == head_family || name == ver_family {
+            let idx = usize::from(name == ver_family);
+            counts[idx] += 1;
+            if counts[idx] > seal.count
+                || history::history_id(name, &seal.storage_key, seal.count, key, value).is_err()
+            {
+                counts_valid = false;
+            }
+        }
+        Ok(())
+    })?;
+    if digest != seal.index_digest {
+        return Err(Error::Conflict("archive indexes"));
+    }
+    if counts_valid && counts == [seal.count; 2] {
+        if let Some(epoch) = stable_epoch {
+            verified.borrow_mut().record(epoch, &seal.storage_key);
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

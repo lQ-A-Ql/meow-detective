@@ -160,11 +160,13 @@ fn reference_locator_rejects_unverified_indexes() {
         revision: 1,
     };
     let cache = Default::default();
+    let verified = Default::default();
     assert!(matches!(
         reference_lookup::prepare(
             &cache,
             dir.path(),
-            store.database().read_snapshot(),
+            &store,
+            &verified,
             &scope,
             &[registration(seal.clone())],
             &cancel,
@@ -188,22 +190,17 @@ fn reference_locator_rejects_unverified_indexes() {
         reference_lookup::prepare(
             &cache,
             dir.path(),
-            store.database().read_snapshot(),
+            &store,
+            &verified,
             &scope,
             &[registration(seal)],
             &cancel,
         ),
         Err(Error::Conflict("archive content"))
     ));
-    let (_, mut empty) = reference_lookup::prepare(
-        &cache,
-        dir.path(),
-        store.database().read_snapshot(),
-        &scope,
-        &[],
-        &cancel,
-    )
-    .unwrap();
+    let (_, mut empty) =
+        reference_lookup::prepare(&cache, dir.path(), &store, &verified, &scope, &[], &cancel)
+            .unwrap();
     assert!(empty(&["absent-ref".into()]).unwrap().is_empty());
 }
 
@@ -347,21 +344,46 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             assert_eq!(records.len(), 1);
             assert_eq!(records[0].record.version, first_record.version);
         }
-        let head = old_archive_lookup
-            .scan(&first, Index::Head, "first", None, 1, true)
+        let subject_rev = old_archive_lookup
+            .scan(
+                &first,
+                Index::BySubject,
+                &file_a.canonical_id().unwrap(),
+                None,
+                1,
+                true,
+            )
             .unwrap()
             .unwrap();
-        assert_eq!(head[0].ordinal, 1);
+        assert_eq!(subject_rev[0].ordinal, 1);
+        assert!(old_archive_lookup
+            .scan(&first, Index::Head, "first", None, 1, true)
+            .unwrap()
+            .is_none());
     }
     let stats = persistence_fjall::instrumentation::snapshot();
     assert_eq!(stats.scan_calls, 0);
     assert_eq!(stats.point_reads, 0);
     persistence_fjall::instrumentation::disable();
     assert!(old_archive_lookup
-        .scan(&first, Index::Head, "first", Some(0), 0, false)
+        .scan(
+            &first,
+            Index::BySubject,
+            &file_a.canonical_id().unwrap(),
+            Some(0),
+            0,
+            false
+        )
         .is_err());
     assert!(old_archive_lookup
-        .scan(&first, Index::Head, "first", Some(u64::MAX), 1, false)
+        .scan(
+            &first,
+            Index::BySubject,
+            &file_a.canonical_id().unwrap(),
+            Some(u64::MAX),
+            1,
+            false
+        )
         .unwrap()
         .unwrap()
         .is_empty());
@@ -1082,4 +1104,198 @@ fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_stil
         )
         .unwrap();
     assert!(lookup.lookup_version(&version1_id).is_err());
+}
+
+#[test]
+fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_subjects() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        ArtifactId, FileEntryId,
+    };
+
+    const COUNT: usize = 70;
+    let dir = tempfile::tempdir().unwrap();
+    let source = SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "blk-src".into(),
+        revision: 1,
+    };
+    let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+    let receipt = ReceiptRef::new(
+        ReceiptKind::SnapshotAnalysis,
+        generation.clone(),
+        "blk-rcpt",
+    )
+    .unwrap();
+    let mut writer = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &"b".repeat(64),
+        0,
+        &receipt,
+        "native-processing",
+        COUNT as u64,
+    )
+    .unwrap();
+    let mut entries = Vec::with_capacity(COUNT);
+    for i in 0..COUNT {
+        let file = EvidenceRef::file(generation.clone(), FileEntryId(format!("f-{i}"))).unwrap();
+        let subject =
+            EvidenceRef::artifact(generation.clone(), ArtifactId(format!("art-{i}"))).unwrap();
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id.clone(),
+            logical_key: format!("blk-key-{i}"),
+            subject: subject.clone(),
+            predicate: "native-parser-record".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![file.clone()],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({ "idx": i }),
+        })
+        .unwrap();
+        let version_id = version.identity().version_id().to_owned();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let assertion = execution.subject().clone();
+        writer
+            .append(
+                NativeRecord {
+                    version,
+                    relation: LineageRelationKind::ContentDependency,
+                    execution,
+                    page: "page".into(),
+                    position: i as u32,
+                    previous: None,
+                    first_publication: false,
+                },
+                |_, _| Ok(None),
+            )
+            .unwrap();
+        let subject_id = subject.canonical_id().unwrap();
+        entries.push((subject, subject_id, version_id, file, assertion));
+    }
+    let seal = writer.seal(&receipt, "native-processing").unwrap();
+    let reg = Registration {
+        intent: "blk-intent".into(),
+        sequence: 11,
+        seal: seal.clone(),
+    };
+    let reader = open(dir.path()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let lookup = reader
+        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .unwrap();
+    assert!(lookup
+        .scan(&reg, Index::Head, "blk-key-0", None, 2, false)
+        .unwrap()
+        .is_none());
+
+    let all_ids: Vec<String> = entries.iter().map(|e| e.1.clone()).collect();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let batched = lookup
+        .inspect_subjects(&source.case_id, &source, &all_ids)
+        .unwrap();
+    for ord in [1usize, 32, 33, 64, 65, 70] {
+        let (_, _, version_id, _, _) = &entries[ord - 1];
+        let (seq, rec) = lookup.lookup_version(version_id).unwrap().unwrap();
+        assert_eq!(seq, 11);
+        assert_eq!(rec.version.identity().version_id(), version_id);
+    }
+    let point_reads = persistence_fjall::instrumentation::snapshot().point_reads;
+    persistence_fjall::instrumentation::disable();
+    assert_eq!(point_reads, 0);
+    assert_eq!(batched.len(), COUNT);
+    for (subject, subject_id, _, file, assertion) in &entries {
+        let inspected = batched.get(subject_id).expect("batched subject hit");
+        assert_eq!(inspected.matched_reference.as_ref(), Some(subject));
+        assert_eq!(inspected.outputs.len(), 1);
+        assert_eq!(&inspected.outputs[0].assertion, assertion);
+        assert_eq!(
+            &inspected.outputs[0].fixed_inputs,
+            std::slice::from_ref(file)
+        );
+    }
+
+    let store = super::super::open_store(dir.path(), false).unwrap();
+    let bad_key = index_key(&seal.storage_key, Index::BySubject, &entries[0].1, Some(1)).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: KeyspaceName::Meta,
+                key: bad_key,
+            }],
+            persistence_fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(lookup
+        .inspect_subjects(&source.case_id, &source, &all_ids[..1])
+        .is_err());
+    assert!(reader
+        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .is_err());
+    assert!(reader
+        .prepare_assertion_history(vec![reg], &cancel)
+        .is_err());
+}
+
+#[test]
+fn scope_key_encoder_matches_canonical_key_encoders_byte_for_byte() {
+    let scope = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let encoder = super::super::writer::ScopeKeyEncoder::new(scope).unwrap();
+    for ordinal in [0u64, 1, 42, u64::MAX] {
+        assert_eq!(
+            encoder.record_key(ordinal),
+            record_key(scope, ordinal).unwrap()
+        );
+    }
+    for (level, pos) in [(0u16, 0u64), (1, 17), (12, 9999)] {
+        assert_eq!(
+            encoder.node_key(level, pos),
+            super::super::node_key(scope, level, pos).unwrap()
+        );
+    }
+    for index in [
+        Index::Version,
+        Index::Head,
+        Index::Reference,
+        Index::Execution,
+        Index::ByAssertion,
+        Index::ByInput,
+        Index::BySubject,
+        Index::AnalysisObject,
+    ] {
+        for id in ["", "short", "evidence:with:colons/and/slashes"] {
+            assert_eq!(
+                encoder.index_key(index, id, 7).unwrap(),
+                index_key(scope, index, id, Some(7)).unwrap()
+            );
+        }
+    }
 }

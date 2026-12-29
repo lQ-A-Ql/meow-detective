@@ -26,6 +26,15 @@ fn scan(
     )
 }
 
+pub(super) fn visit_family(
+    snapshot: &SourceReadSnapshot,
+    family_name: &str,
+    scope: &str,
+    visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
+) -> Result<()> {
+    scan(snapshot, family_name, scope, None, visit)
+}
+
 /// The committed digest covers auxiliary data as well as all stored proof nodes.
 /// Verifying a large archive must never perform one random read per secondary key.
 pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result<String> {
@@ -38,6 +47,34 @@ pub(super) fn index_digest_checked(
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<String> {
     index_digest_visit(snapshot, scope, |_, _, _| check())
+}
+
+pub(super) fn verify_full_indexes_checked(
+    snapshot: &SourceReadSnapshot,
+    seal: &ArchiveSeal,
+    check: &impl Fn() -> Result<()>,
+) -> Result<()> {
+    let mut counts = [0u64; 2];
+    let digest = index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
+        check()?;
+        let slot = if name == family(Index::Head) {
+            0
+        } else if name == family(Index::Version) {
+            1
+        } else {
+            return Ok(());
+        };
+        counts[slot] += 1;
+        if counts[slot] > seal.count {
+            return Err(Error::Conflict("archive history index count"));
+        }
+        let _ = super::history::history_id(name, &seal.storage_key, seal.count, key, value)?;
+        Ok(())
+    })?;
+    if digest != seal.index_digest || counts != [seal.count; 2] {
+        return Err(Error::Conflict("archive indexes"));
+    }
+    Ok(())
 }
 
 pub(super) fn index_digest_visit(

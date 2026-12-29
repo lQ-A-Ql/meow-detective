@@ -5,9 +5,9 @@ use super::super::{
 use super::{
     reference_filter::RegistrationReferenceFilter,
     register_support::{
-        archive_output_candidates, required_output_subjects, validate_archive_fixed_inputs,
-        FileParent, RegistrationLookup, OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
-        SUBJECT_MEMO_ENTRIES,
+        archive_output_candidates, match_subject_inspection, preload_archive_subjects,
+        required_output_subjects, validate_archive_fixed_inputs, FileParent, RegistrationLookup,
+        OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES, SUBJECT_MEMO_ENTRIES,
     },
     ArchiveSeal, PreparedArchiveRegistration, Registration,
 };
@@ -212,6 +212,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 probe_subjects += ids.len();
                 probe_hits += present.len();
             }
+            let mut preloaded_subjects = preload_archive_subjects(
+                self,
+                case,
+                generation.source_revision(),
+                filter,
+                &subjects,
+                batch,
+            )?;
             for record in batch {
                 self.validate_archive_registration_record(
                     authority,
@@ -223,6 +231,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     &mut subjects,
                     &mut parents,
                     &present,
+                    &mut preloaded_subjects,
                 )?;
             }
             Ok(())
@@ -245,6 +254,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         subjects: &mut RegistrationLookup<bool>,
         parents: &mut RegistrationLookup<FileParent>,
         has_outputs: &HashSet<String>,
+        preloaded_subjects: &mut HashMap<String, super::ArchivedSubjectInspect>,
     ) -> LineageRepoResult<()>
     where
         M: crate::CaseWriteMode,
@@ -280,7 +290,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             .as_ref()
             .filter(|(scope, _)| scope == subject.case_id())
             .map(|(_, lookup)| std::rc::Rc::clone(lookup));
-        let preloaded = if !filter.excludes(subject, &subject_id)
+        let preloaded = if let Some(inspected) = preloaded_subjects.remove(&subject_id) {
+            match match_subject_inspection(subject, inspected, subjects)? {
+                Some(outputs) => Some(outputs),
+                None => return Ok(()),
+            }
+        } else if !filter.excludes(subject, &subject_id)
             && !subjects.entries.contains_key(&subject_id)
             && self
                 .reference_json(subject.case_id(), &subject_id)?
@@ -288,18 +303,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         {
             if let Some((lookup, source)) = lookup.zip(subject.source()) {
                 let inspected = lookup.inspect_subject(subject.case_id(), source, &subject_id)?;
-                match inspected.matched_reference {
-                    Some(previous) => {
-                        if &previous != subject {
-                            return Err(LineageRepoError::Conflict("reference body"));
-                        }
-                        let _ = subjects.get(subject, |_| Ok(true))?;
-                        Some(inspected.outputs)
-                    }
-                    None => {
-                        let _ = subjects.get(subject, |_| Ok(false))?;
-                        return Ok(());
-                    }
+                match match_subject_inspection(subject, inspected, subjects)? {
+                    Some(outputs) => Some(outputs),
+                    None => return Ok(()),
                 }
             } else {
                 None

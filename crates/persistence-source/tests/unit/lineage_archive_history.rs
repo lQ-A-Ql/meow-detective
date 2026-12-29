@@ -471,14 +471,21 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     let mut memo = AssertionHistoryMemo::default();
 
     let mut old_heads = memo
-        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .prepare_with_verified(
+            dir.path(),
+            Arc::clone(&store),
+            vec![first.clone()],
+            &cancel,
+            None,
+        )
         .unwrap();
     let mut extended = memo
-        .prepare(
+        .prepare_with_verified(
             dir.path(),
             Arc::clone(&store),
             vec![first.clone(), second],
             &cancel,
+            None,
         )
         .unwrap();
 
@@ -496,13 +503,19 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     assert_eq!(stats.point_reads, 0);
 
     let mut rewound = memo
-        .prepare(dir.path(), Arc::clone(&store), vec![first.clone()], &cancel)
+        .prepare_with_verified(
+            dir.path(),
+            Arc::clone(&store),
+            vec![first.clone()],
+            &cancel,
+            None,
+        )
         .unwrap();
     assert!(rewound.lookup(Index::Head, "k1").unwrap().is_some());
     assert!(rewound.lookup(Index::Head, "k2").unwrap().is_none());
 
     let mut diverged = memo
-        .prepare(dir.path(), store, vec![first, branch], &cancel)
+        .prepare_with_verified(dir.path(), store, vec![first, branch], &cancel, None)
         .unwrap();
     assert!(diverged.lookup(Index::Head, "k3").unwrap().is_some());
     assert!(diverged.lookup(Index::Version, &vb).unwrap().is_some());
@@ -526,4 +539,141 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
         writer.append_with_assertion_history(conflict, |_, _| Ok(None)),
         Err(Error::Conflict("archive version content or relation"))
     ));
+}
+
+#[test]
+fn assertion_history_handles_many_records_binary_digests_and_tamper() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        FileEntryId,
+    };
+
+    const COUNT: usize = 120;
+    let dir = tempfile::tempdir().unwrap();
+    let source = SourceRevisionRef {
+        case_id: "case-many".into(),
+        source_id: "src-many".into(),
+        revision: 1,
+    };
+    let generation = GenerationRef::new(source.clone(), "a".repeat(64)).unwrap();
+    let receipt = ReceiptRef::new(
+        ReceiptKind::SnapshotAnalysis,
+        generation.clone(),
+        "rcpt-many",
+    )
+    .unwrap();
+    let mut writer = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &"f".repeat(64),
+        0,
+        &receipt,
+        "namespace",
+        COUNT as u64,
+    )
+    .unwrap();
+    let mut expected = Vec::with_capacity(COUNT);
+    for i in 0..COUNT {
+        let subject =
+            EvidenceRef::file(generation.clone(), FileEntryId(format!("file-{i}"))).unwrap();
+        let logical_key = format!("z-key-{:03}", COUNT - 1 - i);
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id.clone(),
+            logical_key: logical_key.clone(),
+            subject,
+            predicate: "native-namespace-record".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({ "n": i }),
+        })
+        .unwrap();
+        let content_sha256 = version.content_sha256().to_owned();
+        let version_id = version.identity().version_id().to_owned();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        writer
+            .append_with_assertion_history(
+                NativeRecord {
+                    version,
+                    relation: LineageRelationKind::Observation,
+                    execution,
+                    page: "page".into(),
+                    position: i as u32,
+                    previous: None,
+                    first_publication: false,
+                },
+                |_, _| Ok(None),
+            )
+            .unwrap();
+        expected.push((logical_key, version_id, content_sha256));
+    }
+    let seal = writer.seal(&receipt, "namespace").unwrap();
+    let reg = Registration {
+        intent: "intent-many".into(),
+        sequence: 5,
+        seal: seal.clone(),
+    };
+    let store = open_store(dir.path(), false).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut memo = AssertionHistoryMemo::default();
+    let mut history = memo
+        .prepare_with_verified(
+            dir.path(),
+            Arc::clone(&store),
+            std::slice::from_ref(&reg).to_vec(),
+            &cancel,
+            None,
+        )
+        .unwrap();
+    for (logical_key, version_id, content_sha256) in &expected {
+        let head = history.lookup(Index::Head, logical_key).unwrap().unwrap();
+        assert_eq!(head.identity.case_id(), "case-many");
+        assert_eq!(head.identity.version_id(), version_id);
+        assert_eq!(&head.content_sha256, content_sha256);
+        let ver = history.lookup(Index::Version, version_id).unwrap().unwrap();
+        assert_eq!(ver.identity.logical_key(), logical_key);
+        assert_eq!(&ver.content_sha256, content_sha256);
+    }
+
+    let bad_key = index_key(&seal.storage_key, Index::Version, &expected[0].1, Some(1)).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: persistence_fjall::KeyspaceName::Meta,
+                key: bad_key,
+            }],
+            persistence_fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    let mut fresh_memo = AssertionHistoryMemo::default();
+    assert!(fresh_memo
+        .prepare_with_verified(dir.path(), store, vec![reg], &cancel, None)
+        .is_err());
 }

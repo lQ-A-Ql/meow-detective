@@ -4,10 +4,8 @@ use persistence_fjall::SourceReadSnapshot;
 use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
 use rusqlite::{params, OptionalExtension};
 
-use super::super::{
-    family, reader::scratch::ScratchSqlite, scan, Error, Index, NativeRecord, Result,
-};
-use super::{history_id, HistoryKeys};
+use super::super::{reader::scratch::ScratchSqlite, scan, Error, Index, NativeRecord, Result};
+use super::HistoryKeys;
 
 const CACHE_KIB: u32 = 32_768;
 const SCHEMA_SQL: &str = "
@@ -132,25 +130,5 @@ pub(super) fn verify_indexes(
     seal: &persistence_sqlite::repositories::ArchiveSeal,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
-    let mut counts = [0u64; 2];
-    let digest = scan::index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
-        check()?;
-        let slot = if name == family(Index::Head) {
-            0
-        } else if name == family(Index::Version) {
-            1
-        } else {
-            return Ok(());
-        };
-        counts[slot] += 1;
-        if counts[slot] > seal.count {
-            return Err(Error::Conflict("archive history index count"));
-        }
-        let _ = history_id(name, &seal.storage_key, seal.count, key, value)?;
-        Ok(())
-    })?;
-    if digest != seal.index_digest || counts != [seal.count; 2] {
-        return Err(Error::Conflict("archive history indexes"));
-    }
-    Ok(())
+    scan::verify_full_indexes_checked(snapshot, seal, check)
 }

@@ -3,6 +3,7 @@ mod prepared_lookup;
 mod reference_lookup;
 mod registration;
 pub(super) mod scratch;
+pub(in crate::lineage_archive) mod verified_cache;
 
 use super::{
     index_key, matches_index, merkle, node_key, open_store, record_key, storage_error, Error,
@@ -32,6 +33,7 @@ struct Reader {
     assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
+    verified_indexes: Rc<RefCell<verified_cache::VerifiedIndexCache>>,
 }
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
@@ -44,6 +46,7 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
         assertion_history: Default::default(),
         root: root.to_owned(),
         lookup: Default::default(),
+        verified_indexes: Default::default(),
     }))
 }
 
@@ -273,6 +276,7 @@ impl ArchiveRead for Reader {
             &self.view,
             &self.root,
             Arc::clone(&self.store),
+            &self.verified_indexes,
             registrations,
             cancel,
         )
@@ -297,11 +301,12 @@ impl ArchiveRead for Reader {
         registrations: Vec<Registration>,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Box<HistoricalAssertionLookup>> {
-        let mut history = self.assertion_history.borrow_mut().prepare(
+        let mut history = self.assertion_history.borrow_mut().prepare_with_verified(
             &self.root,
             Arc::clone(&self.store),
             registrations,
             cancel,
+            Some(&self.verified_indexes),
         )?;
         Ok(Box::new(move |index, key| history.lookup(index, key)))
     }
@@ -375,11 +380,11 @@ impl ArchiveRead for Reader {
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<(Rc<HistoricalReferenceKeys>, Box<HistoricalReferenceLookup>)> {
-        let snapshot = self.store.database().read_snapshot();
         reference_lookup::prepare(
             &self.reference_history,
             &self.root,
-            snapshot,
+            &self.store,
+            &self.verified_indexes,
             scope,
             registrations,
             cancel,
@@ -407,7 +412,7 @@ impl ArchiveRead for Reader {
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || scratch::check_cancel(cancel);
         check()?;
-        let snapshot = self.store.database().read_snapshot();
+        let (stable_epoch, snapshot) = verified_cache::stable_snapshot(&self.store);
         validate_seal(&snapshot, seal)?;
         let mut writer = registration::RegistrationWriter::open(&self.root)?;
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
@@ -446,10 +451,11 @@ impl ArchiveRead for Reader {
         flush(&mut records)?;
         let record_ns = record_started.map_or(0, |started| started.elapsed().as_nanos());
         let index_started = profile.then(std::time::Instant::now);
-        if super::scan::index_digest_checked(&snapshot, &seal.storage_key, check)?
-            != seal.index_digest
-        {
-            return Err(Error::Conflict("archive indexes"));
+        super::scan::verify_full_indexes_checked(&snapshot, seal, &check)?;
+        if let Some(epoch) = stable_epoch {
+            self.verified_indexes
+                .borrow_mut()
+                .record(epoch, &seal.storage_key);
         }
         let index_ns = index_started.map_or(0, |started| started.elapsed().as_nanos());
         let finish_started = profile.then(std::time::Instant::now);

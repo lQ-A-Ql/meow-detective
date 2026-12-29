@@ -21,15 +21,22 @@ use serde::Deserialize;
 use super::super::{reader::scratch::ScratchSqlite, scan, Error, Index, Result};
 use super::{validate_registrations, HistoryKeys, HistoryScopeKey, MAX_HISTORY_MEMO_SCOPES};
 
+mod chunk;
+use self::chunk::{decode_sha256, encode_sha256, flush_chunk, PendingAssertionRow, CHUNK_ROWS};
+
 const CACHE_KIB: u32 = 32_768;
 const SCHEMA_SQL: &str = "
+    CREATE TABLE cases(
+        id INTEGER PRIMARY KEY,
+        case_id TEXT UNIQUE NOT NULL
+    );
     CREATE TABLE heads(
         id TEXT NOT NULL,
         seq INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
-        case_id TEXT NOT NULL,
+        case_id INTEGER NOT NULL,
         version_id TEXT NOT NULL,
-        content_sha256 TEXT NOT NULL,
+        content_sha256 BLOB NOT NULL,
         relation INTEGER NOT NULL,
         PRIMARY KEY(id, seq, ordinal)
     ) WITHOUT ROWID;
@@ -37,9 +44,9 @@ const SCHEMA_SQL: &str = "
         id TEXT NOT NULL,
         seq INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
-        case_id TEXT NOT NULL,
+        case_id INTEGER NOT NULL,
         logical_key TEXT NOT NULL,
-        content_sha256 TEXT NOT NULL,
+        content_sha256 BLOB NOT NULL,
         relation INTEGER NOT NULL,
         PRIMARY KEY(id, seq, ordinal)
     ) WITHOUT ROWID;
@@ -121,12 +128,16 @@ fn decode_relation(code: u8) -> Result<LineageRelationKind> {
 
 struct AssertionHistoryStore {
     scratch: ScratchSqlite,
+    cases: HashMap<String, i64>,
+    case_names: HashMap<i64, String>,
 }
 
 impl AssertionHistoryStore {
     fn open(root: &Path) -> Result<Self> {
         Ok(Self {
             scratch: ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?,
+            cases: HashMap::new(),
+            case_names: HashMap::new(),
         })
     }
 
@@ -135,56 +146,60 @@ impl AssertionHistoryStore {
         snapshot: &SourceReadSnapshot,
         registration: &Registration,
         keys: &mut HistoryKeys,
+        already_verified: bool,
         check: impl Fn() -> Result<()>,
     ) -> Result<()> {
         let seal = &registration.seal;
         let seq =
             i64::try_from(registration.sequence).map_err(|_| Error::Invalid("archive sequence"))?;
-        super::store::verify_indexes(snapshot, seal, &check)?;
-        let tx = self.scratch.connection.transaction()?;
-        {
-            let mut insert_head = tx.prepare_cached(
-                "INSERT INTO heads(id, seq, ordinal, case_id, version_id, content_sha256, relation)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            let mut insert_version = tx.prepare_cached(
-                "INSERT INTO versions(id, seq, ordinal, case_id, logical_key, content_sha256, relation)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
-                check()?;
-                let header: AssertionHeader<'_> = serde_json::from_slice(bytes)?;
-                if header.execution.verification.receipt.id.as_ref() != seal.receipt_id {
-                    return Err(Error::Conflict("archive execution receipt"));
-                }
-                let ord = i64::try_from(ordinal).map_err(|_| Error::Invalid("archive ordinal"))?;
-                let id = &header.version.identity;
-                let rel = encode_relation(header.relation);
-                keys.remember(Index::Head, id.logical_key.as_ref());
-                keys.remember(Index::Version, id.version_id.as_ref());
-                insert_head.execute(params![
-                    id.logical_key.as_ref(),
-                    seq,
-                    ord,
-                    id.case_id.as_ref(),
-                    id.version_id.as_ref(),
-                    header.version.content_sha256.as_ref(),
-                    rel
-                ])?;
-                insert_version.execute(params![
-                    id.version_id.as_ref(),
-                    seq,
-                    ord,
-                    id.case_id.as_ref(),
-                    id.logical_key.as_ref(),
-                    header.version.content_sha256.as_ref(),
-                    rel
-                ])?;
-                Ok(())
-            })?;
+        if !already_verified {
+            super::store::verify_indexes(snapshot, seal, &check)?;
         }
+        let tx = self.scratch.connection.transaction()?;
+        let mut pending_cases: HashMap<String, i64> = self.cases.clone();
+        let mut chunk = Vec::with_capacity(CHUNK_ROWS.min(seal.count as usize + 1));
+        scan::verify_record_bytes_with_ordinal(snapshot, seal, |ordinal, bytes| {
+            check()?;
+            let header: AssertionHeader<'_> = serde_json::from_slice(bytes)?;
+            if header.execution.verification.receipt.id.as_ref() != seal.receipt_id {
+                return Err(Error::Conflict("archive execution receipt"));
+            }
+            let ord = i64::try_from(ordinal).map_err(|_| Error::Invalid("archive ordinal"))?;
+            let id = &header.version.identity;
+            let case_row_id = if let Some(&row_id) = pending_cases.get(id.case_id.as_ref()) {
+                row_id
+            } else {
+                tx.prepare_cached("INSERT OR IGNORE INTO cases(case_id) VALUES (?1)")?
+                    .execute(params![id.case_id.as_ref()])?;
+                let row_id: i64 = tx
+                    .prepare_cached("SELECT id FROM cases WHERE case_id = ?1")?
+                    .query_row(params![id.case_id.as_ref()], |row| row.get(0))?;
+                pending_cases.insert(id.case_id.as_ref().to_owned(), row_id);
+                row_id
+            };
+            let rel = encode_relation(header.relation);
+            keys.remember(Index::Head, id.logical_key.as_ref());
+            keys.remember(Index::Version, id.version_id.as_ref());
+            chunk.push(PendingAssertionRow {
+                logical_key: id.logical_key.as_ref().to_owned(),
+                version_id: id.version_id.as_ref().to_owned(),
+                ordinal: ord,
+                case_row_id,
+                content_sha256: encode_sha256(header.version.content_sha256.as_ref()),
+                relation: rel,
+            });
+            if chunk.len() >= CHUNK_ROWS {
+                flush_chunk(&tx, seq, &mut chunk)?;
+            }
+            Ok(())
+        })?;
+        flush_chunk(&tx, seq, &mut chunk)?;
         check()?;
         tx.commit()?;
+        for (name, id) in pending_cases {
+            self.case_names.entry(id).or_insert_with(|| name.clone());
+            self.cases.entry(name).or_insert(id);
+        }
         Ok(())
     }
 
@@ -209,7 +224,7 @@ impl AssertionHistoryStore {
             }
             _ => return Err(Error::Invalid("archive history index")),
         };
-        let row: Option<(String, String, String, u8)> = self
+        let row: Option<(i64, String, Vec<u8>, u8)> = self
             .scratch
             .connection
             .prepare_cached(sql)?
@@ -217,7 +232,13 @@ impl AssertionHistoryStore {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()?;
-        row.map(|(case_id, other_id, content_sha256, relation)| {
+        row.map(|(case_row_id, other_id, digest_bytes, relation)| {
+            let case_id = self
+                .case_names
+                .get(&case_row_id)
+                .ok_or(Error::Conflict("archive history case"))?
+                .clone();
+            let content_sha256 = decode_sha256(&digest_bytes)?;
             let identity = match index {
                 Index::Head => AssertionIdentity::new(case_id, id, other_id)?,
                 _ => AssertionIdentity::new(case_id, other_id, id)?,
@@ -278,12 +299,15 @@ pub(in crate::lineage_archive) struct AssertionHistoryMemo {
 }
 
 impl AssertionHistoryMemo {
-    pub(in crate::lineage_archive) fn prepare(
+    pub(in crate::lineage_archive) fn prepare_with_verified(
         &mut self,
         root: &Path,
         store: Arc<SourceStore>,
         registrations: Vec<Registration>,
         cancel: &AtomicBool,
+        verified: Option<
+            &Rc<RefCell<crate::lineage_archive::reader::verified_cache::VerifiedIndexCache>>,
+        >,
     ) -> Result<AssertionArchiveHistory> {
         let check = || {
             if cancel.load(Ordering::Acquire) {
@@ -308,9 +332,18 @@ impl AssertionHistoryMemo {
         )
         .map_err(|_| Error::Invalid("archive sequence"))?;
         let scope = (first.source_id.clone(), first.revision, first.kind.clone());
-        let snapshot = store.database().read_snapshot();
+        let (stable_epoch, snapshot) =
+            crate::lineage_archive::reader::verified_cache::stable_snapshot(&store);
         validate_registrations(&snapshot, first, &registrations, check)?;
-        let prepared = self.build_or_reuse(root, &snapshot, &scope, &registrations, check)?;
+        let prepared = self.build_or_reuse(
+            root,
+            &snapshot,
+            &scope,
+            &registrations,
+            stable_epoch,
+            verified,
+            check,
+        )?;
         drop(snapshot);
         check()?;
         self.record_scope_entry(
@@ -330,12 +363,17 @@ impl AssertionHistoryMemo {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_or_reuse(
         &self,
         root: &Path,
         snapshot: &SourceReadSnapshot,
         scope: &HistoryScopeKey,
         registrations: &[Registration],
+        stable_epoch: Option<u64>,
+        verified: Option<
+            &Rc<RefCell<crate::lineage_archive::reader::verified_cache::VerifiedIndexCache>>,
+        >,
         check: impl Fn() -> Result<()>,
     ) -> Result<PreparedAssertionScope> {
         let previous = self.entries.get(scope);
@@ -376,9 +414,21 @@ impl AssertionHistoryMemo {
             )
         };
         for registration in &registrations[start..] {
-            history_store
-                .borrow_mut()
-                .append_archive(snapshot, registration, &mut keys, &check)?;
+            let already_verified = verified
+                .zip(stable_epoch)
+                .is_some_and(|(v, e)| v.borrow().contains(e, &registration.seal.storage_key));
+            history_store.borrow_mut().append_archive(
+                snapshot,
+                registration,
+                &mut keys,
+                already_verified,
+                &check,
+            )?;
+            if !already_verified {
+                if let Some((v, e)) = verified.zip(stable_epoch) {
+                    v.borrow_mut().record(e, &registration.seal.storage_key);
+                }
+            }
         }
         Ok(PreparedAssertionScope {
             keys: Rc::new(keys),

@@ -1,13 +1,15 @@
 use self::lookup::PendingLookups;
 use super::preparation::Prepared;
 use super::{
-    index_key, indexes, merkle, node_key, open_store, record_key, storage_error, Error, Index,
-    NativeRecord, Result,
+    merkle, open_store, record_key, storage_error, visit_indexes, Error, Index, NativeRecord,
+    Result,
 };
 use persistence_fjall::{KeyspaceName, PersistMode, SourceStore, WriteAction};
 use persistence_sqlite::repositories::ArchiveSeal;
 use std::{path::Path, sync::Arc, time::Instant};
 
+mod keys;
+pub(in crate::lineage_archive) use self::keys::ScopeKeyEncoder;
 mod lookup;
 
 const MAX_BUFFER: usize = 16 * 1024 * 1024;
@@ -17,6 +19,7 @@ const SYNC_BYTES: usize = 128 * 1024 * 1024;
 pub struct ArchiveWriter {
     store: Arc<SourceStore>,
     scope: String,
+    keys: ScopeKeyEncoder,
     manifest: String,
     prior_sequence: u64,
     prepared: Option<Prepared>,
@@ -167,10 +170,12 @@ impl ArchiveWriter {
         } else {
             PendingLookups::for_records(count)
         };
+        let keys = ScopeKeyEncoder::new(&scope)?;
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
         Ok(Self {
             store,
             scope: scope.clone(),
+            keys,
             manifest: manifest.into(),
             prior_sequence,
             prepared,
@@ -297,16 +302,16 @@ impl ArchiveWriter {
         let hash = merkle::leaf(&self.manifest, ordinal, &bytes);
         let buffer = &mut self.buffer;
         let store = &self.store;
-        let scope = &self.scope;
-        buffer.put(store, record_key(scope, ordinal)?, bytes)?;
+        let keys = &self.keys;
+        buffer.put(store, keys.record_key(ordinal), bytes)?;
         let slot = (buffer.batches, buffer.actions.len() - 1);
-        for (index, id) in indexes(record)? {
-            let key = index_key(scope, index, &id, Some(ordinal))?;
-            let value = ordinal.to_be_bytes().to_vec();
-            buffer.put(store, key, value)?;
-        }
+        let ordinal_bytes = ordinal.to_be_bytes();
+        visit_indexes(record, |index, id| {
+            let key = keys.index_key(index, id, ordinal)?;
+            buffer.put(store, key, ordinal_bytes.to_vec())
+        })?;
         self.tree.append(hash, |level, position, value| {
-            buffer.put(store, node_key(scope, level, position)?, value.to_vec())
+            buffer.put(store, keys.node_key(level, position), value.to_vec())
         })?;
         self.lookups.record(record, ordinal, slot, buffer.batches);
         if let Some(started) = started {
@@ -323,6 +328,7 @@ impl ArchiveWriter {
         let verified = std::mem::take(&mut self.tree).count;
         self.scope = fresh_scope(&self.manifest)?;
         require_fresh_scope(&self.store, &self.scope)?;
+        self.keys = ScopeKeyEncoder::new(&self.scope)?;
         self.buffer.set_fresh_scope(&self.scope)?;
         self.lookups = PendingLookups::for_records(prepared.seal.count);
         for ordinal in 1..=verified {
@@ -363,7 +369,7 @@ impl ArchiveWriter {
         let root = self.tree.finish(|level, position, value| {
             self.buffer.put(
                 &self.store,
-                node_key(&self.scope, level, position)?,
+                self.keys.node_key(level, position),
                 value.to_vec(),
             )
         })?;
@@ -383,11 +389,8 @@ impl ArchiveWriter {
             storage_key: self.scope,
         };
         let encoded = serde_json::to_vec(&seal)?;
-        self.buffer.put(
-            &self.store,
-            record_key(&seal.storage_key, 0)?,
-            encoded.clone(),
-        )?;
+        self.buffer
+            .put(&self.store, self.keys.record_key(0), encoded.clone())?;
         self.buffer.put(
             &self.store,
             super::preparation::key(&seal.manifest, seal.prior_sequence)?,
