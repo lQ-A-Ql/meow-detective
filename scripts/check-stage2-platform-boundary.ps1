@@ -385,8 +385,11 @@ $sourceDbPath = Join-Path $repoRoot 'crates/source-kernel/src/source_db.rs'
 if (Test-Path -LiteralPath $sourceDbPath -PathType Leaf) {
   $sourceDb = Read-StrictUtf8 $sourceDbPath
   foreach ($required in @(
-    'open_ready_source_by_id, open_ready_source_connections,',
-    'open_ready_source_connections_read_only, open_ready_source_read_only_by_id'
+    'open_ready_source_by_id',
+    'open_ready_source_read_only_by_id',
+    'ready_source_reads',
+    'open_ready_source_connections',
+    'open_ready_source_connections_read_only'
   )) {
     if (-not $sourceDb.Contains($required)) {
       $errors.Add("source database facade does not expose the ready-state-isolated route: $required")
