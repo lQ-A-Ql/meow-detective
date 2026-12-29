@@ -100,6 +100,7 @@ struct UnsignedLinuxEvidenceSetManifest<'a> {
 }
 
 impl LinuxEvidenceSetImportPlan {
+    #[cfg(feature = "test-fixtures")]
     pub fn prepare_shared_sources(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
@@ -119,6 +120,7 @@ impl LinuxEvidenceSetImportPlan {
         ))
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn member_import_configs_from_plan(
         &self,
         collection_plan: std::sync::Arc<datasource_service::ImageCollectionPlan>,
@@ -243,6 +245,7 @@ pub fn register_linux_evidence_set_import(
     Ok(())
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn write_linux_evidence_set_manifest(
     case_root: &Path,
     plan: &LinuxEvidenceSetImportPlan,
@@ -277,6 +280,7 @@ pub fn render_linux_evidence_set_manifest(
     Ok(serde_json::to_vec_pretty(&manifest)?)
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn write_linux_evidence_set_manifest_bytes(
     case_root: &Path,
     plan: &LinuxEvidenceSetImportPlan,

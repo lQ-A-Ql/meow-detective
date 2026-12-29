@@ -1,9 +1,15 @@
-use domain::artifact_query::{ArtifactRow, FamilyCount};
+use domain::artifact_query::ArtifactRow;
+#[cfg(feature = "test-fixtures")]
+use domain::artifact_query::FamilyCount;
+#[cfg(feature = "test-fixtures")]
 use persistence_source::repositories::ArtifactRepo;
+#[cfg(feature = "test-fixtures")]
 use persistence_source::SourceReadAccess;
 
+#[cfg(feature = "test-fixtures")]
 use super::ArtifactServiceError;
 
+#[cfg(feature = "test-fixtures")]
 pub fn get_artifact_family_counts(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<FamilyCount>, ArtifactServiceError> {

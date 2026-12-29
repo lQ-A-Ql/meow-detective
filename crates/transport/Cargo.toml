@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -21,5 +25,6 @@ thiserror.workspace = true
 hex.workspace = true
 
 [dev-dependencies]
+transport = { path = ".", features = ["test-fixtures"] }
 base64.workspace = true
 sha2.workspace = true

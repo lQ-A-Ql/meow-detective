@@ -15,6 +15,7 @@ thread_local! {
     }) };
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn analysis_result_read_work() -> AnalysisResultReadWork {
     WORK.get()
 }

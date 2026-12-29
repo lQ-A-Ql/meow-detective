@@ -18,6 +18,7 @@ pub use snapshot::{
     get_correlation_snapshot_read_only_for_case,
 };
 
+#[cfg(feature = "test-fixtures")]
 pub use cache::invalidate_correlation_cache;
 
 pub(crate) use grouping::{build_rule_groups, build_source_groups};

@@ -70,6 +70,7 @@ impl HiveSnapshot {
         Ok(hive)
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn open_with_provenance(
         bytes: Arc<Vec<u8>>,
         provenance: Vec<ProvenanceSpan>,

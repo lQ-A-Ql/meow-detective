@@ -61,6 +61,7 @@ pub(super) fn store_cached_snapshot(
     Ok(())
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn invalidate_correlation_cache(
     conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
     case_id: &str,

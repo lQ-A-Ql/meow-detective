@@ -9,7 +9,7 @@ authors.workspace = true
 license.workspace = true
 
 [features]
-test-fixtures = []
+test-fixtures = ["persistence-fjall/test-fixtures"]
 
 [dependencies]
 chrono.workspace = true

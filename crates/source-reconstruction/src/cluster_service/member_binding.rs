@@ -3,6 +3,7 @@ use persistence_sqlite::repositories::LinuxImportSetRepo;
 
 use super::{ClusterServiceError, Result};
 
+#[cfg(feature = "test-fixtures")]
 pub fn get_linux_import_member_source_id(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &CaseId,

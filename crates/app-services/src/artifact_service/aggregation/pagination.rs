@@ -125,6 +125,7 @@ impl ArtifactSourcePage {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn get_artifact_rows_page_for_case(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,

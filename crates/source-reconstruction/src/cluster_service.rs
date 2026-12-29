@@ -4,8 +4,11 @@ use evidence_access::datasource_service;
 
 mod audit_parser;
 mod btrfs_materialization;
+#[cfg(feature = "test-fixtures")]
 mod capability;
+#[cfg(feature = "test-fixtures")]
 mod collection_publication;
+#[cfg(feature = "test-fixtures")]
 pub use collection_publication::validate_collection_publication;
 mod etcd_bolt;
 mod etcd_wal;
@@ -26,6 +29,7 @@ mod manifest_summary;
 mod mdraid_materialization;
 mod member_binding;
 mod network_parser;
+#[cfg(feature = "test-fixtures")]
 mod phase_ledger;
 mod publication_guard;
 pub use publication_guard::PublicationGuard;
@@ -55,6 +59,7 @@ pub use audit_parser::{
     KubernetesAuditParseResult,
 };
 pub use btrfs_materialization::materialize_btrfs_pool_with_guard;
+#[cfg(feature = "test-fixtures")]
 pub use capability::{require_ceph_scope, require_kubernetes_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
@@ -80,28 +85,35 @@ pub use kubernetes_read::{read_and_parse, read_identity_clues};
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
     render_linux_evidence_set_manifest, validate_linux_evidence_set_manifest,
-    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
     write_linux_evidence_set_manifest_payload, LinuxEvidenceSetImportPlan,
     LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
+#[cfg(feature = "test-fixtures")]
+pub use linux_import::{
+    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
+};
+pub use lvm_materialization::materialize_lvm_volume_with_guard;
+#[cfg(feature = "test-fixtures")]
 pub use lvm_materialization::{
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,
-    materialize_lvm_volume_with_guard,
 };
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
 pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
+pub use mdraid_materialization::materialize_mdraid_array_with_guard;
+#[cfg(feature = "test-fixtures")]
 pub use mdraid_materialization::{
-    materialize_mdraid_array_with_guard, materialize_mdraid_source_catalog,
-    materialize_mdraid_source_catalog_with_cancel,
+    materialize_mdraid_source_catalog, materialize_mdraid_source_catalog_with_cancel,
 };
+#[cfg(feature = "test-fixtures")]
 pub use member_binding::get_linux_import_member_source_id;
 pub use network_parser::{
     parse_cni_config, parse_kubernetes_network_resources, CniNetworkSummary,
     KubernetesEndpointSliceSummary, KubernetesIngressSummary, KubernetesNetworkPolicySummary,
     KubernetesNetworkResource, KubernetesNodeNetworkSummary, KubernetesServiceNetworkSummary,
 };
+#[cfg(feature = "test-fixtures")]
 pub use phase_ledger::{record_linux_import_phase, LinuxImportPhaseInput};
 
 #[derive(Debug, Error)]

@@ -69,6 +69,7 @@ impl CommandError {
         Self::new("CONFLICT", message, ErrorCategory::Validation, true)
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn evidence_binding_changed(message: impl Into<String>) -> Self {
         Self::new(
             "EVIDENCE_BINDING_CHANGED",

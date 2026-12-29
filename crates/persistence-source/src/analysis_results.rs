@@ -3,7 +3,9 @@ mod read_work;
 mod recorded;
 mod source;
 mod storage;
-pub use read_work::{analysis_result_read_work, AnalysisResultReadWork};
+#[cfg(feature = "test-fixtures")]
+pub use read_work::analysis_result_read_work;
+pub use read_work::AnalysisResultReadWork;
 pub use recorded::RecordedResultReader;
 
 pub use pages::{ReadOnlySourcePageStorage, SourcePageStorage};

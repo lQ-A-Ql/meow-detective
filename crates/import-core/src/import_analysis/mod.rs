@@ -19,9 +19,10 @@ pub use search_index_gate::{
     acquire_search_index_read, quiesce_search_index_dir, register_search_index_evictor,
     same_search_index_dir, SearchIndexReadGuard, SearchIndexReaderEvictor, SearchIndexWriteGuard,
 };
+#[cfg(feature = "test-fixtures")]
+pub use search_phase::run_search_index_phase;
 pub use search_phase::{
-    replace_index_generation, run_search_index_phase, run_search_index_phase_for_mode,
-    SearchIndexPublication,
+    replace_index_generation, run_search_index_phase_for_mode, SearchIndexPublication,
 };
 pub use source_kernel::resources::current_rss_mb;
 pub use source_kernel::resources::peak_rss_mb;

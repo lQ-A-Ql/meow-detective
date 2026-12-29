@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = ["persistence-sqlite/test-fixtures"]
+
 [dependencies]
 blake3.workspace = true
 base64.workspace = true
@@ -35,6 +39,7 @@ tempfile.workspace = true
 evidence-core.workspace = true
 
 [dev-dependencies]
+source-reconstruction = { path = ".", features = ["test-fixtures"] }
 analysis-core.workspace = true
 fs-xfs.workspace = true
 fs-ntfs.workspace = true

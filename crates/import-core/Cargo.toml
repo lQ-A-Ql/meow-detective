@@ -11,6 +11,7 @@ license.workspace = true
 [features]
 default = ["android"]
 android = ["evidence-access/android"]
+test-fixtures = []
 
 [dependencies]
 chrono.workspace = true
@@ -37,6 +38,7 @@ evidence-core.workspace = true
 search.workspace = true
 
 [dev-dependencies]
+import-core = { path = ".", features = ["test-fixtures"] }
 analysis-core.workspace = true
 image-android.workspace = true
 image-e01.workspace = true

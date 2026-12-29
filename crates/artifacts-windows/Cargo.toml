@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -42,5 +46,6 @@ sootmark-ese.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+artifacts-windows = { path = ".", features = ["test-fixtures"] }
 flate2.workspace = true
 testing = { workspace = true }

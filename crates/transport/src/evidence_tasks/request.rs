@@ -1,10 +1,13 @@
 use domain::evidence_task as model;
 
+#[cfg(feature = "test-fixtures")]
+use crate::proto::meow::{
+    common::v1 as common, content::index::v1 as index, nested::v1 as nested,
+    registry::search::v1 as registry,
+};
 use crate::{
     proto::meow::{
-        carving::tasks::v1 as carving, common::v1 as common, content::index::v1 as index,
-        digest::v1 as digest, nested::v1 as nested, registry::search::v1 as registry,
-        tasks::request::v1 as wire,
+        carving::tasks::v1 as carving, digest::v1 as digest, tasks::request::v1 as wire,
     },
     CommandError,
 };
@@ -135,6 +138,7 @@ fn digest_request(
     })
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn request_to_proto(
     value: &model::EvidenceTaskRequest,
 ) -> Result<wire::EvidenceTaskRequest, CommandError> {
@@ -170,6 +174,7 @@ pub fn request_to_proto(
     Ok(wire::EvidenceTaskRequest { task: Some(task) })
 }
 
+#[cfg(feature = "test-fixtures")]
 fn carving_proto(value: &model::CarvingRequest) -> carving::CarvingRequest {
     carving::CarvingRequest {
         source_revision: Some(crate::binding::revision_to_proto(&value.source_revision)),
@@ -178,6 +183,7 @@ fn carving_proto(value: &model::CarvingRequest) -> carving::CarvingRequest {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 fn digest_proto(
     value: &model::CalculateEvidenceDigestRequest,
 ) -> Result<digest::DigestRequest, CommandError> {

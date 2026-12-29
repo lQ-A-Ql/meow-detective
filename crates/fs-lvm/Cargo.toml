@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = []
+
 [dependencies]
 evidence-core = { workspace = true }
 thiserror = { workspace = true }
@@ -15,6 +19,7 @@ serde = { workspace = true }
 crc32c.workspace = true
 
 [dev-dependencies]
+fs-lvm = { path = ".", features = ["test-fixtures"] }
 flate2.workspace = true
 tempfile.workspace = true
 sha2.workspace = true

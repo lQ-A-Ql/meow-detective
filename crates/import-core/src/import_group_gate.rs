@@ -198,6 +198,7 @@ pub fn global_import_group_gate() -> &'static ImportGroupGate {
     GATE.get_or_init(ImportGroupGate::new)
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn acquire_import_group_slot(
     case_id: &str,
     cancel_token: &AtomicBool,

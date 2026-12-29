@@ -1,9 +1,11 @@
 //! Named application capabilities for cases.
 
+#[cfg(feature = "test-fixtures")]
+pub use crate::case_service::ensure_supported_data_source_platforms;
 pub use crate::case_service::{
     close_case_drain, create_case, delete_case, delete_case_in, delete_data_source_in,
-    ensure_supported_data_source_platforms, get_case_metrics_for_case,
-    mark_open_capabilities_cancelled, open_case, CaseServiceError, DrainResult, Result,
+    get_case_metrics_for_case, mark_open_capabilities_cancelled, open_case, CaseServiceError,
+    DrainResult, Result,
 };
 
 pub use crate::case_projection_service::{

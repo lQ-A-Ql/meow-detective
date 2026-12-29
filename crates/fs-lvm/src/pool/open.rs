@@ -199,6 +199,7 @@ impl LvmPool {
         self.logical_volumes.iter().map(lv_info_from_meta).collect()
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn list_direct_volumes(&self) -> Vec<(usize, LvInfo)> {
         self.logical_volumes
             .iter()
@@ -228,6 +229,7 @@ impl LvmPool {
         &self.volume_group
     }
 
+    #[cfg(feature = "test-fixtures")]
     pub fn physical_volume_data_offsets(&self) -> &[(String, u64)] {
         &self.pv_data_offsets
     }

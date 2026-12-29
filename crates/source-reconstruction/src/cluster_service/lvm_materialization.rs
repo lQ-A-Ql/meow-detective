@@ -46,6 +46,7 @@ pub fn materialize_lvm_volume_with_guard(
     Ok(source)
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn materialize_lvm_source_catalog(
     conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
@@ -54,6 +55,7 @@ pub fn materialize_lvm_source_catalog(
     materialize_lvm_source_catalog_with_cancel(conn, case_root, source_id, &AtomicBool::new(false))
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn materialize_lvm_source_catalog_with_cancel(
     conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,

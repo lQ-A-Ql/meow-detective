@@ -258,6 +258,7 @@ version = "0.1.1"
 dependencies = [
  "analysis-core",
  "analysis-plugins",
+ "app-services",
  "artifact-storage",
  "artifacts-browser",
  "artifacts-core",
@@ -421,6 +422,7 @@ dependencies = [
  "aes-gcm",
  "artifacts-browser",
  "artifacts-core",
+ "artifacts-windows",
  "base64 0.22.1",
  "binread",
  "byteorder",
@@ -2625,6 +2627,7 @@ dependencies = [
  "crc32c",
  "evidence-core",
  "flate2",
+ "fs-lvm",
  "hex",
  "serde",
  "sha2 0.10.9",
@@ -3558,6 +3561,7 @@ dependencies = [
  "hex",
  "image-android",
  "image-e01",
+ "import-core",
  "infrastructure",
  "persistence-source",
  "persistence-sqlite",
@@ -6727,6 +6731,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "source-kernel",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
@@ -6767,6 +6772,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "source-kernel",
+ "source-reconstruction",
  "tempfile",
  "testing",
  "thiserror 2.0.21",
@@ -7971,6 +7977,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tracing",
+ "transport",
 ]
 
 [[package]]

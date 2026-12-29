@@ -110,6 +110,7 @@ pub(crate) fn notify_generation_source_idle(source_directory: &Path) {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn drain_analysis_generation_gc(timeout: Duration) -> DbResult<()> {
     let Some(result) = SCHEDULER.get() else {
         return Ok(());

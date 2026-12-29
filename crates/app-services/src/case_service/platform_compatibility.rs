@@ -2,8 +2,10 @@ use super::{CaseServiceError, Result};
 use domain::{CaseId, DataSourcePlatform, DataSourcePlatformParseError};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
+#[cfg(feature = "test-fixtures")]
 use source_kernel::source_db::ActiveCase;
 
+#[cfg(feature = "test-fixtures")]
 pub fn ensure_supported_data_source_platforms(active: &ActiveCase) -> Result<()> {
     let unsupported = active.with_read(|conn| unsupported_platform(&conn, &active.meta.id))?;
 

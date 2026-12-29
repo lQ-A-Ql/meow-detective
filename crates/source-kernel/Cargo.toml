@@ -8,6 +8,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+test-fixtures = []
+
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
@@ -31,6 +35,7 @@ fs-lvm.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_IO", "Win32_System_ProcessStatus", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
+source-kernel = { path = ".", features = ["test-fixtures"] }
 transport.workspace = true
 flate2.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }

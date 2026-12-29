@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::{TimelineQuery, TimelineServiceError};
 
+#[cfg(feature = "test-fixtures")]
 pub fn query_timeline_for_case(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,

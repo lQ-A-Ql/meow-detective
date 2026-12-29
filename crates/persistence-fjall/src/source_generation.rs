@@ -22,9 +22,12 @@ pub use catalog_reference::source_generation_catalog_path;
 use digest::immutable_data_digest;
 pub use immutable::pin_verified_immutable_catalog;
 pub use verified_clone::{
-    clone_catalog_generation_from_read_with_control, clone_catalog_generation_with_control,
-    clone_verified_generation_from_read_with_control, clone_verified_generation_with_control,
-    VerifiedGenerationClone,
+    clone_catalog_generation_from_read_with_control,
+    clone_verified_generation_from_read_with_control, VerifiedGenerationClone,
+};
+#[cfg(feature = "test-fixtures")]
+pub use verified_clone::{
+    clone_catalog_generation_with_control, clone_verified_generation_with_control,
 };
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
@@ -94,6 +97,7 @@ pub fn seal_source_generation_with_catalog(
     )
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn replace_source_generation(
     source: &SourceStore,
     source_id: &str,

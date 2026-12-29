@@ -49,15 +49,19 @@ pub use source_build::{
     SOURCE_PUBLISHED_DIRECTORY_NAME,
 };
 pub use source_generation::{
-    clone_catalog_generation_from_read_with_control, clone_catalog_generation_with_control,
-    clone_verified_generation_from_read_with_control, clone_verified_generation_with_control,
-    pin_verified_immutable_catalog, publish_source_generation, read_source_generation_manifest,
-    read_source_generation_manifest_at_path, replace_source_generation,
-    replace_source_generation_with_control, seal_source_generation_with_catalog,
-    seal_source_generation_with_control, source_generation_catalog_path,
-    source_generation_manifest_digest, verify_source_generation_with_control,
-    SourceGenerationManifest, SourceGenerationReceipt, VerifiedGenerationClone,
-    SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+    clone_catalog_generation_from_read_with_control,
+    clone_verified_generation_from_read_with_control, pin_verified_immutable_catalog,
+    publish_source_generation, read_source_generation_manifest,
+    read_source_generation_manifest_at_path, replace_source_generation_with_control,
+    seal_source_generation_with_catalog, seal_source_generation_with_control,
+    source_generation_catalog_path, source_generation_manifest_digest,
+    verify_source_generation_with_control, SourceGenerationManifest, SourceGenerationReceipt,
+    VerifiedGenerationClone, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+};
+#[cfg(feature = "test-fixtures")]
+pub use source_generation::{
+    clone_catalog_generation_with_control, clone_verified_generation_with_control,
+    replace_source_generation,
 };
 pub use source_store::{
     canonicalize_or_resolve, close_shared_source_stores_under, open_shared_source_store,

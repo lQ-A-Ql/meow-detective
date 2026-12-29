@@ -30,12 +30,14 @@ pub struct SearchIndexPublication {
     pub sampled: Option<SampledSearchContent>,
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn run_search_index_phase(
     options: SearchIndexPhaseOptions,
 ) -> Result<SearchIndexPhaseStats, ImportAnalysisError> {
     run_search_index_phase_with_page_size(options, SEARCH_METADATA_PAGE_SIZE)
 }
 
+#[cfg(feature = "test-fixtures")]
 fn run_search_index_phase_with_page_size(
     options: SearchIndexPhaseOptions,
     page_size: u64,

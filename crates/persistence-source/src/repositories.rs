@@ -168,9 +168,11 @@ pub use physical_content_repo::{
     read_physical_content, read_physical_content_binding, write_physical_content,
     PhysicalContentRead,
 };
+#[cfg(feature = "test-fixtures")]
+pub use source_meta_repo::TIMELINE_CURSOR_REVISION_KEY;
 pub use source_meta_repo::{
     SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY, COLLECTION_MEMBER_VERIFICATION_KEY,
-    SEARCH_INPUT_REVISION_KEY, TIMELINE_CURSOR_REVISION_KEY,
+    SEARCH_INPUT_REVISION_KEY,
 };
 pub use systemd_unit_repo::{SystemdCatalogRow, SystemdUnitRepo};
 pub use timeline_projection_ops::{

@@ -1,11 +1,14 @@
+#[cfg(feature = "test-fixtures")]
 use domain::structure::{RunKey, RunOwner, SourceRevisionRef};
+#[cfg(feature = "test-fixtures")]
 use rusqlite::{params, Row};
 use serde::{Deserialize, Serialize};
 
+use super::StructureReceiptScope;
+#[cfg(feature = "test-fixtures")]
 use super::{
     query::validate_lookup, StoredStructureReceipt, StructureReceiptError, StructureReceiptRepo,
-    StructureReceiptResult, StructureReceiptScope, MAX_STRUCTURE_RECEIPT_PAGE_BYTES,
-    MAX_STRUCTURE_RECEIPT_PAGE_ROWS,
+    StructureReceiptResult, MAX_STRUCTURE_RECEIPT_PAGE_BYTES, MAX_STRUCTURE_RECEIPT_PAGE_ROWS,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +44,7 @@ pub struct StructureReceiptRunPage {
     pub next_cursor: Option<StructureReceiptRunCursor>,
 }
 
+#[cfg(feature = "test-fixtures")]
 impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     /// Lists recorded uses of one native receipt, including historical run identities.
     /// Each scope is checked against the native body; live authorization is separate.
@@ -162,6 +166,7 @@ impl<M: crate::CaseAccessMode> StructureReceiptRepo<'_, M> {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 fn run_scope(row: &Row<'_>, case_id: &str) -> rusqlite::Result<StructureReceiptScope> {
     Ok(StructureReceiptScope {
         owner: RunOwner {

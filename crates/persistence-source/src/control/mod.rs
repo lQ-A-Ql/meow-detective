@@ -21,12 +21,13 @@ pub use identity::{
     GlobalFileId,
 };
 pub use import_state::{read_import_target, record_import_target, ImportedSourceState};
+#[cfg(feature = "test-fixtures")]
+pub use opening::open_source_database;
 pub use opening::{
     checkpoint_source_db, latest_source_schema_version, open_existing_source_database,
-    open_registered_source_db, open_registered_source_db_read_only, open_source_database,
-    open_source_database_read_only, open_source_db, registered_source_db_path,
-    registered_source_index_dir, verify_registered_source_schema_current,
-    verify_source_db_integrity,
+    open_registered_source_db, open_registered_source_db_read_only, open_source_database_read_only,
+    open_source_db, registered_source_db_path, registered_source_index_dir,
+    verify_registered_source_schema_current, verify_source_db_integrity,
 };
 pub use path_safety::{
     safe_case_managed_destination, safe_case_relative_path, safe_existing_case_path,

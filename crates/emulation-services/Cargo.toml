@@ -45,7 +45,7 @@ windows-sys.workspace = true
 [dev-dependencies]
 persistence-source = { workspace = true, features = ["test-fixtures"] }
 fs-xfs.workspace = true
-fs-lvm.workspace = true
+fs-lvm = { workspace = true, features = ["test-fixtures"] }
 fs-fat.workspace = true
 fs-ext4.workspace = true
 fs-ntfs.workspace = true

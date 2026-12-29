@@ -35,20 +35,21 @@ pub use meta_records::{
 };
 
 pub use durability::WriteDurability;
+#[cfg(feature = "test-fixtures")]
+pub use persistence_fjall::replace_source_generation;
 pub use persistence_fjall::FjallStorageError as StorageError;
 pub use persistence_fjall::{
     pin_verified_immutable_catalog, publish_source_generation, read_source_generation_manifest,
-    read_source_generation_manifest_at_path, replace_source_generation,
-    replace_source_generation_with_control, seal_source_generation_with_control,
-    source_generation_catalog_path, source_generation_manifest_digest,
-    verify_source_generation_with_control, ArtifactPage, ArtifactRecord, ArtifactRecordStore,
-    BatchReceiptState, CatalogBrowsePage, CatalogBrowseQuery, CatalogEntryType, CatalogPage,
-    CatalogRecordStore, CatalogSort, CatalogStreamError, FacetSummary, FileEntryRecord,
-    NativeWriteInput, NativeWriteReport, ParserFieldQuery, ParserPage, ParserRecord,
-    ParserRecordStore, PartitionPage, PartitionRecord, PartitionRecordStore, PersistMode,
-    ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout, SourceCloneProgress,
-    SourceGenerationManifest, SourceGenerationReceipt, SourceReadHandle, SourceReadSnapshot,
-    SourceStore, TimelinePage, TimelineParentKind, TimelineProjectionState,
+    read_source_generation_manifest_at_path, replace_source_generation_with_control,
+    seal_source_generation_with_control, source_generation_catalog_path,
+    source_generation_manifest_digest, verify_source_generation_with_control, ArtifactPage,
+    ArtifactRecord, ArtifactRecordStore, BatchReceiptState, CatalogBrowsePage, CatalogBrowseQuery,
+    CatalogEntryType, CatalogPage, CatalogRecordStore, CatalogSort, CatalogStreamError,
+    FacetSummary, FileEntryRecord, NativeWriteInput, NativeWriteReport, ParserFieldQuery,
+    ParserPage, ParserRecord, ParserRecordStore, PartitionPage, PartitionRecord,
+    PartitionRecordStore, PersistMode, ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout,
+    SourceCloneProgress, SourceGenerationManifest, SourceGenerationReceipt, SourceReadHandle,
+    SourceReadSnapshot, SourceStore, TimelinePage, TimelineParentKind, TimelineProjectionState,
     TimelineProjectionStatePayload, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,
     TimelineStreamError, TimelineTypeAfterQuery, VerifiedGenerationClone, WriteBatchReceipt,
 };

@@ -34,6 +34,7 @@ pub fn ready_source_catalog_count(
     source.catalog_count(&snapshot, &data_source_id.0)
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn ready_source_artifact_count(
     case_root: &Path,
     data_source_id: &DataSourceId,

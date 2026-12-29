@@ -86,6 +86,7 @@ impl VerifiedGenerationClone {
     }
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn clone_verified_generation_with_control(
     source: &SourceStore,
     snapshot: &SourceReadSnapshot,
@@ -145,6 +146,7 @@ pub fn clone_verified_generation_from_read_with_control(
 
 /// Copies a verified catalog and its current mutable records into an unsealed
 /// generation. The caller must seal the completed catalog before publishing it.
+#[cfg(feature = "test-fixtures")]
 pub fn clone_catalog_generation_with_control(
     source: &SourceStore,
     expected_source: &str,

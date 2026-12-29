@@ -22,6 +22,7 @@ pub use data_source_deletion::delete_data_source_in;
 pub use delete_case::{delete_case, delete_case_in};
 pub use metrics::get_case_metrics_for_case;
 pub use opening::open_case;
+#[cfg(feature = "test-fixtures")]
 pub use platform_compatibility::ensure_supported_data_source_platforms;
 
 #[derive(Debug, Error)]

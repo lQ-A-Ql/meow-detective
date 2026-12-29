@@ -255,6 +255,7 @@ fn parse_platform(
 }
 
 /// Open only fully imported source databases for case-wide aggregation.
+#[cfg(feature = "test-fixtures")]
 pub fn open_ready_source_connections(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
@@ -272,6 +273,7 @@ pub fn open_ready_source_connections(
 /// Read-only variant of [`open_ready_source_connections`] for pure query
 /// paths. Migrations are intentionally not run here; callers must open a case
 /// whose source databases already match the current schema.
+#[cfg(feature = "test-fixtures")]
 pub fn open_ready_source_connections_read_only(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,

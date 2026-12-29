@@ -95,6 +95,7 @@ impl<'a, M: crate::CaseAccessMode> InvestigationStepRepo<'a, M> {
 
 impl<M: crate::CaseAccessMode> InvestigationStepRepo<'_, M> {
     /// Count only this case, step kind, import set and phase's recorded attempts.
+    #[cfg(feature = "test-fixtures")]
     pub fn count_import_phase_steps(
         &self,
         case_id: &str,

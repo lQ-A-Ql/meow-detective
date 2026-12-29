@@ -272,6 +272,7 @@ pub(crate) fn verify_source_db_integrity_raw(conn: &Connection) -> DbResult<()> 
     )))
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn open_source_database(path: &Path, source_id: &str) -> DbResult<crate::SourceWriteSession> {
     Ok(crate::SourceWriteSession::from_connection(
         open_source_database_raw(path, source_id)?,

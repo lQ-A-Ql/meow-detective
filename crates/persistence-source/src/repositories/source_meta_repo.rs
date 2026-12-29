@@ -9,6 +9,7 @@ const MAX_VALUE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REVISION_CAS_ATTEMPTS: usize = 16;
 
 pub const ARTIFACT_CURSOR_REVISION_KEY: &str = "cursor-revision:artifacts:v1";
+#[cfg(feature = "test-fixtures")]
 pub const TIMELINE_CURSOR_REVISION_KEY: &str = "cursor-revision:timeline:v1";
 pub const SEARCH_INPUT_REVISION_KEY: &str = "projection-input:search:v1";
 pub const COLLECTION_MEMBER_VERIFICATION_KEY: &str = "import:collection-member-verification:v1";

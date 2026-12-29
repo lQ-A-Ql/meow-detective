@@ -5,7 +5,9 @@ mod result;
 mod state;
 
 pub use coverage::{coverage_request, coverage_response, coverage_to_proto};
-pub use request::{request_from_proto, request_to_proto, start_request, task_request};
+#[cfg(feature = "test-fixtures")]
+pub use request::request_to_proto;
+pub use request::{request_from_proto, start_request, task_request};
 pub use state::{response, task_to_proto};
 
 pub(super) fn invalid(message: impl Into<String>) -> crate::CommandError {

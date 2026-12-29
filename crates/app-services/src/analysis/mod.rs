@@ -88,10 +88,13 @@ impl AnalysisService {
 }
 
 pub use crate::artifact_service::{
-    get_artifact_families_for_case, get_artifact_family_counts,
-    get_artifact_family_counts_for_case, get_artifact_row_by_id_for_case,
-    get_artifact_rows_for_case, get_artifact_rows_page_for_case,
-    get_artifact_rows_page_with_cursor_for_case, ArtifactServiceError,
+    get_artifact_families_for_case, get_artifact_family_counts_for_case,
+    get_artifact_row_by_id_for_case, get_artifact_rows_page_with_cursor_for_case,
+    ArtifactServiceError,
+};
+#[cfg(feature = "test-fixtures")]
+pub use crate::artifact_service::{
+    get_artifact_family_counts, get_artifact_rows_for_case, get_artifact_rows_page_for_case,
 };
 
 pub use crate::timeline_service::count_timeline_events_for_case;
@@ -99,9 +102,11 @@ pub use crate::timeline_service::get_timeline_event_by_id_for_case;
 pub use crate::timeline_service::get_timeline_facets_for_case;
 pub use crate::timeline_service::get_timeline_projection_status;
 pub use crate::timeline_service::query_timeline;
+#[cfg(feature = "test-fixtures")]
 pub use crate::timeline_service::query_timeline_filtered;
 pub use crate::timeline_service::query_timeline_filtered_for_case;
 pub use crate::timeline_service::query_timeline_filtered_for_case_instrumented;
+#[cfg(feature = "test-fixtures")]
 pub use crate::timeline_service::query_timeline_for_case;
 pub use crate::timeline_service::InstrumentedPage;
 pub use crate::timeline_service::TimelineProjectionPolicy;
@@ -111,9 +116,11 @@ pub use structure_runtime::runs::TimelineProjectionError;
 pub use structure_runtime::runs::TimelineProjectionStats;
 pub use structure_runtime::runs::TimelineWriteTimings;
 
+#[cfg(feature = "test-fixtures")]
+pub use crate::correlation::invalidate_correlation_cache;
 pub use crate::correlation::{
     get_correlation_snapshot, get_correlation_snapshot_read_only,
-    get_correlation_snapshot_read_only_for_case, invalidate_correlation_cache, CorrelationError,
+    get_correlation_snapshot_read_only_for_case, CorrelationError,
 };
 
 pub use crate::entity_resolution::EntityMergeEngine;

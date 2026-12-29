@@ -47,6 +47,7 @@ pub fn materialize_mdraid_array_with_guard(
     Ok(source)
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn materialize_mdraid_source_catalog(
     conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,
@@ -60,6 +61,7 @@ pub fn materialize_mdraid_source_catalog(
     )
 }
 
+#[cfg(feature = "test-fixtures")]
 pub fn materialize_mdraid_source_catalog_with_cancel(
     conn: &mut persistence_sqlite::CaseWriteSession,
     case_root: &std::path::Path,

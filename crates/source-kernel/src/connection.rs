@@ -13,6 +13,7 @@ pub fn case_db_path(case_root: &Path) -> PathBuf {
 }
 
 /// Open or create a writable case session and apply its owned migrations.
+#[cfg(feature = "test-fixtures")]
 pub fn open_case_db(path: &Path) -> DbResult<CaseWriteSession> {
     let session = CaseWriteSession::open_or_create(path)?;
     session.run_migrations()?;

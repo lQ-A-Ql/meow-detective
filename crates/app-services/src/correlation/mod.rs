@@ -11,9 +11,11 @@ use domain::analysis_query::{CorrelationConfidence, CorrelationEdgeKind};
 
 pub use error::CorrelationError;
 
+#[cfg(feature = "test-fixtures")]
+pub use self::graph::invalidate_correlation_cache;
 pub use self::graph::{
     get_correlation_snapshot, get_correlation_snapshot_read_only,
-    get_correlation_snapshot_read_only_for_case, invalidate_correlation_cache,
+    get_correlation_snapshot_read_only_for_case,
 };
 pub(crate) use graph::{case_correlation_overview, rebuild_correlation_snapshot_for_case};
 
