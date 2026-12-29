@@ -79,14 +79,14 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 | Rust workspace crate | 59 |
 | Tauri commands | 145 |
 | app-services source modules | 33 |
-| SQLite repositories | 78 logical repositories |
+| SQLite repositories | 77 logical repositories |
 | SQLite migration scripts | 111 |
-| frontend test files | 206 |
+| frontend test files | 204 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 206 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 204 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 145 |
 
 SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 85 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 26 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。

@@ -4,9 +4,7 @@ import {
   createCase,
   deleteCase,
   deleteDataSource,
-  getCaseMetrics,
   getRecentCases,
-  getRecentObjects,
   openCase,
   removeCaseFromList,
   renameDataSource,
@@ -18,24 +16,6 @@ import { resetSearchContext } from './hooks/reset-search-context';
 import { invalidateImportProjectionQueries } from '@/lib/query/cache-invalidation';
 
 export { useCurrentCase, useDataSources };
-
-export function useCaseMetrics() {
-  const currentCase = useCurrentCase();
-  return useQuery({
-    queryKey: ['case', 'metrics', currentCase.data?.id ?? null],
-    queryFn: () => getCaseMetrics(requireCaseId(currentCase.data)),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data),
-  });
-}
-
-export function useRecentObjects() {
-  const currentCase = useCurrentCase();
-  return useQuery({
-    queryKey: ['case', 'recent-objects', currentCase.data?.id ?? null],
-    queryFn: () => getRecentObjects(requireCaseId(currentCase.data)),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data),
-  });
-}
 
 export function useRecentCases() {
   return useQuery({ queryKey: ['case', 'recent-cases'], queryFn: getRecentCases });

@@ -33,4 +33,3 @@ export * from './mount';
 export * from './emulation';
 export * from './infrastructure';
 export * from './evidenceLineage';
-export * from './storageRange';

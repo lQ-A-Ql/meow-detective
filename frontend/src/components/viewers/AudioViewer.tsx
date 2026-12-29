@@ -8,6 +8,7 @@
  * - 音频信息显示
  */
 
+import { formatMediaTime } from './media-time';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, VolumeX, Music, SkipBack, SkipForward } from '@/components/icons';
 import { Button } from '@/app/components/ui/button';
@@ -141,13 +142,7 @@ export function AudioViewer({ src, mimeType, fileName }: AudioViewerProps) {
     };
   }, [t]);
 
-  // 格式化时间
-  const formatTime = (seconds: number) => {
-    if (!isFinite(seconds)) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+  const formatTime = formatMediaTime;
 
   return (
     <div className="flex flex-col h-full bg-forensics-850 text-white p-6">

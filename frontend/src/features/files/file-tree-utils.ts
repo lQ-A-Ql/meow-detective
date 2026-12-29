@@ -198,21 +198,3 @@ export function findTreeRoot(
 
   return undefined;
 }
-
-export function collectTreeNodeIds(roots: readonly FileTreeNode[], childrenById: TreeChildrenById) {
-  const ids = new Set<string>();
-  const stack = [...roots].reverse();
-
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node || ids.has(node.id)) continue;
-    ids.add(node.id);
-
-    const children = childrenById[node.id] ?? [];
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      stack.push(children[index]);
-    }
-  }
-
-  return ids;
-}

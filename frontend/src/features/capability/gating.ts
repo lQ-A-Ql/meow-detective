@@ -18,15 +18,6 @@ export function findSourceCapability(
   return matrix?.sources.find((row) => row.dataSourceId === dataSourceId && row.capability === capability);
 }
 
-/** Read the capability state for a source without throwing on a missing row. */
-export function capabilityStateFor(
-  matrix: CapabilityMatrix | undefined,
-  dataSourceId: string,
-  capability: CapabilityKind,
-): CapabilityState | undefined {
-  return findSourceCapability(matrix, dataSourceId, capability)?.state;
-}
-
 /** Admit a source only when its current capability row allows the operation. */
 export function isSourceCapabilityEligible(
   matrix: CapabilityMatrix | undefined,

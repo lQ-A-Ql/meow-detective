@@ -1,11 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import { subscribeToEvent } from '@/lib/events/subscribers';
-import type {
-  ImportPhaseProgress,
-  JobCancellation,
-  PartialResult,
-  PerformanceReport,
-} from '@/types/models';
+import type { ImportPhaseProgress, JobCancellation, PartialResult, PerformanceReport } from '@/types/models';
 
 export interface ImportSignalSnapshot {
   caseId?: string;

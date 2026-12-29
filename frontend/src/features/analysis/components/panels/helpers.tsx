@@ -79,11 +79,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
 };
 
 export function formatSize(bytes: number | bigint) {
-  if (typeof bytes === 'bigint') return formatBytes(bytes);
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  return formatBytes(bytes);
 }
 
 export function statusLabel(status: string) {

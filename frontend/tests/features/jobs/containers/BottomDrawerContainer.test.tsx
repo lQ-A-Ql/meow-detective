@@ -144,8 +144,7 @@ describe('BottomDrawer jobs panel', () => {
     render(<BottomDrawer />);
 
     expect(mocks.jobs).toHaveBeenCalledWith('case-1');
-    expect(mocks.warnings).toHaveBeenCalledWith('case-1');
-    expect(mocks.trace).toHaveBeenCalledWith('case-1');
+    expect(mocks.jobs).toHaveBeenCalledTimes(1);
     expect(screen.getAllByText('部分完成').length).toBeGreaterThan(0);
     expect(screen.getByText('警告 2')).toBeDefined();
     expect(screen.getByText('跳过 3')).toBeDefined();
@@ -310,9 +309,6 @@ describe('BottomDrawer jobs panel', () => {
           currentPartition: 'P3 root LV',
         },
       ],
-    });
-    mocks.warnings.mockReturnValue({
-      data: [],
       error: {
         code: 'COMMAND_GET_WARNINGS_FAILED',
         message: 'SQLite warning query failed',
@@ -327,9 +323,9 @@ describe('BottomDrawer jobs panel', () => {
 
     expect(screen.getByText('ISSUES')).toBeDefined();
     expect(screen.getByText('告警加载失败')).toBeDefined();
-    expect(screen.getByText('SQLite warning query failed')).toBeDefined();
-    expect(screen.getByText(/COMMAND_GET_WARNINGS_FAILED/)).toBeDefined();
-    expect(screen.getByText(/database is locked/)).toBeDefined();
+    expect(screen.getAllByText('SQLite warning query failed').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/COMMAND_GET_WARNINGS_FAILED/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/database is locked/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Linux artifact extraction').length).toBeGreaterThan(0);
     expect(screen.getAllByText('XFS directory read failed').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Data source ds-linux/).length).toBeGreaterThan(0);
@@ -356,10 +352,33 @@ describe('BottomDrawer jobs panel', () => {
         },
       ],
     });
-    mocks.warnings.mockReturnValue({
+    mocks.jobs.mockReturnValue({
       data: [
-        { id: 'key-read', title: 'vm-100-disk-0', detail: 'etc/ssh/key read failed' },
-        { id: 'script-parse', title: 'vm-100-disk-0', detail: 'web script parse warning' },
+        {
+          id: 'job-running',
+          name: 'Import data source',
+          scope: 'Case ingest',
+          progress: 41,
+          status: 'running',
+          detail: 'Enumerating',
+          warningCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          partial: false,
+          warning: { id: 'key-read', title: 'vm-100-disk-0', detail: 'etc/ssh/key read failed' },
+        },
+        {
+          id: 'job-script',
+          name: 'Script parse',
+          scope: 'Post-import',
+          progress: 100,
+          status: 'completed',
+          warningCount: 1,
+          skippedCount: 0,
+          failedCount: 0,
+          partial: true,
+          warning: { id: 'script-parse', title: 'vm-100-disk-0', detail: 'web script parse warning' },
+        },
       ],
     });
 

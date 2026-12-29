@@ -1,5 +1,5 @@
 import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
-import { getFileChildren, getFileChildrenPage, getFileRows, getFileRowsPage, getFileTree } from '@/lib/api/files';
+import { getFileChildrenPage, getFileRowsPage, getFileTree } from '@/lib/api/files';
 import type { FileSortKey, FileSortDirection } from '@/lib/file-sort';
 import { fileReferenceKey } from '@/lib/evidence-reference';
 import { fileJumpQuery } from './file-jump-query';
@@ -11,14 +11,6 @@ export function useFileTree(showHidden = false, caseId?: string) {
     queryFn: caseId ? () => getFileTree(caseId, showHidden) : skipToken,
     staleTime: 10_000, // reduced from Infinity to pick up post-import tree updates
     placeholderData: (previous, query) => (query?.queryKey[2] === (caseId ?? null) ? previous : undefined),
-  });
-}
-
-export function useFileRows(directoryRef?: EvidenceRef, showHidden = false, caseId?: string) {
-  return useQuery({
-    queryKey: ['files', 'rows', caseId ?? null, fileReferenceKey(directoryRef), showHidden],
-    queryFn: () => getFileRows(directoryRef!, showHidden),
-    enabled: directoryRef !== undefined,
   });
 }
 
@@ -57,15 +49,6 @@ export function useFileJumpContext(
   caseId?: string,
 ) {
   return useQuery(fileJumpQuery(caseId, fileRef, showHidden, pageLimit, sortKey, sortDirection));
-}
-
-export function useFileChildren(directoryRef?: EvidenceRef, showHidden = false, caseId?: string) {
-  return useQuery({
-    queryKey: ['files', 'children', caseId ?? null, fileReferenceKey(directoryRef), showHidden],
-    queryFn: () => getFileChildren(directoryRef!, showHidden),
-    enabled: Boolean(directoryRef),
-    staleTime: 60_000,
-  });
 }
 
 export function useFileChildrenPage(

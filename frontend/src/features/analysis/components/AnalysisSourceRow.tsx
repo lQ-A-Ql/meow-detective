@@ -1,5 +1,5 @@
 import { Puzzle } from '@/components/icons';
-import { TreeRow } from '@/components/tree/TreeRow';
+import { TreeRow } from '@/app/components/ui/tree';
 import { useTranslation } from 'react-i18next';
 
 import { TreeConnector } from '@/components/tree/TreeConnector';

@@ -1,13 +1,9 @@
-import { CaseMetrics, CaseSummary, DataSourceSummary, RecentCase, RecentObject } from '@/types/models';
+import { CaseSummary, DataSourceSummary, RecentCase } from '@/types/models';
 import { COMMANDS } from './commands';
 import { apiClient } from './client';
 import { protobufValue } from './protobuf';
 import { sourceSummary } from './source-codec';
 import {
-  GetCaseMetricsRequestSchema,
-  GetCaseMetricsResponseSchema,
-  GetRecentObjectsRequestSchema,
-  GetRecentObjectsResponseSchema,
   GetDataSourcesRequestSchema,
   GetDataSourcesResponseSchema,
   RenameDataSourceRequestSchema,
@@ -40,26 +36,6 @@ export async function getCurrentCase(): Promise<CaseSummary | null> {
     GetCurrentCaseResponseSchema,
   );
   return protobufValue(response.result).current ?? null;
-}
-
-export async function getCaseMetrics(caseId: string): Promise<CaseMetrics> {
-  const response = await apiClient.requestProto(
-    COMMANDS.case.GET_CASE_METRICS,
-    GetCaseMetricsRequestSchema,
-    { caseId },
-    GetCaseMetricsResponseSchema,
-  );
-  return protobufValue(response.result);
-}
-
-export async function getRecentObjects(caseId: string): Promise<RecentObject[]> {
-  const response = await apiClient.requestProto(
-    COMMANDS.case.GET_RECENT_OBJECTS,
-    GetRecentObjectsRequestSchema,
-    { caseId },
-    GetRecentObjectsResponseSchema,
-  );
-  return protobufValue(response.result).items;
 }
 
 export async function getRecentCases(): Promise<RecentCase[]> {

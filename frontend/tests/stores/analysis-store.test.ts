@@ -11,7 +11,6 @@ describe('analysis-store', () => {
     const state = useAnalysisStore.getState();
 
     expect(state.extractionRunning).toBe(false);
-    expect(state.progressExpanded).toBe(true);
     expect(state.activeTab).toBe('system');
     expect(state.activeLinuxTab).toBe('overview');
     expect(state.activeAndroidTab).toBe('device');
@@ -39,22 +38,6 @@ describe('analysis-store', () => {
         checkpointHitCount: 0n,
       });
     }
-  });
-
-  it('replaces the whole progress record', () => {
-    const current = useAnalysisStore.getState().extractionProgress;
-    const next = {
-      ...current,
-      Registry: { ...current.Registry, status: 'running' as const, scannedCount: 7n },
-    };
-
-    useAnalysisStore.getState().setExtractionProgress(next);
-
-    expect(useAnalysisStore.getState().extractionProgress.Registry).toMatchObject({
-      status: 'running',
-      scannedCount: 7n,
-    });
-    expect(useAnalysisStore.getState().extractionProgress.BrowserHistory.status).toBe('idle');
   });
 
   it('merges a partial patch into one category without dropping defaults', () => {
@@ -128,27 +111,23 @@ describe('analysis-store', () => {
     expect(second.Registry).not.toBe(first.Registry);
   });
 
-  it('stores running, expansion and tab selection flags', () => {
+  it('stores running and tab selection flags', () => {
     const store = useAnalysisStore.getState();
 
     store.setExtractionRunning(true);
-    store.setProgressExpanded(false);
     store.setActiveTab('registry');
     store.setActiveLinuxTab('journal');
     store.setActiveAndroidTab('packages');
 
     expect(useAnalysisStore.getState()).toMatchObject({
       extractionRunning: true,
-      progressExpanded: false,
       activeTab: 'registry',
       activeLinuxTab: 'journal',
       activeAndroidTab: 'packages',
     });
 
     store.setExtractionRunning(false);
-    store.setProgressExpanded(true);
     expect(useAnalysisStore.getState().extractionRunning).toBe(false);
-    expect(useAnalysisStore.getState().progressExpanded).toBe(true);
   });
 
   it('stores and clears the selected data source and plugin ids', () => {
@@ -168,7 +147,6 @@ describe('analysis-store', () => {
   it('reset restores defaults while keeping actions usable', () => {
     const store = useAnalysisStore.getState();
     store.setExtractionRunning(true);
-    store.setProgressExpanded(false);
     store.setActiveTab('plugin');
     store.setActiveLinuxTab('docker');
     store.setActiveAndroidTab('packages');
@@ -181,7 +159,6 @@ describe('analysis-store', () => {
     const state = useAnalysisStore.getState();
     expect(state).toMatchObject({
       extractionRunning: false,
-      progressExpanded: true,
       activeTab: 'system',
       activeLinuxTab: 'overview',
       activeAndroidTab: 'device',

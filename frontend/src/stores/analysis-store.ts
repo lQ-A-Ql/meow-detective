@@ -54,21 +54,18 @@ function createDefaultProgress(): Record<ExtractionCategory, Omit<AnalysisExtrac
 type AnalysisState = {
   extractionProgress: Record<ExtractionCategory, Omit<AnalysisExtractionProgressInfo, 'label'>>;
   extractionRunning: boolean;
-  progressExpanded: boolean;
   activeTab: AnalysisTabKey;
   activeLinuxTab: LinuxAnalysisTabKey;
   activeAndroidTab: AndroidAnalysisTabKey;
   selectedDataSourceId?: string;
   activePluginId?: string;
 
-  setExtractionProgress: (progress: Record<ExtractionCategory, Omit<AnalysisExtractionProgressInfo, 'label'>>) => void;
   updateExtractionProgress: (
     category: ExtractionCategory,
     patch: Partial<Omit<AnalysisExtractionProgressInfo, 'label'>>,
   ) => void;
   resetExtractionProgress: () => void;
   setExtractionRunning: (running: boolean) => void;
-  setProgressExpanded: (expanded: boolean) => void;
   setActiveTab: (tab: AnalysisTabKey) => void;
   setActiveLinuxTab: (tab: LinuxAnalysisTabKey) => void;
   setActiveAndroidTab: (tab: AndroidAnalysisTabKey) => void;
@@ -79,11 +76,9 @@ type AnalysisState = {
 
 const initialState: Omit<
   AnalysisState,
-  | 'setExtractionProgress'
   | 'updateExtractionProgress'
   | 'resetExtractionProgress'
   | 'setExtractionRunning'
-  | 'setProgressExpanded'
   | 'setActiveTab'
   | 'setActiveLinuxTab'
   | 'setActiveAndroidTab'
@@ -93,7 +88,6 @@ const initialState: Omit<
 > = {
   extractionProgress: createDefaultProgress(),
   extractionRunning: false,
-  progressExpanded: true,
   activeTab: 'system',
   activeLinuxTab: 'overview',
   activeAndroidTab: 'device',
@@ -103,8 +97,6 @@ const initialState: Omit<
 
 export const useAnalysisStore = create<AnalysisState>((set) => ({
   ...initialState,
-
-  setExtractionProgress: (progress) => set({ extractionProgress: progress }),
 
   updateExtractionProgress: (category, patch) =>
     set((state) => ({
@@ -117,8 +109,6 @@ export const useAnalysisStore = create<AnalysisState>((set) => ({
   resetExtractionProgress: () => set({ extractionProgress: createDefaultProgress() }),
 
   setExtractionRunning: (running) => set({ extractionRunning: running }),
-
-  setProgressExpanded: (expanded) => set({ progressExpanded: expanded }),
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 

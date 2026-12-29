@@ -8,6 +8,7 @@
  * - 全屏播放
  */
 
+import { formatMediaTime } from './media-time';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Video, SkipBack, SkipForward } from '@/components/icons';
 import { Button } from '@/app/components/ui/button';
@@ -166,13 +167,7 @@ export function VideoViewer({ src, mimeType, fileName }: VideoViewerProps) {
     };
   }, [t]);
 
-  // 格式化时间
-  const formatTime = (seconds: number) => {
-    if (!isFinite(seconds)) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+  const formatTime = formatMediaTime;
 
   return (
     <div ref={containerRef} className="flex flex-col h-full bg-forensics-900">

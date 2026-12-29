@@ -57,13 +57,11 @@ const mocks = vi.hoisted(() => ({
   uiState: {
     drawerOpen: false,
     viewerTab: 'preview',
-    rightPanelTab: 'details',
     fileSortKey: 'name',
     fileSortDirection: 'asc',
     setDrawerOpen: vi.fn(),
     toggleDrawer: vi.fn(),
     setViewerTab: vi.fn(),
-    setRightPanelTab: vi.fn(),
     setFileSortKey: vi.fn(),
     toggleFileSortDirection: vi.fn(),
   },

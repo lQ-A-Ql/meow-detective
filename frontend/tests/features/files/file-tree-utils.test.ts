@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  collectTreeNodeIds,
   findEvictableTreeCacheKey,
   findTreeNode,
   findTreeRoot,
@@ -51,7 +50,6 @@ describe('file-tree-utils', () => {
     ]);
     expect(findTreeNode('child', [root], children)).toBe(child);
     expect(findTreeRoot('child', [root], children)).toBe(root);
-    expect(Array.from(collectTreeNodeIds([root], children))).toEqual(['root', 'child', 'sibling']);
   });
 
   it('flattens a deeply nested tree without consuming the JavaScript call stack', () => {

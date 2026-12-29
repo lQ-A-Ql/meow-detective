@@ -8,7 +8,6 @@ import {
   faBookmark,
   faBox,
   faBoxArchive,
-  faBoxesStacked,
   faBullseye,
   faChartColumn,
   faCheck,
@@ -46,7 +45,6 @@ import {
   faFolder,
   faFolderOpen,
   faForwardStep,
-  faGauge,
   faGear,
   faGlobe,
   faHardDrive,
@@ -92,7 +90,6 @@ import {
   faVolumeHigh,
   faVolumeXmark,
   faWaveSquare,
-  faWeightHanging,
   faWifi,
   faWindowMaximize,
   faXmark,
@@ -126,7 +123,6 @@ export const ArrowUp = createIcon(faArrowUp);
 export const ArrowUpDown = createIcon(faSort);
 export const BarChart3 = createIcon(faChartColumn);
 export const Bookmark = createIcon(faBookmark);
-export const Boxes = createIcon(faBoxesStacked);
 export const Check = createIcon(faCheck);
 export const CheckIcon = Check;
 export const ChevronDown = createIcon(faChevronDown);
@@ -160,7 +156,6 @@ export const FileWarning = createIcon(faFileCircleExclamation);
 export const FileX2 = createIcon(faFileCircleXmark);
 export const Folder = createIcon(faFolder);
 export const FolderOpen = createIcon(faFolderOpen);
-export const Gauge = createIcon(faGauge);
 export const GitBranch = createIcon(faCodeBranch);
 export const Globe = createIcon(faGlobe);
 export const HardDrive = createIcon(faHardDrive);
@@ -173,7 +168,6 @@ export const Images = createIcon(faImages);
 export const KeyRound = createIcon(faKey);
 export const Layers = createIcon(faLayerGroup);
 export const Link = createIcon(faLink);
-export const Link2 = createIcon(faLink);
 export const Link2Off = createIcon(faLinkSlash);
 export const LoaderCircle = createIcon(faSpinner);
 export const Lock = createIcon(faLock);
@@ -220,7 +214,6 @@ export const UserRoundX = createIcon(faUserXmark);
 export const Video = createIcon(faVideo);
 export const Volume2 = createIcon(faVolumeHigh);
 export const VolumeX = createIcon(faVolumeXmark);
-export const Weight = createIcon(faWeightHanging);
 export const Wifi = createIcon(faWifi);
 export const X = createIcon(faXmark);
 export const ZoomIn = createIcon(faMagnifyingGlassPlus);

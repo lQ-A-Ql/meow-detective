@@ -25,10 +25,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/features/case/hooks', () => ({
   useCurrentCase: mocks.currentCase,
-  useCaseMetrics: mocks.caseMetrics,
   useDataSources: mocks.dataSources,
   useRecentCases: mocks.recentCases,
-  useRecentObjects: mocks.recentObjects,
   useCreateCase: mocks.createCase,
   useOpenCase: mocks.openCase,
   useDeleteCase: mocks.deleteCase,

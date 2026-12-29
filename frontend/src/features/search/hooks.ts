@@ -1,4 +1,4 @@
-import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { skipToken, useInfiniteQuery } from '@tanstack/react-query';
 import { searchFiles } from '@/lib/api/search';
 import type { SearchRequestOptions } from '@/types/models';
 
@@ -13,20 +13,6 @@ const EMPTY_OPTIONS: SearchRequestOptions = {
 
 const MAX_CONTINUATION_PAGE_SIZE = 500;
 export const MAX_LOADED_SEARCH_RESULTS = 5_000;
-
-export function useSearchResults(caseId: string | undefined, query: string) {
-  return useQuery({
-    queryKey: ['search', caseId, query],
-    queryFn: caseId
-      ? async ({ signal }) => {
-          const result = await searchFiles(caseId, query);
-          signal.throwIfAborted();
-          return result;
-        }
-      : skipToken,
-    enabled: Boolean(caseId) && query.trim().length > 0,
-  });
-}
 
 export function useInfiniteSearchResults(
   caseId: string | undefined,

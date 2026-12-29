@@ -1,7 +1,7 @@
 import { useElementSize } from '@/hooks/use-element-size';
 import type { GraphVisualizationModel } from '../use-graph-visualization-model';
 import { GraphVisualizationSectionView } from '../components/GraphVisualizationSectionView';
-import { ForceGraph } from './ForceGraphInteractionContainer';
+import { ForceGraph } from '../visualization/ForceGraph';
 
 export function GraphVisualizationSection({ model }: { model: GraphVisualizationModel }) {
   const canvas = useElementSize<HTMLDivElement>();

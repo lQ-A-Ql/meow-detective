@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
-import { capabilityStateFor, findSourceCapability, isSourceCapabilityEligible } from '@/features/capability/gating';
+import { findSourceCapability, isSourceCapabilityEligible } from '@/features/capability/gating';
 
 function matrix(state: CapabilityState, source = 'source') {
   return create(CapabilityMatrixSchema, {
@@ -42,7 +42,6 @@ describe('source capability access', () => {
     const value = matrix(CapabilityState.READY);
     value.sources[0].revision = 9_007_199_254_740_993n;
     expect(findSourceCapability(value, 'source', CapabilityKind.CATALOG)).toBe(value.sources[0]);
-    expect(capabilityStateFor(value, 'source', CapabilityKind.CATALOG)).toBe(CapabilityState.READY);
     expect(findSourceCapability(value, 'source', CapabilityKind.CATALOG)?.revision).toBe(9_007_199_254_740_993n);
   });
 });

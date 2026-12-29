@@ -17,15 +17,6 @@ function scopeKey(key: readonly unknown[], caseId: string | undefined) {
   return [key[0], caseId ?? null, ...key.slice(1)];
 }
 
-export function useTimelineEvents(request?: TimelineRequest) {
-  const currentCase = useCurrentCase();
-  return useQuery({
-    queryKey: scopeKey(timelineQueryKeys.events(request), currentCase.data?.id),
-    queryFn: () => getTimelineEvents(currentCase.data!.id, request),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data),
-  });
-}
-
 export function useInfiniteTimelineEvents(
   request?: Omit<TimelineRequest, 'offset' | 'limit' | 'cursor'>,
   pageSize = 200,

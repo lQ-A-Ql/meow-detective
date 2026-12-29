@@ -6,7 +6,6 @@ import type {
   FileExtractionResult,
   FileJumpContext,
   FileRowsPage,
-  FileTreeNode,
   ImageMetadata,
   ImagePreviewResponse,
   ImageStegReport,
@@ -89,11 +88,6 @@ export async function getFileMetadata(fileRef: EvidenceRef): Promise<FileEntryRo
   return catalogRow(protobufValue(response.result));
 }
 
-export async function getFileRows(directoryRef: EvidenceRef, showHidden = false) {
-  const rows = await getFileRowsPage(directoryRef, 0, 500, showHidden);
-  return rows.rows;
-}
-
 export async function getFileRowsPage(
   directoryRef: EvidenceRef,
   offset = 0,
@@ -116,11 +110,6 @@ export async function getFileRowsPage(
     GetFileRowsResponseSchema,
   );
   return catalogPage(protobufValue(response.result));
-}
-
-export async function getFileChildren(directoryRef: EvidenceRef, showHidden = false): Promise<FileTreeNode[]> {
-  const page = await getFileChildrenPage(directoryRef, 0, 500, showHidden);
-  return page.children;
 }
 
 export async function getFileChildrenPage(

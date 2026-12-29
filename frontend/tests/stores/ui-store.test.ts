@@ -12,7 +12,6 @@ describe('ui-store', () => {
     useUiStore.setState({
       drawerOpen: false,
       viewerTab: 'hex',
-      rightPanelTab: 'details',
       fileSortKey: 'name',
       fileSortDirection: 'asc',
     });
@@ -29,7 +28,6 @@ describe('ui-store', () => {
 
     expect(state.drawerOpen).toBe(false);
     expect(state.viewerTab).toBe('hex');
-    expect(state.rightPanelTab).toBe('details');
   });
 
   it('toggleDrawer toggles drawer state', () => {
@@ -50,12 +48,10 @@ describe('ui-store', () => {
     expect(useUiStore.getState().drawerOpen).toBe(false);
   });
 
-  it('switches viewer and right-panel tabs', () => {
+  it('switches viewer tab', () => {
     useUiStore.getState().setViewerTab('metadata');
-    useUiStore.getState().setRightPanelTab('trace');
 
     expect(useUiStore.getState().viewerTab).toBe('metadata');
-    expect(useUiStore.getState().rightPanelTab).toBe('trace');
   });
 
   it('persists the file sort key and updates state', () => {

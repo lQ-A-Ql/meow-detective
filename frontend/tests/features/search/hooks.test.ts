@@ -11,7 +11,7 @@ vi.mock('@/lib/api/search', () => ({
   searchFiles: mocks.searchFiles,
 }));
 
-import { useInfiniteSearchResults, useSearchResults } from '@/features/search/hooks';
+import { useInfiniteSearchResults } from '@/features/search/hooks';
 import { evidenceRecordId } from '@/lib/evidence-reference';
 import { fileReference } from '../../support/evidence-reference';
 
@@ -42,72 +42,6 @@ describe('search hooks', () => {
         complete: true,
       },
     });
-  });
-
-  it('fetches search results for a given query', async () => {
-    const { result } = renderHook(() => useSearchResults('case-a', 'evidence'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledWith('case-a', 'evidence');
-    expect(result.current.data?.items).toEqual([]);
-  });
-
-  it('passes query text to the search API', async () => {
-    const { result } = renderHook(() => useSearchResults('case-a', 'malware ransomware'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledWith('case-a', 'malware ransomware');
-  });
-
-  it('returns empty results when query matches nothing', async () => {
-    mocks.searchFiles.mockResolvedValue({
-      total: 0,
-      available: 0,
-      truncated: false,
-      tookMs: 0,
-      items: [],
-      coverage: {
-        readySourceCount: 0,
-        indexedSourceCount: 0,
-        expectedEntryCount: 0,
-        indexedEntryCount: 0,
-        missingSourceIds: [],
-        complete: true,
-      },
-    });
-
-    const { result } = renderHook(() => useSearchResults('case-a', 'nonexistent'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data?.items).toEqual([]);
-  });
-
-  it('exposes error state when search fails', async () => {
-    mocks.searchFiles.mockRejectedValue(new Error('index not ready'));
-
-    const { result } = renderHook(() => useSearchResults('case-a', 'test'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect((result.current.error as Error).message).toBe('index not ready');
-  });
-
-  it('does not retry on failure', async () => {
-    mocks.searchFiles.mockRejectedValue(new Error('timeout'));
-
-    const { result } = renderHook(() => useSearchResults('case-a', 'timeout test'), {
-      wrapper: createWrapper(),
-    });
-
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(mocks.searchFiles).toHaveBeenCalledTimes(1);
   });
 
   it('loads subsequent search cursors without replaying a cumulative offset', async () => {

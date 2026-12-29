@@ -7,7 +7,7 @@
 
 import type { ReactNode, Ref } from 'react';
 import { VirtualList } from '@/components/lists/VirtualList';
-import { TreeRow } from '@/components/tree/TreeRow';
+import { TreeRow } from '@/app/components/ui/tree';
 
 import { TreeConnector } from '@/components/tree/TreeConnector';
 import { FileIconWithStatusOverlay } from '@/features/files/components/FileIconWithStatusOverlay';

@@ -51,11 +51,9 @@ function getSavedSortDirection(): FileSortDirection {
 type UiState = {
   drawerOpen: boolean;
   viewerTab: ViewerTabKey;
-  rightPanelTab: 'details' | 'trace';
   setDrawerOpen: (open: boolean) => void;
   toggleDrawer: () => void;
   setViewerTab: (tab: ViewerTabKey) => void;
-  setRightPanelTab: (tab: 'details' | 'trace') => void;
 
   // 文件列表排序
   fileSortKey: FileSortKey;
@@ -67,11 +65,9 @@ type UiState = {
 export const useUiStore = create<UiState>((set) => ({
   drawerOpen: false,
   viewerTab: 'hex',
-  rightPanelTab: 'details',
   setDrawerOpen: (open) => set({ drawerOpen: open }),
   toggleDrawer: () => set((state) => ({ drawerOpen: !state.drawerOpen })),
   setViewerTab: (tab) => set({ viewerTab: tab }),
-  setRightPanelTab: (tab) => set({ rightPanelTab: tab }),
 
   // 文件列表排序 (使用安全的类型验证)
   fileSortKey: getSavedSortKey(),

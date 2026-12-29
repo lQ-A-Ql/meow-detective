@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, type Ref } from 'react';
-import { TreeRow } from '@/components/tree/TreeRow';
+import { TreeRow } from '@/app/components/ui/tree';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
