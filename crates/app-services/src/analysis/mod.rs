@@ -116,7 +116,4 @@ pub use crate::correlation::{
     get_correlation_snapshot_read_only_for_case, invalidate_correlation_cache, CorrelationError,
 };
 
-pub use crate::entity_resolution::{
-    EntityMergeEngine, EntityRelationship, EntityRelationshipEngine, EntityResolutionError,
-    RelationshipType, ResolvedEntity,
-};
+pub use crate::entity_resolution::EntityMergeEngine;

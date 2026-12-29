@@ -26,7 +26,6 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
     phaseVisible ||
     importSignals.latestCancellation ||
     importSignals.partialResults.length ||
-    importSignals.cacheStatuses.length ||
     importSignals.latestReport,
   );
   if (!visible) return null;
@@ -100,14 +99,6 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
             detail={`${result.readyCount}${result.totalEstimate ? `/${result.totalEstimate}` : ''}`}
           />
         ))}
-        {importSignals.cacheStatuses.slice(0, 3).map((status) => (
-          <StatusChip
-            key={status.cacheKey}
-            tone={status.state}
-            label={cacheKeyLabel(status.cacheKey, t)}
-            detail={getCacheStateLabel(status.state)}
-          />
-        ))}
         {evidenceHashStatus ? (
           <StatusChip
             tone={evidenceHashStatus}
@@ -149,11 +140,4 @@ export function ImportStatusPanel({ importSignals, evidenceHashStatus }: ImportS
       ) : null}
     </div>
   );
-}
-
-function cacheKeyLabel(cacheKey: string, t: (key: string) => string) {
-  if (cacheKey.startsWith('timeline:')) return t('bottomDrawer.labels.cache.timeline');
-  if (cacheKey.startsWith('artifacts:')) return t('bottomDrawer.labels.cache.artifacts');
-  if (cacheKey.startsWith('search:')) return t('bottomDrawer.labels.cache.search');
-  return cacheKey;
 }

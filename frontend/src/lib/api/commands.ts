@@ -40,8 +40,6 @@ export const COMMANDS = {
     LIST_TARGETS: 'list_structure_targets',
     LIST_ACTIVITIES: 'list_structure_activities',
     LIST_EVENTS: 'list_structure_run_events',
-    GET_RECEIPT: 'get_structure_receipt',
-    GET_INPUT: 'get_structure_run_input',
   },
   case: {
     GET_CURRENT_CASE: 'get_current_case',
@@ -58,7 +56,6 @@ export const COMMANDS = {
     DELETE_DATA_SOURCE: 'delete_data_source',
   },
   files: {
-    CALCULATE_EVIDENCE_DIGEST: 'calculate_evidence_digest',
     LIST_EVIDENCE_DIGESTS: 'list_evidence_digests',
     GET_FILE_TREE_REQUEST: 'get_file_tree_request',
     LIST_LOCAL_DISKS: 'list_local_disks',
@@ -102,7 +99,6 @@ export const COMMANDS = {
     MOUNT_IMAGE: 'mount_image',
     MOUNT_PHYSICAL_IMAGE: 'mount_physical_image',
     UNMOUNT_IMAGE: 'unmount_image',
-    GET_MOUNT_STATUS: 'get_mount_status',
     LIST_MOUNTS: 'list_mounts',
   },
   emulation: {
@@ -117,7 +113,6 @@ export const COMMANDS = {
     INSPECT_LINUX_BYPASS: 'inspect_emulation_linux_bypass',
     INSTALL_EFI_FALLBACK: 'install_emulation_efi_fallback',
     REPAIR_FS_JOURNALS: 'repair_emulation_fs_journals',
-    GET_STATUS: 'get_emulation_status',
     LIST_SESSIONS: 'list_emulation_sessions',
     RELEASE: 'release_emulation',
   },
@@ -158,14 +153,11 @@ export const COMMANDS = {
   },
   infrastructure: {
     GET_GRAPH: 'get_infrastructure_graph',
-    GET_STORAGE_RANGE_PLAN: 'get_storage_range_plan',
   },
   analysis: {
     GET_SYSTEM_INFO: 'get_system_info',
-    GET_KUBERNETES_CLUSTER_SUMMARY: 'get_kubernetes_cluster_summary',
     GET_LINUX_EVIDENCE_SET_SUMMARY: 'get_linux_evidence_set_summary',
     LIST_LINUX_EVIDENCE_SETS: 'list_linux_evidence_sets',
-    GET_LINUX_EVIDENCE_EVENTS: 'get_linux_evidence_events',
     GET_ANDROID_DEVICE_INFO: 'get_android_device_info',
     GET_ANDROID_PACKAGE_SUMMARY: 'get_android_package_summary',
     GET_FILE_CLASSIFICATION_BOARD: 'get_file_classification_board',
@@ -190,6 +182,5 @@ export const COMMANDS = {
   capability: {
     GET_SOURCE_CAPABILITIES: 'get_source_capabilities',
     RETRY_SOURCE_CAPABILITY: 'retry_source_capability',
-    CANCEL_SOURCE_CAPABILITY: 'cancel_source_capability',
   },
 } as const;

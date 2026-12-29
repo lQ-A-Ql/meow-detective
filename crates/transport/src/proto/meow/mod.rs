@@ -163,9 +163,6 @@ pub mod preview {
     pub mod ntfs {
         pub mod v1;
     }
-    pub mod registry {
-        pub mod v1;
-    }
     pub mod steg {
         pub mod v1;
     }

@@ -8,8 +8,8 @@ import "meow/events/imports/v1/import.proto";
 import "meow/events/lifecycle/v1/lifecycle.proto";
 
 message EventFrame {
-  reserved 12;
-  reserved "artifact_added";
+  reserved 12, 14, 19;
+  reserved "artifact_added", "search_index_progress", "cache_index_status";
 
   string event_id = 1;
   string timestamp = 2;
@@ -24,12 +24,10 @@ message EventFrame {
     meow.events.lifecycle.v1.JobMessage job_cancelled = 10;
     meow.events.lifecycle.v1.SourceImported data_source_imported = 11;
     meow.events.lifecycle.v1.SourceProjection timeline_updated = 13;
-    meow.events.lifecycle.v1.SearchIndexProgress search_index_progress = 14;
     meow.events.lifecycle.v1.PartitionProgress partition_progress = 15;
     meow.events.imports.v1.ImportPhaseProgress import_phase_progress = 16;
     meow.events.imports.v1.PartialResult import_partial_result = 17;
     meow.events.imports.v1.JobCancellation job_cancellation = 18;
-    meow.events.imports.v1.IndexCacheStatus cache_index_status = 19;
     meow.events.imports.v1.PerformanceReport performance_report_ready = 20;
     meow.events.analysis.v1.AnalysisExtractionProgress analysis_extraction_progress = 21;
     meow.events.analysis.v1.FileExtractionProgress file_extract_progress = 22;

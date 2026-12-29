@@ -25,12 +25,10 @@ pub mod job_commands;
 pub mod mcp_commands;
 #[cfg(feature = "mount")]
 pub mod mount_commands;
-pub mod plugin_action_commands;
 pub mod registry_browser_commands;
 pub mod report_commands;
 pub mod search_commands;
 pub mod settings_commands;
-pub mod storage_recovery_commands;
 pub mod structure_run_control;
 pub mod structure_run_queries;
 pub mod timeline_commands;

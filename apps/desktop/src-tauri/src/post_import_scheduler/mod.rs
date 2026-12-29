@@ -64,23 +64,3 @@ pub(crate) fn retry_admission(
     )
     .map_err(CommandError::from_typed_service_error)
 }
-
-pub(crate) fn cancel_source(
-    state: &AppState,
-    app: Option<&AppHandle>,
-    connection: &mut CaseWriteSession,
-    case: &str,
-    root: &Path,
-    source: &str,
-    kind: QueuedCapability,
-) -> Result<bool, CommandError> {
-    post_import_service::cancel_capability(
-        &runtime(state, app),
-        connection,
-        &CaseId(case.into()),
-        root,
-        source,
-        kind,
-    )
-    .map_err(CommandError::from_typed_service_error)
-}

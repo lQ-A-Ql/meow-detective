@@ -47,16 +47,6 @@ impl PostImportRuntime {
             active_rebuilds: Arc::new(TimelineRebuildTracker::default()),
         }
     }
-
-    pub fn with_trackers(
-        mut self,
-        case_projections: Arc<crate::case_projection_service::CaseProjectionRequests>,
-        active_rebuilds: Arc<TimelineRebuildTracker>,
-    ) -> Self {
-        self.case_projections = case_projections;
-        self.active_rebuilds = active_rebuilds;
-        self
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

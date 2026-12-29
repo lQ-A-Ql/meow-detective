@@ -121,23 +121,6 @@ fn status(state: &AppState, case_id: &str, mount_id: &str) -> Result<MountStatus
 }
 
 #[tauri::command(async)]
-pub fn get_mount_status(
-    state: State<'_, AppState>,
-    request: Request<'_>,
-) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let decoded = super::protobuf::decode::<wire::MountRequest>(&request)
-        .and_then(|input| Ok((case(&state, &input.case_id)?, input.mount_id)));
-    let state = state.inner().clone();
-    run(
-        move || {
-            let (active, id) = decoded?;
-            status(&state, &active.case_id, &id)
-        },
-        transport::mount::response,
-    )
-}
-
-#[tauri::command(async)]
 pub fn unmount_image(
     state: State<'_, AppState>,
     request: Request<'_>,

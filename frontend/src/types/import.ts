@@ -50,8 +50,6 @@ export type JobCancellation = Omit<ProtoCancellation, '$typeName' | 'state'> & {
   state: CancellationState;
 };
 
-export type IndexCacheStatus = Omit<ProtoCache, '$typeName'>;
-
 export type PerformanceReportSummary = Omit<ProtoPerformanceSummary, '$typeName'>;
 
 export type PerformanceMetric = Omit<ProtoMetric, '$typeName'>;
@@ -77,7 +75,6 @@ import type {
   ImportPhaseProgress as ProtoPhase,
   PartialResult as ProtoPartial,
   JobCancellation as ProtoCancellation,
-  IndexCacheStatus as ProtoCache,
   PerformanceReportSummary as ProtoPerformanceSummary,
   PerformanceMetric as ProtoMetric,
   PerformanceReport as ProtoPerformance,

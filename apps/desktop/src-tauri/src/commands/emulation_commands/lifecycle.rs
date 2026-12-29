@@ -72,32 +72,6 @@ pub fn launch_emulation(
 }
 
 #[tauri::command(async)]
-pub fn get_emulation_status(
-    state: State<'_, AppState>,
-    request: Request<'_>,
-) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let decoded =
-        crate::commands::protobuf::decode::<wire::SessionRequest>(&request).and_then(|input| {
-            Ok((
-                support::session(&state, &input.case_id, &input.session_id)?,
-                input,
-            ))
-        });
-    let registry = state.emulation_registry().clone();
-    support::run(
-        "status",
-        move || {
-            let (_active, input) = decoded?;
-            registry
-                .status(&input.session_id)
-                .map(support::status)
-                .map_err(CommandError::from_typed_service_error)
-        },
-        codec::session_response,
-    )
-}
-
-#[tauri::command(async)]
 pub fn list_emulation_sessions(
     state: State<'_, AppState>,
     request: Request<'_>,

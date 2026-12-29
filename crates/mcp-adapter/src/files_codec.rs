@@ -96,7 +96,7 @@ pub fn extraction_request(
 }
 
 pub fn extract_file(
-    operations: &dyn crate::FileOperations,
+    operations: &dyn case_operations::FileOperations,
     runtime: crate::FileRuntime<'_>,
     case: &crate::FileWriteCase<'_>,
     managed: bool,

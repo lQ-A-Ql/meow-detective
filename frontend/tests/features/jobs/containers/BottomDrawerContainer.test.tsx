@@ -135,7 +135,6 @@ describe('BottomDrawer jobs panel', () => {
       latestPhase: undefined,
       latestCancellation: undefined,
       partialResults: [],
-      cacheStatuses: [],
       latestReport: undefined,
       lastUpdatedAt: undefined,
     });
@@ -247,16 +246,6 @@ describe('BottomDrawer jobs panel', () => {
           queryKey: 'search:index:ds-1',
         },
       ],
-      cacheStatuses: [
-        {
-          cacheKey: 'search:index:ds-1',
-          state: 'warming',
-          indexedCount: 300,
-          totalCount: 1000,
-          updatedAt: '2026-06-05T10:03:00Z',
-          message: 'Index warming',
-        },
-      ],
       latestReport: {
         summary: {
           reportId: 'perf-1',
@@ -276,7 +265,6 @@ describe('BottomDrawer jobs panel', () => {
     expect(screen.getByText('analyze · running')).toBeDefined();
     expect(screen.getByText('draining')).toBeDefined();
     expect(screen.getByText('searchIndex partial')).toBeDefined();
-    expect(screen.getByText('Search Cache')).toBeDefined();
     expect(screen.getByText('842ms')).toBeDefined();
   });
 
@@ -293,7 +281,6 @@ describe('BottomDrawer jobs panel', () => {
       },
       latestCancellation: undefined,
       partialResults: [],
-      cacheStatuses: [],
       latestReport: undefined,
       lastUpdatedAt: undefined,
     });
@@ -400,7 +387,6 @@ describe('BottomDrawer jobs panel', () => {
           queryKey: 'evidence:hash:ds-1',
         },
       ],
-      cacheStatuses: [],
       latestReport: undefined,
       lastUpdatedAt: '2026-06-05T10:04:00Z',
     });
@@ -429,7 +415,6 @@ describe('BottomDrawer job status buckets', () => {
       latestPhase: undefined,
       latestCancellation: undefined,
       partialResults: [],
-      cacheStatuses: [],
       latestReport: undefined,
       lastUpdatedAt: undefined,
     });
@@ -497,7 +482,6 @@ describe('BottomDrawer manual toggle', () => {
       latestPhase: undefined,
       latestCancellation: undefined,
       partialResults: [],
-      cacheStatuses: [],
       latestReport: undefined,
       lastUpdatedAt: undefined,
     });

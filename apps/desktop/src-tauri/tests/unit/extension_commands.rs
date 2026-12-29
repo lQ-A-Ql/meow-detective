@@ -49,8 +49,7 @@ fn disabled_mount_commands_return_typed_errors_without_opening_a_case() {
         MountResponse,
         mount_response,
         mount_image,
-        mount_physical_image,
-        get_mount_status
+        mount_physical_image
     );
     unsupported!(UnmountResponse, unmount_response, unmount_image);
     unsupported!(ListMountsResponse, list_mounts_response, list_mounts);
@@ -65,7 +64,6 @@ fn disabled_emulation_refuses_session_creation_and_queries() {
         session_response,
         prepare_emulation,
         launch_emulation,
-        get_emulation_status,
         release_emulation
     );
     unsupported!(

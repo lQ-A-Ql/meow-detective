@@ -4,11 +4,10 @@ import { subscribeToEvent } from '@/lib/events/subscribers';
 import { subscribeToJobSnapshotEvents } from '@/features/jobs';
 import {
   PROJECTION_EVENT_TOPICS,
-  invalidateCacheStatusQueries,
   invalidateEventProjectionQueries,
   invalidatePartialResultQueries,
 } from '@/lib/query/cache-invalidation';
-import type { CapabilityEventPayload, IndexCacheStatus, PartialResult } from '@/types/models';
+import type { CapabilityEventPayload, PartialResult } from '@/types/models';
 
 function subscribeToProjectionInvalidations(queryClient: QueryClient) {
   const unsubscribeJobs = subscribeToJobSnapshotEvents(queryClient);
@@ -20,11 +19,6 @@ function subscribeToProjectionInvalidations(queryClient: QueryClient) {
   unsubs.push(
     subscribeToEvent<PartialResult>('import-partial-result', (event) => {
       invalidatePartialResultQueries(queryClient, event.payload);
-    }),
-  );
-  unsubs.push(
-    subscribeToEvent<IndexCacheStatus>('cache-index-status', (event) => {
-      invalidateCacheStatusQueries(queryClient, event.payload);
     }),
   );
   return () => {

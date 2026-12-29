@@ -2,7 +2,6 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROJECTION_EVENT_TOPICS,
-  invalidateCacheStatusQueries,
   invalidateEventProjectionQueries,
   invalidateImportProjectionQueries,
   invalidatePartialResultQueries,
@@ -128,12 +127,11 @@ describe('projection cache invalidation', () => {
 
     invalidatePartialResultQueries(queryClient, { kind: 'artifactFamily', freshness: 'ready' });
     invalidateEventProjectionQueries(queryClient, 'timeline-updated');
-    invalidateEventProjectionQueries(queryClient, 'search-index-progress');
     expect(invalidateSpy).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(300);
 
-    expect(invalidatedKeys(invalidateSpy)).toEqual([['artifacts'], ['timeline'], ['capability', 'matrix'], ['search']]);
+    expect(invalidatedKeys(invalidateSpy)).toEqual([['artifacts'], ['timeline'], ['capability', 'matrix']]);
   });
 
   it('refreshes projections when a background job reaches a terminal state', () => {
@@ -152,15 +150,5 @@ describe('projection cache invalidation', () => {
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'capability')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'linux-evidence-sets')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'infrastructure')).toHaveLength(3);
-  });
-
-  it('routes cache status updates by cache key when materialized', () => {
-    const { queryClient, invalidateSpy } = createClient();
-
-    invalidateCacheStatusQueries(queryClient, { cacheKey: 'timeline:buckets:case-1', state: 'ready' });
-    invalidateCacheStatusQueries(queryClient, { cacheKey: 'search:index:case-1', state: 'pending' });
-    vi.advanceTimersByTime(300);
-
-    expect(invalidatedKeys(invalidateSpy)).toEqual([['timeline']]);
   });
 });

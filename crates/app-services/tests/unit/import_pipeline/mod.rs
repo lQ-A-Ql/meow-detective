@@ -7,7 +7,7 @@ use import_core::processing as import_analysis;
 crate::native_source_test_support!();
 use crate::{case_service, search_service};
 use chrono::{DateTime, TimeZone, Utc};
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::TimelineRepo;
@@ -148,10 +148,6 @@ impl ImportEventSink for RecordingImportEventSink {
 
     fn import_partial_result(&self, result: &PartialResult) {
         self.record(format!("partial:{}", result.scope_id));
-    }
-
-    fn cache_index_status(&self, status: &IndexCacheStatus) {
-        self.record(format!("cache:{}", status.cache_key));
     }
 
     fn job_cancellation(&self, cancellation: &JobCancellation) {

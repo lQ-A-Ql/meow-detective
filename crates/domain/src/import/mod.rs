@@ -6,8 +6,8 @@ mod progress;
 
 pub use progress::{
     CancellationState, ImportPhase, ImportPhaseMetrics, ImportPhaseProgress, ImportPhaseState,
-    IndexCacheStatus, JobCancellation, PartialResult, PartialResultKind, PerformanceMetric,
-    PerformanceReport, PerformanceReportSummary, ResultFreshness,
+    JobCancellation, PartialResult, PartialResultKind, PerformanceMetric, PerformanceReport,
+    PerformanceReportSummary, ResultFreshness,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

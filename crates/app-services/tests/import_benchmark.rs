@@ -21,7 +21,7 @@ mod workstation;
 use app_services::cases as case_service;
 use app_services::import::StructureRunCapabilityPort;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkReport};
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
@@ -80,7 +80,6 @@ impl ImportEventSink for BenchmarkPhaseSink {
         eprintln!("[import-phase] {}", progress.detail);
     }
     fn import_partial_result(&self, _result: &PartialResult) {}
-    fn cache_index_status(&self, _status: &IndexCacheStatus) {}
     fn job_cancellation(&self, _cancellation: &JobCancellation) {}
 }
 

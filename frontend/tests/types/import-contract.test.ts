@@ -4,7 +4,6 @@ import type {
   ImportDataSourceRequest,
   ImportPhaseProgress,
   ImportTargetPlatform,
-  IndexCacheStatus,
   JobCancellation,
   PartialResult,
   PerformanceReport,
@@ -125,14 +124,7 @@ describe('import progress contract models', () => {
     expect(states.every((state) => /^[a-z][A-Za-z0-9]*$/.test(state))).toBe(true);
   });
 
-  it('accepts cache and performance report payloads', () => {
-    const cache = {
-      cacheKey: 'case:files',
-      state: 'warming',
-      indexedCount: 12n,
-      totalCount: 20n,
-      updatedAt: '2026-06-05T00:03:00Z',
-    } satisfies IndexCacheStatus;
+  it('accepts performance report payloads', () => {
     const reportSummary = {
       reportId: 'perf-1',
       jobId: 'job-1',
@@ -152,18 +144,15 @@ describe('import progress contract models', () => {
       ],
     } satisfies PerformanceReport;
 
-    expect(cache.cacheKey).toContain(':');
-    expect(cache.indexedCount).toBeLessThanOrEqual(cache.totalCount);
     expect(report.summary.elapsedMs).toBeGreaterThan(0);
     expect(report.metrics.every((metric) => /^[a-z][A-Za-z0-9.]*$/.test(metric.key))).toBe(true);
   });
 
-  it('includes Tauri-safe import, cache, cancellation, and performance event topics', () => {
+  it('includes Tauri-safe import, cancellation, and performance event topics', () => {
     const topics = [
       'import-phase-progress',
       'import-partial-result',
       'job-cancellation',
-      'cache-index-status',
       'performance-report-ready',
     ] satisfies EventTopic[];
 

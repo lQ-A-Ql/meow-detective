@@ -1,4 +1,4 @@
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::catalog::ImportEventSink;
 
@@ -53,9 +53,6 @@ impl ImportEventSink for KubernetesImportLogSink {
     }
     fn import_partial_result(&self, value: &PartialResult) {
         log("partial", value);
-    }
-    fn cache_index_status(&self, value: &IndexCacheStatus) {
-        log("cache", value);
     }
     fn job_cancellation(&self, value: &JobCancellation) {
         log("cancellation", value);

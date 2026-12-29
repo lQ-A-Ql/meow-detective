@@ -2,7 +2,6 @@ import { createStore } from 'zustand/vanilla';
 import { subscribeToEvent } from '@/lib/events/subscribers';
 import type {
   ImportPhaseProgress,
-  IndexCacheStatus,
   JobCancellation,
   PartialResult,
   PerformanceReport,
@@ -16,7 +15,6 @@ export interface ImportSignalSnapshot {
   cancellationsByJob: Record<string, JobCancellation>;
   latestCancellation?: JobCancellation;
   partialResults: PartialResult[];
-  cacheStatuses: IndexCacheStatus[];
   latestReport?: PerformanceReport;
   lastUpdatedAt?: string;
 }
@@ -25,7 +23,6 @@ export const emptyImportSignals: ImportSignalSnapshot = {
   phasesByJob: {},
   cancellationsByJob: {},
   partialResults: [],
-  cacheStatuses: [],
 };
 
 const MAX_JOB_SIGNALS = 128;
@@ -109,24 +106,6 @@ export function createImportEventStateStore(initialCaseId?: string) {
     });
   }
 
-  function ingestCache(eventTs: string, payload: IndexCacheStatus) {
-    const state = api.getState();
-    if (
-      state.caseId &&
-      !Object.values(state.phasesByJob).some(
-        (phase) => phase.dataSourceId && payload.cacheKey.endsWith(`:${phase.dataSourceId}`),
-      )
-    ) {
-      return;
-    }
-    api.setState((state) => ({
-      cacheStatuses: [...state.cacheStatuses.filter((status) => status.cacheKey !== payload.cacheKey), payload].sort(
-        (left, right) => right.updatedAt.localeCompare(left.updatedAt),
-      ),
-      lastUpdatedAt: eventTs,
-    }));
-  }
-
   function ingestReport(eventTs: string, payload: PerformanceReport) {
     const state = api.getState();
     if (state.caseId && payload.summary.jobId && !state.phasesByJob[payload.summary.jobId]) return;
@@ -145,7 +124,6 @@ export function createImportEventStateStore(initialCaseId?: string) {
       subscribeToEvent<ImportPhaseProgress>('import-phase-progress', (event) => ingestPhase(event.ts, event.payload)),
       subscribeToEvent<PartialResult>('import-partial-result', (event) => ingestPartial(event.ts, event.payload)),
       subscribeToEvent<JobCancellation>('job-cancellation', (event) => ingestCancellation(event.ts, event.payload)),
-      subscribeToEvent<IndexCacheStatus>('cache-index-status', (event) => ingestCache(event.ts, event.payload)),
       subscribeToEvent<PerformanceReport>('performance-report-ready', (event) => ingestReport(event.ts, event.payload)),
       subscribeToEvent('case-closed', () => reset()),
     ];
@@ -158,7 +136,6 @@ export function createImportEventStateStore(initialCaseId?: string) {
     ingestPhase,
     ingestPartial,
     ingestCancellation,
-    ingestCache,
     ingestReport,
     reset,
     setCase(caseId?: string) {

@@ -49,11 +49,6 @@ impl CaseProjectionRuntime {
             requests: Arc::new(CaseProjectionRequests::default()),
         }
     }
-
-    pub fn with_requests(mut self, requests: Arc<CaseProjectionRequests>) -> Self {
-        self.requests = requests;
-        self
-    }
 }
 
 #[derive(Debug, thiserror::Error)]

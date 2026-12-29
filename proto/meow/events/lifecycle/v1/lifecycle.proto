@@ -39,13 +39,6 @@ message SourceProjection {
   string data_source_id = 2;
 }
 
-message SearchIndexProgress {
-  string case_id = 1;
-  string data_source_id = 2;
-  uint64 indexed_count = 3;
-  optional uint64 total_count = 4;
-}
-
 message PartitionProgress {
   string job_id = 1;
   string current_partition = 2;

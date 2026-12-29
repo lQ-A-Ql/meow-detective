@@ -1,5 +1,5 @@
 use domain::import::{
-    CancellationState, ImportPhase, ImportPhaseProgress, ImportPhaseState, IndexCacheStatus,
+    CancellationState, ImportPhase, ImportPhaseProgress, ImportPhaseState,
     JobCancellation, PartialResult, PartialResultKind, PerformanceReport, ResultFreshness,
 };
 use transport::proto::meow::events::imports::v1 as wire;
@@ -98,17 +98,6 @@ pub(super) fn cancellation(value: &JobCancellation) -> wire::JobCancellation {
         } as i32,
         safe_to_close: value.safe_to_close,
         detail: value.detail.clone(),
-    }
-}
-
-pub(super) fn cache(value: &IndexCacheStatus) -> wire::IndexCacheStatus {
-    wire::IndexCacheStatus {
-        cache_key: value.cache_key.clone(),
-        state: value.state.clone(),
-        indexed_count: value.indexed_count,
-        total_count: value.total_count,
-        updated_at: value.updated_at.clone(),
-        message: value.message.clone(),
     }
 }
 

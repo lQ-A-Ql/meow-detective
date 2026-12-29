@@ -1,7 +1,5 @@
 use domain::analysis_query::AnalysisExtractionProgressDto;
-use domain::import::{
-    ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult, PerformanceReport,
-};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult, PerformanceReport};
 use domain::source_query::DataSourceSummary;
 use tauri::{AppHandle, Manager};
 use transport::proto::meow::events::{
@@ -163,10 +161,6 @@ pub fn emit_import_partial_result(app: &AppHandle, value: &PartialResult) {
         app,
         Payload::ImportPartialResult(super::imports::partial(value)),
     );
-}
-
-pub fn emit_cache_index_status(app: &AppHandle, value: &IndexCacheStatus) {
-    publish(app, Payload::CacheIndexStatus(super::imports::cache(value)));
 }
 
 pub fn emit_performance_report_ready(app: &AppHandle, value: &PerformanceReport) {

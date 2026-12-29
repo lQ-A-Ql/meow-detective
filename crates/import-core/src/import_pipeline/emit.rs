@@ -1,4 +1,4 @@
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 
 /// UI/event bridge used by the import pipeline.
@@ -22,8 +22,6 @@ pub trait ImportEventSink: Sync {
     fn import_phase_progress(&self, progress: &ImportPhaseProgress);
 
     fn import_partial_result(&self, result: &PartialResult);
-
-    fn cache_index_status(&self, status: &IndexCacheStatus);
 
     fn job_cancellation(&self, cancellation: &JobCancellation);
 }
@@ -55,8 +53,6 @@ impl ImportEventSink for NoopImportEventSink {
     fn import_phase_progress(&self, _progress: &ImportPhaseProgress) {}
 
     fn import_partial_result(&self, _result: &PartialResult) {}
-
-    fn cache_index_status(&self, _status: &IndexCacheStatus) {}
 
     fn job_cancellation(&self, _cancellation: &JobCancellation) {}
 }

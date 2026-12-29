@@ -1,7 +1,7 @@
 use app_services::cases as case_service;
 use domain::import::{
-    ImportPhase, ImportPhaseProgress, ImportPhaseState, IndexCacheStatus, JobCancellation,
-    PartialResult, PartialResultKind, ResultFreshness,
+    ImportPhase, ImportPhaseProgress, ImportPhaseState, JobCancellation, PartialResult,
+    PartialResultKind, ResultFreshness,
 };
 use domain::source_query::DataSourceSummary;
 use import_core::catalog::ImportEventSink;
@@ -68,7 +68,6 @@ impl ImportEventSink for RetireAt {
     fn import_partial_result(&self, result: &PartialResult) {
         self.partial_results.lock().unwrap().push(result.clone());
     }
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 

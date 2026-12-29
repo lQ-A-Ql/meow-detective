@@ -2,7 +2,7 @@
 
 use app_services::import::ApplicationEventSink;
 use app_services::import::ImportEventSink;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use tauri::AppHandle;
 
@@ -68,10 +68,6 @@ impl ImportEventSink for TauriImportEventSink {
 
     fn import_partial_result(&self, result: &PartialResult) {
         event_bridge::emit_import_partial_result(&self.app, result);
-    }
-
-    fn cache_index_status(&self, status: &IndexCacheStatus) {
-        event_bridge::emit_cache_index_status(&self.app, status);
     }
 
     fn job_cancellation(&self, cancellation: &JobCancellation) {

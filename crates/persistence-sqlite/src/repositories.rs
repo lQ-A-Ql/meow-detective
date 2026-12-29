@@ -14,7 +14,6 @@ pub(crate) mod ceph_fs_lineage_repo;
 pub(crate) mod ceph_rbd_lineage_repo;
 pub(crate) mod content_index_repo;
 pub(crate) mod datasource_repo;
-pub(crate) mod entity_repo;
 pub(crate) mod environment_object_repo;
 pub(crate) mod evidence_digest_repo;
 pub(crate) mod evidence_lineage_repo;
@@ -73,11 +72,6 @@ pub use ceph_rbd_lineage_repo::{
 };
 pub use content_index_repo::{ContentIndexCheckpoint, ContentIndexRepo};
 pub use datasource_repo::{DataSourceRepo, DataSourceStorage};
-pub use entity_repo::{
-    delete_graph_node, insert_merge_log, query_entity_nodes, relationship_candidates,
-    repoint_incoming_edges, repoint_outgoing_edges, upsert_entity_relationship,
-    upsert_resolved_entity, RelationshipCandidate, RelationshipPattern,
-};
 pub use environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo};
 pub use evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo, FileSha256Record,

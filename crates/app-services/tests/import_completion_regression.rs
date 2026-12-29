@@ -3,7 +3,7 @@ mod unified_import;
 
 use app_services::cases as case_service;
 use app_services::import::StructureRunCapabilityPort;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::catalog::ImportEventSink;
@@ -48,7 +48,6 @@ impl ImportEventSink for FailJournalAtFinalization {
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
     fn import_phase_progress(&self, _: &ImportPhaseProgress) {}
     fn import_partial_result(&self, _: &PartialResult) {}
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 
@@ -66,7 +65,6 @@ impl ImportEventSink for CancelAtFinalization {
         }
     }
     fn import_partial_result(&self, _: &PartialResult) {}
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 

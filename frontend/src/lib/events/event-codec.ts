@@ -73,8 +73,6 @@ export function applicationEvent(frame: EventFrame): EventEnvelope {
       return { ...envelope, topic: 'data-source-imported', payload: payload.value };
     case 'timelineUpdated':
       return { ...envelope, topic: 'timeline-updated', payload: payload.value };
-    case 'searchIndexProgress':
-      return { ...envelope, topic: 'search-index-progress', payload: payload.value };
     case 'partitionProgress':
       return { ...envelope, topic: 'partition-progress', payload: jobPayload(payload.value) };
     case 'importPhaseProgress':
@@ -83,8 +81,6 @@ export function applicationEvent(frame: EventFrame): EventEnvelope {
       return { ...envelope, topic: 'import-partial-result', payload: partialResult(payload.value) };
     case 'jobCancellation':
       return { ...envelope, topic: 'job-cancellation', payload: jobCancellation(payload.value) };
-    case 'cacheIndexStatus':
-      return { ...envelope, topic: 'cache-index-status', payload: payload.value };
     case 'performanceReportReady':
       return { ...envelope, topic: 'performance-report-ready', payload: performanceReport(payload.value) };
     case 'analysisExtractionProgress':

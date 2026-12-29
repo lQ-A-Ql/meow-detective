@@ -42,33 +42,6 @@ pub fn get_system_info(
     }
 }
 
-#[tauri::command(async)]
-pub fn get_kubernetes_cluster_summary(
-    state: State<'_, AppState>,
-    request: Request<'_>,
-) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let request = super::support::kubernetes_request(state.inner(), &request);
-    let state = state.inner().clone();
-    async move {
-        let result = match request {
-            Ok((active, source_id)) => {
-                run_bound_read(state, active, move |connection, active| {
-                    analysis_service::get_source_kubernetes_cluster_summary(
-                        connection,
-                        &active.case_root,
-                        &active.meta.id,
-                        &source_id,
-                    )
-                    .map_err(CommandError::from_typed_service_error)
-                })
-                .await
-            }
-            Err(error) => Err(error),
-        };
-        Response::new(transport::analysis::kubernetes_summary(result))
-    }
-}
-
 #[cfg(feature = "android")]
 #[tauri::command(async)]
 pub fn get_android_device_info(

@@ -4,7 +4,6 @@ import type {
   CapabilityMatrix,
   CapabilityStatusChangedPayload,
   EventTopic,
-  IndexCacheStatus,
   PartialResult,
   PartialResultKind,
 } from '@/types/models';
@@ -22,7 +21,6 @@ export const PROJECTION_EVENT_TOPICS = [
   'job-cancelled',
   'data-source-imported',
   'timeline-updated',
-  'search-index-progress',
   'capability-status-changed',
   'capability-progress',
 ] as const satisfies readonly EventTopic[];
@@ -165,21 +163,6 @@ export function invalidatePartialResultQueries(
   scheduleProjectionInvalidation(queryClient, partialResultProjectionKeys[result.kind]);
 }
 
-export function invalidateCacheStatusQueries(
-  queryClient: QueryInvalidator,
-  status: Pick<IndexCacheStatus, 'cacheKey' | 'state'>,
-) {
-  if (status.state === 'deferred' || status.state === 'pending') {
-    return;
-  }
-
-  if (status.cacheKey.toLowerCase().includes('timeline')) {
-    scheduleProjectionInvalidation(queryClient, ['timeline']);
-  } else if (status.cacheKey.toLowerCase().includes('search')) {
-    scheduleProjectionInvalidation(queryClient, ['search']);
-  }
-}
-
 const capabilityProjectionKeys: Record<CapabilityKind, ProjectionKey[]> = {
   [CapabilityKind.UNSPECIFIED]: [],
   [CapabilityKind.CATALOG]: ['files', 'caseDataSources', 'caseMetrics', 'emulationPreflight'],
@@ -271,9 +254,6 @@ export function invalidateEventProjectionQueries(
       return;
     case 'capability-progress':
       updateCapabilityProgress(queryClient, payload);
-      return;
-    case 'search-index-progress':
-      scheduleProjectionInvalidation(queryClient, ['search']);
       return;
     case 'job-completed':
     case 'job-failed':

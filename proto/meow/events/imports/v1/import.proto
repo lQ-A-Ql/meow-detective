@@ -109,15 +109,6 @@ message JobCancellation {
   string detail = 6;
 }
 
-message IndexCacheStatus {
-  string cache_key = 1;
-  string state = 2;
-  uint64 indexed_count = 3;
-  optional uint64 total_count = 4;
-  string updated_at = 5;
-  optional string message = 6;
-}
-
 message PerformanceReportSummary {
   string report_id = 1;
   optional string job_id = 2;

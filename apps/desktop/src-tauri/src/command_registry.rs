@@ -20,7 +20,6 @@ macro_rules! extension_commands {
 
 extension_commands!(
     "mount", mount_commands, mount,
-    get_mount_status => response,
     list_mounts => list_response,
     mount_image => response,
     mount_physical_image => response,
@@ -34,7 +33,6 @@ extension_commands!(
     get_emulation_bypass_accounts => accounts_response,
     get_emulation_linux_accounts => linux_accounts_response,
     get_emulation_preflight => preflight_response,
-    get_emulation_status => session_response,
     inspect_emulation_linux_bypass => inspection_response,
     install_emulation_efi_fallback => efi_response,
     launch_emulation => session_response,
@@ -61,10 +59,9 @@ pub(crate) use crate::commands::{
     analysis_commands::{
         get_browser_history_summary, get_case_overview_snapshot, get_email_extraction_summary,
         get_evidence_classification_summary, get_evtx_event_summary, get_file_classification_board,
-        get_kubernetes_cluster_summary, get_linux_artifact_summary, get_linux_evidence_events,
-        get_linux_evidence_set_summary, get_plugin_family_entries, get_registry_extraction_summary,
-        get_registry_structured_summary, get_system_info, list_linux_evidence_sets,
-        list_plugin_modules, run_plugin_extraction,
+        get_linux_artifact_summary, get_linux_evidence_set_summary, get_plugin_family_entries,
+        get_registry_extraction_summary, get_registry_structured_summary, get_system_info,
+        list_linux_evidence_sets, list_plugin_modules, run_plugin_extraction,
     },
     app_update_commands::{check_app_update, get_app_update_info, install_app_update},
     application_log_commands::{
@@ -81,9 +78,7 @@ pub(crate) use crate::commands::{
         start_bitlocker_dictionary_attack, unlock_bitlocker_with_memory_image,
         unlock_bitlocker_with_password, unlock_bitlocker_with_recovery_password,
     },
-    capability_commands::{
-        cancel_source_capability, get_source_capabilities, retry_source_capability,
-    },
+    capability_commands::{get_source_capabilities, retry_source_capability},
     carving_commands::{
         export_carved_artifact, read_carved_artifact_range, search_carved_artifacts,
     },
@@ -96,7 +91,7 @@ pub(crate) use crate::commands::{
         export_deleted_recovery, list_deleted_recoveries, read_deleted_recovery_range,
         run_deleted_recovery, search_deleted_recoveries_by_hash,
     },
-    digest_commands::{calculate_evidence_digest, list_evidence_digests},
+    digest_commands::list_evidence_digests,
     disk_commands::list_local_disks,
     event_commands::{subscribe_events, unsubscribe_events},
     evidence_lineage_query::get_evidence_lineage,
@@ -115,9 +110,8 @@ pub(crate) use crate::commands::{
     },
     hex_search_commands::{cancel_hex_search, get_hex_search_status, start_hex_search},
     import::pipeline::import_data_source,
-    infrastructure_commands::{get_infrastructure_graph, get_storage_range_plan},
+    infrastructure_commands::get_infrastructure_graph,
     job_commands::get_jobs_snapshot,
-    plugin_action_commands::list_plugin_actions,
     registry_browser_commands::{
         close_registry_hive, list_registry_hives, list_registry_subkeys, list_registry_values,
         locate_registry_search_hit, open_registry_hive, read_registry_value_range,
@@ -126,13 +120,12 @@ pub(crate) use crate::commands::{
     report_commands::{export_report, get_report_history, save_report},
     search_commands::search_files_request,
     settings_commands::{get_app_settings, save_app_settings},
-    storage_recovery_commands::{get_storage_recovery_report, repair_storage_operation},
     structure_run_control::{
         cancel_structure_run, plan_structure_run, retry_structure_run, start_structure_run,
     },
     structure_run_queries::{
-        get_structure_receipt, get_structure_run, get_structure_run_input,
-        list_structure_activities, list_structure_run_events, list_structure_targets,
+        get_structure_run, list_structure_activities, list_structure_run_events,
+        list_structure_targets,
     },
     timeline_commands::{
         get_timeline_event_by_id, get_timeline_events, get_timeline_facets,

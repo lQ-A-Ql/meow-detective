@@ -1,5 +1,5 @@
 use domain::analysis_query::AnalysisExtractionProgressDto;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::catalog::ImportEventSink;
 use persistence_source::SourceReadAccess;
@@ -43,7 +43,6 @@ impl ImportEventSink for ProgressSink {
         self.emit(&progress.detail);
     }
     fn import_partial_result(&self, _: &PartialResult) {}
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 

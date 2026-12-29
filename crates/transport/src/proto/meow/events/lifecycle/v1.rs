@@ -53,17 +53,6 @@ pub struct SourceProjection {
     pub data_source_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SearchIndexProgress {
-    #[prost(string, tag = "1")]
-    pub case_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub data_source_id: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "3")]
-    pub indexed_count: u64,
-    #[prost(uint64, optional, tag = "4")]
-    pub total_count: ::core::option::Option<u64>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PartitionProgress {
     #[prost(string, tag = "1")]
     pub job_id: ::prost::alloc::string::String,

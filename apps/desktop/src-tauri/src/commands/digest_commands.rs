@@ -1,6 +1,6 @@
 use tauri::{
     ipc::{Request, Response},
-    AppHandle, State,
+    State,
 };
 use transport::CommandError;
 
@@ -39,42 +39,5 @@ pub fn list_evidence_digests(
             Err(error) => Err(error),
         };
         Response::new(transport::digest_results::response(result))
-    }
-}
-
-/// Every command calculation enters the shared persistent task lifecycle.
-#[tauri::command(async)]
-pub fn calculate_evidence_digest(
-    state: State<'_, AppState>,
-    app: AppHandle,
-    request: tauri::ipc::Request<'_>,
-) -> impl std::future::Future<Output = tauri::ipc::Response> + Send + 'static {
-    let input = crate::commands::protobuf::decode::<
-        transport::proto::meow::tasks::request::v1::StartEvidenceTaskRequest,
-    >(&request)
-    .and_then(transport::evidence_tasks::start_request)
-    .and_then(|(case, request)| {
-        if !matches!(
-            &request,
-            domain::evidence_task::EvidenceTaskRequest::Digest(_)
-        ) {
-            return Err(CommandError::invalid_input(
-                "Digest command requires a digest task",
-            ));
-        }
-        Ok((crate::state::require_case(state.inner(), &case)?, request))
-    });
-    let state = state.inner().clone();
-    async move {
-        let result = match input {
-            Ok((expected, request)) => tauri::async_runtime::spawn_blocking(move || {
-                crate::evidence_task_jobs::start(state, app, expected, request)
-            })
-            .await
-            .map_err(CommandError::from_join_error)
-            .and_then(|result| result),
-            Err(error) => Err(error),
-        };
-        tauri::ipc::Response::new(transport::evidence_tasks::response(result))
     }
 }

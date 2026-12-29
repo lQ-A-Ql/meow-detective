@@ -87,15 +87,6 @@ describe('import event state store', () => {
       acknowledgedAt: '2026-06-05T10:01:40Z',
     });
 
-    store.ingestCache('2026-06-05T10:03:00Z', {
-      cacheKey: 'search:index:ds-9',
-      state: 'warming',
-      indexedCount: 300n,
-      totalCount: 1000n,
-      updatedAt: '2026-06-05T10:03:00Z',
-      message: 'Index warming',
-    });
-
     store.ingestReport('2026-06-05T10:04:00Z', {
       summary: {
         reportId: 'perf-1',
@@ -121,9 +112,6 @@ describe('import event state store', () => {
     expect(snapshot.latestCancellation?.state).toBe('draining');
     expect(snapshot.latestCancellation?.safeToClose).toBe(false);
     expect(snapshot.partialResults.map((result) => result.freshness)).toEqual(['stale', 'partial']);
-    expect(snapshot.cacheStatuses[0]).toEqual(
-      expect.objectContaining({ cacheKey: 'search:index:ds-9', state: 'warming' }),
-    );
     expect(snapshot.latestReport).toEqual(
       expect.objectContaining({
         summary: expect.objectContaining({ reportId: 'perf-1', elapsedMs: 842n }),

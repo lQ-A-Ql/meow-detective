@@ -83,21 +83,6 @@ pub struct JobCancellation {
     pub detail: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct IndexCacheStatus {
-    #[prost(string, tag = "1")]
-    pub cache_key: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub state: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "3")]
-    pub indexed_count: u64,
-    #[prost(uint64, optional, tag = "4")]
-    pub total_count: ::core::option::Option<u64>,
-    #[prost(string, tag = "5")]
-    pub updated_at: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "6")]
-    pub message: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PerformanceReportSummary {
     #[prost(string, tag = "1")]
     pub report_id: ::prost::alloc::string::String,

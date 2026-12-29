@@ -1,7 +1,7 @@
 use app_services::cases as case_service;
 use app_services::import::NativeProcessingProgress;
 use app_services::import::StructureRunCapabilityPort;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::catalog::ImportEventSink;
@@ -481,8 +481,6 @@ impl ImportEventSink for ProgressSink {
     fn import_partial_result(&self, progress: &PartialResult) {
         self.emit(json!({"phase":"partialReady","records":progress.ready_count}));
     }
-
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
 
     fn job_cancellation(&self, _: &JobCancellation) {}
 }

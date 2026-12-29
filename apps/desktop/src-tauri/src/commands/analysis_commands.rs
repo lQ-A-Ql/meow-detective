@@ -4,7 +4,6 @@ mod case_overview;
 mod classification;
 mod extraction;
 mod linux_cluster;
-mod linux_events;
 mod queries;
 mod support;
 
@@ -16,9 +15,6 @@ pub use extraction::{
     get_registry_structured_summary, list_plugin_modules, run_plugin_extraction,
 };
 pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
-pub use linux_events::get_linux_evidence_events;
 #[cfg(feature = "android")]
 pub use queries::{get_android_device_info, get_android_package_summary};
-pub use queries::{
-    get_evidence_classification_summary, get_kubernetes_cluster_summary, get_system_info,
-};
+pub use queries::{get_evidence_classification_summary, get_system_info};

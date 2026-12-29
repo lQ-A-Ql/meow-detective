@@ -62,7 +62,6 @@ $policies = [ordered]@{
   "job_commands.rs" = @("get_jobs_snapshot")
   "analysis_commands/queries.rs" = @(
     "get_system_info",
-    "get_kubernetes_cluster_summary",
     "get_android_device_info",
     "get_android_package_summary",
     "get_evidence_classification_summary"
@@ -71,7 +70,6 @@ $policies = [ordered]@{
     "get_linux_evidence_set_summary",
     "list_linux_evidence_sets"
   )
-  "analysis_commands/linux_events.rs" = @("get_linux_evidence_events")
   "analysis_commands/classification.rs" = @(
     "get_file_classification_board"
   )
@@ -98,7 +96,6 @@ $policies = [ordered]@{
     "get_node_neighborhood",
     "get_provenance_chain"
   )
-  "plugin_action_commands.rs" = @("list_plugin_actions")
   "emulation_commands/preflight.rs" = @("get_emulation_preflight")
   "emulation_commands/accounts.rs" = @(
     "get_emulation_bypass_accounts",

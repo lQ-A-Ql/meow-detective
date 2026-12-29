@@ -31,7 +31,7 @@ mod timeline;
 
 pub use admission::McpAdmission;
 pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
-pub use case_operations::{FileOperations, FileRuntime, FileWriteCase};
+pub use case_operations::{FileRuntime, FileWriteCase};
 pub use catalog::{is_known_tool, tool_catalog, validate_settings};
 pub use dispatch::{
     execute_query, host_operation, is_background_task, request_timeout, HostOperation,

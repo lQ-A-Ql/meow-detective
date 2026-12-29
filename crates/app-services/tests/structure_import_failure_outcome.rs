@@ -10,7 +10,7 @@ use std::{
 };
 
 use app_services::import::StructureRunCapabilityPort;
-use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
+use domain::import::{ImportPhaseProgress, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{
     structure::{
@@ -57,7 +57,6 @@ impl ImportEventSink for CancelAtEnumeration {
     fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {}
     fn import_phase_progress(&self, _: &ImportPhaseProgress) {}
     fn import_partial_result(&self, _: &PartialResult) {}
-    fn cache_index_status(&self, _: &IndexCacheStatus) {}
     fn job_cancellation(&self, _: &JobCancellation) {}
 }
 

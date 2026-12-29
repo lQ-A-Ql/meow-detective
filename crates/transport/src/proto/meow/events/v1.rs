@@ -8,7 +8,7 @@ pub struct EventFrame {
     pub timestamp: ::prost::alloc::string::String,
     #[prost(
         oneof = "event_frame::Payload",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25"
     )]
     pub payload: ::core::option::Option<event_frame::Payload>,
 }
@@ -36,8 +36,6 @@ pub mod event_frame {
         DataSourceImported(super::super::lifecycle::v1::SourceImported),
         #[prost(message, tag = "13")]
         TimelineUpdated(super::super::lifecycle::v1::SourceProjection),
-        #[prost(message, tag = "14")]
-        SearchIndexProgress(super::super::lifecycle::v1::SearchIndexProgress),
         #[prost(message, tag = "15")]
         PartitionProgress(super::super::lifecycle::v1::PartitionProgress),
         #[prost(message, tag = "16")]
@@ -46,8 +44,6 @@ pub mod event_frame {
         ImportPartialResult(super::super::imports::v1::PartialResult),
         #[prost(message, tag = "18")]
         JobCancellation(super::super::imports::v1::JobCancellation),
-        #[prost(message, tag = "19")]
-        CacheIndexStatus(super::super::imports::v1::IndexCacheStatus),
         #[prost(message, tag = "20")]
         PerformanceReportReady(super::super::imports::v1::PerformanceReport),
         #[prost(message, tag = "21")]
