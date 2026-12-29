@@ -251,3 +251,11 @@ impl PressureReclaimer for SearchCache {
         drop(detached);
     }
 }
+
+impl import_core::processing::SearchIndexReaderEvictor for SearchCache {
+    fn evict_index_dir(&self, index_dir: &std::path::Path) {
+        let _ = self.remove_where(|key| {
+            import_core::processing::same_search_index_dir(&key.index_dir, index_dir)
+        });
+    }
+}

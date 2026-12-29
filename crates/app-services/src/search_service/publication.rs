@@ -39,13 +39,24 @@ pub fn resolve(
     root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<PublishedSearchInput>, SearchError> {
-    persistence_source::instrumentation::record_search_input_resolution();
     let path =
         persistence_source::control::registered_source_index_dir(connection, root, source_id)?;
+    let guard = import_core::processing::acquire_search_index_read(&path)?;
+    resolve_locked(connection, root, source_id, &path, &guard)
+}
+
+pub(super) fn resolve_locked(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    source_id: &DataSourceId,
+    path: &Path,
+    _guard: &import_core::processing::SearchIndexReadGuard,
+) -> Result<Option<PublishedSearchInput>, SearchError> {
+    persistence_source::instrumentation::record_search_input_resolution();
     if !path.try_exists()? {
         return Ok(None);
     }
-    persistence_source::control::safe_existing_case_path(root, &path)?;
+    persistence_source::control::safe_existing_case_path(root, path)?;
     let source = persistence_source::runtime::open_source_read_only(root, &source_id.0)
         .map_err(|error| SearchError::Other(error.to_string()))?;
     let Some(marker) = source.search_projection_marker(&source.snapshot(), &source_id.0)? else {
@@ -65,7 +76,7 @@ pub fn resolve(
     {
         return Ok(None);
     }
-    let (generation, schema) = ::search::SearchIndex::identity_from_path(&path)
+    let (generation, schema) = ::search::SearchIndex::identity_from_path(path)
         .map_err(|error| SearchError::Index(error.to_string()))?;
     if marker.generation != generation || marker.schema_version != schema {
         return Ok(None);

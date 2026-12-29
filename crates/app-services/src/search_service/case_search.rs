@@ -54,6 +54,9 @@ pub(super) struct SearchSource {
     pub(super) data_source_name: String,
     pub(super) session: Arc<pool::CachedSession>,
     pub(super) input: super::publication::PublishedSearchInput,
+    // Keep last: Rust drops fields in declaration order so `session` releases
+    // its Tantivy handles before the per-directory read gate opens to writers.
+    pub(super) _index_read_guard: import_core::processing::SearchIndexReadGuard,
 }
 
 pub(super) struct SearchSourceSet {

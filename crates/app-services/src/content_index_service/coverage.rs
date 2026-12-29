@@ -43,6 +43,7 @@ pub fn get(
     )?;
     let path =
         persistence_source::control::registered_source_index_dir(connection, root, &source_id)?;
+    let _index_read_guard = import_core::processing::acquire_search_index_read(&path)?;
     let expected = FileRepo::new(&source.connection).count_by_data_source(&source_id)?;
     let revision = crate::evidence_tasks::source_fingerprint(
         connection,

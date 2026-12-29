@@ -203,3 +203,145 @@ fn previous_marker_version_is_rejected_without_rewriting_the_stored_input() {
         })
         .unwrap();
 }
+
+fn search_request_for(source_id: &str) -> domain::file_search::SearchFilesRequest {
+    domain::file_search::SearchFilesRequest {
+        query: "042".to_string(),
+        match_path: true,
+        entry_type: domain::file_search::SearchEntryType::File,
+        extensions: Vec::new(),
+        data_source_ids: vec![source_id.to_string()],
+        sort_key: domain::file_search::SearchSortKey::Path,
+        sort_direction: domain::file_catalog::FileSortDirection::Asc,
+        offset: 0,
+        limit: 10,
+        cursor: None,
+    }
+}
+
+fn rebuild_options(
+    case: &file_search_case::SearchCase,
+    source_id: &str,
+) -> import_core::processing::SearchIndexPhaseOptions {
+    let source = DataSourceId(source_id.to_string());
+    let (scope, db_path, index_dir) = case
+        .active
+        .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+            let (reference, _) =
+                persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+                    .current(&case.active.meta.id.0, source_id)?;
+            let scope = source_kernel::source_runtime::acquire_published_scope(
+                &case.active.case_root,
+                &reference,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let db_path = persistence_source::control::registered_source_db_path(
+                connection,
+                &case.active.case_root,
+                &source,
+            )?;
+            let index_dir = persistence_source::control::registered_source_index_dir(
+                connection,
+                &case.active.case_root,
+                &source,
+            )?;
+            Ok((scope, db_path, index_dir))
+        })
+        .unwrap();
+    import_core::processing::SearchIndexPhaseOptions {
+        scope,
+        publication_lease: None,
+        case_root: case.active.case_root.clone(),
+        db_path,
+        data_source_id: source,
+        platform: domain::DataSourcePlatform::Linux,
+        index_dir,
+        cancel_token: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    }
+}
+
+#[test]
+fn search_index_rebuild_succeeds_while_cached_search_session_holds_previous_generation() {
+    let case = setup();
+    let old_generation = marker(&case).generation;
+    let request = search_request_for("source");
+    let before = case
+        .active
+        .with_read(|connection| {
+            app_services::search::search_files_for_case(
+                &connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                &request,
+            )
+        })
+        .unwrap();
+    assert_eq!(before.items.len(), 1);
+
+    let options = rebuild_options(&case, "source");
+    let rebuilt = import_core::processing::run_search_index_phase_for_mode(
+        options,
+        import_core::processing::ImportAnalysisMode::MetadataOnly,
+    )
+    .expect("rebuild must evict cached readers and swap generation cleanly");
+    assert_ne!(rebuilt.marker.generation, old_generation);
+
+    let after = case
+        .active
+        .with_read(|connection| {
+            app_services::search::search_files_for_case(
+                &connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                &request,
+            )
+        })
+        .unwrap();
+    assert_eq!(after.items.len(), 1);
+}
+
+#[test]
+fn concurrent_search_queries_and_index_rebuilds_do_not_fail_with_io_error() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let case = setup();
+    let request = search_request_for("source");
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut readers = Vec::new();
+    for _ in 0..2 {
+        let stop = Arc::clone(&stop);
+        let root = case.active.case_root.clone();
+        let case_id = case.active.meta.id.clone();
+        let req = request.clone();
+        readers.push(std::thread::spawn(move || {
+            let db_path = root.join("app.db");
+            let session = persistence_sqlite::CaseReadSession::open(&db_path).unwrap();
+            let mut completed = 0usize;
+            while !stop.load(Ordering::Acquire) {
+                let result =
+                    app_services::search::search_files_for_case(&session, &root, &case_id, &req);
+                match result {
+                    Ok(_) | Err(app_services::search::SearchError::InputChanged) => {
+                        completed += 1;
+                    }
+                    Err(error) => panic!("unexpected concurrent search error: {error:?}"),
+                }
+            }
+            completed
+        }));
+    }
+
+    for _ in 0..4 {
+        let options = rebuild_options(&case, "source");
+        import_core::processing::run_search_index_phase_for_mode(
+            options,
+            import_core::processing::ImportAnalysisMode::MetadataOnly,
+        )
+        .expect("concurrent rebuild must succeed without IO errors");
+    }
+    stop.store(true, Ordering::Release);
+    for reader in readers {
+        assert!(reader.join().unwrap() > 0);
+    }
+}

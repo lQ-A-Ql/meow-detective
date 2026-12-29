@@ -18,6 +18,7 @@ use crate::search_service::SearchError;
 static CACHE: LazyLock<Arc<SearchCache>> = LazyLock::new(|| {
     let cache = Arc::new(SearchCache::new());
     source_kernel::resources::register_reclaimer(cache.clone());
+    import_core::processing::register_search_index_evictor(cache.clone());
     cache
 });
 

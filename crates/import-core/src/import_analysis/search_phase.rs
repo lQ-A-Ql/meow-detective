@@ -1,5 +1,7 @@
+#[cfg(windows)]
+use std::time::Duration;
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::atomic::Ordering,
 };
@@ -14,10 +16,13 @@ use search::{SearchIndex, SearchMetadataWriter};
 use super::{
     options::{SearchIndexPhaseOptions, SearchIndexPhaseStats},
     search_content::ContentSampler,
+    search_index_gate::{evict_search_index_readers, quiesce_search_index_dir},
     ImportAnalysisError, ImportAnalysisMode, SampledSearchContent, SearchIndexBuildLock,
 };
 
 const SEARCH_METADATA_PAGE_SIZE: u64 = 1_000;
+#[cfg(windows)]
+const TRANSIENT_FS_RETRY_DELAYS_MS: &[u64] = &[10, 20, 40, 80, 160, 320, 640, 1000];
 
 pub struct SearchIndexPublication {
     pub stats: SearchIndexPhaseStats,
@@ -239,7 +244,7 @@ impl IndexBuildGuard {
 impl Drop for IndexBuildGuard {
     fn drop(&mut self) {
         if !self.published && self.path.exists() {
-            if let Err(error) = fs::remove_dir_all(&self.path) {
+            if let Err(error) = retry_transient_fs(None, || fs::remove_dir_all(&self.path)) {
                 tracing::warn!(
                     path = %self.path.display(),
                     error = %error,
@@ -260,7 +265,7 @@ fn previous_index_dir(index_dir: &Path) -> PathBuf {
 
 fn reset_build_directory(path: &Path) -> Result<(), ImportAnalysisError> {
     if path.try_exists().map_err(ImportAnalysisError::Io)? {
-        fs::remove_dir_all(path).map_err(ImportAnalysisError::Io)?;
+        retry_transient_fs(None, || fs::remove_dir_all(path)).map_err(ImportAnalysisError::Io)?;
     }
     Ok(())
 }
@@ -270,45 +275,56 @@ fn reconcile_index_generation(current: &Path) -> Result<(), ImportAnalysisError>
     let next = next_index_dir(current);
     let current_exists = current.try_exists().map_err(ImportAnalysisError::Io)?;
     let previous_exists = previous.try_exists().map_err(ImportAnalysisError::Io)?;
-    if !current_exists && previous_exists {
-        fs::rename(&previous, current).map_err(ImportAnalysisError::Io)?;
-    } else if current_exists && previous_exists {
-        fs::remove_dir_all(&previous).map_err(ImportAnalysisError::Io)?;
+    let next_exists = next.try_exists().map_err(ImportAnalysisError::Io)?;
+    if !previous_exists && !next_exists {
+        return Ok(());
     }
-    if next.try_exists().map_err(ImportAnalysisError::Io)? {
-        fs::remove_dir_all(next).map_err(ImportAnalysisError::Io)?;
+    let _gate = quiesce_search_index_dir(current).map_err(ImportAnalysisError::Io)?;
+    if !current_exists && previous_exists {
+        retry_transient_fs(Some(current), || fs::rename(&previous, current))
+            .map_err(ImportAnalysisError::Io)?;
+    } else if current_exists && previous_exists {
+        retry_transient_fs(Some(current), || fs::remove_dir_all(&previous))
+            .map_err(ImportAnalysisError::Io)?;
+    }
+    if next_exists {
+        retry_transient_fs(Some(current), || fs::remove_dir_all(&next))
+            .map_err(ImportAnalysisError::Io)?;
     }
     Ok(())
 }
 
 pub fn replace_index_generation(next: &Path, current: &Path) -> Result<(), ImportAnalysisError> {
+    let _gate = quiesce_search_index_dir(current).map_err(ImportAnalysisError::Io)?;
     let previous = previous_index_dir(current);
     if previous.try_exists().map_err(ImportAnalysisError::Io)? {
-        fs::remove_dir_all(&previous).map_err(ImportAnalysisError::Io)?;
+        retry_transient_fs(Some(current), || fs::remove_dir_all(&previous))
+            .map_err(ImportAnalysisError::Io)?;
     }
     let had_current = current.try_exists().map_err(ImportAnalysisError::Io)?;
     if had_current {
-        fs::rename(current, &previous).map_err(ImportAnalysisError::Io)?;
+        retry_transient_fs(Some(current), || fs::rename(current, &previous))
+            .map_err(ImportAnalysisError::Io)?;
     }
-    if let Err(error) = fs::rename(next, current) {
+    if let Err(error) = retry_transient_fs(Some(current), || fs::rename(next, current)) {
         if had_current {
-            let _ = fs::rename(&previous, current);
+            let _ = retry_transient_fs(Some(current), || fs::rename(&previous, current));
         }
         return Err(ImportAnalysisError::Io(error));
     }
     if let Err(error) =
         SearchIndex::open(current).and_then(|index| index.validate_file_search_schema())
     {
-        let _ = fs::remove_dir_all(current);
+        let _ = retry_transient_fs(Some(current), || fs::remove_dir_all(current));
         if had_current {
-            let _ = fs::rename(&previous, current);
+            let _ = retry_transient_fs(Some(current), || fs::rename(&previous, current));
         }
         return Err(ImportAnalysisError::Other(format!(
             "Published search index validation failed: {error}"
         )));
     }
     if had_current {
-        if let Err(error) = fs::remove_dir_all(&previous) {
+        if let Err(error) = retry_transient_fs(Some(current), || fs::remove_dir_all(&previous)) {
             tracing::warn!(
                 path = %previous.display(),
                 error = %error,
@@ -317,6 +333,41 @@ pub fn replace_index_generation(next: &Path, current: &Path) -> Result<(), Impor
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn retry_transient_fs(
+    index_dir: Option<&Path>,
+    mut op: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    for delay_ms in TRANSIENT_FS_RETRY_DELAYS_MS {
+        match op() {
+            Err(error) if is_transient_windows_fs_error(&error) => {
+                if let Some(dir) = index_dir {
+                    let _ = evict_search_index_readers(dir);
+                }
+                std::thread::sleep(Duration::from_millis(*delay_ms));
+            }
+            result => return result,
+        }
+    }
+    op()
+}
+
+#[cfg(not(windows))]
+fn retry_transient_fs(
+    _index_dir: Option<&Path>,
+    mut op: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    op()
+}
+
+#[cfg(windows)]
+fn is_transient_windows_fs_error(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    ) || matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145))
 }
 
 fn ensure_not_cancelled(options: &SearchIndexPhaseOptions) -> Result<(), ImportAnalysisError> {

@@ -16,7 +16,10 @@ pub(super) fn current_sources(
     let canonical_root = case_root
         .canonicalize()
         .map_err(|error| SearchError::Other(error.to_string()))?;
-    let ready = source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
+    let mut ready = source_kernel::source_db::ready_data_sources(case_conn, case_id)?;
+    // Acquire per-index read guards in canonical source-id order to prevent
+    // multi-source read/write lock inversions across concurrent queries.
+    ready.sort_unstable_by(|left, right| left.0.id.0.cmp(&right.0.id.0));
     let ready_ids = ready
         .iter()
         .map(|(source, _)| source.id.0.as_str())
@@ -74,10 +77,13 @@ impl SourceQuery<'_> {
                 .map_err(|error| SearchError::Other(error.to_string()))?;
         coverage.expected_entry_count = coverage.expected_entry_count.saturating_add(expected);
         let index_dir = registered_source_index_dir(&self.case_conn, self.case_root, &source.id)?;
-        let Some(input) = crate::search_service::publication::resolve(
+        let index_read_guard = import_core::processing::acquire_search_index_read(&index_dir)?;
+        let Some(input) = crate::search_service::publication::resolve_locked(
             &self.case_conn,
             self.case_root,
             &source.id,
+            &index_dir,
+            &index_read_guard,
         )?
         else {
             coverage.missing_source_ids.push(source.id.0.clone());
@@ -103,6 +109,7 @@ impl SourceQuery<'_> {
             data_source_name: source.name,
             session,
             input,
+            _index_read_guard: index_read_guard,
         }))
     }
 }

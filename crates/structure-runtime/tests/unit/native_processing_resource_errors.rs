@@ -80,12 +80,34 @@ fn processing_error_maps_typed_busy_and_sanitizes_terminal_io_warning() {
         terminal,
         RuntimeError::Target(TargetFailure::IoUnavailable) | RuntimeError::Io(_)
     ));
+    let search_events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let search_subscriber = WarnCapture(search_events.clone());
+    let search_terminal = tracing::subscriber::with_default(search_subscriber, || {
+        processing_error(NativeProcessingError::Search(
+            import_core::processing::ImportAnalysisError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                secret_path,
+            )),
+        ))
+    });
+    assert!(matches!(
+        search_terminal,
+        RuntimeError::Target(TargetFailure::IoUnavailable)
+    ));
     let recorded = events.lock().unwrap();
     assert_eq!(recorded.len(), 1);
     assert!(!recorded[0].contains("secret-evidence"));
     assert!(!recorded[0].contains("disk01.e01"));
     assert!(recorded[0].contains("has_resource_error=false"));
     assert!(recorded[0].contains("is_busy=false"));
+    assert!(recorded[0].contains("variant=\"io\""));
+    assert!(recorded[0].contains("io_kind=Some(Other)"));
+    let search_recorded = search_events.lock().unwrap();
+    assert_eq!(search_recorded.len(), 1);
+    assert!(!search_recorded[0].contains("secret-evidence"));
+    assert!(!search_recorded[0].contains("disk01.e01"));
+    assert!(search_recorded[0].contains("variant=\"search.io\""));
+    assert!(search_recorded[0].contains("io_kind=Some(PermissionDenied)"));
 }
 
 struct WarnCapture(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
