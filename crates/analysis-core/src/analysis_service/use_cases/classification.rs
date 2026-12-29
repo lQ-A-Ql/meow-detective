@@ -24,14 +24,14 @@ pub fn get_file_classification_board(
     magic_read_limit: u32,
     runtime: &AnalysisSourceReadRuntime,
 ) -> Result<FileClassificationBoard, AnalysisServiceError> {
+    let source =
+        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
     let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
         .current(&case_id.0, &data_source_id.0)?
         .0;
     let scope =
         evidence_access::source_runtime::acquire_catalog_scope(case_conn, case_root, &reference)?;
     let generation = scope.generation_ref()?;
-    let source =
-        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
     let mut source_reader = runtime.bind(
         SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope.clone())
             .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,

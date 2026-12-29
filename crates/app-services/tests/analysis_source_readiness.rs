@@ -18,8 +18,8 @@ fn register_source(
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
-        kind: DataSourceKind::E01,
-        source_path: case_root.join(format!("{source_id}.E01")),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: case_root.join(source_id),
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
@@ -66,6 +66,19 @@ fn register_source(
             persistence_source::store::PersistMode::SyncAll,
         )
         .expect("mark source projection complete");
+    persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+        .bind(
+            &case_id.0,
+            &source.id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new(format!("readiness-{source_id}"))
+                    .expect("valid acquisition id"),
+                0,
+                None,
+            ),
+            true,
+        )
+        .expect("bind source revision");
     source.id
 }
 
@@ -73,7 +86,8 @@ fn register_source(
 fn analysis_use_cases_reject_non_ready_sources_and_open_ready_sources() {
     let case_root = tempfile::TempDir::new().expect("case root");
     let case_conn =
-        persistence_sqlite::CaseWriteSession::open_in_memory().expect("open case database");
+        persistence_sqlite::CaseWriteSession::open_or_create(&case_root.path().join("app.db"))
+            .expect("open case database");
     case_conn.run_migrations().expect("run case migrations");
     let case_id = CaseId("case-analysis-readiness".to_string());
     CaseRepo::new(&case_conn)
