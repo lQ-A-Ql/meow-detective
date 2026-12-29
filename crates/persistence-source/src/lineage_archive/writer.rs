@@ -28,7 +28,6 @@ pub struct ArchiveWriter {
     write_record_ns: u128,
 }
 
-#[derive(Default)]
 struct Buffer {
     actions: Vec<WriteAction>,
     bytes: usize,
@@ -41,9 +40,40 @@ struct Buffer {
     byte_limit_flushes: u64,
     flush_ns: u128,
     sync_ns: u128,
+    scope: String,
+    prepared_key: Vec<u8>,
+    scope_is_fresh: bool,
 }
 
 impl Buffer {
+    fn new(scope: String, prepared_key: Vec<u8>, scope_is_fresh: bool, profile: bool) -> Self {
+        Self {
+            actions: Vec::new(),
+            bytes: 0,
+            unsynced: 0,
+            batches: 0,
+            syncs: 0,
+            profile,
+            actions_written: 0,
+            action_limit_flushes: 0,
+            byte_limit_flushes: 0,
+            flush_ns: 0,
+            sync_ns: 0,
+            scope,
+            prepared_key,
+            scope_is_fresh,
+        }
+    }
+
+    fn set_fresh_scope(&mut self, scope: &str) -> Result<()> {
+        if !self.actions.is_empty() {
+            return Err(Error::Conflict("archive buffer not empty"));
+        }
+        self.scope = scope.to_owned();
+        self.scope_is_fresh = true;
+        Ok(())
+    }
+
     fn put(&mut self, store: &SourceStore, key: Vec<u8>, value: Vec<u8>) -> Result<()> {
         let cost = key.len() + value.len();
         if cost > MAX_BUFFER {
@@ -72,10 +102,19 @@ impl Buffer {
             return Ok(());
         }
         let started = self.profile.then(Instant::now);
-        let receipt = store
-            .database()
-            .drain_write_batch_independent(&mut self.actions, PersistMode::Buffer)
-            .map_err(storage_error)?;
+        let receipt = if self.scope_is_fresh {
+            store
+                .database()
+                .drain_append_only_meta_batch(&mut self.actions, PersistMode::Buffer, |key| {
+                    is_scoped_or_prepared_key(key, &self.scope, &self.prepared_key)
+                })
+                .map_err(storage_error)?
+        } else {
+            store
+                .database()
+                .drain_write_batch_independent(&mut self.actions, PersistMode::Buffer)
+                .map_err(storage_error)?
+        };
         if let Some(started) = started {
             self.flush_ns += started.elapsed().as_nanos();
         }
@@ -114,27 +153,30 @@ impl ArchiveWriter {
         let store = open_store(root, true)?;
         let prepared =
             super::preparation::find(&store, manifest, prior_sequence, receipt, kind, count)?;
-        let scope = match &prepared {
-            Some(prepared) => prepared.seal.storage_key.clone(),
-            None => fresh_scope(manifest)?,
+        let prepared_key = super::preparation::key(manifest, prior_sequence)?;
+        let (scope, scope_is_fresh) = match &prepared {
+            Some(prepared) => (prepared.seal.storage_key.clone(), false),
+            None => {
+                let scope = fresh_scope(manifest)?;
+                require_fresh_scope(&store, &scope)?;
+                (scope, true)
+            }
         };
         let lookups = if prepared.is_some() {
             PendingLookups::default()
         } else {
             PendingLookups::for_records(count)
         };
+        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
         Ok(Self {
             store,
-            scope,
+            scope: scope.clone(),
             manifest: manifest.into(),
             prior_sequence,
             prepared,
             lookups,
             tree: merkle::Frontier::default(),
-            buffer: Buffer {
-                profile: tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE),
-                ..Buffer::default()
-            },
+            buffer: Buffer::new(scope, prepared_key, scope_is_fresh, profile),
             lookup_ns: 0,
             encode_ns: 0,
             write_record_ns: 0,
@@ -280,6 +322,8 @@ impl ArchiveWriter {
         let prepared = self.prepared.take().expect("replaying a prepared archive");
         let verified = std::mem::take(&mut self.tree).count;
         self.scope = fresh_scope(&self.manifest)?;
+        require_fresh_scope(&self.store, &self.scope)?;
+        self.buffer.set_fresh_scope(&self.scope)?;
         self.lookups = PendingLookups::for_records(prepared.seal.count);
         for ordinal in 1..=verified {
             let bytes = prepared
@@ -368,4 +412,48 @@ fn fresh_scope(manifest: &str) -> Result<String> {
         "lineage-archive-attempt-v1",
         &(manifest, uuid::Uuid::new_v4().to_string()),
     )?)
+}
+
+fn require_fresh_scope(store: &SourceStore, scope: &str) -> Result<()> {
+    if store
+        .database()
+        .read_snapshot()
+        .contains_key(KeyspaceName::Meta, &record_key(scope, 0)?)
+        .map_err(storage_error)?
+    {
+        return Err(Error::Conflict("archive scope collision"));
+    }
+    Ok(())
+}
+
+fn is_scoped_or_prepared_key(key: &[u8], scope: &str, prepared_key: &[u8]) -> bool {
+    if key == prepared_key {
+        return true;
+    }
+    let Some((&version, rest)) = key.split_first() else {
+        return false;
+    };
+    if version != persistence_fjall::KEY_FORMAT_VERSION || rest.len() < 2 {
+        return false;
+    }
+    let family_len = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
+    let Some(after_family) = 2usize.checked_add(family_len).and_then(|i| rest.get(i..)) else {
+        return false;
+    };
+    if after_family.len() < 5 || after_family[0] != 0x01 {
+        return false;
+    }
+    let part0_len = u32::from_be_bytes([
+        after_family[1],
+        after_family[2],
+        after_family[3],
+        after_family[4],
+    ]) as usize;
+    let Some(part0) = 5usize
+        .checked_add(part0_len)
+        .and_then(|end| after_family.get(5..end))
+    else {
+        return false;
+    };
+    part0 == scope.as_bytes()
 }

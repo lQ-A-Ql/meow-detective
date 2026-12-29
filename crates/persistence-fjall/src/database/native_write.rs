@@ -33,25 +33,7 @@ impl SourceWriteSession {
         let mut hasher = Sha256::new();
         let count = actions.len();
         let database = &self.database.inner;
-        let mut grouped = BTreeMap::<KeyspaceName, BTreeMap<Vec<u8>, Option<Vec<u8>>>>::new();
-        for action in actions {
-            hash_action(&mut hasher, &action);
-            match action {
-                WriteAction::Put {
-                    keyspace,
-                    key,
-                    value,
-                } => {
-                    grouped
-                        .entry(keyspace)
-                        .or_default()
-                        .insert(key, Some(value));
-                }
-                WriteAction::Delete { keyspace, key } => {
-                    grouped.entry(keyspace).or_default().insert(key, None);
-                }
-            }
-        }
+        let grouped = group_ingestion_actions(&mut hasher, actions);
         for (name, entries) in grouped {
             self.ensure_active(cancel)?;
             let keyspace = database.keyspaces.get(&name).expect("configured keyspace");
@@ -68,6 +50,9 @@ impl SourceWriteSession {
             ingestion.finish()?;
             if analysis_keyspace(name) {
                 database.analysis_epoch.fetch_add(1, Ordering::Release);
+            }
+            if name == KeyspaceName::Meta {
+                database.meta_mutation_epoch.fetch_add(1, Ordering::Release);
             }
             self.metrics.finish_micros.fetch_add(
                 started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),
@@ -102,6 +87,31 @@ impl SourceWriteSession {
         record_write_batch(count, bytes, false);
         Ok(())
     }
+}
+
+type GroupedActions = BTreeMap<KeyspaceName, BTreeMap<Vec<u8>, Option<Vec<u8>>>>;
+
+fn group_ingestion_actions(hasher: &mut Sha256, actions: Vec<WriteAction>) -> GroupedActions {
+    let mut grouped = GroupedActions::new();
+    for action in actions {
+        hash_action(hasher, &action);
+        match action {
+            WriteAction::Put {
+                keyspace,
+                key,
+                value,
+            } => {
+                grouped
+                    .entry(keyspace)
+                    .or_default()
+                    .insert(key, Some(value));
+            }
+            WriteAction::Delete { keyspace, key } => {
+                grouped.entry(keyspace).or_default().insert(key, None);
+            }
+        }
+    }
+    grouped
 }
 
 fn action_keyspace(action: &WriteAction) -> KeyspaceName {

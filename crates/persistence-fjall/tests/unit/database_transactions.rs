@@ -263,3 +263,97 @@ fn retained_transaction_conflicts_after_ten_thousand_later_commits() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn drain_append_only_meta_batch_preserves_meta_mutation_epoch_and_rejects_invalid_actions() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
+    assert_eq!(database.meta_mutation_epoch(), 0);
+    let visible_before = database.visible_sequence();
+
+    let mut allowed = vec![WriteAction::Put {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/fresh/1".to_vec(),
+        value: b"payload".to_vec(),
+    }];
+    database
+        .drain_append_only_meta_batch(&mut allowed, PersistMode::Buffer, |key| {
+            key.starts_with(b"archive/fresh/")
+        })
+        .unwrap();
+    assert!(allowed.is_empty());
+    assert!(database.visible_sequence() > visible_before);
+    assert_eq!(database.meta_mutation_epoch(), 0);
+    assert_eq!(
+        database
+            .read_snapshot()
+            .get(KeyspaceName::Meta, b"archive/fresh/1")
+            .unwrap(),
+        Some(b"payload".to_vec())
+    );
+
+    let mut delete_action = vec![WriteAction::Delete {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/fresh/1".to_vec(),
+    }];
+    assert!(database
+        .drain_append_only_meta_batch(&mut delete_action, PersistMode::Buffer, |_| true)
+        .is_err());
+    assert_eq!(delete_action.len(), 1);
+
+    let mut disallowed_key = vec![WriteAction::Put {
+        keyspace: KeyspaceName::Meta,
+        key: b"archive/other/1".to_vec(),
+        value: b"x".to_vec(),
+    }];
+    assert!(database
+        .drain_append_only_meta_batch(&mut disallowed_key, PersistMode::Buffer, |key| {
+            key.starts_with(b"archive/fresh/")
+        })
+        .is_err());
+    assert_eq!(disallowed_key.len(), 1);
+
+    let mut wrong_keyspace = vec![WriteAction::Put {
+        keyspace: KeyspaceName::CatalogRecords,
+        key: b"archive/fresh/2".to_vec(),
+        value: b"x".to_vec(),
+    }];
+    assert!(database
+        .drain_append_only_meta_batch(&mut wrong_keyspace, PersistMode::Buffer, |_| true)
+        .is_err());
+    assert_eq!(wrong_keyspace.len(), 1);
+    assert_eq!(database.meta_mutation_epoch(), 0);
+
+    database
+        .write_batch(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: b"other".to_vec(),
+                value: b"1".to_vec(),
+            }],
+            PersistMode::Buffer,
+        )
+        .unwrap();
+    assert_eq!(database.meta_mutation_epoch(), 1);
+
+    database
+        .write_batch_independent(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: b"other2".to_vec(),
+                value: b"2".to_vec(),
+            }],
+            PersistMode::Buffer,
+        )
+        .unwrap();
+    assert_eq!(database.meta_mutation_epoch(), 2);
+
+    let mut independent_delete = vec![WriteAction::Delete {
+        keyspace: KeyspaceName::Meta,
+        key: b"other2".to_vec(),
+    }];
+    database
+        .drain_write_batch_independent(&mut independent_delete, PersistMode::Buffer)
+        .unwrap();
+    assert_eq!(database.meta_mutation_epoch(), 3);
+}

@@ -6,7 +6,7 @@ impl SourceDatabase {
         actions: &[WriteAction],
         mode: PersistMode,
     ) -> Result<WriteBatchReceipt> {
-        self.commit_independent_batch(mode, actions.len(), actions.iter().cloned())
+        self.commit_independent_batch(mode, actions.len(), actions.iter().cloned(), true)
     }
 
     /// Move buffered actions into an atomic write-only batch sharing conflict tracking.
@@ -22,7 +22,33 @@ impl SourceDatabase {
             ));
         }
         let count = actions.len();
-        self.commit_independent_batch(mode, count, actions.drain(..))
+        self.commit_independent_batch(mode, count, actions.drain(..), true)
+    }
+
+    /// Commit strictly validated append-only `Put` actions in `KeyspaceName::Meta`
+    /// without bumping `meta_mutation_epoch`.
+    pub fn drain_append_only_meta_batch(
+        &self,
+        actions: &mut Vec<WriteAction>,
+        mode: PersistMode,
+        is_allowed_key: impl Fn(&[u8]) -> bool,
+    ) -> Result<WriteBatchReceipt> {
+        if actions.iter().any(|action| {
+            !matches!(
+                action,
+                WriteAction::Put {
+                    keyspace: KeyspaceName::Meta,
+                    key,
+                    ..
+                } if is_allowed_key(key)
+            )
+        }) {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "append-only meta batch requires allowed Put actions in Meta".into(),
+            ));
+        }
+        let count = actions.len();
+        self.commit_independent_batch(mode, count, actions.drain(..), false)
     }
 
     fn commit_independent_batch(
@@ -30,6 +56,7 @@ impl SourceDatabase {
         mode: PersistMode,
         count: usize,
         actions: impl IntoIterator<Item = WriteAction>,
+        bump_meta_epoch: bool,
     ) -> Result<WriteBatchReceipt> {
         let _permit = self
             .inner
@@ -46,6 +73,7 @@ impl SourceDatabase {
         let mut bytes = 0;
         let mut operation_count = 0usize;
         let mut analysis = false;
+        let mut meta = false;
         for action in actions {
             if is_immutable_action(&action) {
                 return Err(FjallStorageError::InvalidEnvelope(
@@ -61,11 +89,13 @@ impl SourceDatabase {
                     value,
                 } => {
                     analysis |= analysis_keyspace(keyspace);
+                    meta |= keyspace == KeyspaceName::Meta;
                     bytes += key.len() + value.len();
                     batch.insert(&self.inner.keyspaces[&keyspace], key, value);
                 }
                 WriteAction::Delete { keyspace, key } => {
                     analysis |= analysis_keyspace(keyspace);
+                    meta |= keyspace == KeyspaceName::Meta;
                     bytes += key.len();
                     batch.remove(&self.inner.keyspaces[&keyspace], key);
                 }
@@ -82,6 +112,11 @@ impl SourceDatabase {
         batch.commit()?;
         if analysis {
             self.inner.analysis_epoch.fetch_add(1, Ordering::Release);
+        }
+        if bump_meta_epoch && meta {
+            self.inner
+                .meta_mutation_epoch
+                .fetch_add(1, Ordering::Release);
         }
         if operation_count > 0 {
             record_write_batch(operation_count, bytes, matches!(mode, PersistMode::SyncAll));

@@ -16,30 +16,31 @@ pub(crate) struct WriteStream<'a> {
     immutable_sealed: &'a AtomicBool,
     analysis_epoch: &'a AtomicU64,
     analysis_changed: bool,
+    meta_mutation_epoch: &'a AtomicU64,
+    meta_changed: bool,
     reserve: Option<WriteAdmission>,
 }
 
 impl<'a> WriteStream<'a> {
     pub(super) fn new(
         transaction: SharedTransaction,
-        keyspaces: &'a HashMap<KeyspaceName, Keyspace>,
+        state: &'a DatabaseState,
         mode: PersistMode,
-        immutable_epoch: &'a AtomicU64,
-        immutable_sealed: &'a AtomicBool,
-        analysis_epoch: &'a AtomicU64,
     ) -> Self {
         Self {
             transaction,
-            keyspaces,
+            keyspaces: &state.keyspaces,
             hasher: Some(Sha256::new()),
             operation_count: 0,
             action_bytes: 0,
             mode,
-            immutable_epoch,
+            immutable_epoch: &state.immutable_epoch,
             immutable_changed: false,
-            immutable_sealed,
-            analysis_epoch,
+            immutable_sealed: &state.immutable_sealed,
+            analysis_epoch: &state.analysis_epoch,
             analysis_changed: false,
+            meta_mutation_epoch: &state.meta_mutation_epoch,
+            meta_changed: false,
             reserve: None,
         }
     }
@@ -74,6 +75,7 @@ impl<'a> WriteStream<'a> {
         self.admit(key.capacity(), value.capacity())?;
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
+        self.meta_changed |= keyspace == KeyspaceName::Meta;
         self.action_bytes += key.len() + value.len();
         hash_action_bytes(
             self.hasher
@@ -101,6 +103,7 @@ impl<'a> WriteStream<'a> {
         self.admit(key.capacity(), 0)?;
         self.immutable_changed |= immutable_keyspace(keyspace);
         self.analysis_changed |= analysis_keyspace(keyspace);
+        self.meta_changed |= keyspace == KeyspaceName::Meta;
         self.action_bytes += key.len();
         hash_action_bytes(
             self.hasher
@@ -196,6 +199,9 @@ impl<'a> WriteStream<'a> {
         }
         if self.analysis_changed {
             self.analysis_epoch.fetch_add(1, Ordering::Release);
+        }
+        if self.meta_changed {
+            self.meta_mutation_epoch.fetch_add(1, Ordering::Release);
         }
         if operation_count > 0 {
             record_write_batch(

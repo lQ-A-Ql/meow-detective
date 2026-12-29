@@ -64,14 +64,7 @@ impl SourceDatabase {
             .durability(Some(mode.into()));
         let transaction = Arc::new(Mutex::new(Some(transaction)));
         let view = TransactionReadView::new(self, transaction.clone());
-        let mut stream = WriteStream::new(
-            transaction,
-            &self.inner.keyspaces,
-            mode,
-            &self.inner.immutable_epoch,
-            &self.inner.immutable_sealed,
-            &self.inner.analysis_epoch,
-        );
+        let mut stream = WriteStream::new(transaction, &self.inner, mode);
         let value = plan(&view, &mut stream);
         drop(view);
         let value = value?;

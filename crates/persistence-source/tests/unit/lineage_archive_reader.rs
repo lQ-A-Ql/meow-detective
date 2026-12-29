@@ -884,3 +884,202 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
         .inspect_subject(&source.case_id, &source, &subject_id)
         .is_err());
 }
+
+#[test]
+fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_still_detects_tamper() {
+    use domain::{
+        evidence_lineage::{
+            AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
+            ExecutionEvidenceLink, GenerationRef, LineageRelationKind, ReceiptKind, ReceiptRef,
+            VerificationClaim, VerificationKind,
+        },
+        structure::{SourceRevisionRef, StructureAttemptRef},
+        ArtifactId, FileEntryId,
+    };
+
+    let build_entry = |source: &SourceRevisionRef,
+                       generation: &GenerationRef,
+                       receipt: &ReceiptRef,
+                       logical_key: &str,
+                       artifact_id: &str,
+                       file_id: &str| {
+        let file = EvidenceRef::file(generation.clone(), FileEntryId(file_id.into())).unwrap();
+        let subject =
+            EvidenceRef::artifact(generation.clone(), ArtifactId(artifact_id.into())).unwrap();
+        let version = AssertionSemanticVersion::new(AssertionDefinition {
+            case_id: source.case_id.clone(),
+            logical_key: logical_key.into(),
+            subject: subject.clone(),
+            predicate: "native-parser-record".into(),
+            scope: EvidenceScope::subject(),
+            native_versions: vec![],
+            fixed_inputs: vec![file.clone()],
+            support_groups: vec![],
+            confidence: Confidence::Candidate,
+            assessment_rule: "test".into(),
+            parser_id: "fixture".into(),
+            parser_version: "1".into(),
+            policy_version: "1".into(),
+            payload: serde_json::json!({ "ok": true }),
+        })
+        .unwrap();
+        let execution = ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(version.identity().clone()).unwrap(),
+            "run",
+            "work",
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                VerificationKind::MetadataAnalysis,
+                EvidenceScope::subject(),
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        (file, subject, version, execution)
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "dep-src".into(),
+        revision: 1,
+    };
+    let generation = GenerationRef::new(source.clone(), "c".repeat(64)).unwrap();
+    let receipt1 = ReceiptRef::new(
+        ReceiptKind::SnapshotAnalysis,
+        generation.clone(),
+        "dep-rcpt-1",
+    )
+    .unwrap();
+    let (file1, subject1, version1, execution1) =
+        build_entry(&source, &generation, &receipt1, "dep-key-1", "art-1", "f-1");
+    let version1_id = version1.identity().version_id().to_owned();
+    let expected_assertion1 = execution1.subject().clone();
+    let mut writer1 = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &"d".repeat(64),
+        0,
+        &receipt1,
+        "native-processing",
+        1,
+    )
+    .unwrap();
+    writer1
+        .append(
+            NativeRecord {
+                version: version1,
+                relation: LineageRelationKind::ContentDependency,
+                execution: execution1,
+                page: "page-1".into(),
+                position: 0,
+                previous: None,
+                first_publication: false,
+            },
+            |_, _| Ok(None),
+        )
+        .unwrap();
+    let seal1 = writer1.seal(&receipt1, "native-processing").unwrap();
+    let reg1 = Registration {
+        intent: "dep-intent-1".into(),
+        sequence: 7,
+        seal: seal1.clone(),
+    };
+
+    let reader = open(dir.path()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let lookup = reader
+        .prepare_lookup(std::slice::from_ref(&reg1), &cancel)
+        .unwrap();
+    let store = super::super::open_store(dir.path(), false).unwrap();
+    let visible_before = store.database().visible_sequence();
+    let meta_epoch_before = store.database().meta_mutation_epoch();
+
+    let receipt2 = ReceiptRef::new(
+        ReceiptKind::SnapshotAnalysis,
+        generation.clone(),
+        "dep-rcpt-2",
+    )
+    .unwrap();
+    let (_, _, version2, execution2) =
+        build_entry(&source, &generation, &receipt2, "dep-key-2", "art-2", "f-2");
+    let mut writer2 = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &"e".repeat(64),
+        1,
+        &receipt2,
+        "native-processing",
+        1,
+    )
+    .unwrap();
+    writer2
+        .append(
+            NativeRecord {
+                version: version2,
+                relation: LineageRelationKind::ContentDependency,
+                execution: execution2,
+                page: "page-2".into(),
+                position: 0,
+                previous: None,
+                first_publication: false,
+            },
+            |_, _| Ok(None),
+        )
+        .unwrap();
+    let _seal2 = writer2.seal(&receipt2, "native-processing").unwrap();
+    assert!(store.database().visible_sequence() > visible_before);
+    assert_eq!(store.database().meta_mutation_epoch(), meta_epoch_before);
+
+    let subject1_id = subject1.canonical_id().unwrap();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let inspected = lookup
+        .inspect_subject(&source.case_id, &source, &subject1_id)
+        .unwrap();
+    let looked_up = lookup.lookup_version(&version1_id).unwrap();
+    let point_reads = persistence_fjall::instrumentation::snapshot().point_reads;
+    persistence_fjall::instrumentation::disable();
+    assert_eq!(point_reads, 0);
+
+    assert_eq!(inspected.matched_reference.as_ref(), Some(&subject1));
+    assert_eq!(inspected.outputs.len(), 1);
+    assert_eq!(inspected.outputs[0].assertion, expected_assertion1);
+    assert_eq!(inspected.outputs[0].fixed_inputs, vec![file1]);
+    let (seq, record) = looked_up.expect("cached version hit");
+    assert_eq!(seq, 7);
+    assert_eq!(record.version.identity().version_id(), version1_id);
+
+    let subject_key =
+        index_key(&seal1.storage_key, Index::BySubject, &subject1_id, Some(1)).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: KeyspaceName::Meta,
+                key: subject_key,
+            }],
+            persistence_fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(store.database().meta_mutation_epoch() > meta_epoch_before);
+    assert!(lookup
+        .inspect_subject(&source.case_id, &source, &subject1_id)
+        .is_err());
+
+    let version_key = index_key(&seal1.storage_key, Index::Version, &version1_id, Some(1)).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: KeyspaceName::Meta,
+                key: version_key,
+            }],
+            persistence_fjall::PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(lookup.lookup_version(&version1_id).is_err());
+}

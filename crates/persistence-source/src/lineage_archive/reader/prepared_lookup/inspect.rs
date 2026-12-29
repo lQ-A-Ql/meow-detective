@@ -76,6 +76,24 @@ impl DecodedInspect {
 }
 
 impl PreparedIndex {
+    pub(super) fn is_cache_valid(&mut self, store: &SourceStore) -> bool {
+        let current = store.database().meta_mutation_epoch();
+        if self.verified_meta_epoch == Some(current) {
+            return true;
+        }
+        if !self.warned_live_fallback {
+            self.warned_live_fallback = true;
+            tracing::warn!(
+                target: "meow_import_postprocess",
+                expected_meta_epoch = ?self.verified_meta_epoch,
+                current_meta_epoch = current,
+                visible_sequence = store.database().visible_sequence(),
+                "PreparedIndex falling back to live Fjall verification"
+            );
+        }
+        false
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn inspect_subject(
         &mut self,
@@ -95,7 +113,7 @@ impl PreparedIndex {
         }
         let ref_hit = self.find_reference_hit(count, source, id)?;
         let subject_hits = self.find_subject_hits(count, source, id)?;
-        if self.verified_sequence == Some(store.database().visible_sequence()) {
+        if self.is_cache_valid(store) {
             return self.inspect_cached(case, id, ref_hit, &subject_hits);
         }
         self.inspect_live(store, view, case, id, ref_hit, &subject_hits)

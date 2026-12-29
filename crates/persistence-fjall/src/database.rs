@@ -146,6 +146,7 @@ pub(crate) struct DatabaseState {
     path: PathBuf,
     immutable_epoch: AtomicU64,
     pub(crate) analysis_epoch: AtomicU64,
+    pub(crate) meta_mutation_epoch: AtomicU64,
     pub(crate) lifecycle: RwLock<()>,
     pub(crate) immutable_sealed: AtomicBool,
     session_active: AtomicBool,
@@ -201,6 +202,7 @@ impl SourceDatabase {
                 keyspaces: Arc::new(keyspaces),
                 immutable_epoch: AtomicU64::new(0),
                 analysis_epoch: AtomicU64::new(0),
+                meta_mutation_epoch: AtomicU64::new(0),
                 lifecycle: RwLock::new(()),
                 immutable_sealed: AtomicBool::new(sealed),
                 session_active: AtomicBool::new(false),
@@ -223,6 +225,12 @@ impl SourceDatabase {
     /// Identifies changes visible to new snapshots of this database instance.
     pub fn visible_sequence(&self) -> u64 {
         self.inner.engine.inner().visible_seqno()
+    }
+
+    /// Incremented on every write touching `KeyspaceName::Meta` except verified
+    /// disjoint append-only `Put` batches.
+    pub fn meta_mutation_epoch(&self) -> u64 {
+        self.inner.meta_mutation_epoch.load(Ordering::Acquire)
     }
 
     pub(crate) fn seal_immutable<T>(
