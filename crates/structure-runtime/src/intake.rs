@@ -1,6 +1,5 @@
 //! Authorized intake and persisted import submission.
 
-pub use crate::structure_import_service::import_request_identity;
 pub use crate::structure_import_service::prepare_accepted_import;
 pub use crate::structure_import_service::publish_import_outcome;
 pub use crate::structure_import_service::recover_pending_manifests;

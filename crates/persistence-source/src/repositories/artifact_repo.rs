@@ -110,15 +110,6 @@ impl<'a, M: crate::session::SourceAccessMode> ArtifactRepo<'a, M> {
         }
     }
 
-    pub(crate) fn new_raw(conn: &'a Connection) -> Self {
-        Self {
-            conn,
-            access: crate::session::SourceReadRef::new(conn),
-            _mode: std::marker::PhantomData,
-            read: None,
-        }
-    }
-
     fn open_store(&self) -> DbResult<Option<Arc<SourceStore>>> {
         match self.read {
             Some((store, _)) => Ok(Some(Arc::new(store.store().clone()))),

@@ -27,10 +27,6 @@ pub fn default_memory_hard_limit_mb() -> u64 {
     crate::resource_budget::process_resource_policy().resident_target_bytes / (1024 * 1024)
 }
 
-pub fn memory_hard_limit_exceeded_for_rss(rss_mb: u64, limit_mb: u64) -> bool {
-    rss_mb > 0 && rss_mb >= limit_mb
-}
-
 #[cfg(target_os = "windows")]
 pub fn process_memory_snapshot() -> ProcessMemorySnapshot {
     use windows_sys::Win32::System::{

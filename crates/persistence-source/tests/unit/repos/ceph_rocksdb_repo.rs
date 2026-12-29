@@ -218,7 +218,7 @@ fn persist(
             let latest_state = support::empty_latest_state(rocksdb);
             let semantic = support::empty_semantic(rocksdb, &latest_state);
             let omap = support::empty_omap(rocksdb, &semantic);
-            repo.replace_for_data_source_with_rocksdb_metadata(
+            repo.replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
                 &osd.data_source_id,
                 std::slice::from_ref(osd),
                 &[],
@@ -231,6 +231,7 @@ fn persist(
                     semantic: &semantic,
                     omap: &omap,
                 },
+                &[],
             )
         }
         None => repo.replace_for_data_source_with_bluefs(

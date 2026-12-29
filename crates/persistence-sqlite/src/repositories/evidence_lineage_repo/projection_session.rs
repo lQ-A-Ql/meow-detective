@@ -119,16 +119,6 @@ impl ProjectionSession {
         })
     }
 
-    pub fn prepare_archive_history(
-        &mut self,
-        session: &crate::CaseWriteSession,
-        registrations: Vec<super::archive::Registration>,
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<Box<super::archive::HistoricalRecordLookup>> {
-        self.archive_reader_for(session)?
-            .prepare_history(registrations, cancel)
-    }
-
     pub fn prepare_assertion_history(
         &mut self,
         session: &crate::CaseWriteSession,

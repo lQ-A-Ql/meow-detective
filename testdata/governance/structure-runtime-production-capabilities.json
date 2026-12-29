@@ -1969,7 +1969,7 @@
       "format": "Chromium History/Archived History and Firefox places.sqlite", "features": ["Profile-aware history/visits/downloads using real SQLite and companion WAL", "Chromium and Firefox native timestamp conversion"],
       "fields": ["URL", "title", "visit time/count", "download path/state", "browser", "profile", "source attribution"],
       "boundaries": ["Same-source/partition companions only; ambiguity/read failure preserves prior generation", "No whole browser-version coverage promise"],
-      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/browser/chromium.rs", "anchor": "\"browser.history\""}, {"path": "crates/analysis-core/src/analysis_service/extraction/browser/firefox.rs", "anchor": "fn extract_firefox_history("}, {"path": "crates/analysis-core/src/analysis_service/extraction/browser/history.rs", "anchor": "\"browser.history\""}],
+      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/browser/chromium.rs", "anchor": "\"browser.history\""}, {"path": "crates/analysis-core/src/analysis_service/extraction/browser/history.rs", "anchor": "\"browser.history\""}],
       "planned_capabilities": ["resource_records", "event_range"], "test_ids": ["test.browser"], "fixture_ids": ["fixture.browser"], "gaps": ["Public-medium native Chromium/Firefox profile suite absent"]
     },
     {
@@ -1978,7 +1978,7 @@
       "format": "Chromium Cookies / Firefox cookies.sqlite", "features": ["Cookie metadata and conditional decryptor integration"],
       "fields": ["domain", "name", "valuePreview when allowed", "expiry", "secure/httpOnly/sameSite", "decryptionStatus/detail"],
       "boundaries": ["Missing decryption prerequisites remain explicit; no encrypted value guessed as plaintext"],
-      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/browser/records.rs", "anchor": "extract_browser_cookies"}],
+      "retained_code": [{"path": "crates/analysis-core/src/analysis_service/extraction/browser/records.rs", "anchor": "project_cookies"}],
       "planned_capabilities": ["resource_records"], "test_ids": ["test.browser"], "fixture_ids": ["fixture.browser"], "gaps": ["Per-browser native cookie fixture and full external plaintext oracle absent publicly"]
     },
     {

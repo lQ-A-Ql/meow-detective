@@ -13,10 +13,9 @@ pub(super) use cache::ProofNodes;
 use cache::ReadView;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, HistoricalAssertionLookup, HistoricalRecordLookup,
-    HistoricalReferenceKeys, HistoricalReferenceLookup,
-    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
-    VerifiedArchiveRecords,
+    ArchiveRead, ArchiveSeal, HistoricalAssertionLookup, HistoricalReferenceKeys,
+    HistoricalReferenceLookup, LineageArchiveIndexedRecord as IndexedRecord,
+    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
 };
 use std::{
     cell::RefCell,
@@ -29,7 +28,6 @@ struct Reader {
     store: Arc<SourceStore>,
     view: Rc<RefCell<Option<ReadView>>>,
     reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
-    head_history: RefCell<super::history::HistoryMemo>,
     assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
@@ -42,7 +40,6 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
         store,
         view: Default::default(),
         reference_history: Default::default(),
-        head_history: Default::default(),
         assertion_history: Default::default(),
         root: root.to_owned(),
         lookup: Default::default(),
@@ -280,20 +277,6 @@ impl ArchiveRead for Reader {
             registrations,
             cancel,
         )
-    }
-
-    fn prepare_history(
-        &self,
-        registrations: Vec<Registration>,
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<Box<HistoricalRecordLookup>> {
-        let mut history = self.head_history.borrow_mut().prepare(
-            &self.root,
-            Arc::clone(&self.store),
-            registrations,
-            cancel,
-        )?;
-        Ok(Box::new(move |index, key| history.lookup(index, key)))
     }
 
     fn prepare_assertion_history(

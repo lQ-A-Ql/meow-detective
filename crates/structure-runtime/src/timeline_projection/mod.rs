@@ -56,21 +56,13 @@ pub fn materialize_file_activity(
     platform: DataSourcePlatform,
     cancel_token: &AtomicBool,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity_with_policy(
+    materialize_file_activity_with_progress(
         conn,
         platform,
         cancel_token,
         TimelineProjectionPolicy::default(),
+        None,
     )
-}
-
-pub fn materialize_file_activity_with_policy(
-    conn: &mut SourceWriteSession,
-    platform: DataSourcePlatform,
-    cancel_token: &AtomicBool,
-    policy: TimelineProjectionPolicy,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    materialize_file_activity_with_progress(conn, platform, cancel_token, policy, None)
 }
 
 pub fn materialize_file_activity_with_progress(
@@ -86,23 +78,6 @@ pub fn materialize_file_activity_with_progress(
         projection_fjall::identity(conn, platform, cancel_token, progress)
     })?;
     projection_fjall::materialize(conn, platform, cancel_token, &identity, policy, progress)
-}
-
-pub fn materialize_file_activity_with_identity_and_policy(
-    conn: &mut SourceWriteSession,
-    platform: DataSourcePlatform,
-    cancel_token: &AtomicBool,
-    input_identity: &str,
-    policy: TimelineProjectionPolicy,
-) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    ensure_not_cancelled(cancel_token)?;
-    policy.validate()?;
-    if input_identity.trim().is_empty() {
-        return Err(TimelineProjectionError::InvalidInput(
-            "timeline projection input identity must not be empty".into(),
-        ));
-    }
-    projection_fjall::materialize(conn, platform, cancel_token, input_identity, policy, None)
 }
 
 fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), TimelineProjectionError> {

@@ -179,11 +179,10 @@ fn native_queries_preserve_unknown_encryption_partition_and_read_only_boundary()
         Some(domain::FileEncryptionStatus::Unknown)
     );
     let read_only = crate::SourceReadSession::open_at_path(&path).unwrap();
-    assert!(
-        ArtifactRepo::<crate::ReadWrite>::new_raw(crate::session::read_conn(&read_only))
-            .delete_analysis_outputs_in_transaction("file", "parser")
-            .is_err()
-    );
+    let forced_write = crate::session::SourceWriteRef::new(crate::session::read_conn(&read_only));
+    assert!(ArtifactRepo::new(&forced_write)
+        .delete_analysis_outputs_in_transaction("file", "parser")
+        .is_err());
     assert_eq!(
         FileRepo::new(&conn)
             .find_by_id(&id)

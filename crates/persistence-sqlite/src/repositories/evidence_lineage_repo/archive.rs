@@ -124,8 +124,6 @@ pub struct HistoricalAssertion {
     pub relation: LineageRelationKind,
 }
 
-pub type HistoricalRecordLookup = dyn FnMut(Index, &str) -> LineageRepoResult<Option<NativeRecord>>;
-
 pub type HistoricalAssertionLookup =
     dyn FnMut(Index, &str) -> LineageRepoResult<Option<HistoricalAssertion>>;
 
@@ -181,12 +179,6 @@ pub trait ArchiveRead {
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
     ) -> LineageRepoResult<std::rc::Rc<dyn PreparedArchiveLookup>>;
-
-    fn prepare_history(
-        &self,
-        registrations: Vec<Registration>,
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<Box<HistoricalRecordLookup>>;
 
     fn prepare_assertion_history(
         &self,

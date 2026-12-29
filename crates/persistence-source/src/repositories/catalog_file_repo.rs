@@ -36,11 +36,7 @@ impl<'a, M: crate::session::SourceAccessMode> CatalogFileRepo<'a, M> {
         if entries.is_empty() {
             return Ok(());
         }
-        let tx = crate::detail::AtomicWrite::new(self.conn)?;
-        CatalogFileRepo::<crate::session::ReadWrite>::new_raw(&tx)
-            .insert_batch_with_partition_index_in_transaction(entries, partition_index)?;
-        tx.commit()?;
-        Ok(())
+        self.insert_batch_with_partition_index_in_transaction(entries, partition_index)
     }
 
     pub fn update_root_with(
@@ -51,14 +47,12 @@ impl<'a, M: crate::session::SourceAccessMode> CatalogFileRepo<'a, M> {
     where
         M: crate::session::SourceWriteMode,
     {
-        let tx = crate::detail::AtomicWrite::new(self.conn)?;
-        let file = FileRepo::<crate::session::ReadWrite>::new_raw(&tx);
+        let file = FileRepo::<crate::session::ReadWrite>::new_raw(self.conn);
         let mut entry = file
             .find_by_id(id)?
             .ok_or_else(|| DbError::System("catalog root is missing".into()))?;
         update(&mut entry);
         file.update_root_metadata(&entry)?;
-        tx.commit()?;
         Ok(entry)
     }
 

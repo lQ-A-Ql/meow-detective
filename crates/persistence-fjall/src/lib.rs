@@ -44,11 +44,8 @@ pub use recovery::{
     scan_recovery_consistency, RecoveryConsistencyReport, RecoveryScan, RecoveryState,
 };
 pub use scan::{BoundedScanPage, ScanBounds, ScanDirection, SnapshotEntry, MAX_SCAN_PAGE_ENTRIES};
-#[cfg(feature = "test-fixtures")]
-pub use source_build::SourceBuild;
 pub use source_build::{
-    publish_build, seal_build, verify_sealed, PublishReceipt, SourceBuildLayout, BUILD_PREFIX,
-    MANIFEST_FILE, PUBLISHED_PREFIX, SEAL_FILE, SOURCES_DIRECTORY, SOURCE_BUILD_DIRECTORY_PREFIX,
+    SourceBuildLayout, SOURCES_DIRECTORY, SOURCE_BUILD_DIRECTORY_PREFIX,
     SOURCE_PUBLISHED_DIRECTORY_NAME,
 };
 pub use source_generation::{

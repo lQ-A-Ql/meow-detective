@@ -190,26 +190,6 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         ))
     }
 
-    pub fn assign_partition_index_to_subtree(
-        &self,
-        root_id: &FileEntryId,
-        partition_index: usize,
-    ) -> DbResult<usize>
-    where
-        M: crate::session::SourceWriteMode,
-    {
-        if let Some(updated) = crate::detail::assign_partition_index_to_subtree_raw(
-            self.conn,
-            &root_id.0,
-            partition_index,
-        )? {
-            return Ok(updated);
-        }
-        Err(persistence_sqlite::DbError::System(
-            "source identity is missing".into(),
-        ))
-    }
-
     pub fn find_data_source_location(
         &self,
         data_source_id: &DataSourceId,

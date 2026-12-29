@@ -25,9 +25,6 @@ mod id_feed;
 mod metrics;
 mod parallel;
 mod path_lookup;
-pub(crate) use parallel::encoded_record_bytes;
-pub use parallel::CatalogWriteSession;
-mod partition_subtree;
 pub use browse::{CatalogBrowsePage, CatalogBrowseQuery};
 pub use browse_keys::{catalog_order_key, CatalogSort};
 pub(super) use catalog_keys::{
@@ -35,6 +32,8 @@ pub(super) use catalog_keys::{
     record_key, root_directory_key, tombstone_key,
 };
 pub use catalog_stream::CatalogStreamError;
+pub(crate) use parallel::encoded_record_bytes;
+pub use parallel::CatalogWriteSession;
 
 const RECORD_KIND: &str = "file_entry";
 const SCHEMA_VERSION: u16 = 3;
@@ -281,24 +280,6 @@ impl<S: crate::read_capability::SourceRecordRead> CatalogRecordStore<S> {
         limit: usize,
     ) -> Result<CatalogPage> {
         let prefix = encode_key(ORPHAN_FAMILY, &[KeyPart::Text(source_id.to_owned())])?;
-        self.page_from_index(snapshot, &prefix, cursor, direction, limit)
-    }
-
-    pub fn list_root_directories(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        cursor: Option<&[u8]>,
-        direction: ScanDirection,
-        limit: usize,
-    ) -> Result<CatalogPage> {
-        if limit == 0 {
-            return Ok(CatalogPage {
-                records: Vec::new(),
-                next_cursor: None,
-            });
-        }
-        let prefix = encode_key(ROOT_DIRECTORY_FAMILY, &[KeyPart::Text(source_id.into())])?;
         self.page_from_index(snapshot, &prefix, cursor, direction, limit)
     }
 

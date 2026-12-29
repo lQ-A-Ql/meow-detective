@@ -188,38 +188,6 @@ impl ArchiveWriter {
         })
     }
 
-    pub fn append(
-        &mut self,
-        mut record: NativeRecord,
-        mut history: impl FnMut(Index, &str) -> Result<Option<NativeRecord>>,
-    ) -> Result<()> {
-        let lookup_started = self.buffer.profile.then(Instant::now);
-        let identity = record.version.identity();
-        let head = self.lookup_or_history(Index::Head, identity.logical_key(), &mut history)?;
-        record.previous = head
-            .as_ref()
-            .map(|record| record.version.identity().clone());
-        let prior = if head
-            .as_ref()
-            .is_some_and(|record| record.version.identity().version_id() == identity.version_id())
-        {
-            head
-        } else {
-            self.lookup_or_history(Index::Version, identity.version_id(), &mut history)?
-        };
-        if prior
-            .as_ref()
-            .is_some_and(|r| r.version != record.version || r.relation != record.relation)
-        {
-            return Err(Error::Conflict("archive version content or relation"));
-        }
-        record.first_publication = prior.is_none();
-        if let Some(started) = lookup_started {
-            self.lookup_ns += started.elapsed().as_nanos();
-        }
-        self.finish_append(record)
-    }
-
     pub fn append_with_assertion_history(
         &mut self,
         mut record: NativeRecord,

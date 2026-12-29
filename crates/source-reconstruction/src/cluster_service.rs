@@ -79,10 +79,10 @@ pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::{read_and_parse, read_identity_clues};
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
-    render_linux_evidence_set_manifest, update_linux_evidence_set_manifest_hash,
-    validate_linux_evidence_set_manifest, write_linux_evidence_set_manifest,
-    write_linux_evidence_set_manifest_bytes, write_linux_evidence_set_manifest_payload,
-    LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
+    render_linux_evidence_set_manifest, validate_linux_evidence_set_manifest,
+    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
+    write_linux_evidence_set_manifest_payload, LinuxEvidenceSetImportPlan,
+    LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
 pub use lvm_materialization::{
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,

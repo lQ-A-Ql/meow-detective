@@ -522,7 +522,14 @@ fn assert_archive_recovery(damage: Option<&str>) {
     );
     assert!(after.lease_until_ms.is_none());
     if damage.is_none() {
-        assert_archive_version_chain(&scenario.root, &repo, registered, &original);
+        assert_archive_version_chain(
+            &scenario.root,
+            &fixture.connection,
+            case,
+            &repo,
+            registered,
+            &original,
+        );
         assert_noncanonical_archive_proof(&scenario.root, registered, &original);
         // Warm the proof cache in the current view, then change a raw sibling
         // node. A newer read view must not mask damaged proof data.
@@ -568,6 +575,8 @@ fn assert_archive_recovery(damage: Option<&str>) {
 
 fn assert_archive_version_chain(
     root: &Path,
+    connection: &persistence_sqlite::CaseWriteSession,
+    case: &str,
     repo: &persistence_sqlite::repositories::EvidenceLineageRepo<'_, persistence_sqlite::ReadWrite>,
     prior: &persistence_sqlite::repositories::LineageArchiveRegistration,
     original: &persistence_sqlite::repositories::LineageArchiveRecord,
@@ -595,12 +604,20 @@ fn assert_archive_version_chain(
         )
         .unwrap()
     };
-    let mut indexed = persistence_source::ArchiveHistory::prepare(
-        root,
-        vec![prior.clone()],
-        &std::sync::atomic::AtomicBool::new(false),
+    let mut session = persistence_sqlite::repositories::ProjectionSession::new(
+        connection,
+        case,
+        1024,
+        1024 * 1024,
     )
     .unwrap();
+    let mut indexed = session
+        .prepare_assertion_history(
+            connection,
+            vec![prior.clone()],
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
     let original_id = original.version.identity();
     for (index, key) in [
         (Index::Head, original_id.logical_key()),
@@ -616,20 +633,18 @@ fn assert_archive_version_chain(
         .unwrap()
         .1;
         assert_eq!(
-            indexed.lookup(index, key).unwrap().unwrap().version,
-            exact.version
+            indexed(index, key).unwrap().unwrap().identity,
+            *exact.version.identity()
         );
     }
     use persistence_source::instrumentation;
     instrumentation::enable();
     instrumentation::reset();
     for _ in 0..1024 {
-        assert!(indexed
-            .lookup(Index::Head, "absent-from-history")
+        assert!(indexed(Index::Head, "absent-from-history")
             .unwrap()
             .is_none());
-        assert!(indexed
-            .lookup(Index::Version, "absent-from-history")
+        assert!(indexed(Index::Version, "absent-from-history")
             .unwrap()
             .is_none());
     }
@@ -638,7 +653,7 @@ fn assert_archive_version_chain(
     assert_eq!(misses.scan_calls, 0);
     assert_eq!(misses.point_reads, 0);
     let indexed = std::cell::RefCell::new(indexed);
-    let history = |index, key: &str| indexed.borrow_mut().lookup(index, key);
+    let history = |index, key: &str| (indexed.borrow_mut())(index, key);
     let build = |version: AssertionSemanticVersion, position, page: &str| {
         let execution = ExecutionEvidenceLink::new(
             EvidenceRef::assertion(version.identity().clone()).unwrap(),
@@ -673,11 +688,11 @@ fn assert_archive_version_chain(
     );
     let write = |writer: &mut ArchiveWriter, last: &AssertionSemanticVersion| {
         writer
-            .append(build(v2.clone(), 0, "page-one"), history)
+            .append_with_assertion_history(build(v2.clone(), 0, "page-one"), history)
             .unwrap();
         for ordinal in 2..count - 1 {
             writer
-                .append(
+                .append_with_assertion_history(
                     NativeRecord {
                         version: filler.version.clone(),
                         relation: filler.relation,
@@ -693,7 +708,7 @@ fn assert_archive_version_chain(
         }
         writer.complete_page().unwrap();
         writer
-            .append(build(last.clone(), 0, "page-two"), history)
+            .append_with_assertion_history(build(last.clone(), 0, "page-two"), history)
             .unwrap();
         let mut conflicting = build(v2.clone(), 1, "page-two");
         conflicting.relation = if original.relation == LineageRelationKind::Conflict {
@@ -702,11 +717,11 @@ fn assert_archive_version_chain(
             LineageRelationKind::Conflict
         };
         assert!(matches!(
-            writer.append(conflicting, history),
+            writer.append_with_assertion_history(conflicting, history),
             Err(persistence_sqlite::repositories::LineageRepoError::Conflict(_))
         ));
         writer
-            .append(build(last.clone(), 1, "page-two"), history)
+            .append_with_assertion_history(build(last.clone(), 1, "page-two"), history)
             .unwrap();
     };
 

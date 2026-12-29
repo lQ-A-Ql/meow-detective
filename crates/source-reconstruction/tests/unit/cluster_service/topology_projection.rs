@@ -386,7 +386,12 @@ fn insert_osd(
         sanitized_metadata_json: "{}".to_string(),
     };
     CephOsdRepo::new(connection)
-        .replace_for_data_source(source_id, std::slice::from_ref(&record), &[])
+        .replace_for_data_source_with_device_bindings(
+            source_id,
+            std::slice::from_ref(&record),
+            &[],
+            &[],
+        )
         .unwrap();
     record
 }

@@ -10,84 +10,8 @@
 mod query;
 pub use query::{relationship_candidates, RelationshipCandidate, RelationshipPattern};
 
-use crate::connection::{DbError, DbResult};
-use rusqlite::{params, OptionalExtension};
-
-// ── entity_index ──────────────────────────────────────────────────────
-
-/// Check whether an entity_index row exists for a (hash, entity_type) pair and
-/// return the serialized source_artifact_ids JSON if present.
-pub fn get_entity_index_row(
-    access: &(impl crate::CaseReadAccess + ?Sized),
-    value_hash: &str,
-    entity_type: &str,
-) -> DbResult<Option<String>> {
-    let conn = crate::session::read_conn(access);
-    conn.query_row(
-        "SELECT source_artifact_ids FROM entity_index
-         WHERE value_hash = ?1 AND entity_type = ?2",
-        params![value_hash, entity_type],
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(DbError::from)
-}
-
-/// Upsert a row into entity_index.
-pub fn upsert_entity_index(
-    access: &(impl crate::CaseWriteAccess + ?Sized),
-    value_hash: &str,
-    entity_type: &str,
-    value_normalized: &str,
-    source_artifact_ids_json: &str,
-    created_at: &str,
-    updated_at: &str,
-) -> DbResult<()> {
-    let conn = crate::session::write_conn(access);
-    conn.execute(
-        "INSERT INTO entity_index
-         (value_hash, entity_type, value_normalized, source_artifact_ids, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(value_hash, entity_type) DO UPDATE SET
-            value_normalized = excluded.value_normalized,
-            source_artifact_ids = excluded.source_artifact_ids,
-            updated_at = excluded.updated_at",
-        params![
-            value_hash,
-            entity_type,
-            value_normalized,
-            source_artifact_ids_json,
-            created_at,
-            updated_at
-        ],
-    )?;
-    Ok(())
-}
-
-/// Look up an entity by its normalized hash and type, returning the
-/// source_artifact_ids JSON string.
-pub fn find_entity_index_row(
-    access: &(impl crate::CaseReadAccess + ?Sized),
-    value_hash: &str,
-    entity_type: &str,
-) -> DbResult<Option<String>> {
-    get_entity_index_row(access, value_hash, entity_type)
-}
-
-// ── Entity graph operations ───────────────────────────────────────────
-
-/// Delete all entity-type graph nodes for a case (used before re-extraction).
-pub fn delete_entity_nodes(
-    access: &(impl crate::CaseWriteAccess + ?Sized),
-    case_id: &str,
-) -> DbResult<()> {
-    let conn = crate::session::write_conn(access);
-    conn.execute(
-        "DELETE FROM graph_nodes WHERE case_id = ?1 AND node_type = 'entity'",
-        params![case_id],
-    )?;
-    Ok(())
-}
+use crate::connection::DbResult;
+use rusqlite::params;
 
 // ── Entity merge operations ───────────────────────────────────────────
 

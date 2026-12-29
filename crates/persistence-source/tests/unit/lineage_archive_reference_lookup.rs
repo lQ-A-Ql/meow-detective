@@ -157,8 +157,12 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
         2,
     )
     .unwrap();
-    writer.append(rec1, |_, _| Ok(None)).unwrap();
-    writer.append(rec2, |_, _| Ok(None)).unwrap();
+    writer
+        .append_with_assertion_history(rec1, |_, _| Ok(None))
+        .unwrap();
+    writer
+        .append_with_assertion_history(rec2, |_, _| Ok(None))
+        .unwrap();
     let first = Registration {
         intent: "first".into(),
         sequence: 1,
@@ -174,7 +178,9 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
         1,
     )
     .unwrap();
-    writer.append(rec3, |_, _| Ok(None)).unwrap();
+    writer
+        .append_with_assertion_history(rec3, |_, _| Ok(None))
+        .unwrap();
     let mut corrupt = Registration {
         intent: "corrupt".into(),
         sequence: 2,

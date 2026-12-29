@@ -74,9 +74,8 @@ pub use ceph_rbd_lineage_repo::{
 pub use content_index_repo::{ContentIndexCheckpoint, ContentIndexRepo};
 pub use datasource_repo::{DataSourceRepo, DataSourceStorage};
 pub use entity_repo::{
-    delete_entity_nodes, delete_graph_node, find_entity_index_row, get_entity_index_row,
-    insert_merge_log, query_entity_nodes, relationship_candidates, repoint_incoming_edges,
-    repoint_outgoing_edges, upsert_entity_index, upsert_entity_relationship,
+    delete_graph_node, insert_merge_log, query_entity_nodes, relationship_candidates,
+    repoint_incoming_edges, repoint_outgoing_edges, upsert_entity_relationship,
     upsert_resolved_entity, RelationshipCandidate, RelationshipPattern,
 };
 pub use environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo};
@@ -86,8 +85,8 @@ pub use evidence_digest_repo::{
 pub use evidence_lineage_repo::archive::{
     install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveRegistrationInput,
     ArchiveSeal, ArchivedOutputAssertion, ArchivedSubjectInspect, HistoricalAssertion,
-    HistoricalAssertionLookup, HistoricalFileReference, HistoricalRecordLookup,
-    HistoricalReferenceKeys, HistoricalReferenceLookup, Index as LineageArchiveIndex,
+    HistoricalAssertionLookup, HistoricalFileReference, HistoricalReferenceKeys,
+    HistoricalReferenceLookup, Index as LineageArchiveIndex,
     IndexedRecord as LineageArchiveIndexedRecord, NativeRecord as LineageArchiveRecord,
     PreparedArchiveLookup, PreparedArchiveRegistration, Registration as LineageArchiveRegistration,
     VerifiedArchiveRecords,

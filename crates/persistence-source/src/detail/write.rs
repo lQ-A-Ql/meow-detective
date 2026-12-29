@@ -33,30 +33,6 @@ pub(crate) fn set_partition_index_raw(
     Ok(true)
 }
 
-pub(crate) fn assign_partition_index_to_subtree_raw(
-    conn: &Connection,
-    root_id: &str,
-    partition: usize,
-) -> DbResult<Option<usize>> {
-    let Some(store) = open_store_for_write_raw(conn)? else {
-        return Ok(None);
-    };
-    let repository = CatalogRecordStore::from_source_store((*store).clone());
-    let owner = super::source_id_raw(conn)?
-        .ok_or_else(|| DbError::System("source identity is missing".into()))?;
-    let partition = u32::try_from(partition)
-        .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
-    repository
-        .assign_partition_to_subtree(
-            &owner,
-            root_id,
-            partition,
-            persistence_fjall::PersistMode::SyncAll,
-        )
-        .map(Some)
-        .map_err(|error| DbError::System(error.to_string()))
-}
-
 pub(crate) fn update_catalog_parent_raw(
     conn: &Connection,
     record_id: &str,

@@ -12,11 +12,7 @@ impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     where
         M: crate::session::SourceWriteMode,
     {
-        let tx = crate::detail::AtomicWrite::new(self.conn)?;
-        ArtifactRepo::<crate::session::ReadWrite>::new_raw(&tx)
-            .insert_batch_in_transaction(artifacts, case_id, source_id)?;
-        tx.commit()?;
-        Ok(())
+        self.insert_batch_in_transaction(artifacts, case_id, source_id)
     }
 
     pub fn insert_batch_in_transaction(

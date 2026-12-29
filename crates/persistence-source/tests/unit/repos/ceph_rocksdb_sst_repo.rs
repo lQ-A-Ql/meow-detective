@@ -286,7 +286,7 @@ fn persist_with_file_number(
     let semantic = support::empty_semantic(&rocksdb, &latest_state);
     let omap = support::empty_omap(&rocksdb, &semantic);
     CephOsdRepo::new(&crate::session::SourceWriteRef::new(conn))
-        .replace_for_data_source_with_rocksdb_metadata(
+        .replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
             DATA_SOURCE_ID,
             std::slice::from_ref(&osd),
             &[],
@@ -299,6 +299,7 @@ fn persist_with_file_number(
                 semantic: &semantic,
                 omap: &omap,
             },
+            &[],
         )
 }
 
@@ -463,7 +464,7 @@ fn sqlite_write_failure_rolls_back_the_complete_ceph_aggregate() {
     let semantic = support::empty_semantic(&rocksdb, &latest_state);
     let omap = support::empty_omap(&rocksdb, &semantic);
     let result = CephOsdRepo::new(&crate::session::SourceWriteRef::new(&conn))
-        .replace_for_data_source_with_rocksdb_metadata(
+        .replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
             DATA_SOURCE_ID,
             std::slice::from_ref(&changed_osd),
             &[],
@@ -476,6 +477,7 @@ fn sqlite_write_failure_rolls_back_the_complete_ceph_aggregate() {
                 semantic: &semantic,
                 omap: &omap,
             },
+            &[],
         );
 
     assert!(result.is_err());
@@ -525,7 +527,7 @@ fn final_semantic_write_failure_rolls_back_latest_state_and_osd_aggregate() {
     let semantic = support::empty_semantic(&rocksdb, &latest_state);
     let omap = support::empty_omap(&rocksdb, &semantic);
     let result = CephOsdRepo::new(&crate::session::SourceWriteRef::new(&conn))
-        .replace_for_data_source_with_rocksdb_metadata(
+        .replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
             DATA_SOURCE_ID,
             std::slice::from_ref(&changed_osd),
             &[],
@@ -538,6 +540,7 @@ fn final_semantic_write_failure_rolls_back_latest_state_and_osd_aggregate() {
                 semantic: &semantic,
                 omap: &omap,
             },
+            &[],
         );
 
     assert!(result.is_err());
@@ -596,7 +599,7 @@ fn final_omap_write_failure_rolls_back_semantics_latest_state_and_osd_aggregate(
     let semantic = support::empty_semantic(&rocksdb, &latest_state);
     let omap = support::empty_omap(&rocksdb, &semantic);
     let result = CephOsdRepo::new(&crate::session::SourceWriteRef::new(&conn))
-        .replace_for_data_source_with_rocksdb_metadata(
+        .replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
             DATA_SOURCE_ID,
             std::slice::from_ref(&changed_osd),
             &[],
@@ -609,6 +612,7 @@ fn final_omap_write_failure_rolls_back_semantics_latest_state_and_osd_aggregate(
                 semantic: &semantic,
                 omap: &omap,
             },
+            &[],
         );
 
     assert!(result.is_err());

@@ -108,10 +108,6 @@ fn failed_native_session_prevents_following_writes_and_publication() {
         database.write_batch(&[], persistence_fjall::PersistMode::Buffer),
         Err(FjallStorageError::WriteSessionFailed)
     ));
-    assert!(matches!(
-        persistence_fjall::seal_build(root.path()),
-        Err(FjallStorageError::WriteSessionFailed)
-    ));
     drop(database);
     assert!(matches!(
         SourceDatabase::open(root.path(), DatabaseConfig::default()),
@@ -183,10 +179,6 @@ fn process_exit_keeps_the_published_database_and_rejects_the_incomplete_generati
     assert_eq!(status.code(), Some(77));
     assert!(matches!(
         SourceDatabase::open(root.path().join("building"), DatabaseConfig::default()),
-        Err(FjallStorageError::WriteSessionFailed)
-    ));
-    assert!(matches!(
-        persistence_fjall::seal_build(root.path().join("building")),
         Err(FjallStorageError::WriteSessionFailed)
     ));
     let published = SourceDatabase::open(published_path, DatabaseConfig::default()).unwrap();

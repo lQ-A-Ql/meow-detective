@@ -1,6 +1,5 @@
 use persistence_fjall::{
-    publish_build, seal_build, verify_sealed, DatabaseConfig, KeyPart, PersistMode,
-    SourceBuildLayout, SourceDatabase, WriteAction,
+    DatabaseConfig, KeyPart, PersistMode, SourceBuildLayout, SourceDatabase, WriteAction,
 };
 use std::{fs, path::PathBuf, process::Command};
 
@@ -27,8 +26,6 @@ fn child_process_termination_matrix_reopens_each_durable_boundary() {
         "batch_commit",
         "sync_data",
         "sync_all",
-        "seal",
-        "rename",
         "source_generation_seal",
         "source_generation_rename",
     ] {
@@ -62,18 +59,6 @@ fn child_process_termination_matrix_reopens_each_durable_boundary() {
                     Some(node.as_bytes().to_vec()),
                     "node={node}"
                 );
-            }
-            "seal" => {
-                let build = path
-                    .join("sources")
-                    .join("source-1")
-                    .join("source.fjall.build.attempt");
-                assert_eq!(verify_sealed(build).unwrap().len(), 64);
-            }
-            "rename" => {
-                let published = path.join("sources").join("source-1").join("source.fjall");
-                assert!(published.is_dir());
-                assert_eq!(verify_sealed(published).unwrap().len(), 64);
             }
             "source_generation_seal" | "source_generation_rename" => {
                 let layout =
@@ -148,15 +133,6 @@ fn run_matrix_child_if_requested() {
                     PersistMode::SyncAll
                 })
                 .unwrap();
-        }
-        "seal" | "rename" => {
-            let layout = SourceBuildLayout::for_case_source(&path, "source-1", "attempt").unwrap();
-            fs::create_dir_all(layout.build_path()).unwrap();
-            fs::write(layout.build_path().join("payload"), node.as_bytes()).unwrap();
-            seal_build(layout.build_path()).unwrap();
-            if node == "rename" {
-                publish_build(layout.build_path(), layout.published_path()).unwrap();
-            }
         }
         "source_generation_seal" | "source_generation_rename" => {
             let layout = SourceBuildLayout::for_case_source(&path, "source-1", "attempt").unwrap();

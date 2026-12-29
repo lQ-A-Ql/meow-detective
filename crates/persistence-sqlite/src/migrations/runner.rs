@@ -330,7 +330,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
-pub use super::case_graph::latest_version as latest_case_graph_version;
 pub(crate) use super::case_graph::run_all as run_case_graph_all;
 
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();

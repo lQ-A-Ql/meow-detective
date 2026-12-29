@@ -65,7 +65,7 @@ fn insert_osd_inventory(
         sanitized_metadata_json: "{}".to_string(),
     };
     CephOsdRepo::new(&crate::session::SourceWriteRef::new(conn))
-        .replace_for_data_source(data_source_id, &[record], &[])
+        .replace_for_data_source_with_device_bindings(data_source_id, &[record], &[], &[])
         .expect("insert OSD inventory");
 }
 

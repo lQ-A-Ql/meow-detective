@@ -15,6 +15,6 @@ pub use access::{
     partition_index, set_partition_index, update_catalog_parent, upsert_files_with_partition,
 };
 pub(crate) use write::{
-    assign_partition_index_to_subtree_raw, set_partition_index_raw, update_catalog_parent_raw,
-    upsert_artifacts_raw, upsert_files_raw, upsert_files_with_partition_raw, upsert_timeline_raw,
+    set_partition_index_raw, update_catalog_parent_raw, upsert_artifacts_raw, upsert_files_raw,
+    upsert_files_with_partition_raw, upsert_timeline_raw,
 };

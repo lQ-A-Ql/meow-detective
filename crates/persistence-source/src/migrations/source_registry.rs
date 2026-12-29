@@ -97,13 +97,3 @@ pub(crate) const SOURCE_MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/source_039_retire_correlation_edge_cache.sql"),
     ),
 ];
-
-pub(super) fn version_is_at_least(actual: &str, minimum: &str) -> bool {
-    let actual_index = SOURCE_MIGRATIONS
-        .iter()
-        .position(|(name, _)| *name == actual);
-    let minimum_index = SOURCE_MIGRATIONS
-        .iter()
-        .position(|(name, _)| *name == minimum);
-    matches!((actual_index, minimum_index), (Some(actual_index), Some(minimum_index)) if actual_index >= minimum_index)
-}

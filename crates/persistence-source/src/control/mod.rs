@@ -11,7 +11,6 @@ pub(crate) mod path_safety;
 pub(crate) mod paths;
 pub(crate) mod sql;
 
-pub use crate::migrations::runner::source_version_is_at_least;
 pub use connections::{try_begin_generation_gc, SourceGenerationBusy, SourceGenerationGcGuard};
 pub use generation::{
     bind_generation, bind_generation_if_current, bound_source_generation_root,

@@ -123,66 +123,6 @@ fn bounded_source_scan_preserves_every_record_and_rejects_an_oversized_body() {
 }
 
 #[test]
-fn replacement_commits_records_counts_indexes_and_revision_together() {
-    let root = tempfile::tempdir().unwrap();
-    let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
-    let mut original = record("source", "old", "FILE_CREATED", "file", 10);
-    original.parser_id = Some("timeline.file_created".into());
-    let unrelated = record("source", "analysis", "LOGON", "file", 20);
-    store
-        .upsert_batch(&[original.clone(), unrelated], PersistMode::SyncAll)
-        .unwrap();
-    let before = store.read_snapshot();
-    let revision = store.cursor_revision(&before).unwrap();
-    let mut replacement = record("source", "new", "FILE_MODIFIED", "file", 30);
-    replacement.parser_id = Some("timeline.file_modified".into());
-    let mut invalid = replacement.clone();
-    invalid.id.clear();
-    let mut invalid_batch = Some(vec![replacement.clone(), invalid]);
-    assert!(store
-        .replace_by_parser_prefix_streamed::<persistence_fjall::FjallStorageError, _>(
-            "source",
-            "timeline.file_",
-            PersistMode::SyncAll,
-            || Ok(invalid_batch.take()),
-        )
-        .is_err());
-    let failed = store.read_snapshot();
-    assert_eq!(store.get(&failed, "source", "old").unwrap(), Some(original));
-    assert_eq!(store.cursor_revision(&failed).unwrap(), revision);
-    let mut batch = Some(vec![replacement]);
-    store
-        .replace_by_parser_prefix_streamed::<persistence_fjall::FjallStorageError, _>(
-            "source",
-            "timeline.file_",
-            PersistMode::SyncAll,
-            || Ok(batch.take()),
-        )
-        .unwrap();
-    let after = store.read_snapshot();
-    assert!(store.get(&after, "source", "old").unwrap().is_none());
-    assert!(store.get(&before, "source", "old").unwrap().is_some());
-    assert!(store.get(&after, "source", "analysis").unwrap().is_some());
-    assert_eq!(
-        store.count_by_time(&after, "source", None, None).unwrap(),
-        2
-    );
-    assert_eq!(
-        store
-            .count_by_type(&after, "source", "FILE_CREATED", None, None)
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        store
-            .count_by_type(&after, "source", "FILE_MODIFIED", None, None)
-            .unwrap(),
-        1
-    );
-    assert_eq!(store.cursor_revision(&after).unwrap(), revision + 1);
-}
-
-#[test]
 fn empty_timeline_without_count_marker_reports_zero() {
     let root = tempfile::tempdir().unwrap();
     let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
@@ -200,57 +140,6 @@ fn empty_timeline_without_count_marker_reports_zero() {
             .unwrap(),
         0
     );
-}
-
-#[test]
-fn streamed_replacement_rolls_back_every_batch_when_the_producer_fails() {
-    let root = tempfile::tempdir().unwrap();
-    let store = TimelineRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
-    let mut original = record("source", "old", "FILE_CREATED", "file", 10);
-    original.parser_id = Some("timeline.file_created".into());
-    let unrelated = record("source", "analysis", "LOGON", "file", 20);
-    store
-        .upsert_batch(&[original.clone(), unrelated.clone()], PersistMode::SyncAll)
-        .unwrap();
-    let before = store.read_snapshot();
-    let revision = store.cursor_revision(&before).unwrap();
-    let mut replacement = record("source", "new", "FILE_MODIFIED", "file", 30);
-    replacement.parser_id = Some("timeline.file_modified".into());
-    let mut calls = 0usize;
-
-    let error = store
-        .replace_by_parser_prefix_streamed(
-            "source",
-            "timeline.file_",
-            PersistMode::SyncAll,
-            move || match calls {
-                0 => {
-                    calls += 1;
-                    Ok(Some(vec![replacement.clone()]))
-                }
-                _ => Err(FjallStorageError::InvalidEnvelope(
-                    "injected producer failure".into(),
-                )),
-            },
-        )
-        .unwrap_err();
-
-    assert!(matches!(
-        error,
-        persistence_fjall::TimelineStreamError::Producer(_)
-    ));
-    let after = store.read_snapshot();
-    assert_eq!(store.get(&after, "source", "old").unwrap(), Some(original));
-    assert!(store.get(&after, "source", "new").unwrap().is_none());
-    assert_eq!(
-        store.get(&after, "source", "analysis").unwrap(),
-        Some(unrelated)
-    );
-    assert_eq!(
-        store.count_by_time(&after, "source", None, None).unwrap(),
-        2
-    );
-    assert_eq!(store.cursor_revision(&after).unwrap(), revision);
 }
 
 #[test]

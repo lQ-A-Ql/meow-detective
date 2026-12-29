@@ -10,10 +10,6 @@ pub fn latest_source_version() -> &'static str {
         .0
 }
 
-pub fn source_version_is_at_least(actual: &str, minimum: &str) -> bool {
-    super::source_registry::version_is_at_least(actual, minimum)
-}
-
 pub(crate) fn run_source_all(conn: &Connection) -> DbResult<u32> {
     run_source_migrations(conn, SOURCE_MIGRATIONS)
 }

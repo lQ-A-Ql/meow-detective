@@ -30,7 +30,6 @@ pub use processing::{
     submit_structure_processing, submit_structure_processing_in_transaction,
     StructureProcessingRequest,
 };
-pub use recovery::request_identity as import_request_identity;
 pub use recovery::{
     recover_pending_manifests, recover_run_manifest, ManifestRecoveryFailure,
     ManifestRecoveryReport, ManifestRecoveryState,

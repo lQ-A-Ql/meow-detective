@@ -24,8 +24,6 @@ pub use search_phase::{
     SearchIndexPublication,
 };
 pub use source_kernel::resources::current_rss_mb;
-pub use source_kernel::resources::default_memory_hard_limit_mb;
-pub use source_kernel::resources::default_memory_soft_limit_mb;
 pub use source_kernel::resources::peak_rss_mb;
 
 #[cfg(test)]

@@ -1,16 +1,9 @@
 use crate::{
     database::BatchReceiptState,
     errors::{FjallStorageError, Result},
-    source_build::{MANIFEST_FILE, SEAL_FILE},
-    source_generation::{
-        source_generation_manifest_digest, SOURCE_GENERATION_MANIFEST_FILE,
-        SOURCE_GENERATION_SEAL_FILE,
-    },
+    source_generation::source_generation_manifest_digest,
 };
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryState {
@@ -162,41 +155,5 @@ fn report(
 }
 
 fn checked_digest(path: &Path) -> Result<String> {
-    if path.join(SOURCE_GENERATION_MANIFEST_FILE).is_file()
-        || path.join(SOURCE_GENERATION_SEAL_FILE).is_file()
-    {
-        return source_generation_manifest_digest(path);
-    }
-    let seal = fs::read_to_string(path.join(SEAL_FILE))
-        .map_err(|error| marker_error(error, path, true))?;
-    let expected = seal
-        .lines()
-        .nth(1)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| FjallStorageError::MissingSeal(path.to_path_buf()))?;
-    let manifest = fs::read_to_string(path.join(MANIFEST_FILE))
-        .map_err(|error| marker_error(error, path, false))?;
-    let manifest = manifest.trim();
-    if manifest.is_empty() {
-        return Err(FjallStorageError::MissingManifest(path.to_path_buf()));
-    }
-    if manifest != expected {
-        return Err(FjallStorageError::ManifestDigestMismatch {
-            expected: expected.to_owned(),
-            actual: manifest.to_owned(),
-        });
-    }
-    Ok(expected.to_owned())
-}
-
-fn marker_error(error: io::Error, path: &Path, seal: bool) -> FjallStorageError {
-    if error.kind() == io::ErrorKind::NotFound {
-        if seal {
-            FjallStorageError::MissingSeal(path.to_path_buf())
-        } else {
-            FjallStorageError::MissingManifest(path.to_path_buf())
-        }
-    } else {
-        FjallStorageError::Io(error)
-    }
+    source_generation_manifest_digest(path)
 }

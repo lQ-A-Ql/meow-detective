@@ -153,7 +153,7 @@ impl AssertionHistoryStore {
         let seq =
             i64::try_from(registration.sequence).map_err(|_| Error::Invalid("archive sequence"))?;
         if !already_verified {
-            super::store::verify_indexes(snapshot, seal, &check)?;
+            scan::verify_full_indexes_checked(snapshot, seal, &check)?;
         }
         let tx = self.scratch.connection.transaction()?;
         let mut pending_cases: HashMap<String, i64> = self.cases.clone();

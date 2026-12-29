@@ -244,7 +244,7 @@ fn persist(
     let semantic = support::empty_semantic(rocksdb, &latest_state);
     let omap = support::empty_omap(rocksdb, &semantic);
     CephOsdRepo::new(&crate::session::SourceWriteRef::new(conn))
-        .replace_for_data_source_with_rocksdb_metadata(
+        .replace_for_data_source_with_rocksdb_metadata_and_device_bindings(
             DATA_SOURCE_ID,
             std::slice::from_ref(osd),
             &[],
@@ -257,6 +257,7 @@ fn persist(
                 semantic: &semantic,
                 omap: &omap,
             },
+            &[],
         )
 }
 

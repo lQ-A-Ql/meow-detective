@@ -95,18 +95,6 @@ impl Fingerprints {
 }
 
 impl ArchiveWriter {
-    pub(super) fn lookup_or_history(
-        &self,
-        index: Index,
-        key: &str,
-        history: &mut impl FnMut(Index, &str) -> Result<Option<NativeRecord>>,
-    ) -> Result<Option<NativeRecord>> {
-        if let Some(record) = self.lookup(index, key)? {
-            return Ok(Some(record));
-        }
-        history(index, key)
-    }
-
     pub(super) fn lookup(&self, index: Index, key: &str) -> Result<Option<NativeRecord>> {
         if self.tree.count == 0 {
             return Ok(None);

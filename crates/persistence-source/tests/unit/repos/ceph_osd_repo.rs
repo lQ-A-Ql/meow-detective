@@ -106,10 +106,11 @@ fn inventory_and_label_replicas_round_trip_utf8() {
         replica("inventory-1", 1 << 30, true),
     ];
 
-    repo.replace_for_data_source(
+    repo.replace_for_data_source_with_device_bindings(
         "source-1",
         std::slice::from_ref(&expected_inventory),
         &expected_replicas,
+        &[],
     )
     .expect("persist Ceph inventory");
 
@@ -132,24 +133,27 @@ fn replacement_is_atomic_and_source_local() {
     let repo = CephOsdRepo::new(&repo_source);
     let first = inventory("inventory-old", "source-1", 1);
     let other_source = inventory("inventory-other", "source-2", 2);
-    repo.replace_for_data_source(
+    repo.replace_for_data_source_with_device_bindings(
         "source-1",
         std::slice::from_ref(&first),
         &[replica("inventory-old", 0, true)],
+        &[],
     )
     .expect("persist first source");
-    repo.replace_for_data_source(
+    repo.replace_for_data_source_with_device_bindings(
         "source-2",
         std::slice::from_ref(&other_source),
         &[replica("inventory-other", 0, true)],
+        &[],
     )
     .expect("persist second source");
 
     let replacement = inventory("inventory-new", "source-1", 3);
-    repo.replace_for_data_source(
+    repo.replace_for_data_source_with_device_bindings(
         "source-1",
         std::slice::from_ref(&replacement),
         &[replica("inventory-new", 10 << 30, true)],
+        &[],
     )
     .expect("replace first source");
 
@@ -173,18 +177,20 @@ fn invalid_replica_reference_does_not_delete_existing_inventory() {
     let repo_source = crate::session::SourceWriteRef::new(&conn);
     let repo = CephOsdRepo::new(&repo_source);
     let existing = inventory("inventory-existing", "source-1", 1);
-    repo.replace_for_data_source(
+    repo.replace_for_data_source_with_device_bindings(
         "source-1",
         std::slice::from_ref(&existing),
         &[replica("inventory-existing", 0, true)],
+        &[],
     )
     .expect("persist existing inventory");
 
     let replacement = inventory("inventory-new", "source-1", 2);
-    let result = repo.replace_for_data_source(
+    let result = repo.replace_for_data_source_with_device_bindings(
         "source-1",
         &[replacement],
         &[replica("unknown-inventory", 0, true)],
+        &[],
     );
 
     assert!(result.is_err());

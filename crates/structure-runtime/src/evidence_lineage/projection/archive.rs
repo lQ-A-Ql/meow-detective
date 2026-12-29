@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::{ArchiveHistory, ArchiveWriter};
+use persistence_source::{ArchiveWriter, ARCHIVE_HISTORY_FILTER_BYTES};
 use persistence_sqlite::repositories::{
     EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, ProjectionProgress,
     ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
@@ -145,7 +145,7 @@ impl ArchiveBuild {
         let has_history = prior_sequence != 0;
         let permit = current_pool().try_acquire(
             Resources {
-                bytes: 40 * 1024 * 1024 + ArchiveHistory::FILTER_BYTES * u64::from(has_history),
+                bytes: 40 * 1024 * 1024 + ARCHIVE_HISTORY_FILTER_BYTES * u64::from(has_history),
                 handles: 8 + u64::from(has_history) + u64::from(kind == "native-processing"),
                 ..Default::default()
             },

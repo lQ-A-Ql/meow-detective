@@ -94,10 +94,8 @@ pub use namespace_file_verifier::{NamespaceFileVerificationError, NamespaceFileV
 
 pub use native_catalog::{
     catalog_namespace_seed, catalog_namespace_target, native_catalog_activity,
-    published_source_seed, register_native_catalog, register_published_catalog,
-    validate_capabilities as validate_native_catalog_capabilities,
-    validate_result as validate_native_namespace_result, NativeCatalogInput, NativeNamespacePage,
-    NativeNamespacePages, NativeNamespaceResult, PublishedCatalogPublication,
+    published_source_seed, register_native_catalog, register_published_catalog, NativeCatalogInput,
+    NativeNamespacePage, NativeNamespacePages, NativeNamespaceResult, PublishedCatalogPublication,
     PublishedCatalogResult, NATIVE_CATALOG_ADAPTER, NATIVE_CATALOG_NAMESPACE_ROLE,
     NATIVE_CATALOG_OPERATION, NATIVE_CATALOG_SOURCE_ROLE, NATIVE_CATALOG_VERSION,
     NATIVE_PUBLISHED_SOURCE_ROLE,

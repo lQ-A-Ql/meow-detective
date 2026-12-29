@@ -1,6 +1,5 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 
 use chrono::Utc;
 use domain::{DataSourceKind, DataSourcePlatform};
@@ -16,8 +15,6 @@ use super::{ClusterServiceError, Result};
 
 mod scan;
 use scan::collect_evidence_set_image_candidates;
-
-static MANIFEST_UPDATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxEvidenceSetImportPlan {
@@ -307,47 +304,6 @@ pub fn write_linux_evidence_set_manifest_payload(
     Ok(manifest_path)
 }
 
-pub fn update_linux_evidence_set_manifest_hash(
-    case_root: &Path,
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    data_source_id: &str,
-    hash_status: &str,
-    source_sha256: Option<&str>,
-) -> Result<()> {
-    let _guard = MANIFEST_UPDATE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .map_err(|_| {
-            ClusterServiceError::Io(std::io::Error::other(
-                "Linux evidence-set manifest lock is poisoned",
-            ))
-        })?;
-    let repo = persistence_sqlite::repositories::LinuxImportSetRepo::new(connection);
-    let Some(member) = repo.find_member_by_source(data_source_id)? else {
-        return Ok(());
-    };
-    let manifest_path = case_root.join(format!(
-        "import-sets/{}/import-set-manifest.json",
-        member.import_set_id
-    ));
-    let payload = std::fs::read(&manifest_path)?;
-    let mut manifest: LinuxEvidenceSetManifest = serde_json::from_slice(&payload)?;
-    if manifest.schema_version != 2 {
-        return Err(ClusterServiceError::InvalidClusterId);
-    }
-    let Some(entry) = manifest
-        .members
-        .iter_mut()
-        .find(|entry| entry.plan.source_path.display().to_string() == member.source_path)
-    else {
-        return Err(ClusterServiceError::InvalidClusterId);
-    };
-    entry.hash_status = hash_status.to_string();
-    entry.source_sha256 = source_sha256.map(str::to_string);
-    manifest.manifest_digest = manifest_digest(&manifest)?;
-    write_manifest_atomically(&manifest_path, &manifest)
-}
-
 pub fn validate_linux_evidence_set_manifest(case_root: &Path, import_set_id: &str) -> Result<()> {
     read_validated_manifest(case_root, import_set_id).map(|_| ())
 }
@@ -394,11 +350,6 @@ fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(&unsigned)?)))
 }
 
-fn write_manifest_atomically(case_path: &Path, manifest: &LinuxEvidenceSetManifest) -> Result<()> {
-    let payload = serde_json::to_vec_pretty(manifest)?;
-    write_payload_atomically(case_path, &payload)
-}
-
 fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or(ClusterServiceError::InvalidClusterId)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
@@ -415,19 +366,6 @@ fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {
         }
         Err(error) => Err(error.error.into()),
     }
-}
-
-fn write_payload_atomically(case_path: &Path, payload: &[u8]) -> Result<()> {
-    let temp_path = case_path.with_extension("json.tmp");
-    if let Err(error) = std::fs::write(&temp_path, payload) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
-    if let Err(error) = std::fs::rename(&temp_path, case_path) {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error.into());
-    }
-    Ok(())
 }
 
 fn manifest_member(member: &LinuxEvidenceSetMemberPlan) -> Result<LinuxEvidenceSetManifestMember> {

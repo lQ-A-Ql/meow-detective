@@ -280,7 +280,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         )
         .unwrap();
         writer
-            .append(
+            .append_with_assertion_history(
                 NativeRecord {
                     version,
                     relation: LineageRelationKind::Observation,
@@ -392,7 +392,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
         .unwrap();
     let mut old_heads = reader
-        .prepare_history(vec![first.clone()], &cancel)
+        .prepare_assertion_history(vec![first.clone()], &cancel)
         .unwrap();
     let (_, mut same_lookup) = reader
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
@@ -444,7 +444,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     assert!(reader
         .prepare_reference_lookup(&source, &incorrect, &cancel)
         .is_err());
-    assert!(reader.prepare_history(incorrect.to_vec(), &cancel).is_err());
+    assert!(reader
+        .prepare_assertion_history(incorrect.to_vec(), &cancel)
+        .is_err());
     assert!(reader.prepare_lookup(&incorrect, &cancel).is_err());
     assert!(old_archive_lookup
         .lookup_version(&first_version)
@@ -474,7 +476,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     assert!(matches
         .get(&id_b)
         .is_some_and(|saved| saved.matches(&file_b)));
-    let mut heads = reader.prepare_history(changed.to_vec(), &cancel).unwrap();
+    let mut heads = reader
+        .prepare_assertion_history(changed.to_vec(), &cancel)
+        .unwrap();
     assert!(heads(Index::Head, "first").unwrap().is_some());
     assert!(heads(Index::Head, "second").unwrap().is_some());
     assert!(old_heads(Index::Head, "second").unwrap().is_none());
@@ -488,7 +492,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         Some(file_a.clone())
     );
     assert!(lookup_one(&mut *rewound, &id_b).unwrap().is_none());
-    let mut heads = reader.prepare_history(vec![first], &cancel).unwrap();
+    let mut heads = reader
+        .prepare_assertion_history(vec![first], &cancel)
+        .unwrap();
     assert!(heads(Index::Head, "second").unwrap().is_none());
     assert!(reader
         .prepare_reference_lookup(
@@ -513,7 +519,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             lookup_one(&mut *lookup, &file.canonical_id().unwrap()).unwrap(),
             Some(file)
         );
-        let mut branch = reader.prepare_history(vec![archive], &cancel).unwrap();
+        let mut branch = reader
+            .prepare_assertion_history(vec![archive], &cancel)
+            .unwrap();
         assert!(branch(Index::Head, "first").unwrap().is_some());
     }
     // Rotating through more than the old caps cannot evict this source.
@@ -846,7 +854,7 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
     .unwrap();
     let expected_assertion = execution.subject().clone();
     writer
-        .append(
+        .append_with_assertion_history(
             NativeRecord {
                 version,
                 relation: LineageRelationKind::ContentDependency,
@@ -992,7 +1000,7 @@ fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_stil
     )
     .unwrap();
     writer1
-        .append(
+        .append_with_assertion_history(
             NativeRecord {
                 version: version1,
                 relation: LineageRelationKind::ContentDependency,
@@ -1039,7 +1047,7 @@ fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_stil
     )
     .unwrap();
     writer2
-        .append(
+        .append_with_assertion_history(
             NativeRecord {
                 version: version2,
                 relation: LineageRelationKind::ContentDependency,
@@ -1183,7 +1191,7 @@ fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_s
         .unwrap();
         let assertion = execution.subject().clone();
         writer
-            .append(
+            .append_with_assertion_history(
                 NativeRecord {
                     version,
                     relation: LineageRelationKind::ContentDependency,

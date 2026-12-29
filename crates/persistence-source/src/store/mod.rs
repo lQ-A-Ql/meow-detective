@@ -46,7 +46,7 @@ pub use persistence_fjall::{
     CatalogRecordStore, CatalogSort, CatalogStreamError, FacetSummary, FileEntryRecord,
     NativeWriteInput, NativeWriteReport, ParserFieldQuery, ParserPage, ParserRecord,
     ParserRecordStore, PartitionPage, PartitionRecord, PartitionRecordStore, PersistMode,
-    PublishReceipt, ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout, SourceCloneProgress,
+    ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout, SourceCloneProgress,
     SourceGenerationManifest, SourceGenerationReceipt, SourceReadHandle, SourceReadSnapshot,
     SourceStore, TimelinePage, TimelineParentKind, TimelineProjectionState,
     TimelineProjectionStatePayload, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,

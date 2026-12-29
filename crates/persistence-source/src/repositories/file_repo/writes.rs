@@ -93,11 +93,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
     where
         M: crate::session::SourceWriteMode,
     {
-        let transaction = crate::detail::AtomicWrite::new(self.conn)?;
-        FileRepo::<crate::session::ReadWrite>::new_raw(&transaction)
-            .insert_batch_unchecked(entries)?;
-        transaction.commit()?;
-        Ok(())
+        self.insert_batch_unchecked(entries)
     }
 
     pub fn insert_batch_unchecked(&self, entries: &[FileEntry]) -> DbResult<()>

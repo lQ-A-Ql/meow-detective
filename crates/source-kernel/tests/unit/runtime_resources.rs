@@ -1,4 +1,3 @@
-use super::memory_hard_limit_exceeded_for_rss;
 use super::process_counters::{ProcessCounterSnapshot, ProcessIoCounters};
 use std::time::Duration;
 
@@ -96,14 +95,6 @@ fn windows_current_process_provider_exposes_supported_counters() {
     assert!(snapshot.kernel_cpu_ns.is_some());
     assert!(snapshot.io.is_some());
     assert!(snapshot.handles.is_some_and(|handles| handles > 0));
-}
-
-#[test]
-fn hard_limit_requires_a_nonzero_rss_at_or_above_the_limit() {
-    assert!(memory_hard_limit_exceeded_for_rss(3, 2));
-    assert!(memory_hard_limit_exceeded_for_rss(2, 2));
-    assert!(!memory_hard_limit_exceeded_for_rss(1, 2));
-    assert!(!memory_hard_limit_exceeded_for_rss(0, 0));
 }
 
 #[cfg(target_os = "windows")]

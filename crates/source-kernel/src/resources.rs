@@ -16,8 +16,7 @@ pub use crate::resource_budget::{
     Resources, Workspace, GLOBAL_BYTES, MIB,
 };
 pub use crate::runtime_resources::{
-    current_rss_mb, default_memory_hard_limit_mb, default_memory_soft_limit_mb,
-    memory_hard_limit_exceeded_for_rss, peak_rss_mb, process_memory_snapshot,
-    start_resource_pressure_monitor, ProcessCounterSnapshot, ProcessIoCounters,
-    ProcessMemorySnapshot, ResourcePressureMonitor,
+    current_rss_mb, default_memory_hard_limit_mb, default_memory_soft_limit_mb, peak_rss_mb,
+    process_memory_snapshot, start_resource_pressure_monitor, ProcessCounterSnapshot,
+    ProcessIoCounters, ProcessMemorySnapshot, ResourcePressureMonitor,
 };

@@ -7,6 +7,7 @@ use rusqlite::Connection;
 
 use persistence_sqlite::DbResult;
 
+#[cfg(feature = "test-fixtures")]
 use super::ceph_bluefs_repo::CephBluefsAggregate;
 use super::ceph_osd_device_binding_repo::CephOsdDeviceBindingAggregate;
 use replacement::CephAggregateReplacement;
@@ -42,21 +43,7 @@ impl<'a, M: crate::session::SourceAccessMode> CephOsdRepo<'a, M> {
 }
 
 impl<M: crate::session::SourceWriteMode> CephOsdRepo<'_, M> {
-    pub fn replace_for_data_source(
-        &self,
-        data_source_id: &str,
-        inventory: &[CephOsdInventoryRecord],
-        replicas: &[CephOsdLabelReplicaRecord],
-    ) -> DbResult<()> {
-        replacement::replace_aggregate(
-            self.conn,
-            data_source_id,
-            inventory,
-            replicas,
-            CephAggregateReplacement::default(),
-        )
-    }
-
+    #[cfg(feature = "test-fixtures")]
     pub fn replace_for_data_source_with_bluefs(
         &self,
         data_source_id: &str,
@@ -70,22 +57,6 @@ impl<M: crate::session::SourceWriteMode> CephOsdRepo<'_, M> {
             inventory,
             replicas,
             CephAggregateReplacement::with_bluefs(bluefs),
-        )
-    }
-
-    pub fn replace_for_data_source_with_rocksdb_metadata(
-        &self,
-        data_source_id: &str,
-        inventory: &[CephOsdInventoryRecord],
-        replicas: &[CephOsdLabelReplicaRecord],
-        metadata: CephRocksdbMetadataSnapshot<'_>,
-    ) -> DbResult<()> {
-        replacement::replace_aggregate(
-            self.conn,
-            data_source_id,
-            inventory,
-            replicas,
-            metadata.into(),
         )
     }
 

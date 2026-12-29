@@ -199,10 +199,14 @@ fn failed_streamed_replacement_preserves_the_analysis_sequence_and_original_reco
         .unwrap();
     let sequence = store.analysis_update_sequence().unwrap();
     let mut batches = 0;
-    let result = timeline.replace_by_parser_prefix_streamed(
+    let result = timeline.replace_by_parser_prefix_parallel(
         "source",
         "timeline.file_",
+        "interrupted",
         PersistMode::SyncAll,
+        SegmentLimits::default_limits(),
+        WriteSessionConfig::default(),
+        &AtomicBool::new(false),
         || {
             batches += 1;
             if batches == 1 {
@@ -249,9 +253,16 @@ fn native_parallel_ingestion_and_empty_replacement_invalidate_analysis_fence() {
     rejects_prior_sequence(&store, sequence);
     let before_empty = store.analysis_update_sequence().unwrap();
     timeline
-        .replace_by_parser_prefix_streamed("source", "timeline.file_", PersistMode::SyncAll, || {
-            Ok::<_, std::io::Error>(None)
-        })
+        .replace_by_parser_prefix_parallel(
+            "source",
+            "timeline.file_",
+            "empty",
+            PersistMode::SyncAll,
+            SegmentLimits::default_limits(),
+            WriteSessionConfig::default(),
+            &AtomicBool::new(false),
+            || Ok::<_, std::io::Error>(None),
+        )
         .unwrap();
     rejects_prior_sequence(&store, before_empty);
     assert!(timeline

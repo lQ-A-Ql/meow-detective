@@ -28,6 +28,7 @@ pub(super) struct CephAggregateReplacement<'a> {
 }
 
 impl<'a> CephAggregateReplacement<'a> {
+    #[cfg(feature = "test-fixtures")]
     pub(super) fn with_bluefs(bluefs: Option<&'a CephBluefsAggregate>) -> Self {
         Self {
             bluefs,

@@ -58,22 +58,6 @@ fn initializing_a_source_publishes_one_schema_and_reopening_publishes_nothing() 
 }
 
 #[test]
-fn source_version_is_monotonic_for_active_migrations() {
-    assert!(runner::source_version_is_at_least(
-        "source_038_linux_evidence_facts",
-        "source_032_deleted_recovery_hashes"
-    ));
-    assert!(!runner::source_version_is_at_least(
-        "source_032_deleted_recovery_hashes",
-        "source_038_linux_evidence_facts"
-    ));
-    assert!(!runner::source_version_is_at_least(
-        "source_999_unknown",
-        "source_038_linux_evidence_facts"
-    ));
-}
-
-#[test]
 fn fresh_source_schema_contains_control_tables_without_detail_tables() {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     assert!(runner::run_source_all(&connection).unwrap() > 0);
