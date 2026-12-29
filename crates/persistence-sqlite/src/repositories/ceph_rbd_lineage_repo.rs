@@ -220,7 +220,7 @@ pub fn validate_aggregate(aggregate: &CephRbdLineageAggregate) -> DbResult<()> {
         return invalid("RBD expected replica count must be positive");
     }
     if !lineage.replica_policy_fingerprint.is_empty()
-        && !is_sha256(&lineage.replica_policy_fingerprint)
+        && !domain::digest::is_valid_sha256(&lineage.replica_policy_fingerprint)
     {
         return invalid("RBD replica policy fingerprint is not canonical SHA-256");
     }
@@ -428,13 +428,6 @@ fn decode_replica(stored: StoredReplica) -> DbResult<CephRbdReplicaRecord> {
 
 fn encode_u64(value: u64) -> String {
     format!("{value:016x}")
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn decode_u64(label: &str, value: &str) -> DbResult<u64> {

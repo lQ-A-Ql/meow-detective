@@ -81,18 +81,7 @@ impl domain::error::ServiceErrorCategory for ParallelEnumError {
             Self::MftParams(_) | Self::MftResourceLimit(_) | Self::InvalidPlan => {
                 domain::error::ErrorCategory::Validation
             }
-            Self::Staging(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    domain::error::ErrorCategory::Cancelled
-                }
-                persistence_sqlite::DbErrorCategory::Timeout => {
-                    domain::error::ErrorCategory::Timeout
-                }
-                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => {
-                    domain::error::ErrorCategory::Internal
-                }
-            },
+            Self::Staging(error) => error.category().into(),
             Self::Filesystem(_) => domain::error::ErrorCategory::Parser,
         }
     }

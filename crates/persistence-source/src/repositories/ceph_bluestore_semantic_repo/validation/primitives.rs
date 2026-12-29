@@ -1,11 +1,5 @@
+pub(super) use domain::digest::is_valid_sha256 as valid_sha256;
 use persistence_sqlite::{DbError, DbResult};
-
-pub(super) fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
 
 pub(super) fn valid_hex_u64(value: &str) -> bool {
     value.len() == 16

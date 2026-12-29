@@ -52,10 +52,10 @@ fn validate_scan(aggregate: &CephBluestoreOmapAggregate) -> DbResult<()> {
         || !valid_text(&scan.data_source_id)
         || scan.schema_version != BLUESTORE_OMAP_SCHEMA_VERSION
         || scan.decode_profile != BLUESTORE_OMAP_DECODE_PROFILE
-        || !valid_sha256(&scan.sharding_sha256)
-        || !valid_sha256(&scan.latest_state_sha256)
-        || !valid_sha256(&scan.semantic_sha256)
-        || !valid_sha256(&scan.omap_sha256)
+        || !domain::digest::is_valid_sha256(&scan.sharding_sha256)
+        || !domain::digest::is_valid_sha256(&scan.latest_state_sha256)
+        || !domain::digest::is_valid_sha256(&scan.semantic_sha256)
+        || !domain::digest::is_valid_sha256(&scan.omap_sha256)
         || !scan.profile_complete
         || scan.scope_count != checked_len(aggregate.scopes.len())?
         || scan.directory_mapping_count != checked_len(aggregate.directory_mappings.len())?
@@ -196,13 +196,6 @@ pub(super) fn valid_hex_u64(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         && u64::from_str_radix(value, 16).is_ok()
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn valid_text(value: &str) -> bool {

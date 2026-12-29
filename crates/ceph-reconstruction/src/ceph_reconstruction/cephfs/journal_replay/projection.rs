@@ -355,8 +355,8 @@ fn valid_descriptor_binding(replay: &CephFsJournalReplay, descriptor: &CephFsDes
     descriptor.provenance.iter().all(|source| {
         valid_identity(&source.source_identity)
             && valid_identity(&source.inventory_identity)
-            && valid_sha256(&source.raw_fsmap_sha256)
-            && valid_sha256(&source.raw_mdsmap_sha256)
+            && domain::digest::is_valid_sha256(&source.raw_fsmap_sha256)
+            && domain::digest::is_valid_sha256(&source.raw_mdsmap_sha256)
             && source.raw_fsmap_sha256 == first.raw_fsmap_sha256
             && source.raw_mdsmap_sha256 == first.raw_mdsmap_sha256
     }) && descriptor.provenance.windows(2).all(|pair| {
@@ -374,11 +374,4 @@ fn valid_descriptor_binding(replay: &CephFsJournalReplay, descriptor: &CephFsDes
 
 fn valid_identity(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0')
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

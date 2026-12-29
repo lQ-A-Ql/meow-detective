@@ -136,8 +136,8 @@ fn validate_latest_state_scalar(
         || column_family_name.is_empty()
         || column_family_name.contains('\0')
         || schema_version != 1
-        || !is_sha256(sharding_sha256)
-        || !is_sha256(latest_state_sha256)
+        || !domain::digest::is_valid_sha256(sharding_sha256)
+        || !domain::digest::is_valid_sha256(latest_state_sha256)
         || !scan_complete
     {
         return Err(DbError::System(
@@ -145,13 +145,6 @@ fn validate_latest_state_scalar(
         ));
     }
     Ok(())
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn find_osd_binding(conn: &Connection, inventory_id: &str) -> DbResult<(String, u64)> {

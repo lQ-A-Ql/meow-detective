@@ -5,12 +5,24 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::{DbError, DbResult};
 
 #[derive(Clone, Default)]
-pub(super) struct FenceState {
+pub struct FenceState {
     inner: Arc<FenceInner>,
+}
+
+impl FenceState {
+    pub fn for_source() -> Self {
+        Self {
+            inner: Arc::new(FenceInner {
+                source: true,
+                ..Default::default()
+            }),
+        }
+    }
 }
 
 #[derive(Default)]
 struct FenceInner {
+    source: bool,
     entries: Mutex<Vec<FenceEntry>>,
     next_token: AtomicU64,
     rejected: AtomicBool,
@@ -22,23 +34,20 @@ struct FenceEntry {
     rejected: Arc<AtomicBool>,
 }
 
-pub(super) struct FenceToken {
+pub struct FenceToken {
     owner: Arc<FenceInner>,
     token: u64,
     rejected: Arc<AtomicBool>,
 }
 
 impl FenceToken {
-    pub(super) fn rejected(&self) -> bool {
+    pub fn rejected(&self) -> bool {
         self.rejected.load(Ordering::Acquire)
     }
 }
 
 impl FenceState {
-    pub(super) fn push(
-        &self,
-        abort: impl FnMut() -> bool + Send + 'static,
-    ) -> DbResult<FenceToken> {
+    pub fn push(&self, abort: impl FnMut() -> bool + Send + 'static) -> DbResult<FenceToken> {
         let mut entries = self.lock_entries()?;
         let token = loop {
             let token = self.inner.next_token.fetch_add(1, Ordering::Relaxed);
@@ -60,7 +69,7 @@ impl FenceState {
     }
 
     /// Removes only the top fence. A mismatch rejects all active scopes and fails closed.
-    pub(super) fn pop(&self, token: FenceToken) -> DbResult<bool> {
+    pub fn pop(&self, token: FenceToken) -> DbResult<bool> {
         let mut entries = self.lock_entries()?;
         if !Arc::ptr_eq(&self.inner, &token.owner)
             || entries
@@ -70,7 +79,7 @@ impl FenceState {
             token.rejected.store(true, Ordering::Release);
             token.owner.rejected.store(true, Ordering::Release);
             self.reject_all(&entries);
-            return Err(Self::invalid_stack());
+            return Err(self.invalid_stack());
         }
         let entry = entries.pop();
         drop(entries);
@@ -79,7 +88,7 @@ impl FenceState {
     }
 
     /// Commit-hook entry point. Predicate panic and poisoned locks always abort the commit.
-    pub(super) fn evaluate(&self) -> bool {
+    pub fn evaluate(&self) -> bool {
         let mut entries = match self.inner.entries.lock() {
             Ok(entries) => entries,
             Err(poisoned) => {
@@ -108,9 +117,10 @@ impl FenceState {
     }
 
     fn lock_entries(&self) -> DbResult<MutexGuard<'_, Vec<FenceEntry>>> {
+        let scope = if self.inner.source { "source" } else { "case" };
         self.inner.entries.lock().map_err(|poisoned| {
             self.reject_all(poisoned.get_ref());
-            DbError::System("case commit fence state is poisoned".to_string())
+            DbError::System(format!("{scope} commit fence state is poisoned"))
         })
     }
 
@@ -121,7 +131,8 @@ impl FenceState {
         }
     }
 
-    fn invalid_stack() -> DbError {
-        DbError::System("case commit fence stack is not properly nested".to_string())
+    fn invalid_stack(&self) -> DbError {
+        let scope = if self.inner.source { "source" } else { "case" };
+        DbError::System(format!("{scope} commit fence stack is not properly nested"))
     }
 }

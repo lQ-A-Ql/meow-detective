@@ -60,12 +60,7 @@ impl domain::error::ServiceErrorCategory for NativeProcessingError {
             | Self::InvalidRequest(_)
             | Self::CatalogUnavailable
             | Self::GenerationChanged => ErrorCategory::Validation,
-            Self::Database(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
-                persistence_sqlite::DbErrorCategory::Timeout => ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Io => ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => ErrorCategory::Internal,
-            },
+            Self::Database(error) => error.category().into(),
             Self::Io(_) | Self::Storage(_) | Self::ArtifactReadFailures { .. } => ErrorCategory::Io,
             Self::Analysis(error) => domain::error::ServiceErrorCategory::category(error),
             Self::Evidence(error) => domain::error::ServiceErrorCategory::category(error),

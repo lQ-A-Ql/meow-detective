@@ -7,6 +7,13 @@ pub struct DigestResultsRequest {
     pub partition_index: Option<u32>,
 }
 
+pub fn is_valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[derive(Debug, Clone)]
 pub struct DigestResult {
     pub digest: EvidenceDigest,

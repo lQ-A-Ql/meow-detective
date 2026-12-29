@@ -167,9 +167,7 @@ fn validate_destination(path: &Path) -> Result<(), CarvingError> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or(CarvingError::InvalidInput("Invalid export filename"))?;
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-        || (1..=9).any(|i| stem == format!("COM{i}") || stem == format!("LPT{i}"));
+    let reserved = infrastructure::paths::is_windows_reserved_device_name(name);
     if !path.is_absolute()
         || name.ends_with(['.', ' '])
         || name

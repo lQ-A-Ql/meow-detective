@@ -49,14 +49,79 @@ fn strip_synthetic_root_prefix(path: &str) -> String {
     }
 }
 
-fn strip_partition_marker_prefix(path: &str) -> Option<&str> {
+pub fn strip_partition_marker_prefix(path: &str) -> Option<&str> {
+    let path = path.trim_start();
     let rest = path.strip_prefix("[P")?;
     let (partition, after_partition) = rest.split_once(']')?;
     if partition.is_empty() || !partition.chars().all(|ch| ch.is_ascii_digit()) {
         return None;
     }
-    let stripped = after_partition.trim_start_matches('/');
+    let stripped = after_partition.trim_start_matches(['/', '\\']);
     (!stripped.is_empty()).then_some(stripped)
+}
+
+/// Returns `true` if the stem of `name` (before the first `.`, trimmed of trailing spaces)
+/// matches a reserved Windows DOS device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`).
+pub fn is_windows_reserved_device_name(name: &str) -> bool {
+    const RESERVED: &[&str] = &[
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    RESERVED.contains(&stem.as_str())
+}
+
+/// Parses a Windows `\\.\PhysicalDriveN` path (case-insensitive prefix, `/` or `\` separators).
+/// Returns `Some(Ok(n))` when valid, `Some(Err(()))` when the prefix matches but `N` is invalid or overflows `u32`,
+/// and `None` when the path does not have the `\\.\PhysicalDrive` prefix.
+pub fn parse_physical_drive_number(path: &str) -> Option<Result<u32, ()>> {
+    let normalized = path.trim().replace('/', "\\");
+    let prefix = r"\\.\PhysicalDrive";
+    let has_prefix = normalized
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    if !has_prefix {
+        return None;
+    }
+    let suffix = &normalized[prefix.len()..];
+    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Some(Err(()));
+    }
+    Some(suffix.parse::<u32>().map_err(|_| ()))
+}
+
+/// Canonicalizes `path`, falling back to canonicalizing the nearest existing ancestor
+/// and re-attaching non-existent trailing components.
+pub fn canonicalize_or_resolve(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    match std::fs::canonicalize(path) {
+        Ok(canonical) => Ok(canonical),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or_else(|| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!("cannot resolve path without parent: {error}"),
+                )
+            })?;
+            let file_name = path.file_name().ok_or_else(|| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!("cannot resolve path without file name: {error}"),
+                )
+            })?;
+            let base = if parent.as_os_str().is_empty() {
+                std::fs::canonicalize(std::env::current_dir()?)?
+            } else {
+                canonicalize_or_resolve(parent)?
+            };
+            Ok(base.join(file_name))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn looks_like_synthetic_linux_prefix(components: &[&str], had_partition_marker: bool) -> bool {

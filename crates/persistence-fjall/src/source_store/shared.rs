@@ -219,7 +219,7 @@ fn is_within(path: &Path, prefix: &Path) -> bool {
     }
 }
 
-fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf> {
+pub fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf> {
     if !path.is_absolute() {
         return canonicalize_or_resolve(&std::env::current_dir()?.join(path));
     }

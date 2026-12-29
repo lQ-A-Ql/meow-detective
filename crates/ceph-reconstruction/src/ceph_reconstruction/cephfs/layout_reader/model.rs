@@ -65,8 +65,8 @@ impl CephFsSparseExtentProof {
                 "sparse extent exceeds file size",
             ));
         }
-        if !is_sha256(&self.evidence_sha256)
-            || !is_sha256(&self.proof_sha256)
+        if !domain::digest::is_valid_sha256(&self.evidence_sha256)
+            || !domain::digest::is_valid_sha256(&self.proof_sha256)
             || self.proof_sha256
                 != sparse_extent_proof_sha256(
                     inode,
@@ -101,13 +101,6 @@ pub fn sparse_extent_proof_sha256(
     digest.update((evidence_sha256.len() as u64).to_le_bytes());
     digest.update(evidence_sha256.as_bytes());
     hex::encode(digest.finalize())
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

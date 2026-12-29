@@ -58,18 +58,7 @@ impl domain::error::ServiceErrorCategory for ReportError {
             },
             Self::Receipt(_) | Self::Json(_) => domain::error::ErrorCategory::Parser,
             Self::Storage(_) => domain::error::ErrorCategory::Io,
-            Self::Db(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Timeout => {
-                    domain::error::ErrorCategory::Timeout
-                }
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    domain::error::ErrorCategory::Cancelled
-                }
-                persistence_sqlite::DbErrorCategory::Internal => {
-                    domain::error::ErrorCategory::Internal
-                }
-            },
+            Self::Db(error) => error.category().into(),
             Self::Io(error)
                 if error.get_ref().is_some_and(|error| {
                     error.is::<source_kernel::source_runtime::SourceInvalidated>()

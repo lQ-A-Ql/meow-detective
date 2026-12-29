@@ -45,18 +45,7 @@ impl domain::error::ServiceErrorCategory for StagingError {
                 domain::error::ErrorCategory::Cancelled
             }
             Self::Io(_) => domain::error::ErrorCategory::Io,
-            Self::Persistence(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Timeout => {
-                    domain::error::ErrorCategory::Timeout
-                }
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    domain::error::ErrorCategory::Cancelled
-                }
-                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => {
-                    domain::error::ErrorCategory::Internal
-                }
-            },
+            Self::Persistence(error) => error.category().into(),
             Self::Json(_) => domain::error::ErrorCategory::Parser,
             Self::MergeConflict(_) | Self::InvalidState(_) => {
                 domain::error::ErrorCategory::Validation

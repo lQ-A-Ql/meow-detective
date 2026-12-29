@@ -189,8 +189,5 @@ fn validate_metadata_end(
 }
 
 fn align_up(value: u64, alignment: u64) -> Result<u64> {
-    value
-        .checked_add(alignment - 1)
-        .map(|sum| sum / alignment * alignment)
-        .ok_or_else(|| ErofsError::Invalid("compression map alignment overflows".to_string()))
+    crate::align_up(value, alignment, "compression map alignment")
 }

@@ -91,7 +91,7 @@ pub(crate) fn configure_connection(connection: &mut rusqlite::Connection) -> DbR
     Ok(())
 }
 
-fn read_busy(attempt: i32) -> bool {
+pub fn read_busy(attempt: i32) -> bool {
     if ensure_active().is_err() || attempt >= 6000 {
         return false;
     }

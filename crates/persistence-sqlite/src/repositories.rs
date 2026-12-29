@@ -108,7 +108,7 @@ pub use evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo};
 pub use fingerprint_repo::ForensicFingerprintRepo;
 pub use graph_repo::{
     Direction, FileTreeProjectionPage, FileTreeProjectionRecord, GraphNeighborPage,
-    GraphNeighborQuery, GraphNodePageCursor, GraphRepo, GraphSnapshot,
+    GraphNeighborQuery, GraphNodePageCursor, GraphRepo, GraphSnapshot, GraphStorageOps,
 };
 pub use infrastructure_graph_repo::{
     InfrastructureGraphEdgeRecord, InfrastructureGraphNodeRecord, InfrastructureGraphRepo,

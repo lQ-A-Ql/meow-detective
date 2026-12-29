@@ -128,13 +128,7 @@ fn database_category(error: &persistence_sqlite::DbError) -> ErrorCategory {
     ) {
         return ErrorCategory::Validation;
     }
-    use persistence_sqlite::DbErrorCategory;
-    match error.category() {
-        DbErrorCategory::Io => ErrorCategory::Io,
-        DbErrorCategory::Timeout => ErrorCategory::Timeout,
-        DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
-        DbErrorCategory::Internal => ErrorCategory::Internal,
-    }
+    error.category().into()
 }
 
 fn io_category(error: &std::io::Error) -> ErrorCategory {

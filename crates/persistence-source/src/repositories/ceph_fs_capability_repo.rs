@@ -124,9 +124,9 @@ fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<CephFsSourceCapabilit
 fn validate(record: &CephFsSourceCapabilityRecord) -> DbResult<()> {
     if record.filesystem_identity.trim().is_empty()
         || record.data_source_id.trim().is_empty()
-        || !is_sha256(&record.lineage_fingerprint)
-        || !is_sha256(&record.assembly_sha256)
-        || !is_sha256(&record.namespace_projection_sha256)
+        || !domain::digest::is_valid_sha256(&record.lineage_fingerprint)
+        || !domain::digest::is_valid_sha256(&record.assembly_sha256)
+        || !domain::digest::is_valid_sha256(&record.namespace_projection_sha256)
         || record.schema_version != 1
         || record.decoder_profile != "cephfs-namespace-v1"
     {
@@ -135,13 +135,6 @@ fn validate(record: &CephFsSourceCapabilityRecord) -> DbResult<()> {
         ));
     }
     Ok(())
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn decode_u32(value: i64, index: usize) -> rusqlite::Result<u32> {

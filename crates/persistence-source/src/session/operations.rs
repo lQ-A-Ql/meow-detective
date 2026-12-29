@@ -19,7 +19,10 @@ impl SourceWriteSession {
             .into());
         }
         let outer = self.fences.is_none();
-        let state = self.fences.clone().unwrap_or_default();
+        let state = self
+            .fences
+            .clone()
+            .unwrap_or_else(persistence_sqlite::FenceState::for_source);
         let token = state.push(abort)?;
         if outer {
             let hook_state = state.clone();

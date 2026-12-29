@@ -18,10 +18,11 @@ pub mod test_fixtures;
 
 pub use connection::{ensure_sqlite_runtime_configured, DbError, DbErrorCategory, DbResult};
 pub use migrations::runner;
-pub use read_operation::{ensure_active, ReadCancellation, ReadScope, ReadStopReason};
+pub use read_operation::{ensure_active, read_busy, ReadCancellation, ReadScope, ReadStopReason};
 pub use read_pool::ReadOnlyDbPool;
 pub use session::{
     CaseAccessMode, CaseInterruptHandle, CaseReadAccess, CaseReadSession, CaseReadSnapshot,
-    CaseReadView, CaseWriteAccess, CaseWriteMode, CaseWriteSession, CaseWriteTx, ReadOnly,
-    ReadWrite,
+    CaseReadView, CaseWriteAccess, CaseWriteMode, CaseWriteSession, CaseWriteTx, FenceState,
+    FenceToken, ReadOnly, ReadWrite,
 };
+pub use util::parse_datetime;

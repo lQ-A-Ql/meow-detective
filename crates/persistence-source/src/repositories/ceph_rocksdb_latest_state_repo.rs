@@ -206,10 +206,10 @@ fn validate_record(
         || record.column_family_name != column_family_name
         || !valid_text(&record.column_family_name)
         || record.schema_version != 1
-        || !valid_sha256(&record.sharding_sha256)
-        || !valid_sha256(&record.point_sha256)
-        || !valid_sha256(&record.range_sha256)
-        || !valid_sha256(&record.latest_state_sha256)
+        || !domain::digest::is_valid_sha256(&record.sharding_sha256)
+        || !domain::digest::is_valid_sha256(&record.point_sha256)
+        || !domain::digest::is_valid_sha256(&record.range_sha256)
+        || !domain::digest::is_valid_sha256(&record.latest_state_sha256)
         || !record.scan_complete
         || !counts_fit_sqlite(record)
         || !valid_count_closure(record)
@@ -278,13 +278,6 @@ fn counts_fit_sqlite(record: &CephRocksdbLatestStateRecord) -> bool {
     ]
     .into_iter()
     .all(|value| value <= i64::MAX as u64)
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn valid_text(value: &str) -> bool {

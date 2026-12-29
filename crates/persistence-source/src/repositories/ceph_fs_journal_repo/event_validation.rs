@@ -173,7 +173,7 @@ fn valid_event(event: &CephFsJournalEventRecord, stream_format: &str) -> bool {
             .segment_sequence_hex
             .as_deref()
             .is_some_and(|value| !valid_u64_hex(value))
-        || !valid_sha256(&event.payload_sha256)
+        || !domain::digest::is_valid_sha256(&event.payload_sha256)
         || event.event_kind != event_kind_for_type(event.event_type)
     {
         return false;
@@ -255,13 +255,6 @@ fn parse_u64_hex(value: &str) -> Option<u64> {
 
 fn valid_u64_hex(value: &str) -> bool {
     value.len() == 16
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))

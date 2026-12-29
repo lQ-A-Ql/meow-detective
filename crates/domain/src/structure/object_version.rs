@@ -48,7 +48,7 @@ impl StorageObjectVersion {
             || policy_version.is_empty()
             || acquisition_ids.is_empty()
             || native_versions.is_empty()
-            || !valid_sha256(&mapping_sha256)
+            || !crate::digest::is_valid_sha256(&mapping_sha256)
         {
             return Err(StructureIdentityError::EmptyField {
                 field: "storage_object_version",
@@ -108,7 +108,7 @@ impl StorageObjectVersion {
             || self.policy_version.is_empty()
             || self.acquisition_ids.is_empty()
             || self.native_versions.is_empty()
-            || !valid_sha256(&self.mapping_sha256)
+            || !crate::digest::is_valid_sha256(&self.mapping_sha256)
         {
             return Err(StructureIdentityError::EmptyField {
                 field: "storage_object_version",
@@ -211,11 +211,4 @@ fn object_version_id(
         },
     )
     .map_err(|_| StructureIdentityError::InvalidDigest)
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

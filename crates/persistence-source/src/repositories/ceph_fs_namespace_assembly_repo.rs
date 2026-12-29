@@ -119,7 +119,7 @@ fn map_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<CephFsNamespaceAssemb
 fn validate(record: &CephFsNamespaceAssemblyRecord) -> DbResult<()> {
     if record.filesystem_identity.trim().is_empty()
         || record.data_source_id.trim().is_empty()
-        || !is_sha256(&record.assembly_sha256)
+        || !domain::digest::is_valid_sha256(&record.assembly_sha256)
         || record.assembly_version == 0
         || record.frozen == record.complete
         || (record.complete && record.freeze_reasons_json != "[]")
@@ -131,7 +131,7 @@ fn validate(record: &CephFsNamespaceAssemblyRecord) -> DbResult<()> {
         ));
     }
     if let Some(digest) = record.mutation_digest.as_deref() {
-        if !is_sha256(digest) || record.mutation_state != "unknown" {
+        if !domain::digest::is_valid_sha256(digest) || record.mutation_state != "unknown" {
             return Err(DbError::System(
                 "CephFS namespace mutation proof is invalid".to_string(),
             ));
@@ -145,13 +145,6 @@ fn validate(record: &CephFsNamespaceAssemblyRecord) -> DbResult<()> {
         DbError::System("CephFS namespace freeze reasons are not valid JSON".to_string())
     })?;
     Ok(())
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn decode_bool(value: i64, index: usize) -> rusqlite::Result<bool> {

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{view::valid_sha256, SourceCaptureRef, SourceRevisionRef, ViewModelError};
+use super::{SourceCaptureRef, SourceRevisionRef, ViewModelError};
 
 /// Immutable snapshot of a server-side read scope.
 ///
@@ -67,7 +67,7 @@ impl SourceBinding {
 
     pub fn validate(&self) -> Result<(), ViewModelError> {
         self.capture.validate()?;
-        if !valid_sha256(&self.scope_fingerprint) {
+        if !crate::digest::is_valid_sha256(&self.scope_fingerprint) {
             return Err(ViewModelError::InvalidDigest {
                 field: "scope_fingerprint",
             });

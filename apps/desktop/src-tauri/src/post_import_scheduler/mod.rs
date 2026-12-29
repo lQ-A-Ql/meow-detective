@@ -1,9 +1,9 @@
 //! Desktop event adapter for application-owned post-import processing.
 
+use crate::commands::import::events::TauriImportEventSink;
 use crate::state::AppState;
 use app_services::cases::CaseWriteSession;
 use app_services::import as post_import_service;
-use app_services::import::ApplicationEvent;
 use app_services::import::ApplicationEventSink;
 use app_services::import::PostImportRuntime;
 use domain::CaseId;
@@ -14,14 +14,6 @@ use transport::CommandError;
 pub(crate) use post_import_service::{
     ExecutableCapability as QueuedCapability, RetryOutcome as Admission,
 };
-
-struct DesktopCapabilityEvents(AppHandle);
-impl ApplicationEventSink for DesktopCapabilityEvents {
-    fn emit(&self, event: &ApplicationEvent) -> std::io::Result<()> {
-        crate::events::event_bridge::emit_event(&self.0, crate::events::codec::application(event))
-            .map_err(std::io::Error::other)
-    }
-}
 
 pub(crate) fn runtime(state: &AppState, app: Option<&AppHandle>) -> PostImportRuntime {
     PostImportRuntime {
@@ -34,7 +26,7 @@ pub(crate) fn runtime(state: &AppState, app: Option<&AppHandle>) -> PostImportRu
 }
 
 pub(crate) fn event_sink(app: &AppHandle) -> Arc<dyn ApplicationEventSink> {
-    Arc::new(DesktopCapabilityEvents(app.clone()))
+    Arc::new(TauriImportEventSink::new(app, ""))
 }
 
 pub(crate) fn enqueue_case_pending(

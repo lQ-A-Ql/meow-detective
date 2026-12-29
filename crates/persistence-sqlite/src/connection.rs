@@ -102,14 +102,20 @@ impl DbError {
     }
 }
 
+impl From<DbErrorCategory> for ErrorCategory {
+    fn from(category: DbErrorCategory) -> Self {
+        match category {
+            DbErrorCategory::Io => Self::Io,
+            DbErrorCategory::Timeout => Self::Timeout,
+            DbErrorCategory::Cancelled => Self::Cancelled,
+            DbErrorCategory::Internal => Self::Internal,
+        }
+    }
+}
+
 impl ServiceErrorCategory for DbError {
     fn category(&self) -> ErrorCategory {
-        match DbError::category(self) {
-            DbErrorCategory::Io => ErrorCategory::Io,
-            DbErrorCategory::Timeout => ErrorCategory::Timeout,
-            DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
-            DbErrorCategory::Internal => ErrorCategory::Internal,
-        }
+        DbError::category(self).into()
     }
 
     fn code(&self) -> Option<&'static str> {

@@ -363,12 +363,7 @@ fn retry_transient_fs(
 }
 
 #[cfg(windows)]
-fn is_transient_windows_fs_error(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::PermissionDenied | io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-    ) || matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145))
-}
+use infrastructure::windows_platform::is_transient_windows_fs_error;
 
 fn ensure_not_cancelled(options: &SearchIndexPhaseOptions) -> Result<(), ImportAnalysisError> {
     if options.cancel_token.load(Ordering::Relaxed) {

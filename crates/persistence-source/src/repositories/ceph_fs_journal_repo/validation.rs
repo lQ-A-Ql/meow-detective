@@ -118,7 +118,7 @@ fn validate_manifest(manifest: &CephFsJournalReplayManifest) -> CephFsJournalRep
         &manifest.projection_sha256,
     ]
     .into_iter()
-    .any(|value| !valid_sha256(value))
+    .any(|value| !domain::digest::is_valid_sha256(value))
         || manifest.map_provenance_count == 0
         || manifest.map_provenance_count > i64::MAX as u64
     {
@@ -153,7 +153,7 @@ fn valid_control_provenance(manifest: &CephFsJournalReplayManifest) -> bool {
         manifest.header_range_sha256.as_str(),
     ]
     .into_iter()
-    .all(valid_sha256)
+    .all(domain::digest::is_valid_sha256)
         && valid_identity(&manifest.pointer_locator)
         && valid_identity(&manifest.header_locator)
 }
@@ -312,12 +312,12 @@ fn validate_spans(
 
 fn valid_span(span: &CephFsJournalEventSpanRecord) -> bool {
     valid_identity(&span.object_locator)
-        && valid_sha256(&span.object_identity_sha256)
+        && domain::digest::is_valid_sha256(&span.object_identity_sha256)
         && valid_u64_hex(&span.logical_offset_hex)
         && valid_u64_hex(&span.object_offset_hex)
         && valid_u64_hex(&span.range_length_hex)
         && span.range_length_hex != ZERO_U64_HEX
-        && valid_sha256(&span.range_sha256)
+        && domain::digest::is_valid_sha256(&span.range_sha256)
         && valid_range(&span.object_offset_hex, &span.range_length_hex)
 }
 
@@ -354,13 +354,6 @@ fn valid_u64_hex(value: &str) -> bool {
 
 fn valid_identity(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0')
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn valid_reason(value: &str) -> bool {

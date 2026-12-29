@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod access;
-mod fence;
 mod operations;
 use access::sealed;
 pub(crate) use access::{read_conn, write_conn, SourceWriteRef};
@@ -216,7 +215,7 @@ impl SourceReadSnapshot<'_> {
 /// Opaque read-write session bound to a source control database (`source.db`) and tracked pin.
 pub struct SourceWriteSession {
     conn: Connection,
-    fences: Option<fence::FenceState>,
+    fences: Option<persistence_sqlite::FenceState>,
 }
 
 impl SourceWriteSession {

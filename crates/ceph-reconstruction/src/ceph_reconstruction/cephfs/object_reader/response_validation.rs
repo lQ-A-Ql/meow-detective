@@ -62,7 +62,7 @@ fn valid_provenance(provenance: &[CephFsObjectReadProvenance]) -> bool {
     provenance.iter().all(|entry| {
         valid_identity(&entry.data_source_id)
             && valid_identity(&entry.inventory_id)
-            && valid_sha256(&entry.object_identity_sha256)
+            && domain::digest::is_valid_sha256(&entry.object_identity_sha256)
             && sources.insert(entry.data_source_id.as_str())
             && inventories.insert(entry.inventory_id.as_str())
     })
@@ -76,13 +76,6 @@ fn canonical_provenance(
 
 fn valid_identity(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0')
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn response_mismatch(locator: String) -> CephFsObjectReadError {

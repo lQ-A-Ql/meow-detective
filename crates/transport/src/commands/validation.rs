@@ -16,21 +16,17 @@ pub(crate) fn validate_import_source_path(path: &str) -> Result<(), String> {
         return Err("Extended-length Windows paths are not supported".to_string());
     }
 
-    let reserved = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
     for component in normalized
         .split('\\')
         .filter(|component| !component.is_empty())
     {
-        let stem = component
-            .split('.')
-            .next()
-            .unwrap_or(component)
-            .trim_end_matches(' ')
-            .to_ascii_uppercase();
-        if reserved.contains(&stem.as_str()) {
+        if infrastructure::paths::is_windows_reserved_device_name(component) {
+            let stem = component
+                .split('.')
+                .next()
+                .unwrap_or(component)
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
             return Err(format!("{stem} is a reserved Windows device name"));
         }
     }
@@ -46,22 +42,19 @@ pub(crate) fn validate_local_disk_source_path(path: &str) -> Result<(), String> 
     if trimmed.contains('\0') {
         return Err("sourcePath contains a null byte".to_string());
     }
-    let normalized = trimmed.replace('/', "\\");
-    let prefix = r"\\.\PhysicalDrive";
-    let has_prefix = normalized
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix));
-    if !has_prefix {
-        return Err("localDisk sourcePath must be \\\\.\\PhysicalDriveN".to_string());
+    match infrastructure::paths::parse_physical_drive_number(trimmed) {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(())) => {
+            let normalized = trimmed.replace('/', "\\");
+            let suffix = &normalized[r"\\.\PhysicalDrive".len()..];
+            if !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+                Err("localDisk sourcePath disk number is out of range".to_string())
+            } else {
+                Err("localDisk sourcePath must be \\\\.\\PhysicalDriveN".to_string())
+            }
+        }
+        None => Err("localDisk sourcePath must be \\\\.\\PhysicalDriveN".to_string()),
     }
-    let suffix = &normalized[prefix.len()..];
-    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err("localDisk sourcePath must be \\\\.\\PhysicalDriveN".to_string());
-    }
-    if suffix.parse::<u32>().is_err() {
-        return Err("localDisk sourcePath disk number is out of range".to_string());
-    }
-    Ok(())
 }
 
 pub(crate) fn validate_export_destination_path(path: &str) -> Result<(), String> {

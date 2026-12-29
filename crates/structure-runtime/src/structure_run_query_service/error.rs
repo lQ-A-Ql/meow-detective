@@ -70,12 +70,7 @@ impl ServiceErrorCategory for StructureRunQueryError {
             }
             Self::Unavailable | Self::InvalidCursor => ErrorCategory::Security,
             Self::InvalidStoredRecord | Self::SessionUnavailable => ErrorCategory::Internal,
-            Self::Database(category) => match category {
-                DbErrorCategory::Io => ErrorCategory::Io,
-                DbErrorCategory::Timeout => ErrorCategory::Timeout,
-                DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
-                DbErrorCategory::Internal => ErrorCategory::Internal,
-            },
+            Self::Database(category) => (*category).into(),
         }
     }
 

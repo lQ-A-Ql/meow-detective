@@ -24,18 +24,7 @@ pub(crate) enum ResumeIdentityError {
 impl domain::error::ServiceErrorCategory for ResumeIdentityError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    domain::error::ErrorCategory::Cancelled
-                }
-                persistence_sqlite::DbErrorCategory::Timeout => {
-                    domain::error::ErrorCategory::Timeout
-                }
-                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => {
-                    domain::error::ErrorCategory::Internal
-                }
-            },
+            Self::Db(error) => error.category().into(),
             Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::LiveDevice => domain::error::ErrorCategory::Unsupported,
             Self::Changed | Self::Unbound => domain::error::ErrorCategory::Validation,

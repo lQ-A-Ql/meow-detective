@@ -181,10 +181,7 @@ impl ChunkLayout {
 }
 
 fn align_up(value: u64, alignment: u64) -> Result<u64> {
-    value
-        .checked_add(alignment - 1)
-        .map(|sum| sum / alignment * alignment)
-        .ok_or_else(|| ErofsError::Invalid("chunk index alignment overflows".to_string()))
+    crate::align_up(value, alignment, "chunk index alignment")
 }
 
 fn validate_index_table(

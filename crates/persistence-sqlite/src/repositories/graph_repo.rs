@@ -9,10 +9,12 @@ mod mapping;
 mod neighbors;
 mod nodes;
 mod snapshot;
+mod storage_ops;
 mod writes;
 
 pub use file_projection::{FileTreeProjectionPage, FileTreeProjectionRecord};
 pub use neighbors::GraphNeighborQuery;
+pub use storage_ops::GraphStorageOps;
 
 /// Direction for neighbor traversal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

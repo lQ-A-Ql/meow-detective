@@ -161,34 +161,7 @@ fn gate_slot(canonical: &Path) -> Arc<IndexGateSlot> {
 }
 
 fn canonical_index_dir(path: &Path) -> io::Result<PathBuf> {
-    canonicalize_or_resolve(path)
-}
-
-fn canonicalize_or_resolve(path: &Path) -> io::Result<PathBuf> {
-    match std::fs::canonicalize(path) {
-        Ok(canonical) => Ok(canonical),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let parent = path.parent().ok_or_else(|| {
-                io::Error::new(
-                    error.kind(),
-                    format!("cannot resolve index path without parent: {}", error),
-                )
-            })?;
-            let file_name = path.file_name().ok_or_else(|| {
-                io::Error::new(
-                    error.kind(),
-                    format!("cannot resolve index path without file name: {}", error),
-                )
-            })?;
-            let base = if parent.as_os_str().is_empty() {
-                std::fs::canonicalize(std::env::current_dir()?)?
-            } else {
-                canonicalize_or_resolve(parent)?
-            };
-            Ok(base.join(file_name))
-        }
-        Err(error) => Err(error),
-    }
+    infrastructure::paths::canonicalize_or_resolve(path)
 }
 
 #[cfg(windows)]

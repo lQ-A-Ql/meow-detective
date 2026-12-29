@@ -60,8 +60,8 @@ pub use source_generation::{
     SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
 pub use source_store::{
-    close_shared_source_stores_under, open_shared_source_store, SharedSourceStoreCloseGuard,
-    SourceCloneProgress, SourceStore,
+    canonicalize_or_resolve, close_shared_source_stores_under, open_shared_source_store,
+    SharedSourceStoreCloseGuard, SourceCloneProgress, SourceStore,
 };
 pub use timeline::projection_state::{
     decode_timeline_projection_state, timeline_projection_marker_envelope,

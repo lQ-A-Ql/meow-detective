@@ -233,10 +233,7 @@ fn apply_field(
     }
     if entry.raw_fields.len() < MAX_RAW_FIELDS {
         let bounded = if value.len() > MAX_RAW_FIELD_VALUE_BYTES {
-            let mut end = MAX_RAW_FIELD_VALUE_BYTES;
-            while end > 0 && !value.is_char_boundary(end) {
-                end -= 1;
-            }
+            let end = value.floor_char_boundary(MAX_RAW_FIELD_VALUE_BYTES);
             format!("{}…", &value[..end])
         } else {
             value.to_string()

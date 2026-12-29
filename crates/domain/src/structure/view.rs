@@ -394,15 +394,8 @@ fn require_identity(value: &str, field: &'static str) -> Result<(), ViewModelErr
 }
 
 fn require_digest(value: &str, field: &'static str) -> Result<(), ViewModelError> {
-    if !valid_sha256(value) {
+    if !crate::digest::is_valid_sha256(value) {
         return Err(ViewModelError::InvalidDigest { field });
     }
     Ok(())
-}
-
-pub(super) fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

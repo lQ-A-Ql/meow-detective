@@ -269,7 +269,7 @@ fn validate_digest(
     match (value, status) {
         (None, DigestVerification::Missing) => Ok(()),
         (Some(value), DigestVerification::Recorded | DigestVerification::Verified)
-            if valid_sha256(value) =>
+            if crate::digest::is_valid_sha256(value) =>
         {
             Ok(())
         }
@@ -278,11 +278,4 @@ fn validate_digest(
         }
         _ => Err(StructureIdentityError::InconsistentDigestStatus { field }),
     }
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

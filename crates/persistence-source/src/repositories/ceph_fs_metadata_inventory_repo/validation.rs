@@ -22,8 +22,8 @@ pub(super) fn validate_inventory(
     if manifest.schema_version != CEPHFS_METADATA_SCHEMA_VERSION
         || manifest.classifier_profile != CEPHFS_METADATA_CLASSIFIER_PROFILE
         || !manifest.complete
-        || !valid_sha256(&manifest.source_semantic_sha256)
-        || !valid_sha256(&manifest.inventory_sha256)
+        || !domain::digest::is_valid_sha256(&manifest.source_semantic_sha256)
+        || !domain::digest::is_valid_sha256(&manifest.inventory_sha256)
     {
         return invalid("manifest version, profile, completion, or digest is invalid");
     }
@@ -54,8 +54,8 @@ fn validate_objects(inventory: &CephFsMetadataInventory) -> CephFsMetadataInvent
         {
             return invalid("object identity or locator is duplicated");
         }
-        if !valid_sha256(&object.object_identity_sha256)
-            || !valid_sha256(&object.record_sha256)
+        if !domain::digest::is_valid_sha256(&object.object_identity_sha256)
+            || !domain::digest::is_valid_sha256(&object.record_sha256)
             || !valid_identity(&object.locator)
             || !valid_rule(&object.classifier_rule)
         {
@@ -83,13 +83,6 @@ fn valid_rule(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn invalid<T>(message: &'static str) -> CephFsMetadataInventoryRepoResult<T> {

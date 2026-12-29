@@ -10,10 +10,6 @@ use std::{fs, path::Path};
 use uuid::Uuid;
 
 const DIRS: &[&str] = &["evidence", "exports", "reports", "indexes", "cache", "logs"];
-const RESERVED_NAMES: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
 
 fn validate_case_name(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > infrastructure::constants::MAX_CASE_NAME_LENGTH {
@@ -36,12 +32,11 @@ fn validate_case_name(name: &str) -> Result<()> {
                 .to_string(),
         ));
     }
-    let upper = name.to_uppercase();
-    let name_part = upper.split(' ').next().unwrap_or("");
-    if RESERVED_NAMES.contains(&name_part) {
+    let name_part = name.split(' ').next().unwrap_or("");
+    if infrastructure::paths::is_windows_reserved_device_name(name_part) {
         return Err(CaseServiceError::InvalidCaseDir(format!(
             "'{}' is a reserved system name",
-            name_part
+            name_part.to_ascii_uppercase()
         )));
     }
     Ok(())

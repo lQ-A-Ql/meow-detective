@@ -78,15 +78,7 @@ pub(crate) fn push_unique_path_candidate(candidates: &mut Vec<String>, path: &st
 }
 
 pub(crate) fn strip_partition_path_prefix(path: &str) -> Option<&str> {
-    let path = path.trim_start();
-    let rest = path.strip_prefix("[P")?;
-    let (partition, after_partition) = rest.split_once(']')?;
-    if partition.is_empty() || !partition.chars().all(|ch| ch.is_ascii_digit()) {
-        return None;
-    }
-
-    let stripped = after_partition.trim_start_matches(['/', '\\']);
-    (!stripped.is_empty()).then_some(stripped)
+    infrastructure::paths::strip_partition_marker_prefix(path)
 }
 
 /// Validate that `path` is a safe relative path under a data source root.
@@ -163,11 +155,5 @@ fn urlencoding_decode(path: &str) -> String {
 }
 
 fn is_windows_reserved_name(name: &str) -> bool {
-    const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
-    let upper = name.to_ascii_uppercase();
-    let stem = upper.split('.').next().unwrap_or(&upper);
-    RESERVED.contains(&stem)
+    infrastructure::paths::is_windows_reserved_device_name(name)
 }

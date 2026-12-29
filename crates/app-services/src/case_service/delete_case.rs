@@ -2,7 +2,7 @@ use super::{opening::open_case_for_deletion, CaseServiceError, Result};
 use persistence_sqlite::repositories::AuditAction;
 use persistence_sqlite::repositories::AuditRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use std::{fs, path::Path};
+use std::path::Path;
 
 pub fn delete_case(root: &Path) -> Result<()> {
     delete_case_in(root)
@@ -64,19 +64,4 @@ pub fn delete_case_in(root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn remove_dir_all_with_retry(path: &Path, attempts: usize) -> std::io::Result<()> {
-    let mut last_error = None;
-    for attempt in 0..attempts {
-        if !path.try_exists()? {
-            return Ok(());
-        }
-        match fs::remove_dir_all(path) {
-            Ok(()) => return Ok(()),
-            Err(error) => last_error = Some(error),
-        }
-        if attempt + 1 < attempts {
-            std::thread::sleep(std::time::Duration::from_millis(200 * (attempt as u64 + 1)));
-        }
-    }
-    Err(last_error.unwrap_or_else(|| std::io::Error::other("directory cleanup was not attempted")))
-}
+pub(super) use infrastructure::windows_platform::remove_dir_all_with_retry;

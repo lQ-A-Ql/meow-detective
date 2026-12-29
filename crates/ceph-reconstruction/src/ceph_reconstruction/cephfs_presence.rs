@@ -186,18 +186,7 @@ pub enum CephFsPresenceError {
 impl domain::error::ServiceErrorCategory for CephFsPresenceError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    domain::error::ErrorCategory::Cancelled
-                }
-                persistence_sqlite::DbErrorCategory::Timeout => {
-                    domain::error::ErrorCategory::Timeout
-                }
-                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => {
-                    domain::error::ErrorCategory::Internal
-                }
-            },
+            Self::Db(error) => error.category().into(),
         }
     }
 }

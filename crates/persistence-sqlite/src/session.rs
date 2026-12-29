@@ -2,6 +2,8 @@ mod durability;
 mod fence;
 mod operations;
 
+pub use fence::{FenceState, FenceToken};
+
 use crate::{
     connection::{
         case_root_from_connection, open_existing, open_existing_case_graph_read_only,

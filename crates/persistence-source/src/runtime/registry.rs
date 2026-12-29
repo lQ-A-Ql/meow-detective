@@ -365,21 +365,7 @@ pub fn close_case_source_stores(
 }
 
 fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf, StorageRuntimeError> {
-    match std::fs::canonicalize(path) {
-        Ok(path) => Ok(path),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let missing = || {
-                StorageRuntimeError::Source(FjallStorageError::Io(std::io::Error::new(
-                    error.kind(),
-                    error.to_string(),
-                )))
-            };
-            let parent = path.parent().ok_or_else(missing)?;
-            let file_name = path.file_name().ok_or_else(missing)?;
-            Ok(canonicalize_or_resolve(parent)?.join(file_name))
-        }
-        Err(error) => Err(StorageRuntimeError::Source(FjallStorageError::Io(error))),
-    }
+    persistence_fjall::canonicalize_or_resolve(path).map_err(StorageRuntimeError::Source)
 }
 
 fn remember_catalog(registry: &mut Registry, store: &SourceStore, last_used: u64) {

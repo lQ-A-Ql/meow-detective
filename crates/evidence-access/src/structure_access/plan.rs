@@ -74,12 +74,7 @@ impl domain::error::ServiceErrorCategory for TargetAccessError {
                 std::io::ErrorKind::PermissionDenied => ErrorCategory::Security,
                 _ => ErrorCategory::Io,
             },
-            Self::Database(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Io => ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Timeout => ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
-                persistence_sqlite::DbErrorCategory::Internal => ErrorCategory::Internal,
-            },
+            Self::Database(error) => error.category().into(),
             Self::Cancelled => ErrorCategory::Cancelled,
             Self::UnsupportedTarget => ErrorCategory::Unsupported,
         }

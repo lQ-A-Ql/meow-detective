@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{canonical_identity, view::valid_sha256, CanonicalIdentityError};
+use super::{canonical_identity, CanonicalIdentityError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -84,7 +84,7 @@ impl VersionBoundary {
         require_value(&self.adapter_id, "adapter_id")?;
         require_value(&self.native_kind, "native_kind")?;
         require_value(&self.native_value, "native_value")?;
-        if !valid_sha256(&self.witness_sha256) {
+        if !crate::digest::is_valid_sha256(&self.witness_sha256) {
             return Err(VersionSelectionError::InvalidWitness);
         }
         Ok(())

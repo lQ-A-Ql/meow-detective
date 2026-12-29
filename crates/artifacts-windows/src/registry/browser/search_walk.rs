@@ -228,10 +228,8 @@ impl<'a> SearchWalk<'a> {
             let decoded = decode::decode(value.type_code, &tail, begin as usize, partial)
                 .unwrap_or_else(|| hex::encode(&tail));
             if let Some(found) = decoded.to_lowercase().find(&self.query) {
-                let mut first = found.saturating_sub(80).min(decoded.len());
-                while !decoded.is_char_boundary(first) {
-                    first -= 1;
-                }
+                let first =
+                    decoded.floor_char_boundary(found.saturating_sub(80).min(decoded.len()));
                 return Ok(Some((begin, decoded[first..].chars().take(256).collect())));
             }
             at += range.bytes.len() as u64;
