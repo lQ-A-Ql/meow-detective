@@ -60,11 +60,16 @@ export async function recordTopologyJudgment(caseId: string, judgment: Omit<Topo
   return protobufValue(response.result);
 }
 
-export async function listStorageObjects(caseId: string, includeHistory: boolean, beforeSequence?: bigint) {
+export async function listStorageObjects(
+  caseId: string,
+  includeHistory: boolean,
+  beforeSequence?: bigint,
+  versionId?: string,
+) {
   const response = await apiClient.requestProto(
     COMMANDS.infrastructure.LIST_STORAGE_OBJECTS,
     ListStorageObjectsRequestSchema,
-    { caseId, includeHistory, beforeSequence },
+    { caseId, includeHistory, beforeSequence, versionId },
     ListStorageObjectsResponseSchema,
   );
   return protobufValue(response.result);

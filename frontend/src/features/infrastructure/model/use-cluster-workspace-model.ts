@@ -98,7 +98,14 @@ export function useClusterWorkspaceModel() {
       },
       available: trace.available,
     },
-    snapshots: { ...snapshots, names: sourceNames },
+    snapshots: {
+      ...snapshots,
+      names: sourceNames,
+      openStorage: (id: string) => {
+        storage.openVersion(id);
+        setPanel('storage');
+      },
+    },
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),

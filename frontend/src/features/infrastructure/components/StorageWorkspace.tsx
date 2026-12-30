@@ -20,6 +20,11 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
         <div className="space-y-3 p-4">
           <div className="flex items-center justify-between">
             <h2 className="font-medium">{t('storageWorkspace.title')}</h2>
+            {model.versionFilter && (
+              <Button size="xs" variant="forensicsGhost" onClick={model.clearFilter}>
+                {t('storageWorkspace.allVersions')}
+              </Button>
+            )}
             <label className="flex items-center gap-2">
               <Checkbox checked={model.history} onCheckedChange={(value) => model.setHistory(value === true)} />
               {t('storageWorkspace.history')}

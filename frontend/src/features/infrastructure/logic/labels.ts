@@ -17,6 +17,12 @@ export function stateLabel(value: string, t: TFunction) {
   return translatedOrHumanized(`infrastructure.states.${value}`, value, t);
 }
 
+export function faultLabel(status: string) {
+  if (status === 'DEGRADED') return 'degraded';
+  if (status === 'VERIFIED') return 'verified';
+  return 'unproven';
+}
+
 function translatedOrHumanized(key: string, value: string, t: TFunction) {
   const translated = t(key);
   return translated === key ? humanize(value) : translated;

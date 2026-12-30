@@ -100,6 +100,12 @@ function RangePlan({ model }: { model: StorageDependencyModel }) {
       </div>
       {model.invalid && <StatusNotice tone="error">{t('storageTrace.invalid')}</StatusNotice>}
       {model.error && <StatusNotice tone="error">{model.error}</StatusNotice>}
+      {model.domains?.roots && <KeyValueField label={t('storageWorkspace.roots')} value={model.domains.roots} />}
+      {model.domains?.shared && (
+        <KeyValueField label={t('storageWorkspace.sharedMedia')} value={model.domains.shared} />
+      )}
+      {model.domains?.lost && <KeyValueField label={t('storageWorkspace.lost')} value={model.domains.lost} />}
+      {model.operations.length > 0 && !model.domains && <div>{t('storageWorkspace.unproven')}</div>}
       {model.operations.map((node) => (
         <section key={node.id} className="space-y-1 break-all border-t border-forensics-divider pt-3">
           <h3 className="font-medium">

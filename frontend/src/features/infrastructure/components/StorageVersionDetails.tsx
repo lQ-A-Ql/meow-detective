@@ -3,7 +3,8 @@ import { Button } from '@/app/components/ui/button';
 import { KeyValueField } from '@/components/data-display';
 import type { StorageObject } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import { formatBytes } from '@/lib/format-bytes';
-import { kindLabel, stateLabel, storageRoleLabel } from '../logic/labels';
+import { faultLabel, kindLabel, stateLabel, storageRoleLabel } from '../logic/labels';
+import { ProtectionGroups } from './ProtectionGroups';
 
 export function StorageVersionDetails({
   item,
@@ -33,12 +34,17 @@ export function StorageVersionDetails({
       )}
       <KeyValueField
         label={t('storageWorkspace.faultDomain')}
-        value={
-          item.sharedRoots.length
-            ? t('storageWorkspace.shared', { names: item.sharedRoots.map((id) => names.get(id) ?? id).join(', ') })
-            : t('storageWorkspace.unproven')
-        }
+        value={t(`storageWorkspace.${faultLabel(item.faultStatus)}`)}
       />
+      {item.sharedRoots.length > 0 && (
+        <div>
+          {t('storageWorkspace.shared', { names: item.sharedRoots.map((id) => names.get(id) ?? id).join(', ') })}
+        </div>
+      )}
+      {item.faultStatus === 'DEGRADED' && item.faultReasons.includes('FAULT_DOMAIN_UNPROVEN') && (
+        <div>{t('storageWorkspace.unproven')}</div>
+      )}
+      <ProtectionGroups key={item.versionId} groups={item.protection} names={names} />
       {item.members.map((member, ordinal) => (
         <section key={ordinal} className="space-y-1 border-t border-forensics-divider pt-3">
           <h3 className="font-medium">{names.get(member.sourceId) ?? member.sourceId}</h3>

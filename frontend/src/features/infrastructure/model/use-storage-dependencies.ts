@@ -52,6 +52,8 @@ export function useStorageDependencies(
     gcTime: 0,
   });
   const plan = canMap && request && !query.isError ? query.data?.plan : undefined;
+  const domains = plan && query.data?.domains;
+  const labels = (ids: string[]) => ids.map((id) => names.get(id) ?? id).join(', ');
   const operations = useMemo(() => (plan ? storageOperations(plan, names) : []), [plan, names]);
   const select = (id: string, revision: bigint) => {
     setSelection({ id, revision });
@@ -83,6 +85,11 @@ export function useStorageDependencies(
     },
     loading: query.isFetching,
     error: query.error && errorMessage(query.error),
+    domains: domains && {
+      roots: labels(domains.roots),
+      shared: labels(domains.sharedRoots),
+      lost: labels(domains.lostOnFailure),
+    },
     operations: operations.slice(0, limit),
     more: operations.length > limit,
     loadMore: () => setLimit((current) => current + 64),

@@ -4,6 +4,7 @@ import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import { ReadOperationPlanSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
 import { dependencies, storageOperations, storageRange } from '@/features/infrastructure/logic/storage-range';
 import { authorizedRanges } from '@/features/infrastructure/logic/storage-selection';
+import { judgmentPeriod, periodInput, sameRelation } from '@/features/infrastructure/logic/judgments';
 import {
   clusterSourceIds,
   clusterGraphView,
@@ -17,6 +18,19 @@ import type {
   LinuxEvidenceSetSummary,
 } from '@/types/models';
 import { fileReference } from '../../support/evidence-reference';
+
+describe('snapshot review', () => {
+  it('binds the direction and role and keeps UTC boundaries to the second', () => {
+    const edge = { sourceId: 'node', targetId: 'vm', role: 'hosts' };
+    expect(sameRelation(edge, { ...edge })).toBe(true);
+    expect(sameRelation(edge, { ...edge, sourceId: 'vm', targetId: 'node' })).toBe(false);
+    expect(sameRelation(edge, { ...edge, role: 'manages' })).toBe(false);
+    expect(judgmentPeriod(periodInput(0n), periodInput(59n))).toEqual({ validFrom: 0n, validUntil: 59n });
+    expect(judgmentPeriod('', periodInput(0n))).toEqual({ validFrom: undefined, validUntil: 0n });
+    expect(judgmentPeriod(periodInput(1n), periodInput(1n))).toBeUndefined();
+    expect(judgmentPeriod('invalid', '')).toBeUndefined();
+  });
+});
 
 const source = (id: string, parents: string[] = []): DataSourceSummary => ({
   id,

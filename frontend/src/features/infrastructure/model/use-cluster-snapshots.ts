@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listClusterScopes, recordTopologyJudgment } from '@/lib/api/infrastructure';
 import { errorMessage } from '@/lib/errors';
-import type { ClusterMember } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import { judgmentPeriod, periodInput, sameRelation, type Relation } from '../logic/judgments';
 
 export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
   const [history, setHistory] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
-  const [selection, setSelection] = useState<ClusterMember>();
+  const [selection, setSelection] = useState<Relation & { expectedEvent?: bigint }>();
+  const [limit, setLimit] = useState(64);
+  const [from, setFrom] = useState('');
+  const [until, setUntil] = useState('');
+  const period = judgmentPeriod(from, until);
   const [actor, setActor] = useState('');
   const [reason, setReason] = useState('');
   const cache = useQueryClient();
@@ -22,58 +26,83 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     query.data?.pages.flatMap((page) =>
       page.snapshots.map((snapshot) => ({
         ...snapshot,
-        reviewCount: snapshot.judgments.filter(
-          (event) => event.reviewState === 'REVIEW_REQUIRED' || event.reviewState === 'JUDGMENT_CONFLICT',
+        reviewCount: snapshot.judgments.filter((event) =>
+          ['REVIEW_REQUIRED', 'JUDGMENT_CONFLICT', 'UNMATCHED_ENDPOINT', 'OUTSIDE_PERIOD'].includes(event.reviewState),
         ).length,
       })),
     ) ?? [];
   const current = rows.find((snapshot) => snapshot.id === snapshotId);
-  const member = current?.members.find(
-    (entry) => entry.sourceId === selection?.sourceId && entry.role === selection.role,
-  );
-  const prior = current?.judgments.find(
-    (event) => event.judgment?.sourceId === member?.sourceId && event.judgment?.role === member?.role,
-  );
+  const member = current?.relations.find((entry) => sameRelation(entry, selection));
+  const prior = current?.judgments.find((event) => sameRelation(event.judgment, selection));
+  const canDismiss = !!prior?.judgment && prior.judgment.snapshotId !== current?.id;
   const mutation = useMutation({
-    mutationFn: (decision: 'confirm' | 'reject' | 'revoke') =>
+    mutationFn: (decision: 'confirm' | 'reject' | 'revoke' | 'dismiss') =>
       recordTopologyJudgment(caseId!, {
         snapshotId,
-        sourceId: member!.sourceId,
-        role: member!.role,
+        sourceId: selection!.sourceId,
+        targetId: selection!.targetId,
+        ...period,
+        role: selection!.role,
         actor,
         reason,
         decision,
-        previousEvent: prior?.sequence,
+        previousEvent: selection!.expectedEvent,
       }),
-    onSuccess: () => setReason(''),
+    onSuccess: () => {
+      setReason('');
+      setSelection(undefined);
+    },
     onSettled: () => cache.invalidateQueries({ queryKey: ['infrastructure', 'cluster-snapshots', caseId] }),
     retry: false,
   });
+  const selectMember = (entry?: Relation) => {
+    const previous = current?.judgments.find((event) => sameRelation(event.judgment, entry));
+    setSelection(entry && { ...entry, expectedEvent: previous?.sequence });
+    setFrom(periodInput(previous?.judgment?.validFrom));
+    setUntil(periodInput(previous?.judgment?.validUntil));
+    setReason('');
+    mutation.reset();
+  };
   const error = query.error ?? mutation.error;
   return {
     history,
     setHistory,
     rows,
     current,
+    relations: current?.relations.slice(0, limit) ?? [],
+    moreRelations: (current?.relations.length ?? 0) > limit,
+    showMore: () => setLimit((value) => value + 64),
     member,
+    selection,
     prior,
     selectSnapshot: (id: string) => {
       setSnapshotId(id);
-      setSelection(undefined);
-      setReason('');
-      mutation.reset();
+      setLimit(64);
+      selectMember();
     },
-    selectMember: (entry: ClusterMember) => {
-      setSelection(entry);
-      setReason('');
-      mutation.reset();
-    },
+    selectMember,
+    from,
+    setFrom,
+    until,
+    setUntil,
+    invalidPeriod: !period,
+    stale: selection?.expectedEvent !== prior?.sequence,
     actor,
     setActor,
     reason,
     setReason,
-    canSubmit: Boolean(current?.current && member && actor.trim() && reason.trim() && !mutation.isPending),
-    canRevoke: prior?.judgment?.snapshotId === current?.id && prior?.judgment?.decision !== 'revoke',
+    canSubmit: Boolean(
+      current?.current &&
+      (member || canDismiss) &&
+      selection?.expectedEvent === prior?.sequence &&
+      period &&
+      actor.trim() &&
+      reason.trim() &&
+      !mutation.isPending,
+    ),
+    canDismiss,
+    canRevoke:
+      prior?.judgment?.snapshotId === current?.id && ['confirm', 'reject'].includes(prior?.judgment?.decision ?? ''),
     submit: mutation.mutate,
     loading: query.isLoading,
     error: error && errorMessage(error),

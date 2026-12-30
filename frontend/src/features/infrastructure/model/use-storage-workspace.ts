@@ -14,6 +14,7 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState(new Map<string, RangeDraft[]>());
   const [selectedVersion, setSelectedVersion] = useState('');
+  const [versionFilter, setVersionFilter] = useState<string>();
   const cache = useQueryClient();
   const rows = useMemo(
     () =>
@@ -48,8 +49,8 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
   const state = run.summary?.state;
   const running = submission.isPending || (!!reference && (!state || state === 'queued' || state === 'running'));
   const page = useInfiniteQuery({
-    queryKey: ['infrastructure', 'storage-objects', caseId, history],
-    queryFn: ({ pageParam }) => listStorageObjects(caseId!, history, pageParam),
+    queryKey: ['infrastructure', 'storage-objects', caseId, history, versionFilter],
+    queryFn: ({ pageParam }) => listStorageObjects(caseId!, history, pageParam, versionFilter),
     initialPageParam: undefined as bigint | undefined,
     getNextPageParam: (value) => value.nextSequence,
     enabled: !!caseId && open,
@@ -88,6 +89,13 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
     setHistory,
     objects,
     current,
+    versionFilter,
+    openVersion: (id: string) => {
+      setSelectedVersion(id);
+      setVersionFilter(id);
+      setHistory(true);
+    },
+    clearFilter: () => setVersionFilter(undefined),
     select: setSelectedVersion,
     loading: page.isLoading,
     error: error && errorMessage(error),
