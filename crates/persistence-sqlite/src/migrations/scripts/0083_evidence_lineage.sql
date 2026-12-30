@@ -271,33 +271,6 @@ WHEN NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'lineage support endpoint binding is invalid'); END;
 
-CREATE TRIGGER lineage_execution_insert_binding BEFORE INSERT ON execution_evidence_links
-WHEN NOT EXISTS (
-    SELECT 1 FROM lineage_evidence_refs AS subject
-    JOIN lineage_generation_receipts AS receipt ON receipt.case_id=subject.case_id
-    JOIN structure_runs AS run ON run.case_id=subject.case_id AND run.run_id=NEW.run_id
-    JOIN structure_run_activity_links AS activity_link ON activity_link.case_id=run.case_id
-        AND activity_link.run_id=run.run_id AND activity_link.attempt_id=NEW.attempt_id
-        AND activity_link.work_key=NEW.work_key
-    JOIN structure_activities AS activity ON activity.case_id=activity_link.case_id
-        AND activity.run_id=activity_link.activity_run_id AND activity.work_key=activity_link.work_key
-    WHERE subject.case_id=NEW.case_id AND subject.ref_id=NEW.subject_ref_id
-        AND receipt.receipt_key=NEW.receipt_key AND run.current_attempt_id=NEW.attempt_id
-        AND run.owner_id=NEW.owner_id
-        AND activity.owner_id=NEW.owner_id AND activity.attempt_id=NEW.attempt_id
-        AND activity.state='succeeded' AND activity.output_receipt=receipt.receipt_id
-        AND EXISTS(SELECT 1 FROM structure_receipt_runs AS usage
-            WHERE usage.case_id=NEW.case_id AND usage.run_id=NEW.run_id
-                AND usage.attempt_id=NEW.attempt_id AND usage.owner_id=NEW.owner_id
-                AND usage.receipt_id=receipt.receipt_id)
-        AND json(subject.reference_json)=json(json_extract(NEW.link_json,'$.subject'))
-        AND json(receipt.reference_json)=json(json_extract(NEW.link_json,'$.verification.receipt'))
-) OR NOT EXISTS (
-    SELECT 1 FROM forensic_ledger WHERE case_id=NEW.case_id AND sequence=NEW.ledger_sequence
-        AND action='lineage.execution.record' AND resource_id=NEW.link_id
-)
-BEGIN SELECT RAISE(ABORT, 'lineage execution publication binding is invalid'); END;
-
 CREATE TRIGGER lineage_receipt_insert_binding BEFORE INSERT ON lineage_generation_receipts
 WHEN NOT EXISTS (
     SELECT 1 FROM data_sources AS source JOIN source_revisions AS revision ON revision.source_id=source.id
@@ -329,14 +302,16 @@ WHEN NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'lineage receipt publication binding is invalid'); END;
 
+-- Scalar kind guards avoid creating an IN-list temporary B-tree per reference.
 CREATE TRIGGER lineage_reference_insert_binding BEFORE INSERT ON lineage_evidence_refs
-WHEN (NEW.kind IN ('source_revision','observation') AND NOT EXISTS (
+WHEN ((NEW.kind='source_revision' OR NEW.kind='observation') AND NOT EXISTS (
     SELECT 1 FROM data_sources AS source JOIN source_revisions AS revision ON revision.source_id=source.id
     WHERE source.case_id=NEW.case_id AND source.id=json_extract(NEW.reference_json,'$.sourceRevision.sourceId')
         AND json_extract(NEW.reference_json,'$.sourceRevision.caseId')=NEW.case_id
         AND revision.revision=json_extract(NEW.reference_json,'$.sourceRevision.revision')
         AND revision.revision=(SELECT MAX(revision) FROM source_revisions WHERE source_id=source.id)
-)) OR (NEW.kind IN ('file','artifact','timeline','finding','report','target') AND NOT EXISTS (
+)) OR ((NEW.kind='file' OR NEW.kind='artifact' OR NEW.kind='timeline'
+        OR NEW.kind='finding' OR NEW.kind='report' OR NEW.kind='target') AND NOT EXISTS (
     SELECT 1 FROM lineage_generation_receipts AS receipt
     JOIN data_sources AS source ON source.id=receipt.source_id AND source.case_id=receipt.case_id
     WHERE receipt.case_id=NEW.case_id AND json_extract(NEW.reference_json,'$.generation.sourceRevision.caseId')=NEW.case_id

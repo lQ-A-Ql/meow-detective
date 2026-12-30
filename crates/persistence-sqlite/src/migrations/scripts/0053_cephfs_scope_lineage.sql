@@ -1,14 +1,7 @@
--- CephFS derived catalogs are reproducible from their read-only OSD evidence.
--- Discard legacy lineage bound to the retired generic cluster table, then
--- rebuild it with a typed Ceph topology-scope parent.
-DROP TABLE IF EXISTS ceph_fs_derived_pool_sources;
-DROP TABLE IF EXISTS ceph_fs_derived_map_provenance;
-DROP TABLE IF EXISTS ceph_fs_derived_pools;
-DROP TABLE IF EXISTS ceph_fs_derived_lineage;
-
 CREATE TABLE ceph_fs_derived_lineage (
     derived_data_source_id TEXT PRIMARY KEY NOT NULL
         REFERENCES data_sources(id) ON DELETE CASCADE,
+    parent_storage_object_id TEXT NOT NULL REFERENCES storage_objects(id) ON DELETE RESTRICT,
     parent_ceph_scope_id TEXT NOT NULL
         REFERENCES linux_topology_scopes(id) ON DELETE RESTRICT,
     cluster_identity TEXT NOT NULL,

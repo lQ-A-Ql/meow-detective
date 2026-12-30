@@ -27,7 +27,5 @@ CREATE TABLE storage_relations (
 
 CREATE INDEX idx_storage_relations_target ON storage_relations(target_object_id, relation_kind);
 
-ALTER TABLE ceph_rbd_derived_lineage ADD COLUMN parent_storage_object_id TEXT NOT NULL DEFAULT '' REFERENCES storage_objects(id) ON DELETE RESTRICT;
-ALTER TABLE ceph_fs_derived_lineage ADD COLUMN parent_storage_object_id TEXT NOT NULL DEFAULT '' REFERENCES storage_objects(id) ON DELETE RESTRICT;
 CREATE INDEX idx_ceph_rbd_lineage_storage_object ON ceph_rbd_derived_lineage(parent_storage_object_id);
 CREATE INDEX idx_ceph_fs_lineage_storage_object ON ceph_fs_derived_lineage(parent_storage_object_id);

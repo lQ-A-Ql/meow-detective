@@ -177,12 +177,6 @@ pub use structure::control::{
     control_history_count, delete_control_history, delete_owned_cancellations,
     retry_admission_counts, rewrite_retry_scope_as_run, run_cancellation_count, ControlHistory,
 };
-pub use structure::legacy::{
-    delete_projection_import_set, foreign_key_violation_count,
-    install_legacy_lineage_roundtrip_schema, install_unchecked_nested_lineage_schema,
-    negative_nested_range_conversion_column, prepare_nested_copy_source_migration,
-    run_remaining_case_migrations, seed_negative_nested_range,
-};
 pub use structure::processing::{
     delete_processing_phase_source,
     expire_processing_phase_lease as structure_expire_processing_phase_lease,
@@ -202,6 +196,9 @@ pub use structure::run::{
     measure_run_operations, registered_run_count, repeat_run_schema_migrations, run_schema_status,
     set_submission_busy_timeout, source_revision_count as run_source_revision_count,
     RunSchemaStatus, RunStorageCorruption,
+};
+pub use structure::schema::{
+    delete_projection_import_set, foreign_key_violation_count, insert_nested_range,
 };
 
 /// Insert the minimal registered case row used by persistence contract fixtures.

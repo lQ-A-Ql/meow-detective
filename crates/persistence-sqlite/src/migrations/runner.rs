@@ -10,16 +10,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("0006_jobs", include_str!("scripts/0006_jobs.sql")),
     ("0007_reports", include_str!("scripts/0007_reports.sql")),
     (
-        "0010_job_partition_progress",
-        include_str!("scripts/0010_job_partition_progress.sql"),
-    ),
-    (
         "0015_create_audit_log",
         include_str!("scripts/0015_create_audit_log.sql"),
-    ),
-    (
-        "0016_add_cascade_delete",
-        include_str!("scripts/0016_add_cascade_delete.sql"),
     ),
     (
         "0018_job_partial_counts",
@@ -31,17 +23,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("0023_graph", include_str!("scripts/0023_graph.sql")),
     (
-        "0024_notebook",
-        concat!(
-            include_str!("scripts/0024_notebook.sql"),
-            include_str!("scripts/fragments/0024_investigation_steps.sql"),
-        ),
+        "0024_investigation_steps",
+        include_str!("scripts/0024_investigation_steps.sql"),
     ),
     ("0025_batch", include_str!("scripts/0025_batch.sql")),
-    (
-        "0026_correlation_cache",
-        include_str!("scripts/0026_correlation_cache.sql"),
-    ),
     (
         "0027_entity_index",
         include_str!("scripts/0027_entity_index.sql"),
@@ -87,10 +72,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0048_forensic_ledger.sql"),
     ),
     (
-        "0049_forensic_ledger_batches",
-        include_str!("scripts/0049_forensic_ledger_batches.sql"),
-    ),
-    (
         "0050_ceph_rbd_policy_provenance",
         include_str!("scripts/0050_ceph_rbd_policy_provenance.sql"),
     ),
@@ -115,20 +96,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0055_environment_objects.sql"),
     ),
     (
-        "0056_provenance_assertions",
-        include_str!("scripts/0056_provenance_assertions.sql"),
+        "0056_analysis_object_links",
+        include_str!("scripts/0056_analysis_object_links.sql"),
     ),
     (
         "0058_infrastructure_network_facts",
         include_str!("scripts/0058_infrastructure_network_facts.sql"),
-    ),
-    (
-        "0059_expand_infrastructure_network_fact_kinds",
-        include_str!("scripts/0059_expand_infrastructure_network_fact_kinds.sql"),
-    ),
-    (
-        "0060_kubernetes_analysis_runs",
-        include_str!("scripts/0060_kubernetes_analysis_runs.sql"),
     ),
     (
         "0061_nested_evidence_lineage",
@@ -187,10 +160,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0076_structure_activities.sql"),
     ),
     (
-        "0077_retire_kubernetes_analysis_runs",
-        include_str!("scripts/0077_retire_kubernetes_analysis_runs.sql"),
-    ),
-    (
         "0078_structure_namespace_checkpoints",
         include_str!("scripts/0078_structure_namespace_checkpoints.sql"),
     ),
@@ -227,10 +196,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0088_structure_run_capabilities.sql"),
     ),
     (
-        "0089_structure_run_request_capacity",
-        include_str!("scripts/0089_structure_run_request_capacity.sql"),
-    ),
-    (
         "0090_lineage_projection_execution",
         include_str!("scripts/0090_lineage_projection_execution.sql"),
     ),
@@ -247,26 +212,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0093_capability_result_generation.sql"),
     ),
     (
-        "0094_network_fact_evidence_reference",
-        include_str!("scripts/0094_network_fact_evidence_reference.sql"),
-    ),
-    (
-        "0095_notebook_protocol",
-        concat!(
-            include_str!("scripts/0095_notebook_protocol.sql"),
-            include_str!("scripts/fragments/0095_investigation_step_paging.sql"),
-        ),
-    ),
-    (
         "0096_evidence_task_input",
         include_str!("scripts/0096_evidence_task_input.sql"),
     ),
     (
         "0097_lineage_recovery_lookup",
-        concat!(
-            include_str!("scripts/0097_lineage_recovery_lookup.sql"),
-            include_str!("scripts/0090_lineage_projection_execution.sql"),
-        ),
+        include_str!("scripts/0097_lineage_recovery_lookup.sql"),
     ),
     (
         "0098_structure_run_resume",
@@ -285,32 +236,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0101_structure_result_regeneration.sql"),
     ),
     (
-        "0102_retire_notebook_query_state",
-        include_str!("scripts/0102_retire_notebook_query_state.sql"),
-    ),
-    (
-        "0103_retire_write_only_projections",
-        include_str!("scripts/0103_retire_write_only_projections.sql"),
-    ),
-    (
         "0104_lineage_archives",
         include_str!("scripts/0104_lineage_archives.sql"),
     ),
     (
         "0105_case_projection_publication",
         include_str!("scripts/0105_case_projection_publication.sql"),
-    ),
-    (
-        "0106_lineage_reference_scalar_kind",
-        include_str!("scripts/0106_lineage_reference_scalar_kind.sql"),
-    ),
-    (
-        "0107_retire_unused_projection_tables",
-        include_str!("scripts/0107_retire_unused_projection_tables.sql"),
-    ),
-    (
-        "0108_retire_provenance_assertions",
-        include_str!("scripts/0108_retire_provenance_assertions.sql"),
     ),
     (
         "0109_internal_blake3",
@@ -338,7 +269,7 @@ pub(crate) use super::case_graph::run_all as run_case_graph_all;
 
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::latest_version;
-pub(crate) use super::run_case::{current_version, run_all, run_new_case};
+pub(crate) use super::run_case::{current_version, run_all};
 pub use super::version::MigrationHistory;
 
 pub(crate) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<u32> {
@@ -346,7 +277,8 @@ pub(crate) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> 
     if pending.is_empty() {
         return Ok(0);
     }
-    conn.execute_batch(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             id INTEGER PRIMARY KEY,
             name TEXT NOT NULL UNIQUE,
@@ -354,81 +286,16 @@ pub(crate) fn run_migrations(conn: &Connection, migrations: &[(&str, &str)]) -> 
         );",
     )?;
 
-    let mut index = 0usize;
-    while index < pending.len() {
-        let (name, sql) = pending[index];
-        if super::storage_rebuild::StorageRebuild::is_rebuild(name) {
-            apply_rebuild_migration(conn, name, sql)?;
-            index += 1;
-            continue;
-        }
-        let mut end = index + 1;
-        while end < pending.len()
-            && !super::storage_rebuild::StorageRebuild::is_rebuild(pending[end].0)
-        {
-            end += 1;
-        }
-        apply_migration_batch(conn, &pending[index..end])?;
-        index = end;
+    for &(name, sql) in pending {
+        tx.execute_batch(sql)
+            .map_err(|e| DbError::Migration(format!("Migration {name} failed: {e}")))?;
+        tx.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name])
+            .map_err(|e| DbError::Migration(format!("Failed to record migration {name}: {e}")))?;
     }
+    tx.commit()?;
     Ok(pending.len() as u32)
 }
 
-fn apply_rebuild_migration(conn: &Connection, name: &str, sql: &str) -> DbResult<()> {
-    let rebuild_storage = super::storage_rebuild::StorageRebuild::prepare(conn, name)?;
-    // Wrap in a transaction for atomicity. If the script fails,
-    // the transaction is rolled back and the migration can be retried.
-    conn.execute_batch("BEGIN").map_err(|e| {
-        DbError::Migration(format!("Failed to begin transaction for {}: {}", name, e))
-    })?;
-    let migration_result = conn.execute_batch(sql).map_err(DbError::from);
-    match migration_result {
-        Ok(()) => {
-            rebuild_storage.validate()?;
-            conn.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name])
-                .map_err(|e| {
-                    DbError::Migration(format!("Failed to record migration {}: {}", name, e))
-                })?;
-            conn.execute_batch("COMMIT")
-                .map_err(|e| DbError::Migration(format!("Failed to commit {}: {}", name, e)))?;
-            Ok(())
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(DbError::Migration(format!(
-                "Migration {} failed: {}",
-                name, e
-            )))
-        }
-    }
-}
-
-fn apply_migration_batch(conn: &Connection, batch: &[(&str, &str)]) -> DbResult<()> {
-    let first = batch[0].0;
-    conn.execute_batch("BEGIN").map_err(|e| {
-        DbError::Migration(format!("Failed to begin transaction for {}: {}", first, e))
-    })?;
-    for &(name, sql) in batch {
-        if let Err(e) = conn.execute_batch(sql).map_err(DbError::from) {
-            let _ = conn.execute_batch("ROLLBACK");
-            return Err(DbError::Migration(format!(
-                "Migration {} failed: {}",
-                name, e
-            )));
-        }
-        if let Err(e) = conn.execute("INSERT INTO schema_migrations (name) VALUES (?1)", [name]) {
-            let _ = conn.execute_batch("ROLLBACK");
-            return Err(DbError::Migration(format!(
-                "Failed to record migration {}: {}",
-                name, e
-            )));
-        }
-    }
-    conn.execute_batch("COMMIT")
-        .map_err(|e| DbError::Migration(format!("Failed to commit {}: {}", first, e)))?;
-    Ok(())
-}
-
 #[cfg(test)]
-#[path = "../../tests/unit/notebook_retirement.rs"]
+#[path = "../../tests/unit/case_schema.rs"]
 mod tests;

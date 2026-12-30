@@ -26,9 +26,3 @@ CREATE TABLE content_index_checkpoints (
     summary_json TEXT NOT NULL,
     published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1))
 );
-CREATE TABLE content_index_entries (
-    fingerprint TEXT NOT NULL REFERENCES content_index_checkpoints(fingerprint) ON DELETE CASCADE,
-    file_id TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('indexed','binary','oversized','unreadable','unsupportedEncoding','notApplicable')),
-    PRIMARY KEY(fingerprint,file_id)
-);

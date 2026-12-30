@@ -1,5 +1,3 @@
-DROP TRIGGER lineage_execution_insert_binding;
-
 CREATE TRIGGER lineage_execution_insert_binding BEFORE INSERT ON execution_evidence_links
 WHEN NOT EXISTS (
     SELECT 1 FROM lineage_evidence_refs AS subject

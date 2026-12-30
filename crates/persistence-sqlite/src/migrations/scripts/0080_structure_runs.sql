@@ -7,7 +7,7 @@ CREATE TABLE structure_runs (
         length(request_sha256) = 64 AND request_sha256 NOT GLOB '*[^0-9a-f]*'
     ),
     request_json TEXT NOT NULL CHECK (
-        length(CAST(request_json AS BLOB)) <= 262144
+        length(CAST(request_json AS BLOB)) <= 1048576
         AND json_valid(request_json) AND json_type(request_json) = 'object'
         AND COALESCE(json_extract(request_json, '$.caseId') = case_id, 0)
     ),
@@ -168,25 +168,6 @@ BEGIN
     SELECT RAISE(ABORT, 'structure run request binding is immutable');
 END;
 
-CREATE TRIGGER structure_run_state_transition
-BEFORE UPDATE ON structure_runs
-WHEN (NEW.current_attempt_id = OLD.current_attempt_id AND (
-    NEW.owner_id <> OLD.owner_id OR NEW.attempt_number <> OLD.attempt_number
-    OR (NEW.state <> OLD.state AND NOT (
-        (OLD.state = 'queued' AND NEW.state IN ('running','failed','cancelled','interrupted'))
-        OR (OLD.state = 'running' AND NEW.state IN (
-            'succeeded','partial','failed','cancelled','interrupted'
-        ))
-    ))
-)) OR (NEW.current_attempt_id <> OLD.current_attempt_id AND NOT (
-    OLD.state IN ('partial','failed','cancelled','interrupted')
-    AND NEW.state = 'queued' AND NEW.attempt_number = OLD.attempt_number + 1
-)) OR NEW.event_sequence < OLD.event_sequence
-    OR NEW.event_sequence > OLD.event_sequence + 1
-BEGIN
-    SELECT RAISE(ABORT, 'structure run state or owner transition is invalid');
-END;
-
 CREATE TRIGGER structure_run_attempt_identity_immutable
 BEFORE UPDATE ON structure_run_attempts
 WHEN NEW.case_id IS NOT OLD.case_id OR NEW.run_id IS NOT OLD.run_id
@@ -195,18 +176,6 @@ WHEN NEW.case_id IS NOT OLD.case_id OR NEW.run_id IS NOT OLD.run_id
     OR NEW.activity_run_id IS NOT OLD.activity_run_id OR NEW.created_at IS NOT OLD.created_at
 BEGIN
     SELECT RAISE(ABORT, 'structure run attempt identity is immutable');
-END;
-
-CREATE TRIGGER structure_run_attempt_state_transition
-BEFORE UPDATE OF state ON structure_run_attempts
-WHEN NOT (
-    (OLD.state = 'queued' AND NEW.state IN ('running','failed','cancelled','interrupted'))
-    OR (OLD.state = 'running' AND NEW.state IN (
-        'succeeded','partial','failed','cancelled','interrupted'
-    ))
-)
-BEGIN
-    SELECT RAISE(ABORT, 'structure run attempt state transition is invalid');
 END;
 
 CREATE TRIGGER structure_run_definition_immutable

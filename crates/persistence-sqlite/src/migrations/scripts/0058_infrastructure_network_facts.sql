@@ -8,7 +8,10 @@ CREATE TABLE infrastructure_network_facts (
     line_number INTEGER NOT NULL CHECK (line_number > 0),
     fact_kind TEXT NOT NULL CHECK (fact_kind IN (
         'hostname_mapping', 'dns_server', 'interface_address',
-        'gateway', 'bridge_member', 'cluster_link', 'cni_network'
+        'gateway', 'bridge_member', 'cluster_link', 'cni_network',
+        'platform_version', 'kubernetes_version', 'kubernetes_node',
+        'kubernetes_service', 'kubernetes_endpoint_slice',
+        'kubernetes_ingress', 'kubernetes_network_policy'
     )),
     subject TEXT NOT NULL,
     value TEXT NOT NULL,
@@ -20,6 +23,7 @@ CREATE TABLE infrastructure_network_facts (
     )),
     parser TEXT NOT NULL,
     source_artifact_id TEXT NOT NULL,
+    evidence_ref_json TEXT NOT NULL,
     CHECK (length(subject) <= 256 AND length(value) <= 1024),
     UNIQUE (case_id, data_source_id, file_id, line_number, fact_kind, subject, value)
 );

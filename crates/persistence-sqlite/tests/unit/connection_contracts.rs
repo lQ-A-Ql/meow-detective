@@ -133,7 +133,7 @@ fn latest_marker_does_not_hide_missing_earlier_migrations() {
 #[test]
 fn corrupt_graph_marker_cannot_recreate_a_retired_table() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(runner::run_case_graph_all(&conn).unwrap(), 2);
+    assert_eq!(runner::run_case_graph_all(&conn).unwrap(), 1);
     conn.execute_batch(
         "UPDATE schema_migrations SET name=CAST(name AS BLOB) WHERE name='case_graph_001'",
     )
@@ -147,7 +147,7 @@ fn corrupt_graph_marker_cannot_recreate_a_retired_table() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(counts, (2, 0));
+    assert_eq!(counts, (1, 0));
 }
 
 #[test]

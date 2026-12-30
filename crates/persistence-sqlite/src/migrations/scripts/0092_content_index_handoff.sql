@@ -6,9 +6,6 @@ ALTER TABLE content_index_checkpoints ADD COLUMN index_opstamp INTEGER NOT NULL 
 ALTER TABLE structure_request_bindings ADD COLUMN input_sha256 TEXT;
 ALTER TABLE structure_request_bindings ADD COLUMN desktop_sha256 TEXT;
 
-UPDATE content_index_checkpoints
-SET directory_published=published;
-
 CREATE TABLE mcp_task_dispatch (
     task_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
     request_json TEXT NOT NULL CHECK(json_valid(request_json)),

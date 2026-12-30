@@ -33,15 +33,6 @@ CREATE TABLE IF NOT EXISTS case_graph_projection (
     seed_ids_json TEXT NOT NULL DEFAULT '[]'
 );
 
-CREATE TABLE IF NOT EXISTS case_graph_sources (
-    data_source_id TEXT PRIMARY KEY NOT NULL,
-    schema_version TEXT NOT NULL,
-    database_size_bytes INTEGER NOT NULL,
-    database_modified_ns TEXT NOT NULL,
-    wal_size_bytes INTEGER NOT NULL,
-    wal_modified_ns TEXT NOT NULL
-);
-
 CREATE INDEX IF NOT EXISTS idx_case_graph_nodes_case_type
 ON graph_nodes(case_id, node_type, id);
 

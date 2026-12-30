@@ -2,7 +2,7 @@ use persistence_sqlite::{
     repositories::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
     test_fixtures::{
         delete_projection_import_set, delete_source_record, foreign_key_violation_count,
-        insert_case, insert_source, run_remaining_case_migrations,
+        insert_case, insert_source,
     },
     CaseWriteSession,
 };
@@ -60,5 +60,4 @@ fn production_migrations_accept_partial_and_interrupted_without_unknown_states()
     assert!(repository
         .update_state("set", "unknown", 0, 0, None)
         .is_err());
-    assert_eq!(run_remaining_case_migrations(&connection).unwrap(), 0);
 }

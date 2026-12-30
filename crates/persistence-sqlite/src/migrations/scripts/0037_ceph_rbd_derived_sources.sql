@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS ceph_rbd_derived_lineage (
             length(trim(derived_data_source_id)) > 0
             AND instr(derived_data_source_id, char(0)) = 0
         ),
+    parent_storage_object_id TEXT NOT NULL REFERENCES storage_objects(id) ON DELETE RESTRICT,
     parent_ceph_scope_id TEXT NOT NULL
         CHECK (
             length(trim(parent_ceph_scope_id)) > 0

@@ -309,7 +309,7 @@ impl CaseWriteSession {
             .create_new(true)
             .open(path)?;
         let session = Self::open_existing(path)?;
-        runner::run_new_case(&session.conn)?;
+        runner::run_all(&session.conn)?;
         Ok(session)
     }
 

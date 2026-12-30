@@ -1,6 +1,6 @@
 CREATE TABLE data_sources (
     id TEXT PRIMARY KEY NOT NULL,
-    case_id TEXT NOT NULL REFERENCES cases(id),
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     kind TEXT NOT NULL,
     source_path TEXT NOT NULL,

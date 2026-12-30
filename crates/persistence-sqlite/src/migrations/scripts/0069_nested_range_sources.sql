@@ -7,6 +7,3 @@ CREATE TABLE nested_range_sources (
     CHECK (source_id <> parent_id)
 );
 CREATE INDEX idx_nested_range_parent ON nested_range_sources(parent_id);
-
-DELETE FROM data_sources WHERE kind = 'raw' AND profile = 'nested_vhd';
-DELETE FROM nested_evidence_lineage WHERE probe_kind = 'vhd-fixed';

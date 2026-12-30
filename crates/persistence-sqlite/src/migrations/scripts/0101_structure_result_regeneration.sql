@@ -17,13 +17,6 @@ WHERE run.state='succeeded' AND attempt.state='succeeded'
             AND publication.attempt_id=attempt.attempt_id AND publication.status='published'
     );
 
-DROP TRIGGER structure_run_retry_owner;
-DROP TRIGGER structure_run_retry_no_update;
-DROP TRIGGER structure_run_retry_no_replace;
-DROP TRIGGER structure_run_retry_no_delete;
-
-ALTER TABLE structure_run_retry_intents RENAME TO structure_run_previous_retry_intents;
-
 CREATE TABLE structure_run_retry_intents (
     case_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
@@ -57,10 +50,6 @@ CREATE TABLE structure_run_retry_intents (
     FOREIGN KEY (case_id,run_id,previous_attempt_id,previous_owner_id)
         REFERENCES structure_run_attempts(case_id,run_id,attempt_id,owner_id) ON DELETE CASCADE
 );
-
-INSERT INTO structure_run_retry_intents SELECT * FROM structure_run_previous_retry_intents;
-
-DROP TABLE structure_run_previous_retry_intents;
 
 CREATE INDEX idx_structure_superseded_result_attempt
     ON structure_run_retry_intents(case_id,run_id,previous_attempt_id,previous_owner_id)
@@ -115,7 +104,6 @@ BEGIN
     SELECT RAISE(ABORT, 'structure retry intents cannot be deleted');
 END;
 
-DROP TRIGGER structure_run_state_transition;
 CREATE TRIGGER structure_run_state_transition
 BEFORE UPDATE ON structure_runs
 WHEN (NEW.current_attempt_id = OLD.current_attempt_id AND (
