@@ -89,6 +89,7 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
             &case.meta.id,
             None,
             history,
+            None,
         )
         .unwrap()
         .objects

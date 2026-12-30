@@ -115,6 +115,8 @@ pub struct ListStorageObjectsRequest {
     pub before_sequence: ::core::option::Option<u64>,
     #[prost(bool, tag = "3")]
     pub include_history: bool,
+    #[prost(string, optional, tag = "4")]
+    pub version_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StorageInput {
@@ -155,8 +157,6 @@ pub struct StorageObject {
     pub members: ::prost::alloc::vec::Vec<StorageInput>,
     #[prost(uint64, repeated, tag = "8")]
     pub missing_slots: ::prost::alloc::vec::Vec<u64>,
-    #[prost(string, tag = "9")]
-    pub fault_domain: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "10")]
     pub shared_roots: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "11")]
@@ -171,6 +171,45 @@ pub struct StorageObject {
     pub current: bool,
     #[prost(string, repeated, tag = "16")]
     pub missing_devices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "17")]
+    pub protection: ::prost::alloc::vec::Vec<ProtectionGroup>,
+    #[prost(string, tag = "18")]
+    pub fault_status: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "19")]
+    pub fault_reasons: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProtectionGroup {
+    #[prost(string, tag = "1")]
+    pub layout: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub start: u64,
+    #[prost(uint64, tag = "3")]
+    pub length: u64,
+    #[prost(uint64, tag = "4")]
+    pub stride: u64,
+    #[prost(uint64, repeated, tag = "5")]
+    pub slots: ::prost::alloc::vec::Vec<u64>,
+    #[prost(uint32, tag = "6")]
+    pub required: u32,
+    #[prost(string, repeated, tag = "7")]
+    pub shared_roots: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "8")]
+    pub lost_on_failure: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "9")]
+    pub shared_placement: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "10")]
+    pub epoch: ::core::option::Option<u64>,
+    #[prost(uint32, optional, tag = "11")]
+    pub pg: ::core::option::Option<u32>,
+    #[prost(string, optional, tag = "12")]
+    pub placement_level: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "13")]
+    pub placement_domains: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint64, tag = "14")]
+    pub stripe_bytes: u64,
+    #[prost(uint32, tag = "15")]
+    pub available: u32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StorageObjectPage {
@@ -217,6 +256,40 @@ pub struct ClusterMember {
     pub evidence_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RelationEvidence {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub revision: u64,
+    #[prost(string, tag = "3")]
+    pub assertion_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub file_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub version: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(int64, optional, tag = "6")]
+    pub observed_at: ::core::option::Option<i64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClusterRelation {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub target_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub source_label: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub target_label: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub confidence: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "7")]
+    pub storage_version: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "8")]
+    pub evidence: ::prost::alloc::vec::Vec<RelationEvidence>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TopologyJudgment {
     #[prost(string, tag = "1")]
     pub snapshot_id: ::prost::alloc::string::String,
@@ -232,6 +305,12 @@ pub struct TopologyJudgment {
     pub reason: ::prost::alloc::string::String,
     #[prost(uint64, optional, tag = "7")]
     pub previous_event: ::core::option::Option<u64>,
+    #[prost(string, tag = "8")]
+    pub target_id: ::prost::alloc::string::String,
+    #[prost(int64, optional, tag = "9")]
+    pub valid_from: ::core::option::Option<i64>,
+    #[prost(int64, optional, tag = "10")]
+    pub valid_until: ::core::option::Option<i64>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct JudgmentEvent {
@@ -264,6 +343,8 @@ pub struct ClusterSnapshot {
     pub judgments: ::prost::alloc::vec::Vec<JudgmentEvent>,
     #[prost(uint64, tag = "9")]
     pub history_count: u64,
+    #[prost(message, repeated, tag = "10")]
+    pub relations: ::prost::alloc::vec::Vec<ClusterRelation>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterSnapshotPage {
@@ -328,6 +409,17 @@ pub struct StorageRangePlan {
     pub source: ::core::option::Option<super::super::common::v1::SourceRevisionRef>,
     #[prost(message, optional, tag = "5")]
     pub plan: ::core::option::Option<super::super::structure::operations::v1::ReadOperationPlan>,
+    #[prost(message, optional, tag = "6")]
+    pub domains: ::core::option::Option<RangeDomains>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RangeDomains {
+    #[prost(string, repeated, tag = "1")]
+    pub roots: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "2")]
+    pub shared_roots: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "3")]
+    pub lost_on_failure: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetStorageRangePlanResponse {

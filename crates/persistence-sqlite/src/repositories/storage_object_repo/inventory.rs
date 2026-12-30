@@ -55,6 +55,7 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
                    ON link.inventory_id=i.sequence
                  JOIN storage_inventory_evidence e ON e.inventory_id=i.sequence
                  WHERE link.member_id=r.member_id AND (i.state IN ('planned','published')
+                   OR json_array_length(i.protection)>0
                    OR (i.state='missing' AND json_array_length(i.missing_devices)>0))
                    AND e.receipt_id=r.receipt_id
                )
@@ -82,6 +83,7 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
                 native_id,
                 members,
                 missing_devices: Default::default(),
+                protection: Vec::new(),
             };
             self.record_inventory(owner, &inventory, &ids, None, None)?;
         }
@@ -122,11 +124,12 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
         }
         let name = format!("{} {}", inventory.kind, inventory.native_id);
         let created = self.conn.execute(
-            "INSERT INTO storage_inventory(case_id,object_id,version_id,published_version,name,state,proposal_json,missing_devices)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(case_id,version_id) DO NOTHING",
+            "INSERT INTO storage_inventory(case_id,object_id,version_id,published_version,name,state,proposal_json,missing_devices,protection)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(case_id,version_id) DO NOTHING",
             params![case, object, version, publication.map(|item| &item.id.0), name, state,
                 proposal.map(serde_json::to_string).transpose().map_err(|e| DbError::System(e.to_string()))?,
-                serde_json::to_string(&inventory.missing_devices).map_err(|e| DbError::System(e.to_string()))?],
+                serde_json::to_string(&inventory.missing_devices).map_err(|e| DbError::System(e.to_string()))?,
+                serde_json::to_string(&inventory.protection).map_err(|e| DbError::System(e.to_string()))?],
         )?;
         let sequence: i64 = self.conn.query_row(
             "SELECT sequence FROM storage_inventory WHERE case_id=?1 AND version_id=?2 AND object_id=?3",
@@ -161,6 +164,7 @@ fn candidate_object_id(case: &str, inventory: &StorageInventory) -> DbResult<Str
         "volume_group" => ("fs-lvm", "lvm.vg_uuid"),
         "lvm_logical_volume" => ("fs-lvm", "lvm.lv_uuid"),
         "ceph_rbd" => ("ceph-rbd", "ceph-rbd.native_id"),
+        "ceph_pool" => ("ceph", "ceph.pool"),
         "btrfs_pool" => ("fs-btrfs", "btrfs.fsid"),
         "ceph" => return Ok(format!("storage:ceph:{case}:{}", inventory.native_id)),
         _ => return Err(DbError::System("invalid storage candidate kind".into())),

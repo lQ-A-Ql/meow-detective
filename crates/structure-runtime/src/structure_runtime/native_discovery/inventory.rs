@@ -13,6 +13,8 @@ use super::{
 };
 
 mod missing_volumes;
+mod pools;
+mod protection;
 
 pub(in crate::structure_runtime) fn record_inventory(
     tx: &CaseWriteTx<'_>,
@@ -48,6 +50,7 @@ pub(in crate::structure_runtime) fn record_inventory(
             }
         }
         NativeActivityResult::Ceph(NativeCephResult::Discovery(result)) => {
+            pools::record(tx, owner, receipt, result)?;
             if let Some(selection) = inspect {
                 record_rbd_plans(tx, owner, receipt, selection, result)?;
             }
@@ -73,6 +76,7 @@ pub(in crate::structure_runtime) fn record_inventory(
                 members.push(member);
             }
             let inventory = StorageInventory {
+                protection: result.plan.protection.clone(),
                 missing_devices: Default::default(),
                 kind: "ceph_rbd".into(),
                 native_id: result.version.native_object_id.native_id.clone(),
@@ -96,9 +100,53 @@ pub(in crate::structure_runtime) fn record_inventory(
                 repo.record_member(owner, "ceph", fsid, &input, receipt)?;
             }
         }
+        NativeActivityResult::Ceph(NativeCephResult::CephFs { evidence, .. }) => {
+            let source = &evidence.capture.source;
+            if let Some(version) = repo.version_for_source(&source.case_id, &source.source_id)? {
+                record_cephfs(tx, owner, receipt, &version, &source.source_id)?;
+            }
+        }
         _ => {}
     }
     Ok(())
+}
+
+fn record_cephfs(
+    tx: &CaseWriteTx<'_>,
+    owner: &RunOwner,
+    receipt: &str,
+    version: &StorageObjectVersion,
+    source: &str,
+) -> Result<(), RuntimeError> {
+    let Some(lineage) = persistence_sqlite::repositories::CephFsDerivedLineageRepo::new(tx)
+        .find_by_data_source(source)?
+    else {
+        return Ok(());
+    };
+    let mut members = Vec::new();
+    for pool in lineage.pools {
+        for input in pool.sources {
+            let parent = version
+                .parent_source_revisions
+                .iter()
+                .find(|p| p.source_id == input.source_data_source_id)
+                .ok_or(RuntimeError::InvalidOutput)?;
+            let mut item = member(tx, parent, &input.inventory_id, &pool.role)?;
+            item.native_version = format!("{}:{}", pool.pool_id, lineage.lineage.fsmap_epoch);
+            members.push(item);
+        }
+    }
+    if members.is_empty() {
+        return Ok(());
+    }
+    let inventory = StorageInventory {
+        protection: vec![],
+        missing_devices: Default::default(),
+        kind: "ceph_fs".into(),
+        native_id: version.native_object_id.native_id.clone(),
+        members,
+    };
+    record_plan(tx, owner, receipt, Some(version), None, inventory)
 }
 
 fn record_rbd_plans(
@@ -110,20 +158,19 @@ fn record_rbd_plans(
 ) -> Result<(), RuntimeError> {
     for plan in result.rbd.iter().filter(|plan| plan.coverage.is_complete()) {
         let mut members = Vec::new();
-        for input in &plan.inputs {
-            let source = result
-                .sources
+        for replica in &plan.replicas {
+            let input = plan
+                .inputs
                 .iter()
-                .find(|s| s.capture == input.capture)
+                .find(|input| input.capture.source.source_id == replica.source_id)
                 .ok_or(RuntimeError::InvalidOutput)?;
-            for osd in &source.inventories {
-                let mut item = member(tx, &input.capture.source, &osd.inventory_id, "osd")?;
-                item.slot = osd.osd_id.map(u64::from);
-                item.native_version = plan.descriptor_blake3.clone();
-                members.push(item);
-            }
+            let mut item = member(tx, &input.capture.source, &replica.inventory_id, "osd")?;
+            item.slot = replica.identity.osd_id.map(u64::from);
+            item.native_version = plan.descriptor_blake3.clone();
+            members.push(item);
         }
         let inventory = StorageInventory {
+            protection: plan.protection.clone(),
             missing_devices: Default::default(),
             kind: "ceph_rbd".into(),
             native_id: plan.native_id.clone(),
@@ -341,6 +388,7 @@ fn planned(
         }
     };
     Ok(StorageInventory {
+        protection: protection::groups(&result.plan)?,
         missing_devices: Default::default(),
         kind: kind.into(),
         native_id,

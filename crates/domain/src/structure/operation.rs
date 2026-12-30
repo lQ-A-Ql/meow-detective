@@ -193,7 +193,7 @@ pub struct ReadOperationPlan {
 
 impl ReadOperationPlan {
     pub fn validate(&self) -> Result<(), OperationModelError> {
-        super::operation_validation::validate_plan(self)
+        super::operation_validation::validate_plan(self).map(drop)
     }
 }
 

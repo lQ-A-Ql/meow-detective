@@ -14,4 +14,5 @@ pub struct StorageRangeRequest {
 pub struct StorageRangePlan {
     pub source: SourceRevisionRef,
     pub plan: ReadOperationPlan,
+    pub domains: Option<crate::structure::RangeDomains>,
 }

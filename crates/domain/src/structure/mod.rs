@@ -29,7 +29,9 @@ mod run_reference;
 mod selection;
 mod snapshot_receipt;
 mod stage;
+mod storage_domains;
 mod storage_inventory;
+mod storage_range_domains;
 mod storage_selection;
 mod submission;
 mod target;
@@ -136,9 +138,11 @@ pub use relation::{
     MAX_GRAPH_RECOVERY_RELATIONS,
 };
 pub use stage::StructureStage;
+pub use storage_domains::{DomainAssessment, ProtectionGroup};
 pub use storage_inventory::{
     StorageInventory, StorageMember, StorageObjectPage, StorageObjectRow, StorageRoot,
 };
+pub use storage_range_domains::RangeDomains;
 pub use submission::{
     InputCaptureBinding, StructureInputRef, StructureIntakeRef, StructureSubmission,
     StructureSubmissionError,

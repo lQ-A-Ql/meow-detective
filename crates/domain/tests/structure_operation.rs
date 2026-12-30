@@ -149,6 +149,78 @@ fn plan() -> ReadOperationPlan {
 }
 
 #[test]
+fn range_domains_separate_nested_replicas_and_group_parity_helpers_by_root() {
+    use domain::structure::StorageRoot;
+    let mut plan = plan();
+    let mut roots = Vec::new();
+    let node = |id: &str, operation| ReadOperationNode {
+        id: id.into(),
+        view_id: "view".into(),
+        output_space: AddressSpace::PhysicalByte,
+        output_range: range(),
+        operation,
+    };
+    let leaf = |id: &str| {
+        let mut backing = backing();
+        backing.capture.source.source_id = id.into();
+        backing.capture.acquisition_id = AcquisitionId(id.into());
+        backing
+    };
+    let mirror = |a, b| ReadOperation::NativeReplicaComparison {
+        mapping: mapping(),
+        copies: [a, b]
+            .into_iter()
+            .map(|id| OperationInput {
+                role: "replica".into(),
+                ..input(id)
+            })
+            .collect(),
+        algorithm: algorithm(),
+    };
+    plan.operations = vec![
+        node("window", mirror("left", "right")),
+        node("left", mirror("a", "b")),
+        node("right", mirror("b", "c")),
+    ];
+    for id in ["a", "b", "c"] {
+        let backing = leaf(id);
+        roots.push(StorageRoot {
+            capture: backing.capture.clone(),
+            verified_container_sha256: None,
+        });
+        plan.operations.push(node(
+            id,
+            ReadOperation::ReadBackingRange {
+                backing,
+                range: range(),
+            },
+        ));
+    }
+    let domains = plan.range_domains(&roots, |_| None).unwrap().unwrap();
+    assert_eq!(domains.shared_roots, ["b".into()].into());
+    assert!(domains.lost_on_failure.is_empty());
+    assert!(plan.range_domains(&roots[..2], |_| None).unwrap().is_none());
+    plan.operations.drain(1..3);
+    plan.operations[0].operation = ReadOperation::NativeRecovery {
+        mapping: mapping(),
+        algorithm: algorithm(),
+        direct: Some(OperationInput {
+            role: "direct".into(),
+            ..input("a")
+        }),
+        helpers: vec![input("a"), input("b"), input("c")],
+    };
+    let domains = plan.range_domains(&roots, |_| Some(2)).unwrap().unwrap();
+    assert!(domains.shared_roots.is_empty());
+    assert!(domains.lost_on_failure.is_empty());
+    roots[0].verified_container_sha256 = Some("d".repeat(64));
+    roots[1].verified_container_sha256 = Some("d".repeat(64));
+    let domains = plan.range_domains(&roots, |_| Some(2)).unwrap().unwrap();
+    assert_eq!(domains.shared_roots, ["a".into(), "b".into()].into());
+    assert_eq!(domains.lost_on_failure, domains.shared_roots);
+}
+
+#[test]
 fn operation_plan_validates_dependencies_cycles_and_actual_input_bounds() {
     let valid = plan();
     valid.validate().unwrap();

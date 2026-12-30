@@ -1,5 +1,5 @@
 use domain::{
-    investigation::{JudgmentDecision, TopologyJudgment},
+    investigation::{JudgmentDecision, RelationObservation, StorageReference, TopologyJudgment},
     structure::{AcquisitionId, SourceRevisionContent},
 };
 use persistence_sqlite::{
@@ -12,6 +12,15 @@ use persistence_sqlite::{
 };
 
 fn member(connection: &CaseWriteSession, id: &str, confidence: &str) {
+    member_with_relations(connection, id, confidence, &[]);
+}
+
+fn member_with_relations(
+    connection: &CaseWriteSession,
+    id: &str,
+    confidence: &str,
+    relations: &[RelationObservation],
+) {
     insert_source(connection, "case", id, id, "raw", &format!("{id}.raw")).unwrap();
     let revision = SourceRevisionRepo::new(connection)
         .bind(
@@ -31,6 +40,7 @@ fn member(connection: &CaseWriteSession, id: &str, confidence: &str) {
             provenance_json: serde_json::json!({
                 "projection": "native-source-topology",
                 "sourceRevision": revision,
+                "relations": relations,
                 "assertionVersionId": domain::structure::canonical_identity("inventory", &revision).unwrap()
             })
             .to_string(),
@@ -38,12 +48,8 @@ fn member(connection: &CaseWriteSession, id: &str, confidence: &str) {
         .unwrap();
 }
 
-#[test]
-fn snapshot_review_is_case_scoped_versioned_and_audited() {
-    let connection = CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    insert_case(&connection, "case", "Case").unwrap();
-    let scope = LinuxTopologyScopeRecord {
+fn cluster() -> LinuxTopologyScopeRecord {
+    LinuxTopologyScopeRecord {
         id: "ceph-cluster".into(),
         case_id: "case".into(),
         scope_kind: "ceph".into(),
@@ -53,7 +59,15 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
         status: "partial".into(),
         evidence_completeness: "partial".into(),
         diagnostics_json: "[]".into(),
-    };
+    }
+}
+
+#[test]
+fn snapshot_review_is_case_scoped_versioned_and_audited() {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case", "Case").unwrap();
+    let scope = cluster();
     let repository = TopologyProjectionRepo::new(&connection);
     repository.project_scope(&scope).unwrap();
     member(&connection, "disk-one", "proven");
@@ -65,6 +79,9 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
     let mut judgment = TopologyJudgment {
         snapshot_id: first[0].id.clone(),
         source_id: "disk-one".into(),
+        target_id: scope.id.clone(),
+        valid_from: None,
+        valid_until: None,
         role: "storage_node".into(),
         decision: JudgmentDecision::Confirm,
         actor: "examiner".into(),
@@ -147,4 +164,115 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
             .unwrap()
             .valid
     );
+}
+
+#[test]
+fn snapshot_review_preserves_proofs_periods_and_unmatched_endpoints() {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case", "Case").unwrap();
+    let scope = cluster();
+    let repo = TopologyProjectionRepo::new(&connection);
+    repo.project_scope(&scope).unwrap();
+    let mut edge = RelationObservation {
+        source_id: "node-1".into(),
+        target_id: "vm-1".into(),
+        role: "hosts".into(),
+        source_label: "node".into(),
+        target_label: "vm".into(),
+        confidence: "proven".into(),
+        file_id: Some("config".into()),
+        version: Some("generation-1".into()),
+        observed_at: Some(10),
+        storage: None,
+    };
+    let storage = RelationObservation {
+        source_id: "vm-1".into(),
+        target_id: "image".into(),
+        role: "consumes_storage".into(),
+        storage: Some(StorageReference::Rbd {
+            fsid: "cluster".into(),
+            pool: Some(3),
+            image: "image".into(),
+        }),
+        ..edge.clone()
+    };
+    member_with_relations(&connection, "one", "proven", &[edge.clone(), storage]);
+    member_with_relations(&connection, "two", "proven", &[edge.clone()]);
+    repo.snapshot_scope(&scope).unwrap();
+    repo.refresh_storage_relations("case", &["one"]).unwrap();
+    let snapshot = |history| {
+        repo.list_snapshots("case", None, history)
+            .unwrap()
+            .remove(0)
+    };
+    let first = snapshot(false);
+    assert_eq!(first.history_count, 0);
+    let vm = first.relations.iter().find(|r| r.role == "hosts").unwrap();
+    assert_eq!(vm.evidence.len(), 2);
+    assert_eq!(vm.confidence, "proven");
+    let image = first
+        .relations
+        .iter()
+        .find(|r| r.target_id == "image")
+        .unwrap();
+    assert_eq!(image.confidence, "candidate");
+    assert_eq!(image.storage_version, None);
+    let mut judgment = TopologyJudgment {
+        snapshot_id: first.id,
+        source_id: vm.source_id.clone(),
+        target_id: vm.target_id.clone(),
+        role: vm.role.clone(),
+        valid_from: Some(10),
+        valid_until: Some(10),
+        decision: JudgmentDecision::Confirm,
+        actor: "examiner".into(),
+        reason: "Reviewed node configuration".into(),
+        previous_event: None,
+    };
+    assert!(repo.record_judgment("case", &judgment).is_err());
+    judgment.valid_from = Some(5);
+    let event = repo.record_judgment("case", &judgment).unwrap();
+    let current = snapshot(false);
+    assert_eq!(
+        current.review_state(&current.judgments[0]),
+        "OUTSIDE_PERIOD"
+    );
+    judgment.previous_event = Some(event);
+    judgment.valid_from = Some(10);
+    judgment.valid_until = None;
+    std::mem::swap(&mut judgment.source_id, &mut judgment.target_id);
+    assert!(repo.record_judgment("case", &judgment).is_err());
+    std::mem::swap(&mut judgment.source_id, &mut judgment.target_id);
+    let event = repo.record_judgment("case", &judgment).unwrap();
+    let current = snapshot(false);
+    assert_eq!(current.review_state(&current.judgments[0]), "RECORDED");
+    edge.version = Some("generation-2".into());
+    member_with_relations(&connection, "three", "proven", &[edge]);
+    repo.snapshot_scope(&scope).unwrap();
+    let conflicted = snapshot(false);
+    assert_eq!(
+        conflicted.review_state(&conflicted.judgments[0]),
+        "JUDGMENT_CONFLICT"
+    );
+    for id in ["one", "two", "three"] {
+        delete_source_record(&connection, id).unwrap();
+    }
+    member(&connection, "four", "proven");
+    repo.snapshot_scope(&scope).unwrap();
+    let current = snapshot(false);
+    assert_eq!(
+        current.review_state(&current.judgments[0]),
+        "UNMATCHED_ENDPOINT"
+    );
+    judgment.snapshot_id = current.id;
+    judgment.previous_event = Some(event);
+    assert!(repo.record_judgment("case", &judgment).is_err());
+    judgment.decision = JudgmentDecision::Dismiss;
+    repo.record_judgment("case", &judgment).unwrap();
+    let current = snapshot(false);
+    assert_eq!(current.review_state(&current.judgments[0]), "DISMISSED");
+    member(&connection, "five", "proven");
+    repo.snapshot_scope(&scope).unwrap();
+    assert!(snapshot(false).judgments.is_empty());
 }

@@ -114,11 +114,14 @@ pub fn get_storage_range_plan(
             range,
             cancel,
         )?;
-        let plan = prepared.plan().clone();
-        plan.validate()?;
+        let domains = prepared.range_domains(&revisions.storage_roots(&source)?)?;
         scope.validate_cached()?;
         check_cancel(cancel)?;
-        Ok(StorageRangePlan { source, plan })
+        Ok(StorageRangePlan {
+            source,
+            plan: prepared.plan().clone(),
+            domains,
+        })
     })
 }
 

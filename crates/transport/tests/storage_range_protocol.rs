@@ -46,7 +46,23 @@ fn plan() -> StorageRangePlan {
         }],
     };
     plan.validate().unwrap();
-    StorageRangePlan { source, plan }
+    let roots = [domain::structure::StorageRoot {
+        capture: backing_capture(&plan.operations[0]),
+        verified_container_sha256: None,
+    }];
+    let domains = plan.range_domains(&roots, |_| None).unwrap();
+    StorageRangePlan {
+        source,
+        plan,
+        domains,
+    }
+}
+
+fn backing_capture(node: &ReadOperationNode) -> SourceCaptureRef {
+    let ReadOperation::ReadBackingRange { backing, .. } = &node.operation else {
+        panic!("expected physical backing");
+    };
+    backing.capture.clone()
 }
 
 #[test]
@@ -153,6 +169,10 @@ fn binary_plan_preserves_complete_backing_identity_and_precise_ranges() {
     assert_eq!(reference.case_id, "case");
     assert_eq!(reference.source_id, "source");
     assert_eq!(reference.revision, u64::MAX);
+    let domains = value.domains.unwrap();
+    assert_eq!(domains.roots, ["source"]);
+    assert_eq!(domains.lost_on_failure, ["source"]);
+    assert!(domains.shared_roots.is_empty());
     let value = value.plan.unwrap();
     assert_eq!(value.root_operation_id, "root");
     assert_eq!(value.operations.len(), 1);

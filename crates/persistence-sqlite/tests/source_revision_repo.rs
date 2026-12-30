@@ -167,6 +167,7 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         });
     }
     let mut inventory = domain::structure::StorageInventory {
+        protection: vec![],
         missing_devices: Default::default(),
         kind: "md_raid".into(),
         native_id: "array".into(),
@@ -179,7 +180,46 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         let source = repo.bind("case-a", id, &content(), true).unwrap();
         member.roots.extend(repo.storage_roots(&source).unwrap());
     }
-    assert_eq!(inventory.shared_roots(), [disk.source_id].into());
+    let copies = domain::structure::ProtectionGroup {
+        slots: vec![0, 1],
+        required: 1,
+        ..Default::default()
+    };
+    let risk = inventory.assess(&copies);
+    assert_eq!(risk.shared_roots, [disk.source_id.clone()].into());
+    assert_eq!(risk.lost_on_failure, risk.shared_roots);
+    let dup = domain::structure::ProtectionGroup {
+        slots: vec![1, 1],
+        ..copies.clone()
+    };
+    let risk = inventory.assess(&dup);
+    assert_eq!(risk.shared_roots, [disk.source_id, "disk-c".into()].into());
+    assert_eq!(risk.lost_on_failure, risk.shared_roots);
+    let mut third = inventory.members[0].clone();
+    third.slot = Some(2);
+    third
+        .roots
+        .retain(|root| root.capture.source.source_id == "disk-b");
+    inventory.members.push(third);
+    let parity = domain::structure::ProtectionGroup {
+        slots: vec![0, 1, 2],
+        required: 2,
+        placement_domains: vec!["rack-a".into(), "rack-b".into(), "rack-a".into()],
+        ..Default::default()
+    };
+    let risk = inventory.assess(&parity);
+    assert_eq!(risk.shared_placement, ["rack-a".into()].into());
+    assert_eq!(
+        risk.lost_on_failure,
+        ["source-a".into(), "disk-b".into()].into()
+    );
+    inventory.protection = vec![domain::structure::ProtectionGroup {
+        slots: vec![1, 2],
+        ..copies
+    }];
+    assert!(inventory.shared_roots().is_empty());
+    inventory.members.pop();
+    inventory.protection.clear();
     inventory.members[0].role = "lv:left".into();
     let mut second_extent = inventory.members[0].clone();
     second_extent.source.source_id = "another-pv".into();
@@ -206,6 +246,7 @@ fn only_verified_container_copies_share_a_root_across_acquisitions() {
     let digest = format!("{:x}", Sha256::digest(&bytes));
     let directory = tempfile::tempdir().unwrap();
     let mut inventory = StorageInventory {
+        protection: vec![],
         missing_devices: Default::default(),
         kind: "ceph".into(),
         native_id: "fsid".into(),

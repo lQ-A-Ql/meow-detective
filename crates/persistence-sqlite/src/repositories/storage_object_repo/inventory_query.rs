@@ -36,18 +36,11 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         case: &str,
         before: Option<u64>,
         history: bool,
+        version: Option<&str>,
     ) -> DbResult<StorageObjectPage> {
         let mut statement = self.conn.prepare(
-            "WITH RECURSIVE invalid(source_id) AS (
-                 SELECT i.derived_source_id FROM structure_view_inputs i
-                 WHERE i.case_id=?1 AND NOT EXISTS(
-                     SELECT 1 FROM data_sources s JOIN source_revisions r ON r.source_id=s.id
-                     WHERE s.case_id=?1 AND s.id=i.parent_source_id
-                     GROUP BY s.id HAVING MAX(r.revision)=i.parent_revision
-                 )
-                 UNION
-                 SELECT i.derived_source_id FROM structure_view_inputs i
-                 JOIN invalid ON invalid.source_id=i.parent_source_id WHERE i.case_id=?1
+            "WITH invalid(source_id) AS (
+                 SELECT source_id FROM storage_invalid_views WHERE case_id=?1
              ), entries AS (
                  SELECT i.*,
                    CASE WHEN i.published_version IS NOT NULL AND NOT EXISTS(
@@ -68,7 +61,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
              ), classified AS (
-               SELECT sequence,object_id,version_id,name,effective,missing_devices,
+               SELECT sequence,object_id,version_id,name,effective,missing_devices,protection,
                effective NOT IN ('retired','invalidated') AND (
                  effective IN ('published','conflict') OR NOT EXISTS(
                     SELECT 1 FROM entries other WHERE other.object_id=i.object_id
@@ -90,11 +83,12 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                SELECT *, COUNT(*) FILTER (WHERE NOT is_current)
                  OVER (PARTITION BY object_id) AS history_count FROM classified
              )
-             SELECT sequence,object_id,version_id,name,effective,is_current,history_count,missing_devices
+             SELECT sequence,object_id,version_id,name,effective,is_current,history_count,missing_devices,protection
              FROM counted WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR is_current)
+               AND (?5 IS NULL OR version_id=?5)
              ORDER BY sequence DESC LIMIT ?4",
         )?;
-        let mut rows = statement.query(params![case, before, history, PAGE_SIZE + 1])?;
+        let mut rows = statement.query(params![case, before, history, PAGE_SIZE + 1, version])?;
         let mut objects = Vec::new();
         let mut next_sequence = None;
         while let Some(row) = rows.next()? {
@@ -130,7 +124,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 version_id,
                 name: row.get(3)?,
                 state,
-                inventory: self.inventory(sequence, row.get(7)?)?,
+                inventory: self.inventory(sequence, row.get(7)?, row.get(8)?)?,
                 publication_sources,
                 evidence_ids,
             });
@@ -141,7 +135,12 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         })
     }
 
-    fn inventory(&self, sequence: u64, missing: String) -> DbResult<StorageInventory> {
+    fn inventory(
+        &self,
+        sequence: u64,
+        missing: String,
+        protection: String,
+    ) -> DbResult<StorageInventory> {
         let mut statement = self.conn.prepare_cached(
             "SELECT f.kind,f.native_id,f.member_json FROM storage_inventory_members m
              JOIN storage_member_facts f ON f.id=m.member_id
@@ -151,6 +150,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         let mut inventory = None;
         while let Some(row) = rows.next()? {
             let record = inventory.get_or_insert(StorageInventory {
+                protection: Vec::new(),
                 missing_devices: Default::default(),
                 kind: row.get(0)?,
                 native_id: row.get(1)?,
@@ -165,6 +165,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
             inventory.ok_or_else(|| DbError::System("storage inventory is empty".into()))?;
         inventory.missing_devices =
             serde_json::from_str(&missing).map_err(|error| DbError::System(error.to_string()))?;
+        inventory.protection = serde_json::from_str(&protection)
+            .map_err(|error| DbError::System(error.to_string()))?;
         Ok(inventory)
     }
 }

@@ -77,6 +77,7 @@ message ListStorageObjectsRequest {
   string case_id = 1;
   optional uint64 before_sequence = 2;
   bool include_history = 3;
+  optional string version_id = 4;
 }
 
 message StorageInput {
@@ -100,7 +101,7 @@ message StorageObject {
   string state = 6;
   repeated StorageInput members = 7;
   repeated uint64 missing_slots = 8;
-  string fault_domain = 9;
+  reserved 9;
   repeated string shared_roots = 10;
   repeated string publication_sources = 11;
   string object_id = 12;
@@ -108,6 +109,27 @@ message StorageObject {
   uint64 history_count = 14;
   bool current = 15;
   repeated string missing_devices = 16;
+  repeated ProtectionGroup protection = 17;
+  string fault_status = 18;
+  repeated string fault_reasons = 19;
+}
+
+message ProtectionGroup {
+  string layout = 1;
+  uint64 start = 2;
+  uint64 length = 3;
+  uint64 stride = 4;
+  repeated uint64 slots = 5;
+  uint32 required = 6;
+  repeated string shared_roots = 7;
+  repeated string lost_on_failure = 8;
+  repeated string shared_placement = 9;
+  optional uint64 epoch = 10;
+  optional uint32 pg = 11;
+  optional string placement_level = 12;
+  repeated string placement_domains = 13;
+  uint64 stripe_bytes = 14;
+  uint32 available = 15;
 }
 
 message StorageObjectPage {
@@ -136,6 +158,26 @@ message ClusterMember {
   string evidence_id = 5;
 }
 
+message RelationEvidence {
+  string source_id = 1;
+  uint64 revision = 2;
+  string assertion_id = 3;
+  optional string file_id = 4;
+  optional string version = 5;
+  optional int64 observed_at = 6;
+}
+
+message ClusterRelation {
+  string source_id = 1;
+  string target_id = 2;
+  string role = 3;
+  string source_label = 4;
+  string target_label = 5;
+  string confidence = 6;
+  optional string storage_version = 7;
+  repeated RelationEvidence evidence = 8;
+}
+
 message TopologyJudgment {
   string snapshot_id = 1;
   string source_id = 2;
@@ -144,6 +186,9 @@ message TopologyJudgment {
   string actor = 5;
   string reason = 6;
   optional uint64 previous_event = 7;
+  string target_id = 8;
+  optional int64 valid_from = 9;
+  optional int64 valid_until = 10;
 }
 
 message JudgmentEvent {
@@ -163,6 +208,7 @@ message ClusterSnapshot {
   repeated ClusterMember members = 7;
   repeated JudgmentEvent judgments = 8;
   uint64 history_count = 9;
+  repeated ClusterRelation relations = 10;
 }
 
 message ClusterSnapshotPage {

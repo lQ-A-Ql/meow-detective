@@ -150,7 +150,7 @@ fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
     }
     let list = |history| {
         repository
-            .list_storage_objects("case", None, history)
+            .list_storage_objects("case", None, history, None)
             .unwrap()
     };
     let candidates = list(false);
@@ -195,6 +195,7 @@ fn planned_storage_is_case_bound_unpublished_and_keeps_exact_ranges() {
         expected_members: None,
     };
     let mut inventory = StorageInventory {
+        protection: vec![],
         kind: "lvm_logical_volume".into(),
         native_id: "lv".into(),
         members: vec![member],
@@ -221,7 +222,7 @@ fn planned_storage_is_case_bound_unpublished_and_keeps_exact_ranges() {
         .unwrap();
     repository.record_candidates(&owner).unwrap();
     let current = repository
-        .list_storage_objects("case", None, false)
+        .list_storage_objects("case", None, false, None)
         .unwrap();
     assert_eq!(current.objects.len(), 1);
     assert_eq!(current.objects[0].state, "planned");
@@ -233,9 +234,242 @@ fn planned_storage_is_case_bound_unpublished_and_keeps_exact_ranges() {
     repository
         .record_inventory(&owner, &inventory, &ids, None, None)
         .unwrap();
-    let history = repository.list_storage_objects("case", None, true).unwrap();
+    let history = repository
+        .list_storage_objects("case", None, true, None)
+        .unwrap();
     assert_eq!(history.objects[0].state, "missing");
     assert_eq!(history.objects[0].inventory, inventory);
+    let exact = repository
+        .list_storage_objects("case", None, true, Some(&id))
+        .unwrap();
+    assert_eq!(exact.objects.len(), 1);
+    assert_eq!(exact.objects[0].version_id, id);
+}
+
+#[test]
+fn storage_relation_rebinds_on_publication_and_keeps_historical_version_after_retirement() {
+    use domain::investigation::{RelationObservation, StorageReference};
+    use domain::structure::{
+        NativeObjectId, NativeVersion, RevisionConsistency, StorageInventory, StorageMember,
+        StorageObjectVersion, StorageObjectVersionKind,
+    };
+    use persistence_sqlite::repositories::{
+        DataSourceRepo, LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
+        LinuxTopologyScopeRecord, StorageObjectRecord, StorageObjectRepo, TopologyProjectionRepo,
+    };
+    let (connection, owner) = setup(&[]);
+    let source = source_capture(&connection, "case");
+    let revisions = SourceRevisionRepo::new(&connection);
+    let topology = TopologyProjectionRepo::new(&connection);
+    let scope = LinuxTopologyScopeRecord {
+        id: "ceph".into(),
+        case_id: "case".into(),
+        scope_kind: "ceph".into(),
+        name: "Ceph".into(),
+        identity_state: "candidate".into(),
+        identity_fingerprint: None,
+        status: "partial".into(),
+        evidence_completeness: "partial".into(),
+        diagnostics_json: "[]".into(),
+    };
+    topology.project_scope(&scope).unwrap();
+    let usage = RelationObservation {
+        source_id: "osd".into(),
+        target_id: "vg:lv".into(),
+        role: "consumes_storage".into(),
+        source_label: "OSD".into(),
+        target_label: "LV".into(),
+        confidence: "proven".into(),
+        file_id: None,
+        version: None,
+        observed_at: None,
+        storage: Some(StorageReference::LogicalVolume {
+            vg: "vg".into(),
+            lv: "lv".into(),
+        }),
+    };
+    LinuxTopologyMembershipRepo::new(&connection)
+        .insert(&LinuxTopologyMembershipRecord {
+            scope_id: scope.id.clone(),
+            data_source_id: source.source.source_id.clone(),
+            role: "storage_node".into(),
+            member_index: None,
+            confidence: "proven".into(),
+            provenance_json: json!({
+                "sourceRevision":source.source, "relations":[usage],
+                "assertionVersionId":canonical_blake3("usage",&usage).unwrap()
+            })
+            .to_string(),
+        })
+        .unwrap();
+    topology.snapshot_scope(&scope).unwrap();
+    let versions = || {
+        topology
+            .list_snapshots("case", None, false)
+            .unwrap()
+            .into_iter()
+            .flat_map(|snapshot| snapshot.relations)
+            .filter_map(|edge| edge.storage_version)
+            .collect::<Vec<_>>()
+    };
+    assert!(versions().is_empty());
+    let output = "volume";
+    insert_source(
+        &connection,
+        "case",
+        output,
+        "LV",
+        "lvm_logical_volume",
+        "lv",
+    )
+    .unwrap();
+    revisions
+        .bind(
+            "case",
+            output,
+            &SourceRevisionContent::derived(AcquisitionId("lv".into()), 4, "lv-version".into()),
+            true,
+        )
+        .unwrap();
+    revisions
+        .bind_inputs("case", output, std::slice::from_ref(&source.source))
+        .unwrap();
+    let version = StorageObjectVersion::new(
+        NativeObjectId::new("fs-lvm", "lvm.lv_uuid", "lv", "case").unwrap(),
+        vec![source.acquisition_id],
+        "fs-lvm/1".into(),
+        "lv-policy/1".into(),
+        canonical_blake3("mapping", &source.source).unwrap(),
+        vec![source.source.clone()],
+        vec![NativeVersion::LvmCommitted {
+            vg_uuid: "vg".into(),
+            seqno: 7,
+        }],
+        RevisionConsistency::Coherent,
+        StorageObjectVersionKind::DerivedOutput,
+    )
+    .unwrap();
+    let storage = StorageObjectRepo::new(&connection);
+    storage
+        .insert_if_absent(&StorageObjectRecord {
+            id: version.storage_object_id.clone(),
+            case_id: "case".into(),
+            object_kind: "logical_volume".into(),
+            name: "LV".into(),
+            identity_state: "proven".into(),
+            status: "discovered".into(),
+            provenance_json: json!({"vgUuid":"vg","lvUuid":"lv"}).to_string(),
+        })
+        .unwrap();
+    storage.bind_version("case", output, &version).unwrap();
+    let member = StorageMember {
+        roots: revisions.storage_roots(&source.source).unwrap(),
+        source: source.source,
+        device_id: "pv0".into(),
+        slot: None,
+        role: "pv".into(),
+        range: None,
+        native_version: "7".into(),
+        expected_members: None,
+    };
+    let key = storage
+        .record_member(&owner, "lvm_logical_volume", "lv", &member, "lv-receipt")
+        .unwrap();
+    let inventory = StorageInventory {
+        kind: "lvm_logical_volume".into(),
+        native_id: "lv".into(),
+        members: vec![member],
+        missing_devices: Default::default(),
+        protection: vec![],
+    };
+    storage
+        .record_inventory(&owner, &inventory, &[key], Some(&version), None)
+        .unwrap();
+    topology
+        .refresh_storage_relations("case", &[output])
+        .unwrap();
+    assert!(versions().is_empty());
+    DataSourceRepo::new(&connection)
+        .update_import_state(&domain::DataSourceId(output.into()), "ready", None)
+        .unwrap();
+    topology
+        .refresh_storage_relations("case", &["other"])
+        .unwrap();
+    assert!(versions().is_empty());
+    topology
+        .refresh_storage_relations("case", &[output])
+        .unwrap();
+    assert_eq!(versions(), [version.id.0.clone()]);
+    DataSourceRepo::new(&connection)
+        .delete_cascade_with_audit(&domain::DataSourceId(output.into()), "retired volume")
+        .unwrap();
+    assert!(versions().is_empty());
+    assert_eq!(
+        topology.list_snapshots("case", None, false).unwrap().len(),
+        1
+    );
+    let history = topology.list_snapshots("case", None, true).unwrap();
+    assert_eq!(history.len(), 2);
+    assert!(history[0]
+        .relations
+        .iter()
+        .any(|edge| edge.storage_version.as_ref() == Some(&version.id.0)));
+    let page = storage
+        .list_storage_objects("case", None, true, Some(&version.id.0))
+        .unwrap();
+    assert_eq!(page.objects[0].state, "retired");
+}
+
+#[test]
+fn ceph_pool_preserves_shard_placement_without_duplicate_candidates_or_false_loss() {
+    use domain::structure::{ProtectionGroup, StorageInventory, StorageMember};
+    use persistence_sqlite::repositories::StorageObjectRepo;
+    let (connection, owner) = setup(&[]);
+    let repo = StorageObjectRepo::new(&connection);
+    let source = source_capture(&connection, "case").source;
+    let osd = StorageMember {
+        roots: SourceRevisionRepo::new(&connection)
+            .storage_roots(&source)
+            .unwrap(),
+        source,
+        device_id: "osd-1".into(),
+        slot: Some(1),
+        role: "osd".into(),
+        range: None,
+        native_version: "epoch-17".into(),
+        expected_members: None,
+    };
+    let key = repo
+        .record_member(&owner, "ceph_pool", "fsid:8", &osd, "pool-receipt")
+        .unwrap();
+    let inventory = StorageInventory {
+        kind: "ceph_pool".into(),
+        native_id: "fsid:8".into(),
+        members: vec![osd],
+        missing_devices: ["osd.2".into(), "osd.3".into()].into(),
+        protection: vec![ProtectionGroup {
+            layout: "EC 2+1 · CRUSH 5".into(),
+            slots: vec![3, 2, 1],
+            required: 2,
+            pg: Some(0),
+            epoch: Some(17),
+            placement_level: Some("host".into()),
+            placement_domains: vec!["a".into(), "b".into(), "a".into()],
+            ..Default::default()
+        }],
+    };
+    repo.record_inventory(&owner, &inventory, &[key], None, None)
+        .unwrap();
+    repo.record_candidates(&owner).unwrap();
+    let page = repo.list_storage_objects("case", None, true, None).unwrap();
+    assert_eq!(page.objects.len(), 1);
+    let row = &page.objects[0];
+    assert_eq!(row.inventory, inventory);
+    assert_eq!(row.state, "missing");
+    let risk = row.inventory.assess(&row.inventory.protection[0]);
+    assert_eq!(risk.available, 1);
+    assert_eq!(risk.shared_placement, ["a".into()].into());
+    assert!(risk.lost_on_failure.is_empty());
 }
 
 #[test]
@@ -246,7 +480,7 @@ fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() 
     let repository = StorageObjectRepo::new(&connection);
     let list = |history| {
         repository
-            .list_storage_objects("case", None, history)
+            .list_storage_objects("case", None, history, None)
             .unwrap()
             .objects
     };
@@ -287,7 +521,7 @@ fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() 
     assert_eq!(history.len(), 3);
     assert!(!history[2].current);
     let page = repository
-        .list_storage_objects("case", Some(current[1].sequence), true)
+        .list_storage_objects("case", Some(current[1].sequence), true, None)
         .unwrap();
     assert_eq!(page.objects.len(), 1);
     assert_eq!(page.objects[0].history_count, 1);

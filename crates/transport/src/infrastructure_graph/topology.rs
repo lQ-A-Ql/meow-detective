@@ -8,27 +8,36 @@ pub fn judgment_request(
 ) -> Result<(String, TopologyJudgment), CommandError> {
     let input = value
         .judgment
-        .ok_or_else(|| CommandError::invalid_input("Missing membership judgment"))?;
+        .ok_or_else(|| CommandError::invalid_input("Missing relationship judgment"))?;
     let actor = input.actor.trim();
     let reason = input.reason.trim();
     if !(1..=256).contains(&actor.chars().count())
         || !(1..=4096).contains(&reason.chars().count())
         || input.source_id.is_empty()
+        || input.target_id.is_empty()
+        || input
+            .valid_from
+            .zip(input.valid_until)
+            .is_some_and(|(start, end)| start >= end)
         || input.snapshot_id.is_empty()
         || input.role.is_empty()
     {
-        return Err(CommandError::invalid_input("Invalid membership judgment"));
+        return Err(CommandError::invalid_input("Invalid relationship judgment"));
     }
     Ok((
         value.case_id,
         TopologyJudgment {
             snapshot_id: input.snapshot_id,
             source_id: input.source_id,
+            target_id: input.target_id,
+            valid_from: input.valid_from,
+            valid_until: input.valid_until,
             role: input.role,
             decision: match input.decision.as_str() {
                 "confirm" => JudgmentDecision::Confirm,
                 "reject" => JudgmentDecision::Reject,
                 "revoke" => JudgmentDecision::Revoke,
+                "dismiss" => JudgmentDecision::Dismiss,
                 _ => return Err(CommandError::invalid_input("Invalid judgment decision")),
             },
             actor: actor.into(),
@@ -51,11 +60,15 @@ fn snapshot(value: ClusterSnapshot) -> wire::ClusterSnapshot {
                 judgment: Some(wire::TopologyJudgment {
                     snapshot_id: item.snapshot_id.clone(),
                     source_id: item.source_id.clone(),
+                    target_id: item.target_id.clone(),
+                    valid_from: item.valid_from,
+                    valid_until: item.valid_until,
                     role: item.role.clone(),
                     decision: match item.decision {
                         JudgmentDecision::Confirm => "confirm",
                         JudgmentDecision::Reject => "reject",
                         JudgmentDecision::Revoke => "revoke",
+                        JudgmentDecision::Dismiss => "dismiss",
                     }
                     .into(),
                     actor: item.actor.clone(),
@@ -73,6 +86,31 @@ fn snapshot(value: ClusterSnapshot) -> wire::ClusterSnapshot {
         name: value.name,
         current: value.current,
         history_count: value.history_count,
+        relations: value
+            .relations
+            .into_iter()
+            .map(|relation| wire::ClusterRelation {
+                source_id: relation.source_id,
+                target_id: relation.target_id,
+                source_label: relation.source_label,
+                target_label: relation.target_label,
+                role: relation.role,
+                confidence: relation.confidence,
+                storage_version: relation.storage_version,
+                evidence: relation
+                    .evidence
+                    .into_iter()
+                    .map(|item| wire::RelationEvidence {
+                        source_id: item.source_id,
+                        revision: item.revision,
+                        assertion_id: item.assertion_id,
+                        file_id: item.file_id,
+                        version: item.version,
+                        observed_at: item.observed_at,
+                    })
+                    .collect(),
+            })
+            .collect(),
         members: value
             .members
             .into_iter()

@@ -65,8 +65,7 @@ pub use derived_runtime::{
     build_derived_rbd_runtime, build_derived_rbd_runtime_bound, load_lineage_fingerprint,
     DerivedRbdRuntime,
 };
-pub use osdmap_evidence::{evidence_is_present, validate_inventory_membership};
-pub use pool_evidence::LoadedClusterPolicyEvidence;
+pub use pool_evidence::{LoadedClusterPolicyEvidence, PoolPlacement};
 pub use rados_provider::SharedRadosObjectProvider;
 pub use rados_provider::{
     BluestoreDeviceOpener, FilesystemBluestoreDeviceOpener, RadosProviderError,

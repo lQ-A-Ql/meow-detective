@@ -19,6 +19,13 @@ message StorageRangePlan {
   reserved "source_id", "source_revision", "plan_json";
   meow.common.v1.SourceRevisionRef source = 4;
   meow.structure.operations.v1.ReadOperationPlan plan = 5;
+  RangeDomains domains = 6;
+}
+
+message RangeDomains {
+  repeated string roots = 1;
+  repeated string shared_roots = 2;
+  repeated string lost_on_failure = 3;
 }
 
 message GetStorageRangePlanResponse {

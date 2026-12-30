@@ -9,6 +9,19 @@ CREATE TABLE storage_member_facts (
     FOREIGN KEY(case_id,source_id,revision) REFERENCES source_revisions(case_id,source_id,revision) ON DELETE CASCADE
 );
 CREATE INDEX storage_member_source ON storage_member_facts(case_id,source_id,revision);
+CREATE VIEW storage_invalid_views AS
+WITH RECURSIVE invalid(case_id,source_id) AS (
+    SELECT i.case_id,i.derived_source_id FROM structure_view_inputs i
+    WHERE i.parent_revision IS NOT (
+        SELECT MAX(r.revision) FROM data_sources s JOIN source_revisions r
+          ON r.source_id=s.id AND r.case_id=s.case_id
+        WHERE s.case_id=i.case_id AND s.id=i.parent_source_id
+    )
+    UNION
+    SELECT i.case_id,i.derived_source_id FROM structure_view_inputs i JOIN invalid v
+      ON v.case_id=i.case_id AND v.source_id=i.parent_source_id
+)
+SELECT case_id,source_id FROM invalid;
 CREATE TRIGGER storage_member_immutable BEFORE UPDATE ON storage_member_facts
 BEGIN SELECT RAISE(ABORT,'storage member is immutable'); END;
 CREATE TABLE storage_run_members (
@@ -30,6 +43,7 @@ CREATE TABLE storage_inventory (
     state TEXT NOT NULL CHECK(state IN ('candidate','conflict','missing','planned','published')),
     proposal_json TEXT CHECK(proposal_json IS NULL OR json_valid(proposal_json)),
     missing_devices TEXT NOT NULL CHECK(json_type(missing_devices)='array'),
+    protection TEXT NOT NULL CHECK(json_type(protection)='array'),
     CHECK((state='planned')=(proposal_json IS NOT NULL)),
     UNIQUE(case_id,version_id)
 );

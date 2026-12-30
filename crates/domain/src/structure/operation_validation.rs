@@ -100,7 +100,9 @@ pub(super) fn validate_operation(operation: &ReadOperation) -> Result<(), Operat
     Ok(())
 }
 
-pub(super) fn validate_plan(plan: &ReadOperationPlan) -> Result<(), OperationModelError> {
+pub(super) fn validate_plan(
+    plan: &ReadOperationPlan,
+) -> Result<impl Iterator<Item = &ReadOperationNode>, OperationModelError> {
     require_text(&plan.view_id, "view_id")?;
     require_text(&plan.target_id, "target_id")?;
     require_text(&plan.root_operation_id, "root_operation_id")?;
@@ -239,13 +241,15 @@ fn validate_mapping_view(
     Ok(())
 }
 
-fn validate_dependency_graph(plan: &ReadOperationPlan) -> Result<(), OperationModelError> {
+fn validate_dependency_graph(
+    plan: &ReadOperationPlan,
+) -> Result<impl Iterator<Item = &ReadOperationNode>, OperationModelError> {
     use petgraph::{algo::toposort, stable_graph::StableDiGraph, visit::Dfs};
-    let mut graph = StableDiGraph::<&str, ()>::new();
+    let mut graph = StableDiGraph::<&ReadOperationNode, ()>::new();
     let indices = plan
         .operations
         .iter()
-        .map(|node| (node.id.as_str(), graph.add_node(node.id.as_str())))
+        .map(|node| (node.id.as_str(), graph.add_node(node)))
         .collect::<BTreeMap<_, _>>();
     let mut edges = 0;
     for node in &plan.operations {
@@ -261,7 +265,7 @@ fn validate_dependency_graph(plan: &ReadOperationPlan) -> Result<(), OperationMo
             );
         }
     }
-    toposort(&graph, None).map_err(|_| OperationModelError::DependencyCycle)?;
+    let order = toposort(&graph, None).map_err(|_| OperationModelError::DependencyCycle)?;
     let mut visitor = Dfs::new(&graph, indices[plan.root_operation_id.as_str()]);
     let mut visited = 0;
     while visitor.next(&graph).is_some() {
@@ -270,7 +274,7 @@ fn validate_dependency_graph(plan: &ReadOperationPlan) -> Result<(), OperationMo
     if visited != plan.operations.len() {
         return Err(OperationModelError::UnusedOperation);
     }
-    Ok(())
+    Ok(order.into_iter().rev().map(move |i| graph[i]))
 }
 
 pub(super) fn validate_work(work: &WorkIdentity) -> Result<(), OperationModelError> {

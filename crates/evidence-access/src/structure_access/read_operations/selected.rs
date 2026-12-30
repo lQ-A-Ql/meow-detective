@@ -45,6 +45,39 @@ pub struct RegisteredPreparedPlan {
 }
 
 impl RegisteredPreparedPlan {
+    pub fn range_domains(
+        &self,
+        roots: &[domain::structure::StorageRoot],
+    ) -> Result<Option<domain::structure::RangeDomains>, domain::structure::OperationModelError>
+    {
+        let PreparedBody::Detailed(mapping) = &self.prepared.body else {
+            return Ok(None);
+        };
+        let mut widths = std::collections::BTreeMap::new();
+        for node in &mapping.nodes {
+            let super::NativeBlockMapping::Md(md) = &node.mapping else {
+                continue;
+            };
+            for step in &md.native.steps {
+                if let fs_lvm::mdraid::MdReadOperation::Parity { recovery, .. } = &step.operation {
+                    widths.insert(
+                        (md.view_id.as_str(), step.logical_start, step.length),
+                        recovery.parameters.data_disks as usize,
+                    );
+                }
+            }
+        }
+        self.plan().range_domains(roots, |node| {
+            widths
+                .get(&(
+                    node.view_id.as_str(),
+                    node.output_range.start(),
+                    node.output_range.length(),
+                ))
+                .copied()
+        })
+    }
+
     pub fn plan(&self) -> &ReadOperationPlan {
         &self.prepared.plan
     }

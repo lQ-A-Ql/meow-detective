@@ -321,7 +321,12 @@ impl<'a, M: crate::CaseAccessMode> DataSourceRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let tx = crate::atomic::AtomicWrite::new(self.conn)?;
+        let topology = super::TopologyProjectionRepo::<M>::from_conn(&tx);
+        let scopes = topology.affected_scopes(&data_source_id.0)?;
         let case_id = delete_registered_data_source(&tx, data_source_id)?;
+        for scope in scopes {
+            topology.snapshot_scope(&scope)?;
+        }
         AuditRepo::<M>::from_conn(self.conn).log_in_transaction_raw(
             &tx,
             Some(&case_id),

@@ -81,12 +81,21 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
                     .checked_add(1)
                     .filter(|value| *value <= i64::MAX as u64)
                     .ok_or_else(|| DbError::System("source revision overflow".into()))?;
+                let topology = super::TopologyProjectionRepo::<M>::from_conn(self.conn);
+                let scopes = if revision > 1 {
+                    topology.affected_scopes(source_id)?
+                } else {
+                    Vec::new()
+                };
                 self.conn.execute(
                     "INSERT INTO source_revisions (case_id, source_id, revision, content_json)
                      VALUES (?1, ?2, ?3, ?4)",
                     params![case_id, source_id, revision, content],
                 )?;
                 domain::structure::revoke_source_revision(case_id, source_id);
+                for scope in scopes {
+                    topology.snapshot_scope(&scope)?;
+                }
                 revision
             }
         };

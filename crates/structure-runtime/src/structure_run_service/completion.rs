@@ -1,4 +1,4 @@
-use crate::structure_runtime::RuntimeReport;
+use crate::structure_runtime::{NativeActivityResult, NativeCephResult, RuntimeReport};
 use domain::structure::{RunOwner, RunState, StructureSubmission, TargetStatus};
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunInputRepo;
@@ -56,8 +56,7 @@ pub(super) fn commit_report(
             }
             let repository = StructureRunRepo::new(&transaction);
             if !cancelled {
-                persistence_sqlite::repositories::StorageObjectRepo::new(transaction)
-                    .record_candidates(owner)?;
+                publish_inventory(transaction, owner, report)?;
             }
             for (work_key, failure) in &report.unavailable_activities {
                 repository
@@ -130,6 +129,32 @@ pub(super) fn commit_report(
     } else {
         SourcePublicationFence::with_case_guards(connection, scopes.clone(), operation)
     }
+}
+
+fn publish_inventory(
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
+    owner: &RunOwner,
+    report: &RuntimeReport,
+) -> Result<(), StructureRunServiceError> {
+    persistence_sqlite::repositories::StorageObjectRepo::new(transaction)
+        .record_candidates(owner)?;
+    let outputs = report
+        .native_results
+        .values()
+        .filter(|native| {
+            native.is_derived_source()
+                || matches!(
+                    native,
+                    NativeActivityResult::Ceph(NativeCephResult::CephFs { .. })
+                )
+        })
+        .map(|native| native.source_capture().source.source_id.as_str())
+        .collect::<Vec<_>>();
+    if !outputs.is_empty() {
+        persistence_sqlite::repositories::TopologyProjectionRepo::new(transaction)
+            .refresh_storage_relations(&owner.key.case_id, &outputs)?;
+    }
+    Ok(())
 }
 
 fn classify(

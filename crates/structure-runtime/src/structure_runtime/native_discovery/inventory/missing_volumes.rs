@@ -66,6 +66,7 @@ pub(super) fn record(
                 members.push(metadata);
             }
             let inventory = StorageInventory {
+                protection: vec![],
                 kind: "lvm_logical_volume".into(),
                 native_id: normalize_lvm_uuid_for_match(&volume.uuid),
                 members,

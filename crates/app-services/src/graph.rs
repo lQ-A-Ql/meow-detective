@@ -17,9 +17,10 @@ pub fn list_storage_objects(
     case: &domain::CaseId,
     before: Option<u64>,
     history: bool,
+    version: Option<&str>,
 ) -> persistence_sqlite::DbResult<domain::structure::StorageObjectPage> {
     persistence_sqlite::repositories::StorageObjectRepo::new(connection)
-        .list_storage_objects(&case.0, before, history)
+        .list_storage_objects(&case.0, before, history, version)
 }
 
 pub fn list_cluster_scopes(

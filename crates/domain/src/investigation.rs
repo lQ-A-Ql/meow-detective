@@ -1,4 +1,65 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StorageReference {
+    Rbd {
+        fsid: String,
+        pool: Option<i64>,
+        image: String,
+    },
+    CephFs {
+        fsid: String,
+        name: String,
+    },
+    LogicalVolume {
+        vg: String,
+        lv: String,
+    },
+    PublishedSource {
+        id: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RelationObservation {
+    pub source_id: String,
+    pub target_id: String,
+    pub role: String,
+    pub source_label: String,
+    pub target_label: String,
+    pub confidence: String,
+    pub file_id: Option<String>,
+    pub version: Option<String>,
+    pub observed_at: Option<i64>,
+    pub storage: Option<StorageReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RelationEvidence {
+    pub source_id: String,
+    pub revision: u64,
+    pub assertion_id: String,
+    pub file_id: Option<String>,
+    pub version: Option<String>,
+    pub observed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClusterRelation {
+    pub source_id: String,
+    pub target_id: String,
+    pub role: String,
+    pub source_label: String,
+    pub target_label: String,
+    pub confidence: String,
+    pub storage_version: Option<String>,
+    pub evidence: BTreeSet<RelationEvidence>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,6 +81,7 @@ pub struct ClusterSnapshot {
     pub current: bool,
     pub history_count: u64,
     pub members: Vec<ClusterMember>,
+    pub relations: Vec<ClusterRelation>,
     pub judgments: Vec<JudgmentEvent>,
 }
 
@@ -28,7 +90,10 @@ pub struct ClusterSnapshot {
 pub struct TopologyJudgment {
     pub snapshot_id: String,
     pub source_id: String,
+    pub target_id: String,
     pub role: String,
+    pub valid_from: Option<i64>,
+    pub valid_until: Option<i64>,
     pub decision: JudgmentDecision,
     pub actor: String,
     pub reason: String,
@@ -41,6 +106,7 @@ pub enum JudgmentDecision {
     Confirm,
     Reject,
     Revoke,
+    Dismiss,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,14 +122,29 @@ impl ClusterSnapshot {
         if value.decision == JudgmentDecision::Revoke {
             return "REVOKED";
         }
-        let member = self
-            .members
-            .iter()
-            .find(|m| m.source_id == value.source_id && m.role == value.role);
-        if member.is_some_and(|m| {
-            m.confidence == "conflicted"
-                || (m.confidence == "proven" && value.decision == JudgmentDecision::Reject)
-        }) {
+        if value.decision == JudgmentDecision::Dismiss {
+            return "DISMISSED";
+        }
+        let Some(relation) = self.relations.iter().find(|edge| {
+            edge.source_id == value.source_id
+                && edge.target_id == value.target_id
+                && edge.role == value.role
+        }) else {
+            return "UNMATCHED_ENDPOINT";
+        };
+        if !relation.evidence.is_empty()
+            && relation.evidence.iter().all(|proof| {
+                proof.observed_at.is_some_and(|at| {
+                    value.valid_from.is_some_and(|start| at < start)
+                        || value.valid_until.is_some_and(|end| at >= end)
+                })
+            })
+        {
+            return "OUTSIDE_PERIOD";
+        }
+        if relation.confidence == "conflicted"
+            || (relation.confidence == "proven" && value.decision == JudgmentDecision::Reject)
+        {
             return "JUDGMENT_CONFLICT";
         }
         if self.id != value.snapshot_id {

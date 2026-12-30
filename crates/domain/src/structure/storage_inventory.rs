@@ -14,13 +14,13 @@ pub struct StorageRoot {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum RootIdentity<'a> {
+pub(super) enum RootIdentity<'a> {
     Container(&'a str),
     AcquisitionSource(&'a str, &'a str),
 }
 
 impl StorageRoot {
-    fn identity(&self) -> RootIdentity<'_> {
+    pub(super) fn identity(&self) -> RootIdentity<'_> {
         match &self.verified_container_sha256 {
             Some(digest) => RootIdentity::Container(digest),
             None => RootIdentity::AcquisitionSource(
@@ -51,6 +51,7 @@ pub struct StorageInventory {
     pub native_id: String,
     pub members: Vec<StorageMember>,
     pub missing_devices: BTreeSet<String>,
+    pub protection: Vec<super::ProtectionGroup>,
 }
 
 impl StorageInventory {
@@ -59,8 +60,18 @@ impl StorageInventory {
     }
 
     pub fn shared_roots(&self) -> BTreeSet<String> {
+        if !self.protection.is_empty() {
+            return self
+                .protection
+                .iter()
+                .flat_map(|group| self.assess(group).shared_roots)
+                .collect();
+        }
         let mut roots = BTreeMap::new();
         for member in &self.members {
+            if self.kind == "md_raid" && member.slot.is_none() {
+                continue;
+            }
             for root in &member.roots {
                 let (owners, sources) = roots
                     .entry(root.identity())

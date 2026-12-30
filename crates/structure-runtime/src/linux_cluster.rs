@@ -60,21 +60,6 @@ pub fn get_linux_evidence_set_summary(
     {
         diagnostics.push("topology scopes are partial or indeterminate".to_string());
     }
-    if let Some(ceph_scope) = scopes.iter().find(|scope| scope.kind == "ceph") {
-        match ceph_reconstruction::ceph_reconstruction::evidence_is_present(
-            case_root,
-            &ceph_scope.id,
-        ) {
-            Ok(true) => diagnostics.push("OSDMap/CRUSH evidence file is present".to_string()),
-            Ok(false) => diagnostics.push(
-                "OSDMap/CRUSH evidence is absent; RBD placement and replica closure are not proven"
-                    .to_string(),
-            ),
-            Err(error) => diagnostics.push(format!(
-                "OSDMap/CRUSH evidence could not be checked: {error}"
-            )),
-        }
-    }
     let capability_level = capability_level(&import_set, &derived_sources);
     Ok(LinuxEvidenceSetSummaryDto {
         import_set_id: import_set.id,

@@ -18,7 +18,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_infrastructure_v1_storage_range: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiptZW93L2luZnJhc3RydWN0dXJlL3YxL3N0b3JhZ2VfcmFuZ2UucHJvdG8SFm1lb3cuaW5mcmFzdHJ1Y3R1cmUudjEicQoaR2V0U3RvcmFnZVJhbmdlUGxhblJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIRCglzb3VyY2VfaWQYAiABKAkSDQoFc3RhcnQYAyABKAQSDgoGbGVuZ3RoGAQgASgEEhAKCHJldmlzaW9uGAUgASgEIr0BChBTdG9yYWdlUmFuZ2VQbGFuEjEKBnNvdXJjZRgEIAEoCzIhLm1lb3cuY29tbW9uLnYxLlNvdXJjZVJldmlzaW9uUmVmEj0KBHBsYW4YBSABKAsyLy5tZW93LnN0cnVjdHVyZS5vcGVyYXRpb25zLnYxLlJlYWRPcGVyYXRpb25QbGFuSgQIARACSgQIAhADSgQIAxAEUglzb3VyY2VfaWRSD3NvdXJjZV9yZXZpc2lvblIJcGxhbl9qc29uIo0BChtHZXRTdG9yYWdlUmFuZ2VQbGFuUmVzcG9uc2USOQoFdmFsdWUYASABKAsyKC5tZW93LmluZnJhc3RydWN0dXJlLnYxLlN0b3JhZ2VSYW5nZVBsYW5IABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
+    'CiptZW93L2luZnJhc3RydWN0dXJlL3YxL3N0b3JhZ2VfcmFuZ2UucHJvdG8SFm1lb3cuaW5mcmFzdHJ1Y3R1cmUudjEicQoaR2V0U3RvcmFnZVJhbmdlUGxhblJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIRCglzb3VyY2VfaWQYAiABKAkSDQoFc3RhcnQYAyABKAQSDgoGbGVuZ3RoGAQgASgEEhAKCHJldmlzaW9uGAUgASgEIvQBChBTdG9yYWdlUmFuZ2VQbGFuEjEKBnNvdXJjZRgEIAEoCzIhLm1lb3cuY29tbW9uLnYxLlNvdXJjZVJldmlzaW9uUmVmEj0KBHBsYW4YBSABKAsyLy5tZW93LnN0cnVjdHVyZS5vcGVyYXRpb25zLnYxLlJlYWRPcGVyYXRpb25QbGFuEjUKB2RvbWFpbnMYBiABKAsyJC5tZW93LmluZnJhc3RydWN0dXJlLnYxLlJhbmdlRG9tYWluc0oECAEQAkoECAIQA0oECAMQBFIJc291cmNlX2lkUg9zb3VyY2VfcmV2aXNpb25SCXBsYW5fanNvbiJMCgxSYW5nZURvbWFpbnMSDQoFcm9vdHMYASADKAkSFAoMc2hhcmVkX3Jvb3RzGAIgAygJEhcKD2xvc3Rfb25fZmFpbHVyZRgDIAMoCSKNAQobR2V0U3RvcmFnZVJhbmdlUGxhblJlc3BvbnNlEjkKBXZhbHVlGAEgASgLMigubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5TdG9yYWdlUmFuZ2VQbGFuSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
     [file_meow_common_v1_error, file_meow_common_v1_identity, file_meow_structure_operations_v1_operations],
   );
 
@@ -73,6 +73,11 @@ export type StorageRangePlan = Message<'meow.infrastructure.v1.StorageRangePlan'
    * @generated from field: meow.structure.operations.v1.ReadOperationPlan plan = 5;
    */
   plan?: ReadOperationPlan | undefined;
+
+  /**
+   * @generated from field: meow.infrastructure.v1.RangeDomains domains = 6;
+   */
+  domains?: RangeDomains | undefined;
 };
 
 /**
@@ -82,6 +87,34 @@ export type StorageRangePlan = Message<'meow.infrastructure.v1.StorageRangePlan'
 export const StorageRangePlanSchema: GenMessage<StorageRangePlan> =
   /*@__PURE__*/
   messageDesc(file_meow_infrastructure_v1_storage_range, 1);
+
+/**
+ * @generated from message meow.infrastructure.v1.RangeDomains
+ */
+export type RangeDomains = Message<'meow.infrastructure.v1.RangeDomains'> & {
+  /**
+   * @generated from field: repeated string roots = 1;
+   */
+  roots: string[];
+
+  /**
+   * @generated from field: repeated string shared_roots = 2;
+   */
+  sharedRoots: string[];
+
+  /**
+   * @generated from field: repeated string lost_on_failure = 3;
+   */
+  lostOnFailure: string[];
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.RangeDomains.
+ * Use `create(RangeDomainsSchema)` to create a new message.
+ */
+export const RangeDomainsSchema: GenMessage<RangeDomains> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_storage_range, 2);
 
 /**
  * @generated from message meow.infrastructure.v1.GetStorageRangePlanResponse
@@ -114,4 +147,4 @@ export type GetStorageRangePlanResponse = Message<'meow.infrastructure.v1.GetSto
  */
 export const GetStorageRangePlanResponseSchema: GenMessage<GetStorageRangePlanResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_infrastructure_v1_storage_range, 2);
+  messageDesc(file_meow_infrastructure_v1_storage_range, 3);

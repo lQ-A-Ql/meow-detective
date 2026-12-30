@@ -1,8 +1,10 @@
 //! Case-owned storage for native source topology projections.
 
 mod cleanup;
+mod relations;
 mod rows;
 mod snapshots;
+mod storage;
 
 use std::marker::PhantomData;
 
@@ -17,8 +19,12 @@ pub struct TopologyProjectionRepo<'a, M: CaseAccessMode = ReadOnly> {
 
 impl<'a, M: CaseAccessMode> TopologyProjectionRepo<'a, M> {
     pub fn new(session: &'a (impl CaseReadAccess<Mode = M> + ?Sized)) -> Self {
+        Self::from_conn(crate::session::read_conn(session))
+    }
+
+    pub(crate) fn from_conn(conn: &'a Connection) -> Self {
         Self {
-            conn: crate::session::read_conn(session),
+            conn,
             mode: PhantomData,
         }
     }

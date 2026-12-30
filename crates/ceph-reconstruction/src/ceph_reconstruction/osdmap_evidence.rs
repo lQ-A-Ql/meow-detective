@@ -12,6 +12,8 @@ use uuid::Uuid;
 use super::{RbdReplicaPolicy, ReplicaIdentity};
 use crate::cluster_scope::artifact_path;
 
+mod placement;
+
 const EVIDENCE_FILE: &str = "osdmap-evidence.json";
 const EVIDENCE_KIND: &str = "ceph_osdmap_poolmap";
 const SCHEMA_VERSION: u32 = 2;
@@ -50,6 +52,7 @@ pub enum OsdMapEvidenceError {
 pub(crate) struct OsdMapPolicyResolution {
     pub(crate) policy: RbdReplicaPolicy,
     pub(crate) osd_count: usize,
+    pub(crate) protection: Vec<domain::structure::ProtectionGroup>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -96,6 +99,12 @@ struct PoolRecord {
     min_size: u32,
     pg_num: u32,
     pgp_num: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    erasure: Option<placement::Erasure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crush_rule: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    placement: Option<placement::Placement>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -114,6 +123,9 @@ struct OsdRecord {
 #[derive(Debug)]
 pub(crate) struct VerifiedOsdMapDocument {
     ceph_fsid: String,
+    epoch: u64,
+    binding: String,
+    digest: String,
     pools: HashMap<i64, PoolRecord>,
     osds_by_id: HashMap<u32, (Uuid, String)>,
 }
@@ -123,7 +135,7 @@ impl VerifiedOsdMapDocument {
         &self,
         pool_id: Option<i64>,
     ) -> Result<OsdMapPolicyResolution, OsdMapEvidenceError> {
-        let _pool = match pool_id {
+        let pool = match pool_id {
             Some(pool_id) => self
                 .pools
                 .get(&pool_id)
@@ -135,7 +147,28 @@ impl VerifiedOsdMapDocument {
                 .ok_or(OsdMapEvidenceError::Invalid("pool binding"))?,
             None => return Err(OsdMapEvidenceError::Invalid("pool binding")),
         };
-        Err(OsdMapEvidenceError::PlacementNotProven)
+        if pool.pool_type != "replicated" {
+            return Err(OsdMapEvidenceError::UnsupportedPoolType);
+        }
+        let placement = pool
+            .placement
+            .as_ref()
+            .ok_or(OsdMapEvidenceError::PlacementNotProven)?;
+        let protection = placement.verify(self, pool)?;
+        let policy = RbdReplicaPolicy::trusted_pool(
+            pool.pool_id,
+            pool.size,
+            pool.min_size,
+            "osdmap",
+            Some(self.epoch),
+            Some(self.digest.clone()),
+        )
+        .map_err(|_| OsdMapEvidenceError::Invalid("pool replication evidence"))?;
+        Ok(OsdMapPolicyResolution {
+            policy,
+            osd_count: self.osds_by_id.len(),
+            protection,
+        })
     }
 
     pub(crate) fn validate_membership(
@@ -196,33 +229,13 @@ pub(crate) fn load_verified(
         osds_by_id.insert(osd.osd_id, (osd_uuid, osd.ceph_fsid));
     }
     Ok(Some(VerifiedOsdMapDocument {
+        epoch: document.epoch,
+        binding: document.map_binding_digest,
+        digest: provided_digest,
         ceph_fsid: document.ceph_fsid,
         pools,
         osds_by_id,
     }))
-}
-
-pub fn validate_inventory_membership(
-    case_root: &Path,
-    cluster_id: &str,
-    identities: &[ReplicaIdentity],
-) -> Result<Option<usize>, OsdMapEvidenceError> {
-    load_verified(case_root, cluster_id)?
-        .map(|document| document.validate_membership(identities))
-        .transpose()
-}
-
-pub fn evidence_is_present(
-    case_root: &Path,
-    cluster_id: &str,
-) -> Result<bool, OsdMapEvidenceError> {
-    validate_cluster_id(cluster_id)?;
-    let path = evidence_path(case_root, cluster_id, EVIDENCE_FILE);
-    match std::fs::metadata(path) {
-        Ok(metadata) => Ok(metadata.is_file()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(_) => Err(OsdMapEvidenceError::Read),
-    }
 }
 
 fn validate_document(
@@ -344,9 +357,7 @@ fn validate_pools(pools: &[PoolRecord]) -> Result<(), OsdMapEvidenceError> {
         if !ids.insert(pool.pool_id) {
             return Err(OsdMapEvidenceError::Duplicate("pool IDs"));
         }
-        if pool.pool_type != "replicated" {
-            return Err(OsdMapEvidenceError::UnsupportedPoolType);
-        }
+        pool.validate_layout()?;
         if pool.size == 0 || pool.min_size == 0 || pool.min_size > pool.size {
             return Err(OsdMapEvidenceError::Invalid("pool replica geometry"));
         }

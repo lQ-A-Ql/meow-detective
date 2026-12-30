@@ -118,6 +118,7 @@ pub fn list_storage_objects(
                         &active.meta.id,
                         input.before_sequence,
                         input.include_history,
+                        input.version_id.as_deref(),
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })

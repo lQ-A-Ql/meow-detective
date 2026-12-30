@@ -39,6 +39,11 @@ pub fn response(result: Result<StorageRangePlan, CommandError>) -> Vec<u8> {
             Ok(value) => Result::Value(wire::StorageRangePlan {
                 source: Some(crate::binding::revision_to_proto(&value.source)),
                 plan: Some(operation::plan(value.plan)),
+                domains: value.domains.map(|domains| wire::RangeDomains {
+                    roots: domains.roots.into_iter().collect(),
+                    shared_roots: domains.shared_roots.into_iter().collect(),
+                    lost_on_failure: domains.lost_on_failure.into_iter().collect(),
+                }),
             }),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),

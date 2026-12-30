@@ -2,6 +2,16 @@ use std::path::Path;
 
 use super::*;
 
+fn validate_inventory_membership(
+    case_root: &Path,
+    cluster_id: &str,
+    identities: &[ReplicaIdentity],
+) -> Result<Option<usize>, OsdMapEvidenceError> {
+    load_verified(case_root, cluster_id)?
+        .map(|document| document.validate_membership(identities))
+        .transpose()
+}
+
 fn resolve_policy(
     case_root: &Path,
     cluster_id: &str,
@@ -38,6 +48,98 @@ fn with_digest(payload: String) -> String {
     parsed.evidence_digest.clear();
     parsed.evidence_digest = canonical_digest(&mut parsed).expect("canonical digest");
     serde_json::to_string(&parsed).expect("fixture serialization")
+}
+
+#[test]
+fn placement_requires_complete_epoch_bound_acting_sets_and_matching_rule() {
+    let root = tempfile::TempDir::new().unwrap();
+    let payload = with_digest(document(
+        r#"[{"poolId":8,"poolType":"replicated","size":2,"minSize":1,"pgNum":2,"pgpNum":2,"crushRule":7}]"#,
+        "placeholder",
+    ));
+    let mut evidence: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    let mut second = evidence["osds"][0].clone();
+    second["osdId"] = 2.into();
+    second["osdUuid"] = "33333333-3333-3333-3333-333333333333".into();
+    evidence["osds"].as_array_mut().unwrap().push(second);
+    let placement = serde_json::json!({
+        "epoch": 17, "mapBindingDigest": evidence["mapBindingDigest"],
+        "crushRule": 7, "failureDomain": "rack",
+        "locations": {
+            "1": {"host": "node-a", "rack": "rack-a"},
+            "2": {"host": "node-b", "rack": "rack-a"}
+        },
+        "acting": {"0": [1,2], "1": [2,1]}
+    });
+    let mut resolve = |record| {
+        evidence["pools"][0]["placement"] = record;
+        write_document(root.path(), &with_digest(evidence.to_string()));
+        resolve_policy(root.path(), "cluster-1", Some(8))
+    };
+    let groups = resolve(placement.clone()).unwrap().unwrap().protection;
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].placement_domains, ["rack-a", "rack-a"]);
+    assert_eq!(groups[1].slots, [2, 1]);
+    let mut hosts = placement.clone();
+    hosts["failureDomain"] = "host".into();
+    let groups = resolve(hosts).unwrap().unwrap().protection;
+    assert_eq!(groups[1].placement_domains, ["node-b", "node-a"]);
+    for (field, value) in [
+        ("epoch", 16.into()),
+        ("crushRule", 8.into()),
+        ("mapBindingDigest", "unrelated".into()),
+        ("acting", serde_json::json!({"0":[1,2]})),
+        ("acting", serde_json::json!({"0":[1,1],"1":[1,2]})),
+        ("acting", serde_json::json!({"0":[1,3],"1":[1,2]})),
+    ] {
+        let mut invalid = placement.clone();
+        invalid[field] = value;
+        assert_eq!(
+            resolve(invalid).unwrap_err(),
+            OsdMapEvidenceError::PlacementNotProven
+        );
+    }
+}
+
+#[test]
+fn erasure_placement_preserves_shard_order_and_cannot_authorize_a_replica_reader() {
+    let root = tempfile::TempDir::new().unwrap();
+    let payload = with_digest(document(
+        r#"[{"poolId":8,"poolType":"erasure","size":3,"minSize":2,"pgNum":1,"pgpNum":1,"crushRule":5,
+        "erasure":{"technique":"reed_sol_van","dataChunks":2,"codingChunks":1}}]"#,
+        "placeholder",
+    ));
+    let mut evidence: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    for id in [2, 3] {
+        let mut osd = evidence["osds"][0].clone();
+        osd["osdId"] = id.into();
+        osd["osdUuid"] = format!("33333333-3333-3333-3333-33333333333{id}").into();
+        evidence["osds"].as_array_mut().unwrap().push(osd);
+    }
+    evidence["pools"][0]["placement"] = serde_json::json!({
+        "epoch":17, "mapBindingDigest":evidence["mapBindingDigest"], "crushRule":5,
+        "failureDomain":"host",
+        "locations":{"1":{"host":"a"},"2":{"host":"b"},"3":{"host":"a"}},
+        "acting":{"0":[3,2,1]}
+    });
+    write_document(root.path(), &with_digest(evidence.to_string()));
+    let map = load_verified(root.path(), "cluster-1").unwrap().unwrap();
+    let placements = map.pool_placements().unwrap();
+    assert!(placements[0].erasure);
+    let group = &placements[0].groups[0];
+    assert_eq!(group.slots, [3, 2, 1]);
+    assert_eq!(group.required, 2);
+    assert_eq!(group.placement_domains, ["a", "b", "a"]);
+    assert_eq!(
+        map.resolve_policy(Some(8)).unwrap_err(),
+        OsdMapEvidenceError::UnsupportedPoolType
+    );
+    evidence["pools"][0]["erasure"]["codingChunks"] = 2.into();
+    write_document(root.path(), &with_digest(evidence.to_string()));
+    assert_eq!(
+        load_verified(root.path(), "cluster-1").unwrap_err(),
+        OsdMapEvidenceError::UnsupportedPoolType
+    );
 }
 
 #[test]

@@ -13,6 +13,15 @@ const POOL_EVIDENCE_SCHEMA_VERSION: u32 = 1;
 const POOL_EVIDENCE_KIND: &str = "rbd_pool_replication";
 const POOL_EVIDENCE_FILE: &str = "pool-evidence.json";
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PoolPlacement {
+    pub pool_id: i64,
+    pub evidence_digest: String,
+    pub erasure: bool,
+    pub groups: Vec<domain::structure::ProtectionGroup>,
+}
+
 /// The result of resolving a cluster's pool replication evidence.
 ///
 /// Diagnostics are intentionally semantic and do not contain host paths or
@@ -20,6 +29,7 @@ const POOL_EVIDENCE_FILE: &str = "pool-evidence.json";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplicaPolicyResolution {
     pub policy: RbdReplicaPolicy,
+    pub protection: Vec<domain::structure::ProtectionGroup>,
     pub diagnostics: Vec<String>,
 }
 
@@ -72,6 +82,17 @@ pub struct LoadedClusterPolicyEvidence {
 }
 
 impl LoadedClusterPolicyEvidence {
+    pub fn pool_placements(
+        &self,
+        identities: &[ReplicaIdentity],
+    ) -> Result<Vec<PoolPlacement>, OsdMapEvidenceError> {
+        let Some(map) = &self.osdmap else {
+            return Ok(Vec::new());
+        };
+        map.validate_membership(identities)?;
+        map.pool_placements()
+    }
+
     pub fn load(case_root: &Path, cluster_id: &str) -> Result<Self, PoolEvidenceError> {
         validate_cluster_id(cluster_id)?;
         let osdmap = osdmap_evidence::load_verified(case_root, cluster_id)?;
@@ -128,6 +149,7 @@ impl LoadedClusterPolicyEvidence {
             }
             return Ok(ReplicaPolicyResolution {
                 policy: resolution.policy,
+                protection: resolution.protection,
                 diagnostics: vec![format!(
                     "OSDMap epoch-bound policy validated with {} OSD identities",
                     resolution.osd_count
@@ -160,6 +182,7 @@ impl LoadedClusterPolicyEvidence {
         )?;
         Ok(ReplicaPolicyResolution {
             policy,
+            protection: vec![],
             diagnostics: Vec::new(),
         })
     }
@@ -212,6 +235,7 @@ fn validate_document(
 fn strict_fallback(reason: &str) -> ReplicaPolicyResolution {
     ReplicaPolicyResolution {
         policy: RbdReplicaPolicy::strict_legacy(),
+        protection: vec![],
         diagnostics: vec![format!(
             "{reason}; fallback to strict legacy replica policy"
         )],

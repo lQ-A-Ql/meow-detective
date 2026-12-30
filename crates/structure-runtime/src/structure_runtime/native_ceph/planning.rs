@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{
-    assess_cephfs_presence, assess_inventory_coverage, validate_inventory_membership,
-    InventoryEvidence, LoadedClusterPolicyEvidence, RbdImageDescriptor,
+    assess_cephfs_presence, assess_inventory_coverage, InventoryEvidence,
+    LoadedClusterPolicyEvidence, RbdImageDescriptor, ReplicaIdentity,
 };
 use domain::{structure::canonical_blake3, CaseId, DataSourceId};
 
@@ -43,15 +43,30 @@ pub(super) fn discover_from_sources(
         .map(|source| source.presence.clone())
         .collect::<Vec<_>>();
     let presence = assess_cephfs_presence(&evidence, evidence.len());
-    let rbd = plans(connection, root, &scope_id, inputs, &sources, cancel)?;
-    Ok(NativeCephDiscovery {
+    let policy =
+        LoadedClusterPolicyEvidence::load(root, &scope_id).map_err(super::errors::native)?;
+    let identities = sources
+        .iter()
+        .flat_map(|source| &source.inventories)
+        .filter(|osd| osd.osd_id.is_some())
+        .map(|osd| {
+            ReplicaIdentity::from_inventory(osd.osd_id, &osd.osd_uuid, osd.ceph_fsid.clone())
+        })
+        .collect::<Vec<_>>();
+    let placements = policy
+        .pool_placements(&identities)
+        .map_err(super::errors::native)?;
+    let mut discovery = NativeCephDiscovery {
+        placements,
         capture: anchor.capture.clone(),
         inputs: inputs.to_vec(),
         sources,
         ceph_scope_id: scope_id,
         presence,
-        rbd,
-    })
+        rbd: Vec::new(),
+    };
+    discovery.rbd = plans(connection, root, &discovery, &policy, cancel)?;
+    Ok(discovery)
 }
 
 pub(super) fn cluster_identity(
@@ -109,12 +124,12 @@ pub(super) fn scope_id(
 fn plans(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
-    scope_id: &str,
-    bindings: &[NativeInputBinding],
-    sources: &[NativeCephSourceEvidence],
+    discovery: &NativeCephDiscovery,
+    cluster_policy: &LoadedClusterPolicyEvidence,
     cancel: &AtomicBool,
 ) -> Result<Vec<NativeRbdPlan>, RuntimeError> {
-    let selected = sources
+    let selected = discovery
+        .sources
         .iter()
         .filter(|source| {
             source
@@ -127,7 +142,8 @@ fn plans(
     if selected.is_empty() {
         return Ok(vec![]);
     }
-    let parents = bindings
+    let parents = discovery
+        .inputs
         .iter()
         .filter(|input| selected.contains(input.capture.source.source_id.as_str()))
         .cloned()
@@ -139,37 +155,38 @@ fn plans(
         .collect::<Vec<_>>();
     let inputs = load_rbd_inputs(connection, root, &case_id, &ids, cancel)
         .map_err(super::errors::derived)?;
-    let identities = inputs
-        .replicas
-        .iter()
-        .map(|replica| replica.identity.clone())
-        .collect::<Vec<_>>();
-    if inputs.descriptors.is_empty() {
-        validate_inventory_membership(root, scope_id, &identities)
-            .map_err(super::errors::native)?;
-        return Ok(vec![]);
-    }
-    let cluster_policy =
-        LoadedClusterPolicyEvidence::load(root, scope_id).map_err(super::errors::native)?;
-    cluster_policy
-        .validate_inventory_membership(&identities)
-        .map_err(super::errors::native)?;
     let evidence = inventory_evidence(&inputs);
+    let slots = evidence
+        .iter()
+        .filter_map(|entry| entry.identity.osd_id.map(u64::from))
+        .collect::<BTreeSet<_>>();
     inputs
         .descriptors
         .iter()
+        .filter(|descriptor| {
+            discovery
+                .placements
+                .iter()
+                .find(|pool| pool.pool_id == descriptor.metadata.data_pool_id)
+                .is_none_or(|pool| !pool.erasure && same_replicas(&pool.groups, &slots))
+        })
         .map(|descriptor| {
             plan_with_policy(
-                &cluster_policy,
+                cluster_policy,
                 &evidence,
-                scope_id,
+                &discovery.ceph_scope_id,
                 &parents[0].capture,
                 &parents,
-                inputs.replicas.len(),
                 descriptor,
             )
         })
         .collect()
+}
+
+fn same_replicas(groups: &[domain::structure::ProtectionGroup], slots: &BTreeSet<u64>) -> bool {
+    groups.iter().all(|group| {
+        group.slots.len() == slots.len() && group.slots.iter().all(|id| slots.contains(id))
+    })
 }
 
 pub(super) fn plan(
@@ -189,7 +206,6 @@ pub(super) fn plan(
         scope_id,
         anchor,
         parents,
-        inputs.replicas.len(),
         descriptor,
     )
 }
@@ -212,15 +228,31 @@ fn plan_with_policy(
     scope_id: &str,
     anchor: &domain::structure::SourceCaptureRef,
     parents: &[NativeInputBinding],
-    replica_count: usize,
     descriptor: &RbdImageDescriptor,
 ) -> Result<NativeRbdPlan, RuntimeError> {
     let resolution = cluster_policy
-        .resolve_policy(Some(descriptor.metadata.data_pool_id), replica_count)
+        .resolve_policy(Some(descriptor.metadata.data_pool_id), evidence.len())
         .map_err(super::errors::native)?;
     let mut coverage = assess_inventory_coverage(evidence, &resolution.policy);
+    let identities = evidence
+        .iter()
+        .map(|entry| entry.identity.clone())
+        .collect::<Vec<_>>();
+    cluster_policy
+        .validate_inventory_membership(&identities)
+        .map_err(super::errors::native)?;
+    let slots = identities
+        .iter()
+        .filter_map(|item| item.osd_id)
+        .map(u64::from)
+        .collect::<BTreeSet<_>>();
+    if !same_replicas(&resolution.protection, &slots) {
+        return Err(super::errors::changed());
+    }
     coverage.diagnostics.extend(resolution.diagnostics);
     Ok(NativeRbdPlan {
+        replicas: evidence.to_vec(),
+        protection: resolution.protection,
         native_id: ceph_reconstruction::ceph_reconstruction::rbd_native_object_id(
             &anchor.source.case_id,
             descriptor,

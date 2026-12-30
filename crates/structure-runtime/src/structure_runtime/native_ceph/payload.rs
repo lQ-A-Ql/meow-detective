@@ -56,6 +56,8 @@ pub struct NativeCephSourceEvidence {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRbdPlan {
     pub native_id: String,
+    pub replicas: Vec<ceph_reconstruction::ceph_reconstruction::InventoryEvidence>,
+    pub protection: Vec<domain::structure::ProtectionGroup>,
     pub ceph_scope_id: String,
     pub anchor: SourceCaptureRef,
     pub inputs: Vec<NativeInputBinding>,
@@ -70,6 +72,7 @@ pub struct NativeRbdPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeCephDiscovery {
+    pub placements: Vec<ceph_reconstruction::ceph_reconstruction::PoolPlacement>,
     pub capture: SourceCaptureRef,
     pub inputs: Vec<NativeInputBinding>,
     pub sources: Vec<NativeCephSourceEvidence>,
