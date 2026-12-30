@@ -4,7 +4,7 @@ use crate::structure::CanonicalIdentityError;
 pub enum EvidenceLineageError {
     #[error("evidence lineage field '{field}' must contain bounded nonblank text")]
     InvalidText { field: &'static str },
-    #[error("evidence lineage digest '{field}' must be lowercase SHA-256")]
+    #[error("evidence lineage digest '{field}' must contain 64 lowercase hexadecimal characters")]
     InvalidDigest { field: &'static str },
     #[error("evidence lineage requires a registered source revision")]
     UnregisteredRevision,

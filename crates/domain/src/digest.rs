@@ -7,7 +7,9 @@ pub struct DigestResultsRequest {
     pub partition_index: Option<u32>,
 }
 
-pub fn is_valid_sha256(value: &str) -> bool {
+pub use is_digest_256 as is_valid_sha256;
+
+pub fn is_digest_256(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

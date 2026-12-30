@@ -133,7 +133,7 @@ impl CoverageContext {
 pub enum CoverageError {
     #[error("coverage field '{field}' must contain a nonempty value")]
     EmptyField { field: &'static str },
-    #[error("coverage digest '{field}' must be a lowercase SHA-256 value")]
+    #[error("coverage digest '{field}' must contain 64 lowercase hexadecimal characters")]
     InvalidDigest { field: &'static str },
     #[error("coverage native version boundary is invalid")]
     InvalidVersionBoundary,
@@ -177,11 +177,7 @@ pub(super) fn require_text(value: &str, field: &'static str) -> Result<(), Cover
 }
 
 pub(super) fn require_digest(value: &str, field: &'static str) -> Result<(), CoverageError> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest::is_digest_256(value) {
         return Err(CoverageError::InvalidDigest { field });
     }
     Ok(())

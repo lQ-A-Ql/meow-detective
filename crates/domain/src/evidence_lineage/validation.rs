@@ -20,11 +20,7 @@ pub(super) fn text(value: &str, field: &'static str) -> Result<(), EvidenceLinea
 }
 
 pub(super) fn digest(value: &str, field: &'static str) -> Result<(), EvidenceLineageError> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest::is_digest_256(value) {
         return Err(EvidenceLineageError::InvalidDigest { field });
     }
     Ok(())
