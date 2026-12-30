@@ -30,7 +30,7 @@ impl SourceWriteSession {
                 "verified generation is immutable".into(),
             ));
         }
-        let mut hasher = Sha256::new();
+        let mut hasher = blake3::Hasher::new();
         let count = actions.len();
         let database = &self.database.inner;
         let grouped = group_ingestion_actions(&mut hasher, actions);
@@ -67,7 +67,7 @@ impl SourceWriteSession {
                 .keyspaces
                 .get(&KeyspaceName::Batches)
                 .expect("configured keyspace"),
-            [b"batch/".as_slice(), digest.as_slice()].concat(),
+            batch_key(&digest),
             count.to_be_bytes().to_vec(),
         );
         receipt.commit()?;
@@ -91,7 +91,10 @@ impl SourceWriteSession {
 
 type GroupedActions = BTreeMap<KeyspaceName, BTreeMap<Vec<u8>, Option<Vec<u8>>>>;
 
-fn group_ingestion_actions(hasher: &mut Sha256, actions: Vec<WriteAction>) -> GroupedActions {
+fn group_ingestion_actions(
+    hasher: &mut blake3::Hasher,
+    actions: Vec<WriteAction>,
+) -> GroupedActions {
     let mut grouped = GroupedActions::new();
     for action in actions {
         hash_action(hasher, &action);

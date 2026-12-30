@@ -103,7 +103,7 @@ fn streamed_batch_digest_preserves_existing_put_delete_wire_bytes() {
     bytes.extend([1, space as u8]);
     bytes.extend(3_u64.to_be_bytes());
     bytes.extend(b"key");
-    let expected: [u8; 32] = Sha256::digest(bytes).into();
+    let expected: [u8; 32] = blake3::hash(&bytes).into();
     assert_eq!(receipt.operation_count, 2);
     assert_eq!(receipt.batch_digest, expected);
 }

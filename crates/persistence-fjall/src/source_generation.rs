@@ -4,7 +4,6 @@ use crate::{
     source_store::{ensure_not_cancelled, SourceStore},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::fs::File;
 use std::{
@@ -32,8 +31,8 @@ pub use verified_clone::{
 
 pub const SOURCE_GENERATION_MANIFEST_FILE: &str = "source-generation.manifest.json";
 pub const SOURCE_GENERATION_SEAL_FILE: &str = "source-generation.seal";
-const SOURCE_GENERATION_VERSION: u32 = 3;
-const SOURCE_GENERATION_SEAL_FORMAT: &str = "source-generation-blake3-v1";
+const SOURCE_GENERATION_VERSION: u32 = 4;
+const SOURCE_GENERATION_SEAL_FORMAT: &str = "source-generation-blake3-v2";
 const SEALED_KEYSPACES: [KeyspaceName; 4] = [
     KeyspaceName::CatalogRecords,
     KeyspaceName::CatalogIndexes,
@@ -422,7 +421,7 @@ fn marker_error(error: io::Error, path: &Path, seal: bool) -> FjallStorageError 
 }
 
 fn digest_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
+    blake3::hash(bytes).to_hex().to_string()
 }
 
 fn validate_identity(value: &str) -> Result<()> {

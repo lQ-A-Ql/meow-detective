@@ -3,7 +3,6 @@
 use domain::is_safe_data_source_id;
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const SOURCES_DIR_NAME: &str = "sources";
@@ -46,10 +45,7 @@ fn storage_component(data_source_id: &DataSourceId) -> String {
     if is_safe_data_source_id(&data_source_id.0) {
         return data_source_id.0.clone();
     }
-    format!(
-        "__invalid-{}",
-        hex::encode(Sha256::digest(data_source_id.0.as_bytes()))
-    )
+    format!("__invalid-{}", blake3::hash(data_source_id.0.as_bytes()))
 }
 
 #[derive(Debug, Clone)]

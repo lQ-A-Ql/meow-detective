@@ -321,6 +321,26 @@ fn open_case_rejects_missing_storage_manifest_with_typed_format_error() {
 }
 
 #[test]
+fn old_storage_format_is_rejected_before_the_case_database_is_changed() {
+    let tmp = TempDir::new().unwrap();
+    let active = case_service::create_case(tmp.path(), "old-storage", None).unwrap();
+    let root = active.case_root.clone();
+    drop(active);
+    let path = root.join("storage-manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["formatVersion"] = serde_json::json!(1);
+    std::fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let db = root.join("app.db");
+    let before = std::fs::read(&db).unwrap();
+    assert!(matches!(
+        case_service::open_case(&root),
+        Err(case_service::CaseServiceError::UnsupportedStorageFormat(_))
+    ));
+    assert_eq!(std::fs::read(db).unwrap(), before);
+}
+
+#[test]
 fn open_case_rejects_ready_source_schema_that_requires_migration() {
     let tmp = TempDir::new().unwrap();
     let active = case_service::create_case(tmp.path(), "source-reopen", None).unwrap();

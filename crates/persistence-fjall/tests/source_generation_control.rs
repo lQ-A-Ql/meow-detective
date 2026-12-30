@@ -54,6 +54,32 @@ fn controlled_seal_reports_bounded_pages_and_verifies() {
 }
 
 #[test]
+fn generation_seal_commits_to_manifest_bytes_and_rejects_the_prior_format() {
+    let (root, source) = source();
+    let digest = seal_source_generation_with_control(
+        &source,
+        "source",
+        "attempt",
+        &"a".repeat(64),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let manifest = std::fs::read(root.path().join(SOURCE_GENERATION_MANIFEST_FILE)).unwrap();
+    assert_eq!(digest, blake3::hash(&manifest).to_hex().as_str());
+    let path = root.path().join(SOURCE_GENERATION_SEAL_FILE);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("source-generation-blake3-v2\n{digest}\n")
+    );
+    std::fs::write(path, format!("source-generation-blake3-v1\n{digest}\n")).unwrap();
+    assert!(matches!(
+        persistence_fjall::source_generation_manifest_digest(root.path()),
+        Err(FjallStorageError::MissingSeal(_))
+    ));
+}
+
+#[test]
 fn a_concurrent_catalog_write_cannot_finish_before_sealing() {
     let (root, source) = source();
     let barrier = std::sync::Barrier::new(2);

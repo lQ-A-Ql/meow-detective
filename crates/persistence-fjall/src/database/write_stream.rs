@@ -7,7 +7,7 @@ type WriteAdmission = Box<dyn FnMut(usize) -> std::io::Result<()>>;
 pub(crate) struct WriteStream<'a> {
     transaction: SharedTransaction,
     state: &'a DatabaseState,
-    hasher: Option<Sha256>,
+    hasher: blake3::Hasher,
     operation_count: usize,
     action_bytes: usize,
     mode: PersistMode,
@@ -26,7 +26,7 @@ impl<'a> WriteStream<'a> {
         Self {
             transaction,
             state,
-            hasher: Some(Sha256::new()),
+            hasher: blake3::Hasher::new(),
             operation_count: 0,
             action_bytes: 0,
             mode,
@@ -69,14 +69,7 @@ impl<'a> WriteStream<'a> {
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.meta_changed |= keyspace == KeyspaceName::Meta;
         self.action_bytes += key.len() + value.len();
-        hash_action_bytes(
-            self.hasher
-                .as_mut()
-                .expect("streamed write digest is available"),
-            keyspace,
-            &key,
-            Some(&value),
-        );
+        hash_action_bytes(&mut self.hasher, keyspace, &key, Some(&value));
         let keyspace = self.keyspace(keyspace);
         self.transaction
             .lock()
@@ -94,14 +87,7 @@ impl<'a> WriteStream<'a> {
         self.analysis_changed |= analysis_keyspace(keyspace);
         self.meta_changed |= keyspace == KeyspaceName::Meta;
         self.action_bytes += key.len();
-        hash_action_bytes(
-            self.hasher
-                .as_mut()
-                .expect("streamed write digest is available"),
-            keyspace,
-            &key,
-            None,
-        );
+        hash_action_bytes(&mut self.hasher, keyspace, &key, None);
         let keyspace = self.keyspace(keyspace);
         self.transaction
             .lock()
@@ -153,14 +139,12 @@ impl<'a> WriteStream<'a> {
                 "verified generation is immutable".into(),
             ));
         }
-        let digest: [u8; 32] = self
-            .hasher
-            .take()
-            .expect("streamed write digest is available")
-            .finalize()
-            .into();
+        let digest: [u8; 32] = self.hasher.finalize().into();
         if self.operation_count > 0 {
-            self.admit(b"batch/".len() + digest.len(), std::mem::size_of::<u64>())?;
+            self.admit(
+                BATCH_PREFIX.len() + digest.len(),
+                std::mem::size_of::<u64>(),
+            )?;
         }
         let mut transaction = self
             .transaction
@@ -171,7 +155,7 @@ impl<'a> WriteStream<'a> {
         if self.operation_count > 0 {
             transaction.insert(
                 self.keyspace(KeyspaceName::Batches),
-                [b"batch/".as_slice(), digest.as_slice()].concat(),
+                batch_key(&digest),
                 self.operation_count.to_be_bytes().to_vec(),
             );
         }

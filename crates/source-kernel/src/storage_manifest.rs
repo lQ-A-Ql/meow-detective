@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const STORAGE_MANIFEST_FILE: &str = "storage-manifest.json";
-pub const STORAGE_FORMAT_VERSION: u32 = 1;
+pub const STORAGE_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum StorageManifestError {

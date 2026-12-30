@@ -238,7 +238,7 @@ fn a_manifest_without_its_physical_batch_receipt_is_rejected() {
         .write_batch(
             &[WriteAction::Delete {
                 keyspace: KeyspaceName::Batches,
-                key: [b"batch/".as_slice(), digest.as_slice()].concat(),
+                key: [b"batch/blake3-v1/".as_slice(), digest.as_slice()].concat(),
             }],
             PersistMode::SyncAll,
         )

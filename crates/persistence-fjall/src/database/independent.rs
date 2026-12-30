@@ -69,7 +69,7 @@ impl SourceDatabase {
             .engine
             .batch_with_capacity(count.saturating_add(usize::from(count > 0)))
             .durability(Some(mode.into()));
-        let mut digest = Sha256::new();
+        let mut digest = blake3::Hasher::new();
         let mut bytes = 0;
         let mut operation_count = 0usize;
         let mut analysis = false;
@@ -105,7 +105,7 @@ impl SourceDatabase {
         if operation_count > 0 {
             batch.insert(
                 &self.inner.keyspaces[&KeyspaceName::Batches],
-                [b"batch/".as_slice(), batch_digest.as_slice()].concat(),
+                batch_key(&batch_digest),
                 operation_count.to_be_bytes().to_vec(),
             );
         }

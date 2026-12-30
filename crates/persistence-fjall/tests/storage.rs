@@ -92,7 +92,7 @@ fn database_commits_across_keyspaces_and_reopens() {
         snapshot.get(KeyspaceName::Batches, b"batch").unwrap(),
         Some(b"done".to_vec())
     );
-    let receipt_key = [b"batch/".as_slice(), receipt.batch_digest.as_slice()].concat();
+    let receipt_key = [b"batch/blake3-v1/".as_slice(), &receipt.batch_digest].concat();
     assert_eq!(
         snapshot.get(KeyspaceName::Batches, &receipt_key).unwrap(),
         Some(2usize.to_be_bytes().to_vec())

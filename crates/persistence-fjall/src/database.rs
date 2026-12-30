@@ -6,7 +6,6 @@ use crate::{
     keyspaces::{open_keyspaces, KeyspaceName},
 };
 use fjall::Keyspace;
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -344,7 +343,7 @@ pub enum BatchReceiptState {
 
 impl SourceDatabase {
     pub fn batch_receipt_state_for_digest(&self, digest: &[u8; 32]) -> Result<BatchReceiptState> {
-        let key = [b"batch/".as_slice(), digest.as_slice()].concat();
+        let key = batch_key(digest);
         let snapshot = self.read_snapshot();
         let Some(value) = snapshot.get(KeyspaceName::Batches, &key)? else {
             return Ok(BatchReceiptState::Missing);
@@ -372,7 +371,13 @@ impl SourceDatabase {
     }
 }
 
-fn hash_action(hasher: &mut Sha256, action: &WriteAction) {
+const BATCH_PREFIX: &[u8] = b"batch/blake3-v1/";
+
+fn batch_key(digest: &[u8; 32]) -> Vec<u8> {
+    [BATCH_PREFIX, digest].concat()
+}
+
+fn hash_action(hasher: &mut blake3::Hasher, action: &WriteAction) {
     match action {
         WriteAction::Put {
             keyspace,
@@ -388,16 +393,16 @@ fn hash_action(hasher: &mut Sha256, action: &WriteAction) {
 }
 
 fn hash_action_bytes(
-    hasher: &mut Sha256,
+    hasher: &mut blake3::Hasher,
     keyspace: KeyspaceName,
     key: &[u8],
     value: Option<&[u8]>,
 ) {
-    hasher.update([u8::from(value.is_none()), keyspace as u8]);
-    hasher.update((key.len() as u64).to_be_bytes());
+    hasher.update(&[u8::from(value.is_none()), keyspace as u8]);
+    hasher.update(&(key.len() as u64).to_be_bytes());
     hasher.update(key);
     if let Some(value) = value {
-        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(&(value.len() as u64).to_be_bytes());
         hasher.update(value);
     }
 }

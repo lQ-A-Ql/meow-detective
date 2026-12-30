@@ -1,7 +1,6 @@
 use crate::connection::{DbError, DbResult};
 use domain::DataSourceId;
 use rusqlite::{params, Connection, OptionalExtension};
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogPublication {
@@ -184,7 +183,7 @@ pub fn seal_for(
     source_db_rel_path: &str,
     catalog_digest: &str,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     for value in [
         b"meow-detective-catalog-publication-v1".as_slice(),
         data_source_id.as_bytes(),
@@ -193,10 +192,10 @@ pub fn seal_for(
         source_db_rel_path.as_bytes(),
         catalog_digest.as_bytes(),
     ] {
-        hasher.update((value.len() as u64).to_le_bytes());
+        hasher.update(&(value.len() as u64).to_le_bytes());
         hasher.update(value);
     }
-    hex::encode(hasher.finalize())
+    hasher.finalize().to_hex().to_string()
 }
 
 fn validate_hex(label: &str, value: &str) -> DbResult<()> {
