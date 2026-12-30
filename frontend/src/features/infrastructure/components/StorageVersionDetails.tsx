@@ -1,10 +1,21 @@
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/app/components/ui/button';
 import { KeyValueField } from '@/components/data-display';
 import type { StorageObject } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import { formatBytes } from '@/lib/format-bytes';
 import { kindLabel, stateLabel, storageRoleLabel } from '../logic/labels';
 
-export function StorageVersionDetails({ item, names }: { item: StorageObject; names: ReadonlyMap<string, string> }) {
+export function StorageVersionDetails({
+  item,
+  names,
+  traceSource,
+  available,
+}: {
+  item: StorageObject;
+  names: ReadonlyMap<string, string>;
+  traceSource: (id: string, revision: bigint) => void;
+  available: (id: string, revision: bigint) => boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className="space-y-3 break-all p-4 text-[11px]">
@@ -49,6 +60,11 @@ export function StorageVersionDetails({ item, names }: { item: StorageObject; na
             label={t('storageWorkspace.roots')}
             value={member.rootIds.map((id) => names.get(id) ?? id).join(', ')}
           />
+          {available(member.sourceId, member.revision) && (
+            <Button size="xs" variant="forensicsOutline" onClick={() => traceSource(member.sourceId, member.revision)}>
+              {t('storageTrace.title')}
+            </Button>
+          )}
         </section>
       ))}
       <h3 className="font-medium">{t('storageWorkspace.receipts')}</h3>

@@ -16,6 +16,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { ClusterObjectInspector } from './ClusterObjectInspector';
 import { StorageWorkspace } from './StorageWorkspace';
+import { StorageDependencies } from './StorageDependencies';
 import { ClusterSnapshots } from './ClusterSnapshots';
 import { stateLabel } from '../logic/labels';
 
@@ -37,6 +38,7 @@ export function ClusterWorkspace({
           <ToggleGroup type="single" size="sm" value={model.panel} onValueChange={model.selectPanel}>
             <ToggleGroupItem value="graph">{t('clusterSnapshots.graph')}</ToggleGroupItem>
             <ToggleGroupItem value="storage">{t('storageWorkspace.title')}</ToggleGroupItem>
+            <ToggleGroupItem value="dependencies">{t('storageTrace.title')}</ToggleGroupItem>
             <ToggleGroupItem value="snapshots">{t('clusterSnapshots.title')}</ToggleGroupItem>
           </ToggleGroup>
           {model.panel === 'graph' && model.sets.length ? (
@@ -68,6 +70,7 @@ export function ClusterWorkspace({
           </Button>
         </ContextBar>
         {model.panel === 'storage' && <StorageWorkspace model={model.storage} />}
+        {model.panel === 'dependencies' && <StorageDependencies model={model.trace} />}
         {model.panel === 'snapshots' && <ClusterSnapshots model={model.snapshots} />}
         {model.panel === 'graph' && model.error ? (
           <StatusNotice tone="error" role="alert" className="py-2 text-xs">

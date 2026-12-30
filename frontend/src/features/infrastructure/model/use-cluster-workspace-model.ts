@@ -18,12 +18,13 @@ import {
 import type { InfrastructureEvidence } from '@/types/models';
 import { useStorageWorkspace } from './use-storage-workspace';
 import { useClusterSnapshots } from './use-cluster-snapshots';
+import { useStorageDependencies } from './use-storage-dependencies';
 
 export function useClusterWorkspaceModel() {
   const currentCase = useCurrentCase();
   const sources = useDataSources();
   const navigate = useNavigate();
-  const [panel, setPanel] = useState<'graph' | 'storage' | 'snapshots'>('graph');
+  const [panel, setPanel] = useState<'graph' | 'storage' | 'dependencies' | 'snapshots'>('graph');
   const [setId, setSetId] = useState('');
   const [view, setView] = useState<ClusterGraphView>('structure');
   const [query, setQuery] = useState('');
@@ -54,6 +55,7 @@ export function useClusterWorkspaceModel() {
     [allSources],
   );
   const storage = useStorageWorkspace(caseId, allSources, panel === 'storage');
+  const trace = useStorageDependencies(caseId, allSources, sourceNames, panel === 'dependencies');
   const snapshots = useClusterSnapshots(caseId, panel === 'snapshots');
   const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
   const visible = useMemo(
@@ -83,9 +85,19 @@ export function useClusterWorkspaceModel() {
   return {
     panel,
     selectPanel: (value: string) => {
-      if (value === 'graph' || value === 'storage' || value === 'snapshots') setPanel(value);
+      if (value === 'graph' || value === 'storage' || value === 'snapshots' || value === 'dependencies')
+        setPanel(value);
     },
-    storage: { ...storage, names: sourceNames },
+    trace,
+    storage: {
+      ...storage,
+      names: sourceNames,
+      traceSource: (id: string, revision: bigint) => {
+        trace.select(id, revision);
+        setPanel('dependencies');
+      },
+      available: trace.available,
+    },
     snapshots: { ...snapshots, names: sourceNames },
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
@@ -136,6 +148,7 @@ export function useClusterWorkspaceModel() {
     refresh: () => {
       void sources.refetch();
       if (panel === 'storage') return void storage.refresh();
+      if (panel === 'dependencies') return trace.refresh();
       if (panel === 'snapshots') return void snapshots.refresh();
       void graph.refetch();
       if (selectedSetId) void summary.refetch();

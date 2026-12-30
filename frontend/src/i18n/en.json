@@ -1434,6 +1434,41 @@
       "host": "Host"
     }
   },
+  "storageTrace": {
+    "title": "Source dependencies",
+    "select": "Select a source to inspect dependencies and read plans.",
+    "parents": "Direct inputs ({{count}})",
+    "children": "Derived outputs ({{count}})",
+    "revision": "Revision {{value}}",
+    "partition": "Partition {{index}} · {{size}}",
+    "start": "Start byte",
+    "length": "Length in bytes",
+    "plan": "Range read plan",
+    "lookup": "View mapping",
+    "invalid": "Enter a valid start byte and a positive length.",
+    "noMapping": "No block mapping is available for this source.",
+    "inputs": "Input steps",
+    "output": "Target range",
+    "more": "Load more steps",
+    "bytes": "Start byte {{start}}, length {{length}} bytes",
+    "operations": {
+      "readBackingRange": "Read backing source",
+      "nativeRange": "Native range",
+      "window": "Select range",
+      "mapExtents": "Map extents",
+      "interleave": "Interleave stripes",
+      "selectReplica": "Select replica",
+      "recoverRange": "Recover range",
+      "nativeReplicaComparison": "Compare native replicas",
+      "nativeRecovery": "Native recovery",
+      "nativeZero": "Native zero range",
+      "resolveReference": "Resolve reference",
+      "decodeContent": "Decode content",
+      "applyOverlay": "Apply overlay",
+      "lookupNamespace": "Look up namespace",
+      "verifyUnit": "Verify unit"
+    }
+  },
   "storageWorkspace": {
     "title": "Storage reconstruction",
     "inputs": "Select evidence sources",

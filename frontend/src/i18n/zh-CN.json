@@ -1429,6 +1429,41 @@
       "host": "主机"
     }
   },
+  "storageTrace": {
+    "title": "来源依赖",
+    "select": "选择来源查看依赖关系和读取计划。",
+    "parents": "直接输入（{{count}}）",
+    "children": "派生结果（{{count}}）",
+    "revision": "修订 {{value}}",
+    "partition": "分区 {{index}} · {{size}}",
+    "start": "起始字节",
+    "length": "字节长度",
+    "plan": "范围读取计划",
+    "lookup": "查看映射",
+    "invalid": "请输入有效的起始字节和正数长度。",
+    "noMapping": "此来源当前没有可查询的块映射。",
+    "inputs": "输入步骤",
+    "output": "目标范围",
+    "more": "加载更多步骤",
+    "bytes": "从第 {{start}} 字节开始，长度 {{length}} 字节",
+    "operations": {
+      "readBackingRange": "读取底层来源",
+      "nativeRange": "原生范围",
+      "window": "选取范围",
+      "mapExtents": "映射区段",
+      "interleave": "条带交错",
+      "selectReplica": "选择副本",
+      "recoverRange": "恢复范围",
+      "nativeReplicaComparison": "原生副本比较",
+      "nativeRecovery": "原生恢复",
+      "nativeZero": "原生零值区间",
+      "resolveReference": "解析引用",
+      "decodeContent": "解码内容",
+      "applyOverlay": "应用覆盖层",
+      "lookupNamespace": "查询命名空间",
+      "verifyUnit": "校验数据单元"
+    }
+  },
   "storageWorkspace": {
     "title": "存储重建",
     "inputs": "选择证据来源",

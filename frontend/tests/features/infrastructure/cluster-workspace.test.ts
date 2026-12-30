@@ -1,4 +1,8 @@
+import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
+import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
+import { ReadOperationPlanSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
+import { dependencies, storageOperations, storageRange } from '@/features/infrastructure/logic/storage-range';
 import {
   clusterSourceIds,
   clusterGraphView,
@@ -29,6 +33,59 @@ const source = (id: string, parents: string[] = []): DataSourceSummary => ({
         parents: parents.map((id) => ({ dataSourceId: id, name: id, kind: 'raw', revision: 1n })),
       }
     : undefined,
+});
+
+describe('storage dependencies', () => {
+  it('follows only the captured parent revision when a disk is replaced', () => {
+    const disk = source('disk');
+    const lv = source('lv', ['disk', 'other']);
+    const sources = [disk, lv, source('other')];
+    disk.capture = create(SourceCaptureRefSchema, {
+      source: { caseId: 'case', sourceId: disk.id, revision: 1n },
+      acquisitionId: 'capture',
+    });
+    expect(dependencies(sources, disk).children.map((item) => item.id)).toEqual(['lv']);
+    disk.capture.source!.revision = 2n;
+    expect(dependencies(sources, disk).children).toEqual([]);
+    expect(dependencies(sources, lv).parents.map((item) => item.revision)).toEqual([1n, 1n]);
+  });
+
+  it('preserves 64-bit ranges and rejects overflow and empty intervals', () => {
+    expect(storageRange('0x20000000000001', '512')).toEqual({ start: 9007199254740993n, length: 512n });
+    expect(storageRange('18446744073709551614', '1')?.length).toBe(1n);
+    expect(storageRange('18446744073709551615', '1')).toBeUndefined();
+    expect(storageRange('1', '0')).toBeUndefined();
+    expect(storageRange('-1', '2')).toBeUndefined();
+  });
+
+  it('connects the target to its physical input without converting byte positions to numbers', () => {
+    const range = { start: 9007199254740993n, length: 512n };
+    const plan = create(ReadOperationPlanSchema, {
+      rootOperationId: 'mapped',
+      operations: [
+        {
+          id: 'disk',
+          outputRange: range,
+          operation: {
+            case: 'readBackingRange',
+            value: { backing: { capture: { source: { sourceId: 's1', revision: 3n } } }, range },
+          },
+        },
+        {
+          id: 'mapped',
+          outputRange: { start: 0n, length: 512n },
+          operation: {
+            case: 'window',
+            value: { input: { operationId: 'disk', range }, mapping: { objectVersion: 'version' } },
+          },
+        },
+      ],
+    });
+    const [disk, view] = storageOperations(plan, new Map([['s1', 'Disk A']]));
+    expect(disk.source).toEqual({ name: 'Disk A', revision: 3n });
+    expect(disk.range?.start).toBe(range.start);
+    expect(view).toMatchObject({ root: true, inputs: [1], version: 'version' });
+  });
 });
 
 const node = (id: string, domain: InfrastructureGraphNode['domain'], sourceId: string): InfrastructureGraphNode => ({

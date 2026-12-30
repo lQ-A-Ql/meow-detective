@@ -93,7 +93,12 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
       </ScrollArea>
       <ScrollArea className="w-80 shrink-0 border-l border-forensics-divider">
         {model.current ? (
-          <StorageVersionDetails item={model.current} names={model.names} />
+          <StorageVersionDetails
+            item={model.current}
+            names={model.names}
+            traceSource={model.traceSource}
+            available={model.available}
+          />
         ) : (
           <EmptyState>{t('storageWorkspace.select')}</EmptyState>
         )}
