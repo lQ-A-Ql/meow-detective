@@ -39,6 +39,7 @@ pub struct SourceTopologyFacts {
     pub assertions: Vec<TopologyAssertionRecord>,
     pub scope_file_basis: BTreeMap<String, Vec<FileEntry>>,
     pub ceph_osds: Vec<CephOsdInventoryRecord>,
+    pub relations: BTreeMap<String, Vec<domain::investigation::RelationObservation>>,
 }
 
 impl SourceTopologyFacts {
@@ -53,6 +54,7 @@ impl SourceTopologyFacts {
             assertions: Vec::new(),
             scope_file_basis: BTreeMap::new(),
             ceph_osds: Vec::new(),
+            relations: BTreeMap::new(),
         }
     }
 }

@@ -33,6 +33,11 @@ pub(super) fn membership(
     )? {
         let mut record = record.clone();
         record.provenance_json = super::provenance(&record.provenance_json, facts, version_id)?;
+        if let Some(relations) = facts.relations.get(&record.scope_id) {
+            let mut provenance: serde_json::Value = serde_json::from_str(&record.provenance_json)?;
+            provenance["relations"] = serde_json::to_value(relations)?;
+            record.provenance_json = provenance.to_string();
+        }
         LinuxTopologyMembershipRepo::new(transaction).insert(&record)?;
     }
     Ok(())

@@ -24,7 +24,8 @@ fn observation_uses_native_ceph_identity_and_source_local_configuration_evidence
     );
     let osd = insert_osd(&fixture.connection, &fixture.capture.source.source_id);
     let connection = fixture.read_only();
-    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
+    let facts =
+        observe_source_topology(&connection, &fixture.capture, None, &false.into()).unwrap();
     assert_eq!(facts.capture, fixture.capture);
     let ids = facts
         .scopes
@@ -36,14 +37,16 @@ fn observation_uses_native_ceph_identity_and_source_local_configuration_evidence
         std::collections::BTreeSet::from([
             "scope:os:node-a:",
             "scope:pve:node-a",
-            "scope:vm:node-a:100",
+            "scope:pve:node-a:vm:100",
+            "scope:pve:node-a[P1]",
+            "scope:pve:node-a[P1]:vm:100",
             "scope:kubernetes:node-a",
             "scope:ceph:case-topology-facts:22222222-2222-2222-2222-222222222222",
         ])
     );
-    assert_eq!(facts.scopes.len(), 5);
-    assert_eq!(facts.memberships.len(), 5);
-    assert_eq!(facts.edges.len(), 1);
+    assert_eq!(facts.scopes.len(), 7);
+    assert_eq!(facts.memberships.len(), 7);
+    assert_eq!(facts.edges.len(), 2);
     assert!(facts.scopes.iter().all(|scope| {
         scope.status == "partial"
             && scope.evidence_completeness == "partial"
@@ -65,8 +68,12 @@ fn observation_uses_native_ceph_identity_and_source_local_configuration_evidence
     assert_eq!(facts.artifacts[0].artifact_kind, "static_pod_manifest");
     assert_eq!(facts.artifacts[0].file_id.as_deref(), Some("node-a-file-3"));
     assert_eq!(facts.artifacts[0].status, "candidate_found");
-    assert_eq!(facts.scope_file_basis["scope:pve:node-a"].len(), 3);
-    assert_eq!(facts.scope_file_basis["scope:vm:node-a:100"].len(), 2);
+    assert_eq!(facts.scope_file_basis["scope:pve:node-a"].len(), 2);
+    assert_eq!(facts.scope_file_basis["scope:pve:node-a:vm:100"].len(), 1);
+    assert_eq!(
+        facts.scope_file_basis["scope:pve:node-a[P1]:vm:100"].len(),
+        1
+    );
     assert_eq!(
         facts.scope_file_basis["scope:kubernetes:node-a"][0].id.0,
         "node-a-file-3"
@@ -79,8 +86,10 @@ fn observation_uses_native_ceph_identity_and_source_local_configuration_evidence
     let restored: SourceTopologyFacts = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(restored).unwrap(), value);
     assert_eq!(
-        serde_json::to_value(observe_source_topology(&connection, &fixture.capture).unwrap())
-            .unwrap(),
+        serde_json::to_value(
+            observe_source_topology(&connection, &fixture.capture, None, &false.into()).unwrap()
+        )
+        .unwrap(),
         value
     );
     assert_eq!(
@@ -102,7 +111,8 @@ fn observation_needs_only_one_source_catalog_and_does_not_create_unobserved_scop
         ],
     );
     let connection = fixture.read_only();
-    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
+    let facts =
+        observe_source_topology(&connection, &fixture.capture, None, &false.into()).unwrap();
     assert_eq!(facts.scopes.len(), 1);
     assert_eq!(facts.scopes[0].scope_kind, "os_instance");
     assert_eq!(facts.memberships.len(), 1);
@@ -130,15 +140,20 @@ fn matching_paths_and_vm_numbers_do_not_establish_shared_cluster_identity() {
     let second = SourceFixture::new("node-b", &paths);
     let first_connection = first.read_only();
     let second_connection = second.read_only();
-    let a = observe_source_topology(&first_connection, &first.capture).unwrap();
-    let b = observe_source_topology(&second_connection, &second.capture).unwrap();
+    let a =
+        observe_source_topology(&first_connection, &first.capture, None, &false.into()).unwrap();
+    let b =
+        observe_source_topology(&second_connection, &second.capture, None, &false.into()).unwrap();
     assert_eq!(a.scopes.len(), 3);
     assert_eq!(b.scopes.len(), 3);
     assert!(a.scopes.iter().all(|left| {
         b.scopes.iter().all(|right| right.id != left.id)
             && !matches!(left.scope_kind.as_str(), "physical_host" | "os_instance")
     }));
-    assert_eq!(a.scope_file_basis["scope:vm:node-a:100"][0].path, paths[0]);
+    assert_eq!(
+        a.scope_file_basis["scope:pve:node-a:vm:100"][0].path,
+        paths[0]
+    );
     assert_source_assertions(&a);
     assert_source_assertions(&b);
     assert_eq!(
@@ -162,14 +177,15 @@ fn observation_reuses_pve_path_and_kubernetes_member_role_detection() {
         ],
     );
     let connection = fixture.read_only();
-    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
+    let facts =
+        observe_source_topology(&connection, &fixture.capture, None, &false.into()).unwrap();
     let virtual_machines = facts
         .scopes
         .iter()
         .filter(|scope| scope.scope_kind == "virtual_machine")
         .collect::<Vec<_>>();
     assert_eq!(virtual_machines.len(), 1);
-    assert_eq!(virtual_machines[0].id, "scope:vm:source-a:200");
+    assert_eq!(virtual_machines[0].id, "scope:pve:source-a[P0]:vm:200");
     let member = facts
         .memberships
         .iter()

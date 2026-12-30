@@ -17,7 +17,7 @@ pub(super) fn observe(facts: &mut SourceTopologyFacts, entry: &FileEntry) {
     ) {
         return;
     }
-    let root = path.trim_end_matches(relative).trim_matches('/');
+    let root = super::helpers::system_root(&path);
     let source = &facts.capture.source;
     let id = format!("scope:os:{}:{root}", source.source_id);
     let files = facts.scope_file_basis.entry(id.clone()).or_default();

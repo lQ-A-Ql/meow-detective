@@ -48,6 +48,7 @@ pub(super) fn structural_response(object: &Value) -> Option<Value> {
                 "volumeHandle": text(object, "/spec/csi/volumeHandle"),
                 "volumeAttributes": {
                     "clusterID": text(object, "/spec/csi/volumeAttributes/clusterID"),
+                    "poolID": text(object, "/spec/csi/volumeAttributes/poolID"),
                     "fsName": text(object, "/spec/csi/volumeAttributes/fsName"),
                     "rootPath": text(object, "/spec/csi/volumeAttributes/rootPath"),
                     "staticVolume": text(object, "/spec/csi/volumeAttributes/staticVolume"),

@@ -13,7 +13,7 @@ use super::{
 };
 
 pub const NATIVE_TOPOLOGY_ADAPTER: &str = "native-topology";
-pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/3";
+pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/4";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -112,16 +112,33 @@ impl StructureOperation for TopologyOperation {
             &capture.source,
         )
         .map_err(super::proof_state::classify)?;
-        let session = context.snapshot_session(activity, scope)?;
+        let session = context.snapshot_session(activity, scope.clone())?;
         let source = persistence_source::control::open_registered_source_db_read_only(
             &context.connection,
             context.case_root,
             &domain::DataSourceId(capture.source.source_id.clone()),
         )
         .map_err(super::native_catalog::catalog_database_error)?;
-        let facts =
-            source_reconstruction::cluster_service::observe_source_topology(&source, capture)
-                .map_err(topology_error)?;
+        let mut reader = if self.kind == CapabilityKind::Namespace {
+            Some(
+                evidence_access::file_service::SourceReadContext::new_bound(
+                    &source,
+                    &context.connection,
+                    context.case_root,
+                    scope,
+                )
+                .map_err(|error| topology_error(error.into()))?,
+            )
+        } else {
+            None
+        };
+        let facts = source_reconstruction::cluster_service::observe_source_topology(
+            &source,
+            capture,
+            reader.as_mut(),
+            context.cancel,
+        )
+        .map_err(topology_error)?;
         let details = serde_json::to_value(facts)?;
         super::analysis::validate_output_budget(
             &details,

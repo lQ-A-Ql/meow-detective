@@ -4,6 +4,33 @@ use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
 
 use crate::cluster_service::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 
+pub(super) fn system_root(path: &str) -> &str {
+    match infrastructure::paths::strip_partition_marker_prefix(path) {
+        Some(relative) => path[..path.len() - relative.len()].trim_matches(['/', '\\']),
+        None => "",
+    }
+}
+
+pub(super) fn source_storage(
+    scope: &str,
+    source: &str,
+) -> domain::investigation::RelationObservation {
+    domain::investigation::RelationObservation {
+        source_id: scope.into(),
+        target_id: source.into(),
+        role: "observed_on".into(),
+        source_label: scope.into(),
+        target_label: source.into(),
+        confidence: "proven".into(),
+        file_id: None,
+        version: None,
+        observed_at: None,
+        storage: Some(domain::investigation::StorageReference::PublishedSource {
+            id: source.into(),
+        }),
+    }
+}
+
 pub(super) fn scope_record(
     id: &str,
     case_id: &str,
@@ -68,21 +95,25 @@ pub(super) fn edge_record(
 }
 
 pub(super) fn is_pve_path(path: &str) -> bool {
+    let path = infrastructure::paths::strip_partition_marker_prefix(path).unwrap_or(path);
     let path = normalized_path(path);
-    path.contains("/etc/pve/")
-        || path.ends_with("/etc/pve")
-        || path.contains("/etc/corosync/corosync.conf")
+    path.starts_with("/etc/pve/") || path == "/etc/pve" || path == "/etc/corosync/corosync.conf"
 }
 
 pub(super) fn pve_qemu_vm_id(path: &str) -> Option<String> {
     let normalized = normalized_path(path);
-    let (_, file_name) = normalized.rsplit_once("/etc/pve/qemu-server/")?;
+    let (_, path) = normalized.rsplit_once("/etc/pve/")?;
+    let file_name = match path.strip_prefix("nodes/") {
+        Some(node) => node.split_once('/')?.1,
+        None => path,
+    }
+    .strip_prefix("qemu-server/")?;
     let vm_id = file_name.strip_suffix(".conf")?;
     (!vm_id.is_empty() && vm_id.bytes().all(|byte| byte.is_ascii_digit()))
         .then(|| vm_id.to_string())
 }
 
-fn normalized_path(path: &str) -> String {
+pub(super) fn normalized_path(path: &str) -> String {
     let path = path.replace('\\', "/").to_ascii_lowercase();
     if path.starts_with('/') {
         path
