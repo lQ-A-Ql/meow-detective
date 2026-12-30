@@ -579,7 +579,7 @@ fn scheduler_limits_and_conflicts_fail_without_partial_enqueues() {
 }
 
 #[test]
-fn submit_swept_merges_overlapping_demands_into_shared_elementary_tickets() {
+fn overlapping_demands_share_the_intersection_ticket() {
     let mut schedule = scheduler();
     let domain = HostIoDomainId::known("nvme-0").unwrap();
     let unit_resources = Resources {
@@ -592,53 +592,27 @@ fn submit_swept_merges_overlapping_demands_into_shared_elementary_tickets() {
     interactive.consumer.priority = I;
     let mut background = demand(4, 8, "B");
     background.consumer.priority = D;
-    let scheduled = schedule
-        .submit_swept(
-            domain.clone(),
-            &[interactive.clone(), background.clone()],
-            sweep_budget(),
-            unit_resources,
-        )
-        .unwrap();
-    assert_eq!(scheduled.len(), 3);
-    assert_eq!(scheduled[0].0.range, ByteRange::new(0, 4).unwrap());
-    assert_eq!(scheduled[1].0.range, ByteRange::new(4, 4).unwrap());
-    assert_eq!(scheduled[2].0.range, ByteRange::new(8, 4).unwrap());
+    let plan = sweep_leaf_ranges(&[interactive, background], sweep_budget()).unwrap();
+    let mut tickets = Vec::new();
+    for interval in plan.intervals {
+        for consumer in interval.consumers {
+            let request = LeafWorkRequest {
+                domain: domain.clone(),
+                key: interval.key.clone(),
+                range: interval.range,
+                consumer,
+                estimated_service_bytes: interval.range.length(),
+                resources: unit_resources,
+            };
+            let ticket = schedule.submit(request.clone()).unwrap();
+            assert_eq!(schedule.submit(request).unwrap(), ticket);
+            tickets.push(ticket);
+        }
+    }
     assert_eq!(schedule.work_count(), 3);
     assert_eq!(schedule.consumer_count(), 4);
-    let shared_status = schedule.ticket_status(scheduled[1].1).unwrap();
+    assert_eq!(tickets[1], tickets[2]);
+    let shared_status = schedule.ticket_status(tickets[1]).unwrap();
     assert_eq!(shared_status.consumers.len(), 2);
     assert_eq!(shared_status.priority, Some(I));
-    // Re-submitting an identical demand batch reuses existing tickets.
-    let repeated = schedule
-        .submit_swept(
-            domain.clone(),
-            &[interactive, background],
-            sweep_budget(),
-            unit_resources,
-        )
-        .unwrap();
-    assert_eq!(
-        repeated.iter().map(|(_, id)| *id).collect::<Vec<_>>(),
-        scheduled.iter().map(|(_, id)| *id).collect::<Vec<_>>()
-    );
-    // Capacity overflow fails atomically without partial enqueues.
-    let mut tight = LeafScheduler::new(SchedulerLimits {
-        max_domains: 1,
-        max_work_items: 2,
-        max_consumers: 8,
-        max_poll_steps: 8,
-    })
-    .unwrap();
-    assert!(matches!(
-        tight.submit_swept(
-            domain,
-            &[demand(0, 8, "A"), demand(4, 8, "B")],
-            sweep_budget(),
-            unit_resources,
-        ),
-        Err(LeafScheduleError::BudgetExceeded("scheduler_work_items"))
-    ));
-    assert_eq!(tight.work_count(), 0);
-    assert_eq!(tight.consumer_count(), 0);
 }

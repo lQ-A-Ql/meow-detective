@@ -134,7 +134,12 @@ impl LeafAdmission {
 
     /// Interval-sweep budget bounded by the admission scheduler limits.
     pub fn sweep_budget(&self) -> SweepBudget {
-        LeafScheduler::sweep_budget_for(self.inner.limits.scheduler)
+        let limits = self.inner.limits.scheduler;
+        SweepBudget {
+            max_inputs: limits.max_consumers,
+            max_fragments: limits.max_work_items,
+            max_output_links: limits.max_consumers.saturating_mul(limits.max_work_items),
+        }
     }
 
     /// Decompose overlapping leaf-range demands into elementary intervals under

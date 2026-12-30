@@ -5,8 +5,8 @@ use domain::structure::ByteRange;
 use crate::resource_budget::Resources;
 
 use super::{
-    drr::DomainQueue, model::Work, HostIoDomainId, LeafInterval, LeafRangeDemand,
-    LeafScheduleError, LeafTicketStatus, LeafWorkRequest, SchedulerLimits, SweepBudget, TicketId,
+    drr::DomainQueue, model::Work, HostIoDomainId, LeafScheduleError, LeafTicketStatus,
+    LeafWorkRequest, SchedulerLimits, TicketId,
 };
 
 type WorkIndex = (HostIoDomainId, String, ByteRange);
@@ -115,102 +115,6 @@ impl LeafScheduler {
             if full {
                 return Err(LeafScheduleError::BudgetExceeded(label));
             }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn sweep_budget(&self) -> SweepBudget {
-        Self::sweep_budget_for(self.limits)
-    }
-
-    pub(crate) fn sweep_budget_for(limits: SchedulerLimits) -> SweepBudget {
-        SweepBudget {
-            max_inputs: limits.max_consumers,
-            max_fragments: limits.max_work_items,
-            max_output_links: limits.max_consumers.saturating_mul(limits.max_work_items),
-        }
-    }
-
-    /// Decompose overlapping range demands for `domain` into elementary
-    /// intervals and submit them atomically with respect to capacity and
-    /// conflict validation so partial batches are never enqueued.
-    pub(crate) fn submit_swept(
-        &mut self,
-        domain: HostIoDomainId,
-        inputs: &[LeafRangeDemand],
-        budget: SweepBudget,
-        resources: Resources,
-    ) -> Result<Vec<(LeafInterval, TicketId)>, LeafScheduleError> {
-        let swept = super::sweep_leaf_ranges(inputs, budget)?;
-        self.preflight_swept(&domain, &swept.intervals, resources)?;
-        let mut scheduled = Vec::with_capacity(swept.intervals.len());
-        for interval in swept.intervals {
-            let mut ticket_id = None;
-            for consumer in &interval.consumers {
-                let id = self.submit(LeafWorkRequest {
-                    domain: domain.clone(),
-                    key: interval.key.clone(),
-                    range: interval.range,
-                    consumer: consumer.clone(),
-                    estimated_service_bytes: interval.range.length(),
-                    resources,
-                })?;
-                if let Some(existing) = ticket_id {
-                    assert_eq!(existing, id, "swept interval shares one scheduler ticket");
-                } else {
-                    ticket_id = Some(id);
-                }
-            }
-            if let Some(id) = ticket_id {
-                scheduled.push((interval, id));
-            }
-        }
-        Ok(scheduled)
-    }
-
-    fn preflight_swept(
-        &self,
-        domain: &HostIoDomainId,
-        intervals: &[LeafInterval],
-        resources: Resources,
-    ) -> Result<(), LeafScheduleError> {
-        let mut new_items = 0usize;
-        let mut new_consumers = 0usize;
-        for interval in intervals {
-            let key = (domain.clone(), interval.key.id().into(), interval.range);
-            if let Some(id) = self.index.get(&key) {
-                let work = &self.items[id];
-                if work.request.key != interval.key
-                    || work.request.estimated_service_bytes != interval.range.length()
-                    || resource_tuple(work.request.resources) != resource_tuple(resources)
-                {
-                    return Err(LeafScheduleError::WorkConflict);
-                }
-                for consumer in &interval.consumers {
-                    if let Some(known) = work.consumers.get(&consumer.target) {
-                        if known != consumer {
-                            return Err(LeafScheduleError::ConsumerConflict);
-                        }
-                    } else {
-                        new_consumers += 1;
-                    }
-                }
-            } else {
-                new_items += 1;
-                new_consumers += interval.consumers.len();
-            }
-        }
-        if new_items > 0
-            && !self.domains.contains_key(domain)
-            && self.domains.len() >= self.limits.max_domains
-        {
-            return Err(LeafScheduleError::BudgetExceeded("scheduler_domains"));
-        }
-        if self.items.len().saturating_add(new_items) > self.limits.max_work_items {
-            return Err(LeafScheduleError::BudgetExceeded("scheduler_work_items"));
-        }
-        if self.consumers.saturating_add(new_consumers) > self.limits.max_consumers {
-            return Err(LeafScheduleError::BudgetExceeded("scheduler_consumers"));
         }
         Ok(())
     }

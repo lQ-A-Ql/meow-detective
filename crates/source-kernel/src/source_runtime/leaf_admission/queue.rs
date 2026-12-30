@@ -1,6 +1,4 @@
-use crate::source_runtime::leaf_schedule::{
-    ConsumerTarget, LeafRangeDemand, LeafScheduleError, LeafWorkRequest, TicketId,
-};
+use crate::source_runtime::leaf_schedule::{ConsumerTarget, LeafWorkRequest, TicketId};
 
 use super::{
     state::{Caller, State, Subscription},
@@ -28,21 +26,7 @@ impl State {
             format!("leaf-admission:{id}"),
             external_target.target_id(),
         )?;
-        let budget = self.scheduler.sweep_budget();
-        let scheduled = self.scheduler.submit_swept(
-            request.domain.clone(),
-            &[LeafRangeDemand {
-                key: request.key.clone(),
-                range: request.range,
-                consumer: request.consumer.clone(),
-            }],
-            budget,
-            request.resources,
-        )?;
-        let (_, ticket) = scheduled
-            .into_iter()
-            .next()
-            .ok_or(LeafScheduleError::EmptyRange)?;
+        let ticket = self.scheduler.submit(request.clone())?;
         self.targets.insert(request.consumer.target.clone(), id);
         self.callers.insert(
             id,

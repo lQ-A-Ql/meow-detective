@@ -5,11 +5,12 @@ use std::{
 
 use domain::structure::{
     canonical_identity_digest, AddressSpace, BackingVersionRef, ByteRange, NativeReadService,
-    NativeReadServiceKind, ReadDemand, ReadOperationPlan,
+    NativeReadServiceKind, ReadDemand, ReadOperationPlan, StructureAttemptRef,
 };
 use evidence_core::{EvidenceReader, ReaderInfo};
 use source_kernel::source_runtime::HostIoDomainId;
 use source_kernel::source_runtime::LeafCacheError;
+use source_kernel::source_runtime::LeafConsumer;
 use source_kernel::source_runtime::LeafReadIdentity;
 use source_kernel::source_runtime::LeafReadKey;
 use source_kernel::source_runtime::SourceReadScope;
@@ -27,7 +28,8 @@ pub(super) struct LeafContentReader {
     content: PreparedContent,
     scope: SourceReadScope,
     backing: BackingVersionRef,
-    demand: ReadDemand,
+    consumer: LeafConsumer,
+    attempt: Option<StructureAttemptRef>,
     host_domain: HostIoDomainId,
     position: u64,
     buffer: Option<Arc<VerifiedLeafBuffer>>,
@@ -58,7 +60,8 @@ impl LeafContentReader {
             content,
             scope,
             backing,
-            demand,
+            consumer: loading::read_consumer(&demand)?,
+            attempt: demand.attempt,
             host_domain,
             position: 0,
             buffer: None,
@@ -188,9 +191,8 @@ impl EvidenceReader for LeafContentReader {
     ) -> io::Result<bool> {
         let binding = sink.binding();
         if self.buffer.is_some()
-            || binding.target_fingerprint != self.demand.target_fingerprint
+            || binding.target_fingerprint != self.consumer.target.target_id()
             || self
-                .demand
                 .attempt
                 .as_ref()
                 .is_some_and(|attempt| attempt != &binding.attempt)
