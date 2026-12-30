@@ -30,4 +30,32 @@ describe('NTFS technical presentation', () => {
     expect(screen.getByText('已显示 32 / 33 个数据运行')).toBeInTheDocument();
     expect(screen.getAllByText('原始字节 11 01 02')).toHaveLength(32);
   });
+  it('renders alternate data streams with printable text preview and truncation notice', () => {
+    const technical = ntfsTechnicalFile(1);
+    technical.alternateStreams = [
+      {
+        $typeName: 'meow.preview.ntfs.v1.AlternateStream',
+        name: 'Zone.Identifier',
+        size: 24n,
+        allocatedSize: 24n,
+        preview: new TextEncoder().encode('[ZoneTransfer]\nZoneId=3'),
+        previewTruncated: false,
+      },
+      {
+        $typeName: 'meow.preview.ntfs.v1.AlternateStream',
+        name: 'Payload',
+        size: 8192n,
+        allocatedSize: 8192n,
+        preview: new Uint8Array([0x00, 0xff, 0x10, 0xab]),
+        previewTruncated: true,
+      },
+    ];
+    render(<NtfsTechnicalInspector eligible technical={technical} runs={ntfsInspectorRuns(technical)} />);
+    expect(screen.getByText('备用数据流 (2)')).toBeInTheDocument();
+    expect(screen.getByText(':Zone.Identifier')).toBeInTheDocument();
+    expect(screen.getByText(/\[ZoneTransfer\]/)).toBeInTheDocument();
+    expect(screen.getByText(':Payload')).toBeInTheDocument();
+    expect(screen.getByText('00 ff 10 ab')).toBeInTheDocument();
+    expect(screen.getByText('预览已截断（4 / 8192 字节）')).toBeInTheDocument();
+  });
 });

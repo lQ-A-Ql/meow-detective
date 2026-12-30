@@ -152,7 +152,8 @@ fn image_metadata_preserves_offsets_and_converts_typed_errors() {
 #[test]
 fn ntfs_parser_report_preserves_record_bytes_signed_runs_and_source_binding() {
     use domain::ntfs_preview::{
-        ForensicDataRun, NtfsRecordSourceRange, NtfsTechnicalAttribute, NtfsTechnicalFile,
+        ForensicDataRun, NtfsAlternateStream, NtfsRecordSourceRange, NtfsTechnicalAttribute,
+        NtfsTechnicalFile,
     };
     use transport::proto::meow::preview::ntfs::v1 as ntfs;
     let record_raw = (0..=255).collect::<Vec<u8>>();
@@ -195,6 +196,13 @@ fn ntfs_parser_report_preserves_record_bytes_signed_runs_and_source_binding() {
                     physical_offset: Some(u64::MAX),
                 }],
             }],
+            alternate_streams: vec![NtfsAlternateStream {
+                name: "Zone.Identifier".into(),
+                size: 8192,
+                allocated_size: 8192,
+                preview: b"[ZoneTransfer]".to_vec(),
+                preview_truncated: true,
+            }],
         },
         binding: expected.clone(),
     }));
@@ -213,6 +221,12 @@ fn ntfs_parser_report_preserves_record_bytes_signed_runs_and_source_binding() {
     assert_eq!(attribute.instance, u32::from(u16::MAX));
     assert_eq!(attribute.allocated_size, Some(u64::MAX));
     assert_eq!(attribute.real_size, Some(9_007_199_254_740_993));
+    assert_eq!(value.alternate_streams.len(), 1);
+    assert_eq!(value.alternate_streams[0].name, "Zone.Identifier");
+    assert_eq!(value.alternate_streams[0].size, 8192);
+    assert_eq!(value.alternate_streams[0].allocated_size, 8192);
+    assert_eq!(value.alternate_streams[0].preview, b"[ZoneTransfer]");
+    assert!(value.alternate_streams[0].preview_truncated);
     assert_eq!(attribute.initialized_size, None);
     assert_eq!(attribute.raw, [0, 255]);
     let run = &attribute.data_runs[0];

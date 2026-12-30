@@ -155,12 +155,13 @@ fn build_ads_fixture() -> Vec<u8> {
     rec6[main_start..main_start + main_content.len()].copy_from_slice(main_content);
 
     // Named $DATA: Zone.Identifier
-    write_named_data_attr(
+    let ads_end = write_named_data_attr(
         rec6,
         unnamed_off + 0x30,
         "Zone.Identifier",
         b"[ZoneTransfer]\r\nZoneId=3",
     );
+    rec6[ads_end..ads_end + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
 
     mft_metadata::initialize(&mut data);
     data
@@ -348,4 +349,105 @@ fn list_ads_nonexistent_path_returns_empty() {
 
     let streams = list_alternate_streams(&ntfs, "nonexistent.txt").expect("list_ads");
     assert!(streams.is_empty());
+}
+
+#[test]
+fn read_ads_range_and_inspect_file_populate_alternate_streams() {
+    let img = build_ads_fixture();
+    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(img));
+    let ntfs = NtfsReader::open(reader, 0).expect("open NTFS");
+
+    let slice = ntfs
+        .read_ads_range_by_inode(6, "Zone.Identifier", 1, 12)
+        .expect("read ADS range");
+    assert_eq!(slice, b"ZoneTransfer");
+    assert!(ntfs
+        .read_ads_range_by_inode(6, "Zone.Identifier", 0, 0)
+        .expect("zero-length ADS range")
+        .is_empty());
+
+    let technical = ntfs.inspect_file_by_inode(6).expect("inspect inode 6");
+    assert_eq!(technical.alternate_streams.len(), 1);
+    assert_eq!(technical.alternate_streams[0].name, "Zone.Identifier");
+    assert_eq!(
+        technical.alternate_streams[0].preview,
+        b"[ZoneTransfer]\r\nZoneId=3"
+    );
+    assert!(!technical.alternate_streams[0].preview_truncated);
+}
+
+#[test]
+fn attribute_list_backed_external_ads_is_listed_and_read() {
+    let mft_record_size = 1024usize;
+    let mft_cluster = 2u64;
+    let rec6_off = mft_cluster as usize * 512 + 6 * mft_record_size;
+    let rec7_off = mft_cluster as usize * 512 + 7 * mft_record_size;
+    let total = rec7_off + mft_record_size + 512;
+    let mut data = vec![0u8; total];
+    make_boot(&mut data[0..512]);
+
+    // Base record 6 (seq=3) references extension record 7 via $ATTRIBUTE_LIST.
+    let base = &mut data[rec6_off..rec6_off + mft_record_size];
+    base[0..4].copy_from_slice(b"FILE");
+    base[0x10..0x12].copy_from_slice(&3u16.to_le_bytes());
+    base[0x14..0x16].copy_from_slice(&0x38u16.to_le_bytes());
+    let mut list_payload = Vec::new();
+    let ext_name: Vec<u16> = "ExtStream".encode_utf16().collect();
+    let entry_len = 0x1a + ext_name.len() * 2;
+    let mut entry = vec![0u8; entry_len];
+    entry[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+    entry[4..6].copy_from_slice(&(entry_len as u16).to_le_bytes());
+    entry[6] = ext_name.len() as u8;
+    entry[7] = 0x1a;
+    // Record reference: seq=2, record_number=7.
+    let ext_ref = (2u64 << 48) | 7u64;
+    entry[0x10..0x18].copy_from_slice(&ext_ref.to_le_bytes());
+    entry[0x18..0x1a].copy_from_slice(&5u16.to_le_bytes());
+    for (i, ch) in ext_name.iter().enumerate() {
+        entry[0x1a + i * 2..0x1a + i * 2 + 2].copy_from_slice(&ch.to_le_bytes());
+    }
+    list_payload.extend_from_slice(&entry);
+
+    let list_off = 0x38usize;
+    let content_off = 0x18usize;
+    let list_len = (content_off + list_payload.len() + 7) & !7;
+    base[list_off..list_off + 4].copy_from_slice(&0x20u32.to_le_bytes());
+    base[list_off + 4..list_off + 8].copy_from_slice(&(list_len as u32).to_le_bytes());
+    base[list_off + 0x10..list_off + 0x14]
+        .copy_from_slice(&(list_payload.len() as u32).to_le_bytes());
+    base[list_off + 0x14..list_off + 0x16].copy_from_slice(&(content_off as u16).to_le_bytes());
+    base[list_off + content_off..list_off + content_off + list_payload.len()]
+        .copy_from_slice(&list_payload);
+    base[list_off + list_len..list_off + list_len + 4]
+        .copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+
+    // Extension record 7 (seq=2) points back to base inode 6 (seq=3).
+    let ext = &mut data[rec7_off..rec7_off + mft_record_size];
+    ext[0..4].copy_from_slice(b"FILE");
+    ext[0x10..0x12].copy_from_slice(&2u16.to_le_bytes());
+    ext[0x14..0x16].copy_from_slice(&0x38u16.to_le_bytes());
+    let base_ref = (3u64 << 48) | 6u64;
+    ext[0x20..0x28].copy_from_slice(&base_ref.to_le_bytes());
+    let attr_end = write_named_data_attr(ext, 0x38, "ExtStream", b"external-ads-payload");
+    ext[0x38 + 0x0e..0x38 + 0x10].copy_from_slice(&5u16.to_le_bytes());
+    ext[attr_end..attr_end + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+
+    mft_metadata::initialize(&mut data);
+    let reader: Box<dyn EvidenceReader> = Box::new(FakeReader::new(data));
+    let ntfs = NtfsReader::open(reader, 0).expect("open NTFS");
+
+    let streams = ntfs.list_ads_by_inode(6).expect("list external ADS");
+    assert_eq!(streams.len(), 1);
+    assert_eq!(streams[0].name, "ExtStream");
+    assert_eq!(streams[0].size, b"external-ads-payload".len() as u64);
+    assert_eq!(
+        ntfs.read_ads_by_inode(6, "extstream")
+            .expect("read external ADS"),
+        b"external-ads-payload"
+    );
+    assert_eq!(
+        ntfs.read_ads_range_by_inode(6, "ExtStream", 9, 3)
+            .expect("read external ADS range"),
+        b"ads"
+    );
 }

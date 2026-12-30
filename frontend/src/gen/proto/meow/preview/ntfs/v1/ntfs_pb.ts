@@ -16,7 +16,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_preview_ntfs_v1_ntfs: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch9tZW93L3ByZXZpZXcvbnRmcy92MS9udGZzLnByb3RvEhRtZW93LnByZXZpZXcubnRmcy52MSKVAgoHRGF0YVJ1bhIOCgZoZWFkZXIYASABKA0SGQoRbGVuZ3RoX2ZpZWxkX3NpemUYAiABKA0SGQoRb2Zmc2V0X2ZpZWxkX3NpemUYAyABKA0SFQoNY2x1c3Rlcl9jb3VudBgEIAEoBBIZCgxyZWxhdGl2ZV9sY24YBSABKBJIAIgBARIZCgxhYnNvbHV0ZV9sY24YBiABKBJIAYgBARIWCg5sb2dpY2FsX29mZnNldBgHIAEoBBILCgNyYXcYCCABKAwSHAoPcGh5c2ljYWxfb2Zmc2V0GAkgASgESAKIAQFCDwoNX3JlbGF0aXZlX2xjbkIPCg1fYWJzb2x1dGVfbGNuQhIKEF9waHlzaWNhbF9vZmZzZXQixwIKCUF0dHJpYnV0ZRIVCg1yZWNvcmRfb2Zmc2V0GAEgASgNEhYKDmF0dHJpYnV0ZV90eXBlGAIgASgNEhEKBG5hbWUYAyABKAlIAIgBARIQCghpbnN0YW5jZRgEIAEoDRIUCgxub25fcmVzaWRlbnQYBSABKAgSGwoOYWxsb2NhdGVkX3NpemUYBiABKARIAYgBARIWCglyZWFsX3NpemUYByABKARIAogBARIdChBpbml0aWFsaXplZF9zaXplGAggASgESAOIAQESCwoDcmF3GAkgASgMEjAKCWRhdGFfcnVucxgKIAMoCzIdLm1lb3cucHJldmlldy5udGZzLnYxLkRhdGFSdW5CBwoFX25hbWVCEQoPX2FsbG9jYXRlZF9zaXplQgwKCl9yZWFsX3NpemVCEwoRX2luaXRpYWxpemVkX3NpemUiSwoLU291cmNlUmFuZ2USFQoNcmVjb3JkX29mZnNldBgBIAEoDRIVCg1zb3VyY2Vfb2Zmc2V0GAIgASgEEg4KBmxlbmd0aBgDIAEoDSL1AgoNVGVjaG5pY2FsRmlsZRINCgVpbm9kZRgBIAEoBBIXCg9zZXF1ZW5jZV9udW1iZXIYAiABKA0SDQoFZmxhZ3MYAyABKA0SHQoQcGFyZW50X3JlZmVyZW5jZRgEIAEoBEgAiAEBEhUKDXJlY29yZF9vZmZzZXQYBSABKAQSEwoLcmVjb3JkX3NpemUYBiABKA0SEgoKcmVjb3JkX3JhdxgHIAEoDBIWCg5yZWNvcmRfZGVjb2RlZBgIIAEoDBI4Cg1zb3VyY2VfcmFuZ2VzGAkgAygLMiEubWVvdy5wcmV2aWV3Lm50ZnMudjEuU291cmNlUmFuZ2USMwoKYXR0cmlidXRlcxgKIAMoCzIfLm1lb3cucHJldmlldy5udGZzLnYxLkF0dHJpYnV0ZRIyCgdiaW5kaW5nGAsgASgLMiEubWVvdy5ldmlkZW5jZS52MS5FdmlkZW5jZUJpbmRpbmdCEwoRX3BhcmVudF9yZWZlcmVuY2UiggEKFVRlY2huaWNhbEZpbGVSZXNwb25zZRI0CgV2YWx1ZRgBIAEoCzIjLm1lb3cucHJldmlldy5udGZzLnYxLlRlY2huaWNhbEZpbGVIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
+    'Ch9tZW93L3ByZXZpZXcvbnRmcy92MS9udGZzLnByb3RvEhRtZW93LnByZXZpZXcubnRmcy52MSKVAgoHRGF0YVJ1bhIOCgZoZWFkZXIYASABKA0SGQoRbGVuZ3RoX2ZpZWxkX3NpemUYAiABKA0SGQoRb2Zmc2V0X2ZpZWxkX3NpemUYAyABKA0SFQoNY2x1c3Rlcl9jb3VudBgEIAEoBBIZCgxyZWxhdGl2ZV9sY24YBSABKBJIAIgBARIZCgxhYnNvbHV0ZV9sY24YBiABKBJIAYgBARIWCg5sb2dpY2FsX29mZnNldBgHIAEoBBILCgNyYXcYCCABKAwSHAoPcGh5c2ljYWxfb2Zmc2V0GAkgASgESAKIAQFCDwoNX3JlbGF0aXZlX2xjbkIPCg1fYWJzb2x1dGVfbGNuQhIKEF9waHlzaWNhbF9vZmZzZXQixwIKCUF0dHJpYnV0ZRIVCg1yZWNvcmRfb2Zmc2V0GAEgASgNEhYKDmF0dHJpYnV0ZV90eXBlGAIgASgNEhEKBG5hbWUYAyABKAlIAIgBARIQCghpbnN0YW5jZRgEIAEoDRIUCgxub25fcmVzaWRlbnQYBSABKAgSGwoOYWxsb2NhdGVkX3NpemUYBiABKARIAYgBARIWCglyZWFsX3NpemUYByABKARIAogBARIdChBpbml0aWFsaXplZF9zaXplGAggASgESAOIAQESCwoDcmF3GAkgASgMEjAKCWRhdGFfcnVucxgKIAMoCzIdLm1lb3cucHJldmlldy5udGZzLnYxLkRhdGFSdW5CBwoFX25hbWVCEQoPX2FsbG9jYXRlZF9zaXplQgwKCl9yZWFsX3NpemVCEwoRX2luaXRpYWxpemVkX3NpemUiSwoLU291cmNlUmFuZ2USFQoNcmVjb3JkX29mZnNldBgBIAEoDRIVCg1zb3VyY2Vfb2Zmc2V0GAIgASgEEg4KBmxlbmd0aBgDIAEoDSJxCg9BbHRlcm5hdGVTdHJlYW0SDAoEbmFtZRgBIAEoCRIMCgRzaXplGAIgASgEEhYKDmFsbG9jYXRlZF9zaXplGAMgASgEEg8KB3ByZXZpZXcYBCABKAwSGQoRcHJldmlld190cnVuY2F0ZWQYBSABKAgitwMKDVRlY2huaWNhbEZpbGUSDQoFaW5vZGUYASABKAQSFwoPc2VxdWVuY2VfbnVtYmVyGAIgASgNEg0KBWZsYWdzGAMgASgNEh0KEHBhcmVudF9yZWZlcmVuY2UYBCABKARIAIgBARIVCg1yZWNvcmRfb2Zmc2V0GAUgASgEEhMKC3JlY29yZF9zaXplGAYgASgNEhIKCnJlY29yZF9yYXcYByABKAwSFgoOcmVjb3JkX2RlY29kZWQYCCABKAwSOAoNc291cmNlX3JhbmdlcxgJIAMoCzIhLm1lb3cucHJldmlldy5udGZzLnYxLlNvdXJjZVJhbmdlEjMKCmF0dHJpYnV0ZXMYCiADKAsyHy5tZW93LnByZXZpZXcubnRmcy52MS5BdHRyaWJ1dGUSMgoHYmluZGluZxgLIAEoCzIhLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VCaW5kaW5nEkAKEWFsdGVybmF0ZV9zdHJlYW1zGAwgAygLMiUubWVvdy5wcmV2aWV3Lm50ZnMudjEuQWx0ZXJuYXRlU3RyZWFtQhMKEV9wYXJlbnRfcmVmZXJlbmNlIoIBChVUZWNobmljYWxGaWxlUmVzcG9uc2USNAoFdmFsdWUYASABKAsyIy5tZW93LnByZXZpZXcubnRmcy52MS5UZWNobmljYWxGaWxlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
     [file_meow_common_v1_error, file_meow_evidence_v1_binding],
   );
 
@@ -164,6 +164,44 @@ export type SourceRange = Message<'meow.preview.ntfs.v1.SourceRange'> & {
 export const SourceRangeSchema: GenMessage<SourceRange> = /*@__PURE__*/ messageDesc(file_meow_preview_ntfs_v1_ntfs, 2);
 
 /**
+ * @generated from message meow.preview.ntfs.v1.AlternateStream
+ */
+export type AlternateStream = Message<'meow.preview.ntfs.v1.AlternateStream'> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: uint64 allocated_size = 3;
+   */
+  allocatedSize: bigint;
+
+  /**
+   * @generated from field: bytes preview = 4;
+   */
+  preview: Uint8Array;
+
+  /**
+   * @generated from field: bool preview_truncated = 5;
+   */
+  previewTruncated: boolean;
+};
+
+/**
+ * Describes the message meow.preview.ntfs.v1.AlternateStream.
+ * Use `create(AlternateStreamSchema)` to create a new message.
+ */
+export const AlternateStreamSchema: GenMessage<AlternateStream> =
+  /*@__PURE__*/
+  messageDesc(file_meow_preview_ntfs_v1_ntfs, 3);
+
+/**
  * @generated from message meow.preview.ntfs.v1.TechnicalFile
  */
 export type TechnicalFile = Message<'meow.preview.ntfs.v1.TechnicalFile'> & {
@@ -221,6 +259,11 @@ export type TechnicalFile = Message<'meow.preview.ntfs.v1.TechnicalFile'> & {
    * @generated from field: meow.evidence.v1.EvidenceBinding binding = 11;
    */
   binding?: EvidenceBinding | undefined;
+
+  /**
+   * @generated from field: repeated meow.preview.ntfs.v1.AlternateStream alternate_streams = 12;
+   */
+  alternateStreams: AlternateStream[];
 };
 
 /**
@@ -229,7 +272,7 @@ export type TechnicalFile = Message<'meow.preview.ntfs.v1.TechnicalFile'> & {
  */
 export const TechnicalFileSchema: GenMessage<TechnicalFile> =
   /*@__PURE__*/
-  messageDesc(file_meow_preview_ntfs_v1_ntfs, 3);
+  messageDesc(file_meow_preview_ntfs_v1_ntfs, 4);
 
 /**
  * @generated from message meow.preview.ntfs.v1.TechnicalFileResponse
@@ -262,4 +305,4 @@ export type TechnicalFileResponse = Message<'meow.preview.ntfs.v1.TechnicalFileR
  */
 export const TechnicalFileResponseSchema: GenMessage<TechnicalFileResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_preview_ntfs_v1_ntfs, 4);
+  messageDesc(file_meow_preview_ntfs_v1_ntfs, 5);

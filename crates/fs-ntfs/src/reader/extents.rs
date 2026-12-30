@@ -25,6 +25,38 @@ impl crate::NtfsReader {
         self.collect_attribute_extents_from_base(inode, record, ATTR_TYPE_DATA, None)
     }
 
+    pub(crate) fn collect_named_data_stream_names(&self, record: &[u8]) -> io::Result<Vec<String>> {
+        let mut names = Vec::new();
+        let mut push_name = |name: Option<String>| {
+            let Some(name) = name.filter(|value| !value.is_empty()) else {
+                return;
+            };
+            if !names
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&name))
+            {
+                names.push(name);
+            }
+        };
+        if let Some(entries) = self.attribute_list_entries(record)? {
+            for entry in entries {
+                if entry.attr_type == ATTR_TYPE_DATA {
+                    push_name(entry.name);
+                }
+            }
+            return Ok(names);
+        }
+        for_attribute(record, |position, length, attribute_type| {
+            if attribute_type == ATTR_TYPE_DATA {
+                push_name(crate::attribute::read_attribute_name(
+                    record, position, length,
+                )?);
+            }
+            Ok(())
+        })?;
+        Ok(names)
+    }
+
     pub(crate) fn collect_attribute_extents_from_base(
         &self,
         inode: u64,
@@ -135,7 +167,7 @@ fn collect_listed_extent(
     })
 }
 
-fn for_attribute(
+pub(crate) fn for_attribute(
     record: &[u8],
     mut visitor: impl FnMut(usize, usize, u32) -> io::Result<()>,
 ) -> io::Result<()> {

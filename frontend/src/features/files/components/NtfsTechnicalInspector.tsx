@@ -4,6 +4,7 @@ import type { NtfsTechnicalFile } from '@/types/files';
 import { Button } from '@/app/components/ui/button';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import type { ntfsInspectorRuns } from '../ntfs-inspector-runs';
+import { NtfsAlternateStreams } from './NtfsAlternateStreams';
 import { NtfsStructureFields } from './NtfsStructureFields';
 import { NtfsStructureHex } from './NtfsStructureHex';
 import type { useNtfsTechnicalFile } from '../hooks/use-ntfs-technical-file';
@@ -67,6 +68,7 @@ export function NtfsTechnicalInspector({
             mono
           />
           <NtfsStructureFields technical={technical} onSelectHex={navigation?.selectHex} />
+          <NtfsAlternateStreams streams={technical.alternateStreams} />
           {runs?.rows.map((run, index) => (
             <div key={`${run.logicalOffset}-${index}`} className="border-l border-forensics-divider pl-2">
               <div>

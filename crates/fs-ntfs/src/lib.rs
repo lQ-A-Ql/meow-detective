@@ -39,7 +39,8 @@ pub use namespace_edit::{DirectoryEntryRemoval, PlannedDiskEdit};
 pub use record::ValidatedRecord;
 pub use recovery::{NtfsAllocationState, NtfsDataExtent, NtfsDeletedFileRecord};
 pub use technical::{
-    ForensicDataRun, NtfsRecordSourceRange, NtfsTechnicalAttribute, NtfsTechnicalFile,
+    ForensicDataRun, NtfsAlternateStream, NtfsRecordSourceRange, NtfsTechnicalAttribute,
+    NtfsTechnicalFile,
 };
 pub use utils::{apply_record_fixup, mft_record_bytes};
 pub use write_map::NtfsFileExtent;

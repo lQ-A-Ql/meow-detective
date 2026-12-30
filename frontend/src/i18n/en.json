@@ -822,7 +822,12 @@
         "unsupported": "NTFS technical inspection is unavailable for this object",
         "runSummary": "LCN {{lcn}} · {{clusters}} clusters",
         "raw": "Raw bytes {{value}}",
-        "truncated": "Showing {{shown}} / {{total}} data runs"
+        "truncated": "Showing {{shown}} / {{total}} data runs",
+        "alternateStreams": "Alternate data streams ({{count}})",
+        "streamName": "Stream name",
+        "streamSize": "Logical size",
+        "streamAllocatedSize": "Allocated size",
+        "streamPreviewTruncated": "Preview truncated ({{shown}} / {{total}} bytes)"
       },
       "timestamp": {
         "modified": "M",

@@ -28,6 +28,15 @@ pub struct NtfsTechnicalAttribute {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NtfsAlternateStream {
+    pub name: String,
+    pub size: u64,
+    pub allocated_size: u64,
+    pub preview: Vec<u8>,
+    pub preview_truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NtfsTechnicalFile {
     pub inode: u64,
     pub sequence_number: u16,
@@ -39,6 +48,7 @@ pub struct NtfsTechnicalFile {
     pub record_decoded: Vec<u8>,
     pub source_ranges: Vec<NtfsRecordSourceRange>,
     pub attributes: Vec<NtfsTechnicalAttribute>,
+    pub alternate_streams: Vec<NtfsAlternateStream>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

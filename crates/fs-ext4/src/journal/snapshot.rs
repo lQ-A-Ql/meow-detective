@@ -1,7 +1,5 @@
 use super::error::{JournalError, JournalResult};
-use super::recovery::{recover_deleted_inodes, DeletedInodeCandidate};
-use super::ring::{parse_journal, parse_journal_history};
-use super::types::{JournalHistoryScan, JournalScan, JournalSuperblock, JOURNAL_SUPERBLOCK_SIZE};
+use super::types::{JournalSuperblock, JOURNAL_SUPERBLOCK_SIZE};
 use crate::Ext4FileExtent;
 use crate::Ext4Reader;
 
@@ -91,26 +89,5 @@ impl Ext4Reader {
             )));
         }
         Ok(inode)
-    }
-
-    pub fn scan_internal_journal(&self, max_bytes: usize) -> JournalResult<JournalScan> {
-        let journal = self.read_internal_journal(max_bytes)?;
-        parse_journal(&journal)
-    }
-
-    pub fn scan_internal_journal_history(
-        &self,
-        max_bytes: usize,
-    ) -> JournalResult<JournalHistoryScan> {
-        let journal = self.read_internal_journal(max_bytes)?;
-        parse_journal_history(&journal)
-    }
-
-    pub fn recover_deleted_inode_candidates(
-        &self,
-        max_journal_bytes: usize,
-    ) -> JournalResult<Vec<DeletedInodeCandidate>> {
-        let journal = self.read_internal_journal(max_journal_bytes)?;
-        recover_deleted_inodes(self, &journal)
     }
 }

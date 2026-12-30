@@ -351,34 +351,35 @@ pub(crate) fn is_unnamed_attribute(record: &[u8], attr_pos: usize) -> bool {
     attr_pos + 0x0a <= record.len() && record[attr_pos + 0x09] == 0
 }
 
-pub(crate) fn attribute_name_matches(
+pub(crate) fn read_attribute_name(
     record: &[u8],
     attr_pos: usize,
     attr_len: usize,
-    expected: Option<&str>,
-) -> bool {
-    let Some(attr_end) = attr_pos.checked_add(attr_len) else {
-        return false;
-    };
+) -> io::Result<Option<String>> {
+    let attr_end = attr_pos
+        .checked_add(attr_len)
+        .ok_or_else(|| invalid_fs_data("NTFS attribute length overflow"))?;
     if attr_pos + 0x0c > record.len() || attr_end > record.len() {
-        return false;
+        return Err(invalid_fs_data("NTFS attribute header is truncated"));
     }
     let name_len = record[attr_pos + 0x09] as usize;
     if name_len == 0 {
-        return expected.is_none();
+        return Ok(None);
     }
-    let Some(expected) = expected else {
-        return false;
-    };
     let name_off = u16::from_le_bytes([record[attr_pos + 0x0a], record[attr_pos + 0x0b]]) as usize;
-    let Some(name_start) = attr_pos.checked_add(name_off) else {
-        return false;
-    };
-    let Some(name_end) = name_start.checked_add(name_len.saturating_mul(2)) else {
-        return false;
-    };
+    let name_start = attr_pos
+        .checked_add(name_off)
+        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
+    let name_bytes = name_len
+        .checked_mul(2)
+        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
+    let name_end = name_start
+        .checked_add(name_bytes)
+        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
     if name_start < attr_pos || name_end > attr_end {
-        return false;
+        return Err(invalid_fs_data(
+            "NTFS attribute name is outside the attribute",
+        ));
     }
     let chars = record[name_start..name_end]
         .as_chunks::<2>()
@@ -386,7 +387,19 @@ pub(crate) fn attribute_name_matches(
         .iter()
         .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
         .collect::<Vec<_>>();
-    String::from_utf16_lossy(&chars).eq_ignore_ascii_case(expected)
+    Ok(Some(String::from_utf16_lossy(&chars)))
+}
+
+pub(crate) fn attribute_name_matches(
+    record: &[u8],
+    attr_pos: usize,
+    attr_len: usize,
+    expected: Option<&str>,
+) -> bool {
+    let Ok(actual) = read_attribute_name(record, attr_pos, attr_len) else {
+        return false;
+    };
+    optional_name_matches(actual.as_deref(), expected)
 }
 
 impl crate::NtfsReader {

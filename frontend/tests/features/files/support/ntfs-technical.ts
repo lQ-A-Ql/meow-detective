@@ -30,5 +30,6 @@ export function ntfsTechnicalFile(runCount = 1): NtfsTechnicalFile {
         })),
       },
     ],
+    alternateStreams: [],
   });
 }

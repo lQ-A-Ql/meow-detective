@@ -53,6 +53,19 @@ pub struct SourceRange {
     #[prost(uint32, tag = "3")]
     pub length: u32,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AlternateStream {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub size: u64,
+    #[prost(uint64, tag = "3")]
+    pub allocated_size: u64,
+    #[prost(bytes = "vec", tag = "4")]
+    pub preview: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "5")]
+    pub preview_truncated: bool,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TechnicalFile {
     #[prost(uint64, tag = "1")]
@@ -77,6 +90,8 @@ pub struct TechnicalFile {
     pub attributes: ::prost::alloc::vec::Vec<Attribute>,
     #[prost(message, optional, tag = "11")]
     pub binding: ::core::option::Option<super::super::super::evidence::v1::EvidenceBinding>,
+    #[prost(message, repeated, tag = "12")]
+    pub alternate_streams: ::prost::alloc::vec::Vec<AlternateStream>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TechnicalFileResponse {

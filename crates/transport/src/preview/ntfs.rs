@@ -1,6 +1,8 @@
 use crate::{proto::meow::preview::ntfs::v1 as wire, CommandError};
 use domain::evidence_io::BoundFilePreview;
-use domain::ntfs_preview::{ForensicDataRun, NtfsTechnicalAttribute, NtfsTechnicalFile};
+use domain::ntfs_preview::{
+    ForensicDataRun, NtfsAlternateStream, NtfsTechnicalAttribute, NtfsTechnicalFile,
+};
 use prost::Message;
 
 pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError>) -> Vec<u8> {
@@ -28,6 +30,12 @@ pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError
                         })
                         .collect(),
                     attributes: value.value.attributes.into_iter().map(attribute).collect(),
+                    alternate_streams: value
+                        .value
+                        .alternate_streams
+                        .into_iter()
+                        .map(alternate_stream)
+                        .collect(),
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
                             .map_err(|_| CommandError::internal("Invalid NTFS preview binding"))?,
@@ -54,6 +62,16 @@ fn attribute(value: NtfsTechnicalAttribute) -> wire::Attribute {
         initialized_size: value.initialized_size,
         raw: value.raw,
         data_runs: value.data_runs.into_iter().map(data_run).collect(),
+    }
+}
+
+fn alternate_stream(value: NtfsAlternateStream) -> wire::AlternateStream {
+    wire::AlternateStream {
+        name: value.name,
+        size: value.size,
+        allocated_size: value.allocated_size,
+        preview: value.preview,
+        preview_truncated: value.preview_truncated,
     }
 }
 

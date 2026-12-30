@@ -817,7 +817,12 @@
         "unsupported": "当前对象不支持 NTFS 技术检查",
         "runSummary": "LCN {{lcn}} · {{clusters}} 簇",
         "raw": "原始字节 {{value}}",
-        "truncated": "已显示 {{shown}} / {{total}} 个数据运行"
+        "truncated": "已显示 {{shown}} / {{total}} 个数据运行",
+        "alternateStreams": "备用数据流 ({{count}})",
+        "streamName": "流名称",
+        "streamSize": "逻辑大小",
+        "streamAllocatedSize": "分配大小",
+        "streamPreviewTruncated": "预览已截断（{{shown}} / {{total}} 字节）"
       },
       "timestamp": {
         "modified": "M",

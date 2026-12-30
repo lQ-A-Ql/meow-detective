@@ -2,11 +2,14 @@
 
 use crate::{invalid_fs_data, NtfsReader};
 pub use domain::ntfs_preview::{
-    ForensicDataRun, NtfsRecordSourceRange, NtfsTechnicalAttribute, NtfsTechnicalFile,
+    ForensicDataRun, NtfsAlternateStream, NtfsRecordSourceRange, NtfsTechnicalAttribute,
+    NtfsTechnicalFile,
 };
 use std::io;
 
 const MAX_ATTRIBUTE_RAW_BYTES: usize = 1024 * 1024;
+const MAX_INSPECTED_ADS_STREAMS: usize = 64;
+const MAX_ADS_PREVIEW_BYTES: usize = 4096;
 
 impl NtfsReader {
     /// Inspect one FILE record without changing the normal file read path.
@@ -36,6 +39,7 @@ impl NtfsReader {
             record_decoded: record,
             source_ranges: self.mft_record_source_ranges(inode)?,
             attributes,
+            alternate_streams: inspect_alternate_streams(self, inode)?,
         })
     }
 }
@@ -65,7 +69,7 @@ fn inspect_attributes(
         }
         let raw = record[position..end].to_vec();
         let non_resident = record[position + 8] & 1 != 0;
-        let name = attribute_name(record, position, end)?;
+        let name = crate::attribute::read_attribute_name(record, position, length)?;
         let instance = u16::from_le_bytes([record[position + 0x0e], record[position + 0x0f]]);
         let (allocated_size, real_size, initialized_size, data_runs) = if non_resident {
             if length < 0x40 {
@@ -113,34 +117,29 @@ fn inspect_attributes(
     Ok(attributes)
 }
 
-fn attribute_name(record: &[u8], position: usize, end: usize) -> io::Result<Option<String>> {
-    let name_len = record[position + 9] as usize;
-    if name_len == 0 {
-        return Ok(None);
+fn inspect_alternate_streams(
+    reader: &NtfsReader,
+    inode: u64,
+) -> io::Result<Vec<NtfsAlternateStream>> {
+    let mut streams = Vec::new();
+    for entry in reader
+        .list_ads_by_inode(inode)?
+        .into_iter()
+        .take(MAX_INSPECTED_ADS_STREAMS)
+    {
+        let preview = reader
+            .read_ads_range_by_inode(inode, &entry.name, 0, MAX_ADS_PREVIEW_BYTES)
+            .unwrap_or_default();
+        let preview_truncated = entry.size > preview.len() as u64;
+        streams.push(NtfsAlternateStream {
+            name: entry.name,
+            size: entry.size,
+            allocated_size: entry.allocated_size,
+            preview,
+            preview_truncated,
+        });
     }
-    let name_offset =
-        u16::from_le_bytes([record[position + 0x0a], record[position + 0x0b]]) as usize;
-    let start = position
-        .checked_add(name_offset)
-        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
-    let bytes = name_len
-        .checked_mul(2)
-        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
-    let finish = start
-        .checked_add(bytes)
-        .ok_or_else(|| invalid_fs_data("NTFS attribute name overflow"))?;
-    if start < position || finish > end {
-        return Err(invalid_fs_data(
-            "NTFS attribute name is outside the attribute",
-        ));
-    }
-    let chars = record[start..finish]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
-        .collect::<Vec<_>>();
-    Ok(Some(String::from_utf16_lossy(&chars)))
+    Ok(streams)
 }
 
 fn parse_file_name_parent(attribute: &[u8]) -> Option<u64> {

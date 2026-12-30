@@ -485,11 +485,7 @@ mod cases {
         ));
         let read = filesystem.read_internal_journal(journal.len()).unwrap();
         assert_eq!(read, journal);
-        assert!(filesystem
-            .scan_internal_journal(journal.len())
-            .unwrap()
-            .transactions
-            .is_empty());
+        assert!(parse_journal(&read).unwrap().transactions.is_empty());
     }
 
     #[test]

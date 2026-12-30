@@ -36,6 +36,14 @@ message SourceRange {
   uint32 length = 3;
 }
 
+message AlternateStream {
+  string name = 1;
+  uint64 size = 2;
+  uint64 allocated_size = 3;
+  bytes preview = 4;
+  bool preview_truncated = 5;
+}
+
 message TechnicalFile {
   uint64 inode = 1;
   uint32 sequence_number = 2;
@@ -48,6 +56,7 @@ message TechnicalFile {
   repeated SourceRange source_ranges = 9;
   repeated Attribute attributes = 10;
   meow.evidence.v1.EvidenceBinding binding = 11;
+  repeated AlternateStream alternate_streams = 12;
 }
 
 message TechnicalFileResponse {
