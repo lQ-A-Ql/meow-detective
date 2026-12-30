@@ -20,19 +20,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         else {
             return Ok((Some(UnavailableReason::VersionConflict), vec![]));
         };
-        if version.validate().is_err()
-            || version.consistency == domain::structure::RevisionConsistency::Conflicted
-        {
-            return Ok((
-                Some(UnavailableReason::VersionConflict),
-                version.parent_source_revisions,
-            ));
-        }
         let conflicted: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM storage_objects WHERE id=?1 AND case_id=?2 AND identity_state='conflicted')",
-            params![version.storage_object_id, reference.case_id()], |row| row.get(0),
+            "SELECT EXISTS(SELECT 1 FROM storage_mapping_conflicts WHERE id=?1)",
+            [&version.id.0],
+            |row| row.get(0),
         )?;
-        if conflicted {
+        if conflicted || version.validate().is_err() {
             return Ok((
                 Some(UnavailableReason::VersionConflict),
                 version.parent_source_revisions,

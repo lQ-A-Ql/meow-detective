@@ -36,6 +36,9 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                            GROUP BY s.id HAVING MAX(r.revision)=f.revision
                        ))
                    ) THEN 'invalidated'
+                   WHEN EXISTS(
+                       SELECT 1 FROM storage_mapping_conflicts WHERE id=i.published_version
+                   ) THEN 'conflict'
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
              )

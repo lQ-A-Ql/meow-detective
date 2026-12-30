@@ -1,9 +1,12 @@
+use domain::evidence_lineage::{EvidenceRef, UnavailableReason};
 use domain::structure::{
     AcquisitionId, MdMetadataVersion, NativeObjectId, NativeVersion, RevisionConsistency,
     SourceRevisionContent, SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind,
 };
 use persistence_sqlite::{
-    repositories::{SourceRevisionRepo, StorageObjectRecord, StorageObjectRepo},
+    repositories::{
+        EvidenceLineageRepo, SourceRevisionRepo, StorageObjectRecord, StorageObjectRepo,
+    },
     test_fixtures::{self as metadata, insert_case, insert_source},
     CaseWriteAccess, CaseWriteSession,
 };
@@ -127,6 +130,54 @@ fn same_native_version_with_different_mapping_marks_identity_conflicted() {
     assert!(repo
         .bind_version("case-a", &second.source_id, &version_two)
         .is_ok());
+    let lineage = EvidenceLineageRepo::new(&conn);
+    for conflicted in [version_one, version_two] {
+        let reference = EvidenceRef::object_version("case-a", conflicted.id).unwrap();
+        let availability = lineage.availability(&reference).unwrap();
+        assert_eq!(
+            availability.gaps()[0].reason(),
+            UnavailableReason::VersionConflict
+        );
+    }
+}
+
+#[test]
+fn duplicate_native_ids_preserve_each_version_bound_to_its_own_parent() {
+    let conn = setup();
+    let revisions = SourceRevisionRepo::new(&conn);
+    let objects = StorageObjectRepo::new(&conn);
+    let lineage = EvidenceLineageRepo::new(&conn);
+    let mut references = Vec::new();
+    for (id, mapping) in [("disk-one", 'a'), ("disk-two", 'b'), ("disk-three", 'c')] {
+        insert_source(&conn, "case-a", id, id, "raw", id).unwrap();
+        let parent = revisions
+            .bind(
+                "case-a",
+                id,
+                &SourceRevisionContent::observed(AcquisitionId("physical".into()), 4096, None),
+                true,
+            )
+            .unwrap();
+        let derived = bind_derived(&conn, &format!("md-{id}"));
+        revisions
+            .bind_inputs("case-a", &derived.source_id, std::slice::from_ref(&parent))
+            .unwrap();
+        let item = version(parent, 7, mapping.to_string().repeat(64));
+        objects
+            .insert_if_absent(&object_record(&item, "case-a"))
+            .unwrap();
+        objects
+            .bind_version("case-a", &derived.source_id, &item)
+            .unwrap();
+        references.push(EvidenceRef::object_version("case-a", item.id).unwrap());
+    }
+    for reference in &references {
+        assert!(lineage.availability(reference).unwrap().is_available());
+    }
+    metadata::delete_source_record(&conn, "md-disk-two").unwrap();
+    assert!(lineage.availability(&references[0]).unwrap().is_available());
+    assert!(!lineage.availability(&references[1]).unwrap().is_available());
+    assert!(lineage.availability(&references[2]).unwrap().is_available());
 }
 
 #[test]

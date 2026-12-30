@@ -17,6 +17,25 @@ CREATE INDEX idx_storage_object_versions_object ON storage_object_versions(stora
 CREATE TRIGGER storage_object_versions_immutable BEFORE UPDATE ON storage_object_versions
 BEGIN SELECT RAISE(ABORT, 'storage object versions are immutable'); END;
 
+-- A native identifier can recur on different acquisitions. A mapping conflict
+-- requires two interpretations of the same fixed inputs under the same policy.
+CREATE VIEW storage_mapping_conflicts AS
+SELECT v.id FROM storage_object_versions v
+WHERE v.consistency='conflicted' OR EXISTS (
+    SELECT 1 FROM storage_object_versions other
+    WHERE other.storage_object_id=v.storage_object_id
+      AND other.version_kind=v.version_kind
+      AND other.adapter_version=v.adapter_version
+      AND other.policy_version=v.policy_version
+      AND other.native_versions_json=v.native_versions_json
+      AND other.mapping_digest<>v.mapping_digest
+      AND json_array_length(other.parent_source_revisions_json)=json_array_length(v.parent_source_revisions_json)
+      AND NOT EXISTS (
+          SELECT value FROM json_each(v.parent_source_revisions_json)
+          EXCEPT SELECT value FROM json_each(other.parent_source_revisions_json)
+      )
+);
+
 CREATE TABLE storage_version_publications (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     version_id TEXT NOT NULL REFERENCES storage_object_versions(id),
