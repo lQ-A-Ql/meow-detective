@@ -164,7 +164,7 @@ impl CollectionContent {
                 inner,
                 Arc::new(content.clone()),
             )),
-            CollectionInput::MappedVersion(_) => Ok(inner),
+            _ => Ok(inner),
         }
     }
 }

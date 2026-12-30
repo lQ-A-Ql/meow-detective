@@ -123,6 +123,13 @@ pub(super) fn bind_lvm_spans(
                     .ok_or(RegisteredMappingError::MissingInput)?;
                 let range = ByteRange::new(source_range.start, source_range.length)?;
                 range.validate(binding.logical_size)?;
+                if !input.windows.is_empty()
+                    && !input.windows.iter().any(|window| {
+                        window.start() <= range.start() && range.end() <= window.end()
+                    })
+                {
+                    return Err(RegisteredMappingError::Changed);
+                }
                 LvmMappedTarget::PhysicalVolume {
                     source: binding.clone(),
                     pv_uuid: Some(pv_uuid.clone()),

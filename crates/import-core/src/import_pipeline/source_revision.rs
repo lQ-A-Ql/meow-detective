@@ -25,7 +25,7 @@ pub(crate) fn persist_collection_content(
                     content,
                 )?;
             }
-            input @ CollectionInput::MappedVersion(_) => {
+            input => {
                 input
                     .validate_revision(ctx.conn, revision)
                     .map_err(evidence_access::datasource_service::CollectionPlanError::from)?;
@@ -69,6 +69,9 @@ pub(crate) fn collection_revision_content(
                 return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
             }
             Ok(Some(content))
+        }
+        CollectionInput::Virtual(_) | CollectionInput::Window { .. } => {
+            Err(persistence_sqlite::DbError::SourceRevisionChanged.into())
         }
     }
 }

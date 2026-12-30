@@ -14,6 +14,7 @@ use crate::{
 
 mod catalog_snapshot;
 mod error;
+mod windows;
 pub use catalog_snapshot::ImageCollectionCatalogSnapshot;
 pub use error::CollectionPlanError;
 
@@ -153,8 +154,7 @@ impl ImageCollectionPlan {
         };
         report_stage(&mut phase_started, "btrfs-discovery");
         let mut warnings = Vec::new();
-        let complete = super::collection_groups::complete_groups(&pv_infos, &mut warnings)?;
-        for group in complete {
+        for group in super::collection_groups::readable_groups(&pv_infos, &mut warnings)? {
             check_cancel(cancel)?;
             md_members.extend(expand_group(&canonical, &mut probes, group, &content)?);
         }
@@ -371,8 +371,11 @@ pub(super) fn inspect_sources(
         let mut uuids = HashSet::new();
         check_cancel(cancel)?;
         let factory = content.factory(&source.source_path, &source.source_kind, cancel)?;
+        let windows = content
+            .get(&source.source_path, &source.source_kind)?
+            .windows();
+        let probe = windows::inspect(&factory, windows, cancel)?;
         let mut reader = factory.open_reader_with_cancel(cancel)?;
-        let probe = datasource_service::detect_image_filesystem(&mut reader)?;
         for (_, candidate) in expansion::collect_lvm_candidates(&probe) {
             let info = discovery::inspect_lvm_pv_reader(
                 &candidate,
@@ -390,7 +393,7 @@ pub(super) fn inspect_sources(
         }
         drop(reader);
         md_members.extend(crate::mdraid::discovery::direct_members(
-            source, &probe, &factory, cancel,
+            source, &probe, &factory, windows, cancel,
         )?);
         factory.validate_snapshot()?;
         probes.push(probe);

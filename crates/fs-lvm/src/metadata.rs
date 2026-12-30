@@ -1,5 +1,6 @@
 //! LVM2 metadata-area and text-metadata parsing.
 
+mod coverage;
 mod region;
 mod segments;
 mod selection;

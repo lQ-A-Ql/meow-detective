@@ -4,7 +4,7 @@ use super::{
 use crate::datasource_service::LvmPhysicalVolumeSource;
 use std::collections::{BTreeMap, HashSet};
 
-pub(super) fn complete_groups(
+pub(super) fn readable_groups(
     infos: &[LvmPvDiscoveryInfo],
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Vec<LvmPhysicalVolumeSource>>, CollectionPlanError> {
@@ -50,5 +50,24 @@ pub(super) fn complete_groups(
         .collect();
     let (groups, _) = discovery::complete_metadata_groups(&remaining, &metadata, &keys, warnings);
     completed.extend(groups);
+    for group in metadata.values() {
+        let vg = &group.volume_group;
+        let (sources, missing) = discovery::sources_required_by_volume_group(&remaining, vg);
+        if missing.is_empty() || sources.is_empty() {
+            continue;
+        }
+        let available = sources
+            .iter()
+            .filter_map(|pv| pv.pv_name.as_deref())
+            .collect();
+        let volumes = vg.available_volumes(&available);
+        if vg
+            .logical_volumes
+            .iter()
+            .any(|lv| lv.is_visible() && volumes.contains(&lv.name))
+        {
+            completed.push(sources);
+        }
+    }
     Ok(completed)
 }

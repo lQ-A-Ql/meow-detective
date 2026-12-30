@@ -652,7 +652,7 @@ fn mapped_fixture(
                     serde_json::from_value(result.probe["collectionInput"].clone()).unwrap();
                 match input {
                     CollectionInput::MappedVersion(input) => Some(*input),
-                    CollectionInput::PhysicalManifest(_) => None,
+                    _ => None,
                 }
             }
             _ => None,

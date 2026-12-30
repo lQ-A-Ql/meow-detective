@@ -57,16 +57,16 @@ pub fn validate_inputs(
     inputs: &[SourceRevisionRef],
 ) -> Result<(), BtrfsSourceError> {
     plan.validate()?;
-    let sources = DataSourceRepo::new(conn);
     let mut registered = std::collections::BTreeMap::new();
     for input in inputs {
         if input.case_id != case_id {
             return Err(BtrfsSourceError::Identity);
         }
         SourceRevisionRepo::new(conn).require_current(input)?;
-        let path =
-            std::path::PathBuf::from(sources.source_path(&DataSourceId(input.source_id.clone()))?)
-                .canonicalize()?;
+        let path = crate::source_runtime::CollectionInput::registered_locator(
+            conn,
+            &DataSourceId(input.source_id.clone()),
+        )?;
         if registered.insert(path, input).is_some() {
             return Err(BtrfsSourceError::Identity);
         }

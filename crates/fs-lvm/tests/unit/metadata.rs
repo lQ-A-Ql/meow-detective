@@ -4,6 +4,29 @@ use crate::error::LvmError;
 use crate::metadata::text::parse_metadata_text;
 use crate::metadata::SegmentArea;
 
+#[test]
+fn volume_requirements_isolate_an_independent_volume_from_a_missing_stripe() {
+    let text = base_metadata_with_lv(
+        r#"
+        root { id = "root" segment_count = 1
+          segment1 { start_extent = 0 extent_count = 8 type = "striped"
+            stripe_count = 1 stripes = ["pv0", 0] } }
+        data { id = "data" segment_count = 1
+          segment1 { start_extent = 0 extent_count = 16 type = "striped"
+            stripe_count = 2 stripe_size = 8 stripes = ["pv0", 8, "pv1", 0] } }
+        "#,
+    );
+    let group = parse_metadata_text(&text).unwrap();
+    let required = group.volume_requirements();
+    assert_eq!(required["root"], ["pv0"].into());
+    assert_eq!(required["data"], ["pv0", "pv1"].into());
+    assert_eq!(
+        group.available_volumes(&["pv0"].into()),
+        ["root".to_owned()].into()
+    );
+    assert!(group.available_volumes(&["pv1"].into()).is_empty());
+}
+
 fn build_minimal_metadata_text() -> String {
     let mut s = String::new();
     s.push_str("contents = \"Text Format Volume Group\"\n");

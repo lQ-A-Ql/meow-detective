@@ -204,6 +204,31 @@ impl Projection<'_> {
         view: &str,
         source: &BoundMappingSource,
     ) -> Result<String, RegisteredMappingError> {
+        if matches!(
+            source.source_kind,
+            domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+        ) {
+            let capture = domain::structure::SourceCaptureRef::new(
+                source.source.clone(),
+                domain::structure::AcquisitionId(source.acquisition_id.clone()),
+            )?;
+            let disk = crate::source_runtime::collection_input::VirtualDisk::registered(
+                &self.connection,
+                self.case_root,
+                &capture,
+            )
+            .map_err(std::io::Error::other)?;
+            let digest = canonical_blake3("registered-virtual-disk-v1", &disk)?;
+            let backing = super::source_binding::backing_version(source, &digest)?;
+            return self.insert(
+                view,
+                node.requested,
+                ReadOperation::ReadBackingRange {
+                    backing,
+                    range: node.requested,
+                },
+            );
+        }
         let loaded;
         let content = match self.content {
             Some(content) => content,

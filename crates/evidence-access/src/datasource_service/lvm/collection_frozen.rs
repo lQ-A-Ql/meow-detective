@@ -53,6 +53,58 @@ pub struct NativeCollectionProbe {
 }
 
 impl FrozenCollectionSource {
+    pub fn virtual_disk(
+        connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+        root: &Path,
+        capture: &SourceCaptureRef,
+        cancel: &AtomicBool,
+    ) -> Result<Self, CollectionPlanError> {
+        use crate::source_runtime::collection_input::VirtualDisk;
+        let view = VirtualDisk::registered(connection, root, capture)?;
+        let bytes = 4096
+            + 2 * serde_json::to_vec(&view)
+                .map_err(std::io::Error::other)?
+                .len() as u64;
+        let permit = source_kernel::resources::current_pool()
+            .try_acquire(
+                source_kernel::resources::Resources {
+                    bytes,
+                    metadata: bytes,
+                    ..Default::default()
+                },
+                Some(cancel),
+            )
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
+        Self::from_identity(
+            CollectionInput::Virtual(Box::new(view.clone())),
+            Arc::new(view),
+            Arc::new(permit),
+        )
+    }
+
+    pub fn restrict(
+        mut self,
+        windows: &[domain::structure::ByteRange],
+    ) -> Result<Self, CollectionPlanError> {
+        use crate::source_runtime::collection_input::WindowFactory;
+        if windows.is_empty() {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
+        if let CollectionInput::PhysicalManifest(content) = &self.content {
+            self.factory = crate::source_runtime::SnapshotFactory::wrap(
+                self.factory,
+                Arc::new(content.clone()),
+            );
+        }
+        self.content = CollectionInput::Window {
+            input: Box::new(self.content),
+            windows: windows.to_vec(),
+        };
+        self.content.validate()?;
+        self.factory = WindowFactory::wrap(self.factory, windows);
+        Ok(self)
+    }
+
     pub fn source(&self) -> &LvmDiscoverySource {
         &self.source
     }
@@ -236,7 +288,7 @@ impl FrozenCollectionSource {
     ) -> Result<Option<Arc<source_kernel::source_runtime::ValidatedReceipt>>, CollectionPlanError>
     {
         use domain::structure::{ReadDemand, ReadIntent, ReadPriority, ReadVerification};
-        let CollectionInput::MappedVersion(input) = &self.content else {
+        let CollectionInput::MappedVersion(input) = self.content.base() else {
             return Ok(None);
         };
         let ranges = self
@@ -338,7 +390,7 @@ impl ImageCollectionPlan {
     ) -> Result<NativeCollectionProbe, CollectionPlanError> {
         let frozen = input.clone();
         let source = input.source.clone();
-        let snapshot = SourceSnapshot::capture_images(std::slice::from_ref(&source))?;
+        let snapshot = input.content.source_snapshot()?;
         let content = CollectionContent::from_frozen(vec![input])?;
         let (mut probes, pvs, members) =
             collection::inspect_sources(std::slice::from_ref(&source), &content, cancel)?;

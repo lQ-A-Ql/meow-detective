@@ -16,6 +16,7 @@ pub struct LvmRangeSource {
     pub source_path: String,
     pub pv_uuid: String,
     pub offset: u64,
+    pub windows: Vec<ByteRange>,
 }
 
 pub fn plan_lvm_range(
@@ -40,6 +41,7 @@ pub fn plan_lvm_range(
                 source_path: source.source_path.clone(),
                 pv_uuid: source.pv_uuid.clone(),
                 offset: source.offset,
+                windows: source.content.windows().to_vec(),
             })
             .collect(),
     })
@@ -62,12 +64,19 @@ pub(crate) fn plan_lvm_identity_range(
     let sources = identity
         .pv_sources
         .iter()
-        .map(|source| LvmRangeSource {
-            source_path: source.source_path.clone(),
-            pv_uuid: source.pv_uuid.clone(),
-            offset: source.offset,
+        .map(|source| {
+            let content = contents
+                .iter()
+                .find(|input| input.source_path() == source.source_path)
+                .ok_or(LvmPlanError::InvalidContentIdentity)?;
+            Ok(LvmRangeSource {
+                source_path: source.source_path.clone(),
+                pv_uuid: source.pv_uuid.clone(),
+                offset: source.offset,
+                windows: content.windows().to_vec(),
+            })
         })
-        .collect();
+        .collect::<Result<_, LvmPlanError>>()?;
     Ok(LvmRangePlan { native, sources })
 }
 

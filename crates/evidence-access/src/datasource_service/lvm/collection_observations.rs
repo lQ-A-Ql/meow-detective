@@ -84,14 +84,24 @@ fn pv_observations(pv: &LvmPvDiscoveryInfo) -> Vec<NativeObservation> {
         let location = ObservationLocation::Unavailable {
             reason: "committed metadata parser does not expose the selected copy extent".into(),
         };
-        let volume_details = vg.logical_volumes.iter().map(|lv| serde_json::json!({
-            "uuid": lv.uuid, "name": lv.name, "sizeBytes": lv.size_bytes, "role": lv.role.as_str(),
-        })).collect::<Vec<_>>();
+        let required = vg.volume_requirements();
+        let volume_details = vg.logical_volumes.iter().map(|lv| {
+            let devices = required.get(lv.name.as_str()).map(|names| {
+                vg.physical_volumes.iter()
+                    .filter(|pv| names.contains(pv.name.as_str()))
+                    .map(|pv| super::source_identity::normalize_lvm_uuid_for_match(&pv.uuid))
+                    .collect::<Vec<_>>()
+            });
+            serde_json::json!({
+                "uuid": lv.uuid, "name": lv.name, "sizeBytes": lv.size_bytes,
+                "role": lv.role.as_str(), "visible": lv.is_visible(), "requiredDevices": devices,
+            })
+        }).collect::<Vec<_>>();
         facts.push(NativeObservation {
             native_identity: format!("lvm-vg:{}", vg.id),
             version: NativeVersion::LvmCommitted { vg_uuid: vg.id.clone(), seqno: vg.seqno },
             location,
-            parser_version: "fs-lvm/committed-metadata-v2".into(),
+            parser_version: "fs-lvm/committed-metadata-v3".into(),
             native_checksum_verified: true,
             details: serde_json::json!({
                 "name": vg.name, "extentSizeSectors": vg.extent_size, "logicalVolumes": volume_details,

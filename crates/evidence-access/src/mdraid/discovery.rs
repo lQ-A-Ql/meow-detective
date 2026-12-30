@@ -61,6 +61,7 @@ pub(crate) fn direct_members(
     source: &LvmDiscoverySource,
     probe: &ImageFilesystemProbe,
     factory: &evidence_core::SharedReaderFactory,
+    windows: &[domain::structure::ByteRange],
     cancel: &AtomicBool,
 ) -> Result<Vec<MdRaidMemberPlan>, crate::datasource_service::CollectionPlanError> {
     let mut ranges = probe
@@ -69,7 +70,15 @@ pub(crate) fn direct_members(
         .filter(|partition| partition.length != 0)
         .map(|partition| (partition.offset, Some(partition.length)))
         .collect::<Vec<_>>();
-    ranges.push((0, None));
+    if windows.is_empty() {
+        ranges.push((0, None));
+    } else {
+        ranges.extend(
+            windows
+                .iter()
+                .map(|range| (range.start(), Some(range.length()))),
+        );
+    }
     ranges.sort_unstable();
     ranges.dedup();
     let mut members = Vec::new();

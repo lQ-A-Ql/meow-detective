@@ -177,6 +177,13 @@ fn member_spans(
                 .ok_or(RegisteredMappingError::Changed)?;
             let source_range = ByteRange::new(start, range.length())?;
             source_range.validate(source.logical_size)?;
+            if !plan
+                .source_content
+                .iter()
+                .any(|input| input.source_path() == source_path && input.permits(source_range))
+            {
+                return Err(RegisteredMappingError::Changed);
+            }
             let slot = member
                 .superblock
                 .slot_index()

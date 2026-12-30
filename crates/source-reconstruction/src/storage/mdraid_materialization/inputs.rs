@@ -25,12 +25,6 @@ pub(super) fn validate_registered(
         {
             return Err(MdRaidPlanError::InvalidContentIdentity);
         }
-        let source_path = sources.source_path(&domain::DataSourceId(input.source_id.clone()))?;
-        if std::path::Path::new(&source_path).canonicalize()?
-            != std::path::Path::new(content.source_path())
-        {
-            return Err(MdRaidPlanError::InvalidContentIdentity);
-        }
         revisions.require_current(input)?;
         content.validate_revision(conn, input)?;
     }

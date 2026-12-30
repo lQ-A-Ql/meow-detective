@@ -76,20 +76,44 @@ impl LvmPool {
         }
 
         let pv_entries = discover_physical_volumes(readers, pv_offsets)?;
-        let (volume_group, warnings) = select_volume_group(&pv_entries)?;
+        let (mut volume_group, mut warnings) = select_volume_group(&pv_entries)?;
         let mut device_readers = Vec::with_capacity(volume_group.physical_volumes.len());
         let mut mappings = Vec::with_capacity(volume_group.physical_volumes.len());
 
+        let mut missing = Vec::new();
         for pv_meta in &volume_group.physical_volumes {
-            let matched = pv_entries
+            let Some(matched) = pv_entries
                 .iter()
                 .find(|entry| lvm_uuid_matches(&entry.label.pv_uuid, &pv_meta.uuid))
-                .ok_or_else(|| LvmError::MissingPhysicalVolumeReader {
-                    pv_name: pv_meta.name.clone(),
-                    pv_uuid: pv_meta.uuid.clone(),
-                })?;
+            else {
+                missing.push((pv_meta.name.clone(), pv_meta.uuid.clone()));
+                continue;
+            };
             mappings.push(resolve_pv_mapping(pv_meta, matched)?);
             device_readers.push(matched.reader.clone());
+        }
+        if let Some((pv_name, pv_uuid)) = missing.first() {
+            let available = mappings.iter().map(|m| m.name.as_str()).collect();
+            let volumes = volume_group.available_volumes(&available);
+            volume_group
+                .logical_volumes
+                .retain(|lv| volumes.contains(&lv.name));
+            if !volume_group
+                .logical_volumes
+                .iter()
+                .any(|lv| lv.is_visible())
+            {
+                return Err(LvmError::MissingPhysicalVolumeReader {
+                    pv_name: pv_name.clone(),
+                    pv_uuid: pv_uuid.clone(),
+                });
+            }
+            volume_group
+                .physical_volumes
+                .retain(|pv| available.contains(pv.name.as_str()));
+            for (name, uuid) in missing {
+                warnings.push(format!("Missing physical volume {name} ({uuid})"));
+            }
         }
 
         let pv_start_offsets = mappings

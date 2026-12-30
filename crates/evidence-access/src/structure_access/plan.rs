@@ -198,16 +198,14 @@ fn open_target(
                         },
                     )
                 }
-                crate::source_runtime::collection_input::CollectionInput::MappedVersion(_) => {
-                    canonical_identity(
-                        "collection-source-v4",
-                        &CollectionSourceIdentity {
-                            collection_fingerprint: &collection_fingerprint,
-                            input_identity: content,
-                            source_path: content.source_path(),
-                        },
-                    )
-                }
+                _ => canonical_identity(
+                    "collection-source-v4",
+                    &CollectionSourceIdentity {
+                        collection_fingerprint: &collection_fingerprint,
+                        input_identity: content,
+                        source_path: content.source_path(),
+                    },
+                ),
             }
             .map_err(std::io::Error::other)?;
             let factory = collection.source_factory(path, kind, cancel)?;

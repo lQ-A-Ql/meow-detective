@@ -37,10 +37,8 @@ impl BtrfsPoolPlan {
             member.content.validate()?;
             if &member.identity != identity
                 || member.identity.device_size > member.length
-                || member
-                    .offset
-                    .checked_add(member.length)
-                    .is_none_or(|end| end > member.content.logical_size())
+                || !domain::structure::ByteRange::new(member.offset, member.length)
+                    .is_ok_and(|range| member.content.permits(range))
             {
                 return Err(BtrfsSourceError::Identity);
             }

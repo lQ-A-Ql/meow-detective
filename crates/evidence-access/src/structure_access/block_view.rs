@@ -14,7 +14,10 @@ pub fn registered_block_view_id(
     SourceRevisionRepo::new(connection).require_current(source)?;
     let kind =
         DataSourceRepo::new(connection).source_kind(&DataSourceId(source.source_id.clone()))?;
-    if matches!(kind, DataSourceKind::Raw | DataSourceKind::E01) {
+    if matches!(
+        kind,
+        DataSourceKind::Raw | DataSourceKind::E01 | DataSourceKind::NestedRange
+    ) {
         return Ok(canonical_identity("registered-backing-view-v1", source)?);
     }
     let version = source_kernel::source_runtime::object_version_for_revision(connection, source)?

@@ -47,7 +47,7 @@ impl Mapping {
         self.snapshot.validate()?;
         let mut connections = std::collections::BTreeMap::new();
         for (_, _, input) in &self.inputs {
-            if let CollectionInput::MappedVersion(input) = input {
+            if let CollectionInput::MappedVersion(input) = input.base() {
                 let root = input.case_root().map_err(io::Error::other)?;
                 let connection = match connections.entry(root) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -284,18 +284,7 @@ fn input_snapshot(inputs: &[(u64, String, CollectionInput)]) -> io::Result<Sourc
             .map_err(io::Error::other)?
         {
             Some(snapshot) => snapshots.push(snapshot.clone()),
-            None => {
-                let discovery = inputs
-                    .iter()
-                    .map(|(_, _, input)| {
-                        crate::datasource_service::LvmDiscoverySource::new(
-                            input.source_path(),
-                            input.source_kind().clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                return SourceSnapshot::capture_images(&discovery);
-            }
+            None => snapshots.push(input.source_snapshot()?),
         }
     }
     Ok(SourceSnapshot::merged(&snapshots))

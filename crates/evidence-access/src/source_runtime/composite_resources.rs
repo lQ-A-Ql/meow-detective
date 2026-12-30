@@ -83,6 +83,17 @@ fn collect_input<'a>(
     physical: &mut Vec<PhysicalInput<'a>>,
 ) -> io::Result<()> {
     match input {
+        CollectionInput::Window { input, .. } => collect_input(input, prepared, physical),
+        CollectionInput::Virtual(view) => {
+            view.backing.validate()?;
+            physical.push((
+                &view.locator,
+                &view.kind,
+                Some(view.backing.paths().count() as u64),
+                false,
+            ));
+            Ok(())
+        }
         CollectionInput::PhysicalManifest(content) => {
             let handles = match prepared {
                 Some(count) => count(input)?,

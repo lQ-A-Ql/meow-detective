@@ -100,7 +100,7 @@ pub(super) fn complete_metadata_groups(
     (groups, grouped_sources)
 }
 
-fn sources_required_by_volume_group(
+pub(super) fn sources_required_by_volume_group(
     pv_infos: &[LvmPvDiscoveryInfo],
     volume_group: &fs_lvm::VolumeGroup,
 ) -> (Vec<LvmPhysicalVolumeSource>, Vec<(String, String)>) {

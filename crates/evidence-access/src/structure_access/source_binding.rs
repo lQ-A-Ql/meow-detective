@@ -55,7 +55,7 @@ pub(crate) fn bind_version_sources(
         if sources.case_id(&id)?.0 != parent.case_id {
             return Err(super::TargetAccessError::UnsupportedTarget);
         }
-        let path = PathBuf::from(sources.source_path(&id)?).canonicalize()?;
+        let path = crate::source_runtime::CollectionInput::registered_locator(connection, &id)?;
         parents.push((path, sources.source_kind(&id)?, parent.clone()));
     }
     let mut result = BTreeMap::new();

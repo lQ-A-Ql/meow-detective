@@ -36,9 +36,8 @@ pub(super) fn validate_registered(
         }
         let source_id = domain::DataSourceId(input.source_id.clone());
         let kind = sources.source_kind(&source_id)?;
-        let source_path = sources.source_path(&source_id)?;
         let key = (
-            std::path::Path::new(&source_path).canonicalize()?,
+            evidence_access::source_runtime::CollectionInput::registered_locator(conn, &source_id)?,
             kind.to_string(),
         );
         let (content, pvs) = expected

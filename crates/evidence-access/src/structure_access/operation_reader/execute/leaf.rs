@@ -120,6 +120,30 @@ impl Executor<'_> {
         backing: &BackingVersionRef,
         range: ByteRange,
     ) -> io::Result<super::super::LeafReader> {
+        let id = domain::DataSourceId(backing.capture.source.source_id.clone());
+        let kind = persistence_sqlite::repositories::DataSourceRepo::new(&self.connection)
+            .source_kind(&id)
+            .map_err(io::Error::other)?;
+        if matches!(
+            kind,
+            domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+        ) {
+            let disk = crate::source_runtime::collection_input::VirtualDisk::registered(
+                &self.connection,
+                self.root,
+                &backing.capture,
+            )
+            .map_err(io::Error::other)?;
+            let digest = domain::structure::canonical_blake3("registered-virtual-disk-v1", &disk)
+                .map_err(io::Error::other)?;
+            if backing.content_manifest_blake3.as_ref() != Some(&digest) {
+                return Err(invalid("virtual disk binding changed"));
+            }
+            return Ok(super::super::LeafReader {
+                backing: backing.clone(),
+                reader: disk.open(self.cancel)?,
+            });
+        }
         let content = self.require_manifest(backing)?;
         let request = crate::structure_access::RegisteredAccessRequest {
             demand: domain::structure::ReadDemand::new(

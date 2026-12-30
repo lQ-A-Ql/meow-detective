@@ -218,7 +218,10 @@ impl Builder<'_> {
             DataSourceKind::LvmLogicalVolume => Ok(NativeBlockMapping::Lvm(
                 plan_registered_lvm_mapping(&self.connection, source, requested, self.cancel)?,
             )),
-            kind @ (DataSourceKind::Raw | DataSourceKind::E01) => {
+            kind @ (DataSourceKind::Raw
+            | DataSourceKind::E01
+            | DataSourceKind::CephRbd
+            | DataSourceKind::NestedRange) => {
                 let (_, content) = SourceRevisionRepo::new(&self.connection)
                     .current(&source.case_id, &source.source_id)?;
                 requested.validate(content.logical_size)?;
