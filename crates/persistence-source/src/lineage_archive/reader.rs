@@ -31,7 +31,7 @@ struct Reader {
     assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
-    verified_indexes: Rc<RefCell<verified_cache::VerifiedIndexCache>>,
+    verified_indexes: verified_cache::VerifiedIndexCache,
 }
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
@@ -395,7 +395,7 @@ impl ArchiveRead for Reader {
     ) -> Result<Box<dyn VerifiedArchiveRecords>> {
         let check = || scratch::check_cancel(cancel);
         check()?;
-        let (stable_epoch, snapshot) = verified_cache::stable_snapshot(&self.store);
+        let (stable_epoch, snapshot) = self.store.database().read_meta_snapshot();
         validate_seal(&snapshot, seal)?;
         let mut writer = registration::RegistrationWriter::open(&self.root)?;
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
@@ -435,11 +435,8 @@ impl ArchiveRead for Reader {
         let record_ns = record_started.map_or(0, |started| started.elapsed().as_nanos());
         let index_started = profile.then(std::time::Instant::now);
         super::scan::verify_full_indexes_checked(&snapshot, seal, &check)?;
-        if let Some(epoch) = stable_epoch {
-            self.verified_indexes
-                .borrow_mut()
-                .record(epoch, &seal.storage_key);
-        }
+        self.verified_indexes
+            .record(stable_epoch, &seal.storage_key);
         let index_ns = index_started.map_or(0, |started| started.elapsed().as_nanos());
         let finish_started = profile.then(std::time::Instant::now);
         let prepared = writer.finish(seal.count)?;
@@ -452,7 +449,7 @@ impl ArchiveRead for Reader {
         check()?;
         self.reference_history
             .borrow_mut()
-            .remember_verified(seal, &prepared);
+            .remember_verified(stable_epoch, seal, &prepared);
         Ok(Box::new(prepared))
     }
 

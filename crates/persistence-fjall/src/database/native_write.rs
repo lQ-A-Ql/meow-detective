@@ -47,12 +47,12 @@ impl SourceWriteSession {
                 }
             }
             let started = Instant::now();
-            ingestion.finish()?;
+            database.commit_with_meta_epoch(name == KeyspaceName::Meta, || {
+                ingestion.finish()?;
+                Ok(())
+            })?;
             if analysis_keyspace(name) {
                 database.analysis_epoch.fetch_add(1, Ordering::Release);
-            }
-            if name == KeyspaceName::Meta {
-                database.meta_mutation_epoch.fetch_add(1, Ordering::Release);
             }
             self.metrics.finish_micros.fetch_add(
                 started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),

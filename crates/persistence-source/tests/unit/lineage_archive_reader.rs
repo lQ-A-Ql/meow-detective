@@ -754,6 +754,13 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         )
         .unwrap();
     assert!(versions.lookup_version(&version_id).is_err());
+    assert!(reader
+        .prepare_reference_lookup(
+            &processing_source,
+            std::slice::from_ref(&processing),
+            &cancel,
+        )
+        .is_err());
 
     let encoded = serde_json::to_vec(&records[0]).unwrap();
     let decoded =

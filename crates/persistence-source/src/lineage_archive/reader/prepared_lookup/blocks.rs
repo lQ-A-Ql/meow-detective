@@ -1,4 +1,5 @@
 use super::super::{Error, Result};
+use super::VerifiedIndexCache;
 use std::collections::VecDeque;
 
 pub(super) const RECORDS_PER_BLOCK: u64 = 32;
@@ -132,8 +133,8 @@ pub(super) fn index_archive_into(
     slot: usize,
     slot_bases: &mut Vec<i64>,
     next_id: &mut i64,
-    stable_epoch: Option<u64>,
-    verified: &std::rc::Rc<std::cell::RefCell<super::super::verified_cache::VerifiedIndexCache>>,
+    stable_epoch: u64,
+    verified: &VerifiedIndexCache,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<()> {
     use super::super::super::scan;
@@ -181,8 +182,8 @@ fn index_archive_locations(
     snapshot: &persistence_fjall::SourceReadSnapshot,
     seal: &persistence_sqlite::repositories::ArchiveSeal,
     slot: usize,
-    stable_epoch: Option<u64>,
-    verified: &std::rc::Rc<std::cell::RefCell<super::super::verified_cache::VerifiedIndexCache>>,
+    stable_epoch: u64,
+    verified: &VerifiedIndexCache,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<()> {
     use super::super::super::{family, history, scan};
@@ -206,9 +207,7 @@ fn index_archive_locations(
     };
     let ver_family = family(Index::Version);
     let head_family = family(Index::Head);
-    let is_verified =
-        stable_epoch.is_some_and(|e| verified.borrow().contains(e, &seal.storage_key));
-    if is_verified {
+    if verified.contains(stable_epoch, &seal.storage_key) {
         let mut ver_count = 0u64;
         for index in [Index::Version, Index::Reference, Index::BySubject] {
             let name = family(index);
@@ -245,8 +244,6 @@ fn index_archive_locations(
     if digest != seal.index_digest || counts != [seal.count; 2] {
         return Err(Error::Conflict("archive lookup index"));
     }
-    if let Some(epoch) = stable_epoch {
-        verified.borrow_mut().record(epoch, &seal.storage_key);
-    }
+    verified.record(stable_epoch, &seal.storage_key);
     Ok(())
 }

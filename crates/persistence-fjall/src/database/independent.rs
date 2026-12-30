@@ -109,14 +109,10 @@ impl SourceDatabase {
                 operation_count.to_be_bytes().to_vec(),
             );
         }
-        batch.commit()?;
+        self.inner
+            .commit_with_meta_epoch(bump_meta_epoch && meta, || Ok(batch.commit()?))?;
         if analysis {
             self.inner.analysis_epoch.fetch_add(1, Ordering::Release);
-        }
-        if bump_meta_epoch && meta {
-            self.inner
-                .meta_mutation_epoch
-                .fetch_add(1, Ordering::Release);
         }
         if operation_count > 0 {
             record_write_batch(operation_count, bytes, matches!(mode, PersistMode::SyncAll));

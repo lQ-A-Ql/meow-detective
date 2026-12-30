@@ -265,6 +265,40 @@ fn retained_transaction_conflicts_after_ten_thousand_later_commits() {
 }
 
 #[test]
+fn meta_snapshot_waits_for_the_epoch_of_a_visible_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
+    let (started, attempt) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    std::thread::scope(|scope| {
+        db.inner
+            .commit_with_meta_epoch(true, || {
+                let mut batch = db.inner.engine.batch();
+                batch.insert(&db.inner.keyspaces[&KeyspaceName::Meta], b"version", [1]);
+                batch.commit()?;
+                let reader = db.clone();
+                scope.spawn(move || {
+                    started.send(()).unwrap();
+                    let (epoch, snapshot) = reader.read_meta_snapshot();
+                    let value = snapshot.get(KeyspaceName::Meta, b"version").unwrap();
+                    done.send((epoch, value)).unwrap();
+                });
+                attempt.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert_eq!(
+                    result.recv_timeout(Duration::from_millis(100)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                );
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            result.recv_timeout(Duration::from_secs(5)).unwrap(),
+            (1, Some(vec![1]))
+        );
+    });
+}
+
+#[test]
 fn drain_append_only_meta_batch_preserves_meta_mutation_epoch_and_rejects_invalid_actions() {
     let directory = tempfile::tempdir().unwrap();
     let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();

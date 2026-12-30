@@ -10,6 +10,7 @@ use std::{
     },
 };
 
+use crate::lineage_archive::reader::verified_cache::VerifiedIndexCache;
 use domain::evidence_lineage::{AssertionIdentity, LineageRelationKind};
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
@@ -294,6 +295,7 @@ struct PreparedAssertionScope {
 
 #[derive(Default)]
 pub(in crate::lineage_archive) struct AssertionHistoryMemo {
+    meta_epoch: u64,
     entries: HashMap<HistoryScopeKey, AssertionScopeEntry>,
     order: VecDeque<HistoryScopeKey>,
 }
@@ -305,9 +307,7 @@ impl AssertionHistoryMemo {
         store: Arc<SourceStore>,
         registrations: Vec<Registration>,
         cancel: &AtomicBool,
-        verified: Option<
-            &Rc<RefCell<crate::lineage_archive::reader::verified_cache::VerifiedIndexCache>>,
-        >,
+        verified: Option<&VerifiedIndexCache>,
     ) -> Result<AssertionArchiveHistory> {
         let check = || {
             if cancel.load(Ordering::Acquire) {
@@ -332,18 +332,15 @@ impl AssertionHistoryMemo {
         )
         .map_err(|_| Error::Invalid("archive sequence"))?;
         let scope = (first.source_id.clone(), first.revision, first.kind.clone());
-        let (stable_epoch, snapshot) =
-            crate::lineage_archive::reader::verified_cache::stable_snapshot(&store);
+        let (stable_epoch, snapshot) = store.database().read_meta_snapshot();
+        if self.meta_epoch != stable_epoch {
+            self.entries.clear();
+            self.order.clear();
+            self.meta_epoch = stable_epoch;
+        }
         validate_registrations(&snapshot, first, &registrations, check)?;
-        let prepared = self.build_or_reuse(
-            root,
-            &snapshot,
-            &scope,
-            &registrations,
-            stable_epoch,
-            verified,
-            check,
-        )?;
+        let prepared =
+            self.build_or_reuse(root, &snapshot, &scope, &registrations, verified, check)?;
         drop(snapshot);
         check()?;
         self.record_scope_entry(
@@ -363,17 +360,13 @@ impl AssertionHistoryMemo {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build_or_reuse(
         &self,
         root: &Path,
         snapshot: &SourceReadSnapshot,
         scope: &HistoryScopeKey,
         registrations: &[Registration],
-        stable_epoch: Option<u64>,
-        verified: Option<
-            &Rc<RefCell<crate::lineage_archive::reader::verified_cache::VerifiedIndexCache>>,
-        >,
+        verified: Option<&VerifiedIndexCache>,
         check: impl Fn() -> Result<()>,
     ) -> Result<PreparedAssertionScope> {
         let previous = self.entries.get(scope);
@@ -414,9 +407,9 @@ impl AssertionHistoryMemo {
             )
         };
         for registration in &registrations[start..] {
-            let already_verified = verified
-                .zip(stable_epoch)
-                .is_some_and(|(v, e)| v.borrow().contains(e, &registration.seal.storage_key));
+            let key = &registration.seal.storage_key;
+            let already_verified =
+                verified.is_some_and(|cache| cache.contains(self.meta_epoch, key));
             history_store.borrow_mut().append_archive(
                 snapshot,
                 registration,
@@ -425,8 +418,8 @@ impl AssertionHistoryMemo {
                 &check,
             )?;
             if !already_verified {
-                if let Some((v, e)) = verified.zip(stable_epoch) {
-                    v.borrow_mut().record(e, &registration.seal.storage_key);
+                if let Some(cache) = verified {
+                    cache.record(self.meta_epoch, key);
                 }
             }
         }

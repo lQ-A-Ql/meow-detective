@@ -6,17 +6,13 @@ type WriteAdmission = Box<dyn FnMut(usize) -> std::io::Result<()>>;
 
 pub(crate) struct WriteStream<'a> {
     transaction: SharedTransaction,
-    keyspaces: &'a HashMap<KeyspaceName, Keyspace>,
+    state: &'a DatabaseState,
     hasher: Option<Sha256>,
     operation_count: usize,
     action_bytes: usize,
     mode: PersistMode,
-    immutable_epoch: &'a AtomicU64,
     immutable_changed: bool,
-    immutable_sealed: &'a AtomicBool,
-    analysis_epoch: &'a AtomicU64,
     analysis_changed: bool,
-    meta_mutation_epoch: &'a AtomicU64,
     meta_changed: bool,
     reserve: Option<WriteAdmission>,
 }
@@ -29,17 +25,13 @@ impl<'a> WriteStream<'a> {
     ) -> Self {
         Self {
             transaction,
-            keyspaces: &state.keyspaces,
+            state,
             hasher: Some(Sha256::new()),
             operation_count: 0,
             action_bytes: 0,
             mode,
-            immutable_epoch: &state.immutable_epoch,
             immutable_changed: false,
-            immutable_sealed: &state.immutable_sealed,
-            analysis_epoch: &state.analysis_epoch,
             analysis_changed: false,
-            meta_mutation_epoch: &state.meta_mutation_epoch,
             meta_changed: false,
             reserve: None,
         }
@@ -85,10 +77,7 @@ impl<'a> WriteStream<'a> {
             &key,
             Some(&value),
         );
-        let keyspace = self
-            .keyspaces
-            .get(&keyspace)
-            .expect("configured keyspace is present");
+        let keyspace = self.keyspace(keyspace);
         self.transaction
             .lock()
             .expect("transaction lock is valid")
@@ -113,10 +102,7 @@ impl<'a> WriteStream<'a> {
             &key,
             None,
         );
-        let keyspace = self
-            .keyspaces
-            .get(&keyspace)
-            .expect("configured keyspace is present");
+        let keyspace = self.keyspace(keyspace);
         self.transaction
             .lock()
             .expect("transaction lock is valid")
@@ -155,13 +141,14 @@ impl<'a> WriteStream<'a> {
     }
 
     fn keyspace(&self, name: KeyspaceName) -> &Keyspace {
-        self.keyspaces
+        self.state
+            .keyspaces
             .get(&name)
             .expect("configured keyspace is present")
     }
 
     pub(super) fn finish(mut self) -> Result<WriteBatchReceipt> {
-        if self.immutable_changed && self.immutable_sealed.load(Ordering::Acquire) {
+        if self.immutable_changed && self.state.immutable_sealed.load(Ordering::Acquire) {
             return Err(FjallStorageError::InvalidEnvelope(
                 "verified generation is immutable".into(),
             ));
@@ -183,25 +170,22 @@ impl<'a> WriteStream<'a> {
             .expect("transaction is active");
         if self.operation_count > 0 {
             transaction.insert(
-                self.keyspaces
-                    .get(&KeyspaceName::Batches)
-                    .expect("configured keyspace is present"),
+                self.keyspace(KeyspaceName::Batches),
                 [b"batch/".as_slice(), digest.as_slice()].concat(),
                 self.operation_count.to_be_bytes().to_vec(),
             );
         }
         let operation_count = self.operation_count;
-        transaction
-            .commit()?
-            .map_err(|_| FjallStorageError::WriteConflict)?;
+        self.state.commit_with_meta_epoch(self.meta_changed, || {
+            transaction
+                .commit()?
+                .map_err(|_| FjallStorageError::WriteConflict)
+        })?;
         if self.immutable_changed {
-            self.immutable_epoch.fetch_add(1, Ordering::Release);
+            self.state.immutable_epoch.fetch_add(1, Ordering::Release);
         }
         if self.analysis_changed {
-            self.analysis_epoch.fetch_add(1, Ordering::Release);
-        }
-        if self.meta_changed {
-            self.meta_mutation_epoch.fetch_add(1, Ordering::Release);
+            self.state.analysis_epoch.fetch_add(1, Ordering::Release);
         }
         if operation_count > 0 {
             record_write_batch(

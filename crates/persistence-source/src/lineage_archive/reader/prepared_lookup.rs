@@ -1,8 +1,6 @@
 use super::scratch::{check_cancel, ScratchSqlite};
 use super::{
-    cache::ReadView,
-    read_verified_record, validate_seal,
-    verified_cache::{self, VerifiedIndexCache},
+    cache::ReadView, read_verified_record, validate_seal, verified_cache::VerifiedIndexCache,
     Error, Index, IndexedRecord, NativeRecord, Registration, Result,
 };
 use persistence_fjall::{KeyspaceName, SourceStore};
@@ -143,7 +141,7 @@ pub(super) fn prepare(
     view: &Rc<RefCell<Option<ReadView>>>,
     root: &Path,
     store: Arc<SourceStore>,
-    verified: &Rc<RefCell<VerifiedIndexCache>>,
+    verified: &VerifiedIndexCache,
     registrations: &[Registration],
     cancel: &AtomicBool,
 ) -> Result<Rc<dyn PreparedArchiveLookup>> {
@@ -164,20 +162,18 @@ impl PreparedIndex {
         &mut self,
         root: &Path,
         store: &SourceStore,
-        verified: &Rc<RefCell<VerifiedIndexCache>>,
+        verified: &VerifiedIndexCache,
         registrations: &[Registration],
         cancel: &AtomicBool,
     ) -> Result<u64> {
         check_cancel(cancel)?;
-        let (stable_epoch, snapshot) = verified_cache::stable_snapshot(store);
+        let (stable_epoch, snapshot) = store.database().read_meta_snapshot();
         for registration in registrations {
             check_cancel(cancel)?;
             validate_seal(&snapshot, &registration.seal)?;
         }
-        let epoch_matches =
-            self.verified_meta_epoch.is_some() && self.verified_meta_epoch == stable_epoch;
+        let epoch_matches = self.verified_meta_epoch == Some(stable_epoch);
         if epoch_matches && self.registrations.starts_with(registrations) {
-            self.verified_meta_epoch = stable_epoch;
             self.warned_live_fallback = false;
             return Ok(self.serial);
         }
@@ -227,7 +223,7 @@ impl PreparedIndex {
         }
         self.slot_bases = slot_bases;
         self.next_record_id = next_id;
-        self.verified_meta_epoch = stable_epoch;
+        self.verified_meta_epoch = Some(stable_epoch);
         self.warned_live_fallback = false;
         self.registrations = registrations.to_vec();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",

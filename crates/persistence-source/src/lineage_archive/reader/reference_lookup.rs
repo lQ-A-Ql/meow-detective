@@ -6,7 +6,7 @@ use super::{
     super::{family, history, scan},
     registration::VerifiedRegistration,
     validate_seal,
-    verified_cache::{self, VerifiedIndexCache},
+    verified_cache::VerifiedIndexCache,
     ArchiveSeal, Error, Index, Registration, Result, SourceReadSnapshot,
 };
 use domain::{
@@ -41,6 +41,7 @@ fn scope_key(scope: &SourceRevisionRef) -> ScopeKey {
 
 #[derive(Default)]
 pub(super) struct ReferenceHistory {
+    meta_epoch: u64,
     locator: Option<Locator>,
     scopes: HashMap<ScopeKey, Scope>,
     keys: Rc<HistoricalReferenceKeys>,
@@ -61,7 +62,7 @@ pub(super) fn prepare(
     history: &Rc<RefCell<ReferenceHistory>>,
     root: &Path,
     store: &SourceStore,
-    verified: &Rc<RefCell<VerifiedIndexCache>>,
+    verified: &VerifiedIndexCache,
     scope: &SourceRevisionRef,
     registrations: &[Registration],
     cancel: &AtomicBool,
@@ -74,7 +75,7 @@ pub(super) fn prepare(
             Box::new(|_| Ok(HashMap::new())),
         ));
     }
-    let (stable_epoch, snapshot) = verified_cache::stable_snapshot(store);
+    let (stable_epoch, snapshot) = store.database().read_meta_snapshot();
     let (slot, serial, keys) = history.borrow_mut().update(
         root,
         &snapshot,
@@ -92,7 +93,23 @@ pub(super) fn prepare(
 }
 
 impl ReferenceHistory {
-    pub(super) fn remember_verified(&mut self, seal: &ArchiveSeal, spill: &VerifiedRegistration) {
+    fn use_epoch(&mut self, epoch: u64) {
+        if self.meta_epoch != epoch {
+            *self = Self {
+                meta_epoch: epoch,
+                next_serial: self.next_serial,
+                ..Self::default()
+            };
+        }
+    }
+
+    pub(super) fn remember_verified(
+        &mut self,
+        epoch: u64,
+        seal: &ArchiveSeal,
+        spill: &VerifiedRegistration,
+    ) {
+        self.use_epoch(epoch);
         if spill.bytes > VERIFIED_SPILL_BYTES {
             return;
         }
@@ -116,12 +133,13 @@ impl ReferenceHistory {
         &mut self,
         root: &Path,
         snapshot: &SourceReadSnapshot,
-        stable_epoch: Option<u64>,
-        verified: &Rc<RefCell<VerifiedIndexCache>>,
+        stable_epoch: u64,
+        verified: &VerifiedIndexCache,
         scope: &SourceRevisionRef,
         registrations: &[Registration],
         cancel: &AtomicBool,
     ) -> Result<(usize, u64, Rc<HistoricalReferenceKeys>)> {
+        self.use_epoch(stable_epoch);
         let key = scope_key(scope);
         let old = self.scopes.get(&key);
         let prefix = old
@@ -284,8 +302,8 @@ fn validate_scope_registrations(
 fn index_suffix(
     tx: &Transaction<'_>,
     snapshot: &SourceReadSnapshot,
-    stable_epoch: Option<u64>,
-    verified: &Rc<RefCell<VerifiedIndexCache>>,
+    stable_epoch: u64,
+    verified: &VerifiedIndexCache,
     scope: &SourceRevisionRef,
     slot: usize,
     registrations: &[Registration],
@@ -345,8 +363,8 @@ fn index_suffix(
 fn scan_reference_entries(
     insert: &mut rusqlite::Statement<'_>,
     snapshot: &SourceReadSnapshot,
-    stable_epoch: Option<u64>,
-    verified: &Rc<RefCell<VerifiedIndexCache>>,
+    stable_epoch: u64,
+    verified: &VerifiedIndexCache,
     scope: &SourceRevisionRef,
     slot: usize,
     registration: &Registration,
@@ -372,9 +390,7 @@ fn scan_reference_entries(
         }
         Ok(())
     };
-    let is_verified =
-        stable_epoch.is_some_and(|e| verified.borrow().contains(e, &seal.storage_key));
-    if is_verified {
+    if verified.contains(stable_epoch, &seal.storage_key) {
         scan::visit_family(snapshot, ref_family, &seal.storage_key, |key, value| {
             check_cancel(cancel)?;
             record_ref(key, value)
@@ -402,9 +418,7 @@ fn scan_reference_entries(
         return Err(Error::Conflict("archive indexes"));
     }
     if counts_valid && counts == [seal.count; 2] {
-        if let Some(epoch) = stable_epoch {
-            verified.borrow_mut().record(epoch, &seal.storage_key);
-        }
+        verified.record(stable_epoch, &seal.storage_key);
     }
     Ok(())
 }

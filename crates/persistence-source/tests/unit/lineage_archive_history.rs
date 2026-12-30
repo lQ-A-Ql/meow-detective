@@ -356,8 +356,7 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
             persistence_fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    let mut fresh_memo = AssertionHistoryMemo::default();
-    assert!(fresh_memo
+    assert!(memo
         .prepare_with_verified(dir.path(), store, vec![reg], &cancel, None)
         .is_err());
 }
