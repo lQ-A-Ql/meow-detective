@@ -127,7 +127,10 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
     assert!(published.inventory.missing_slots().is_empty());
     assert!(published.inventory.shared_roots().is_empty());
     assert!(published.inventory.members.iter().all(|member| {
-        member.range.is_some() && member.slot.is_some() && member.root_ids.len() == 1
+        member.range.is_some()
+            && member.slot.is_some()
+            && member.roots.len() == 1
+            && inputs.contains(&member.roots[0].capture)
     }));
 }
 

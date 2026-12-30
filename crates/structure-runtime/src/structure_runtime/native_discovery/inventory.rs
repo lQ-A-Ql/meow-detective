@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use domain::structure::{
     ByteRange, NativeVersion, ObservationLocation, RunOwner, SourceRevisionRef, StorageInventory,
     StorageMember, StorageObjectVersion,
@@ -105,11 +103,6 @@ fn member(
     device: &str,
     role: &str,
 ) -> Result<StorageMember, RuntimeError> {
-    let roots = SourceRevisionRepo::new(tx).root_captures(source)?;
-    let root_ids = roots
-        .into_iter()
-        .map(|root| root.source.source_id)
-        .collect::<BTreeSet<_>>();
     Ok(StorageMember {
         source: source.clone(),
         device_id: device.into(),
@@ -117,8 +110,7 @@ fn member(
         role: role.into(),
         range: None,
         native_version: String::new(),
-        roots_complete: root_ids.len() == 1,
-        root_ids,
+        roots: SourceRevisionRepo::new(tx).storage_roots(source)?,
         expected_members: None,
     })
 }

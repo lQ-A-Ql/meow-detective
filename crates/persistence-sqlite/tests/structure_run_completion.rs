@@ -139,8 +139,7 @@ fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
         role: "md".into(),
         range: Some(ByteRange::new(0, 4).unwrap()),
         native_version: "1".into(),
-        root_ids: [parent.source.source_id.clone()].into(),
-        roots_complete: true,
+        roots: revisions.storage_roots(&parent.source).unwrap(),
         expected_members: Some(2),
     };
     for receipt in ["first", "second"] {

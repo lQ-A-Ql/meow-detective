@@ -1,5 +1,5 @@
 use super::{require_case, DbError, DbResult, SourceRevisionRef, SourceRevisionRepo};
-use domain::structure::ResourceKind;
+use domain::structure::{DigestVerification, ResourceKind, SourceCaptureRef, StorageRoot};
 use std::collections::{BTreeMap, VecDeque};
 
 const MAX_NODES: usize = 1024;
@@ -22,10 +22,7 @@ impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
         Ok(())
     }
 
-    pub fn root_captures(
-        &self,
-        reference: &SourceRevisionRef,
-    ) -> DbResult<Vec<domain::structure::SourceCaptureRef>> {
+    pub fn storage_roots(&self, reference: &SourceRevisionRef) -> DbResult<Vec<StorageRoot>> {
         self.require_current_revision(reference)?;
         let (graph, _) =
             validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
@@ -34,9 +31,15 @@ impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
             .filter(|(_, parents)| parents.is_empty())
             .map(|(id, _)| {
                 let (source, content) = self.current(&reference.case_id, id)?;
-                Ok(domain::structure::SourceCaptureRef {
-                    source,
-                    acquisition_id: content.acquisition_id,
+                Ok(StorageRoot {
+                    capture: SourceCaptureRef {
+                        source,
+                        acquisition_id: content.acquisition_id,
+                    },
+                    verified_container_sha256: content
+                        .container_sha256
+                        .filter(|_| content.container_sha256_status == DigestVerification::Verified)
+                        .map(|digest| digest.to_ascii_lowercase()),
                 })
             })
             .collect()

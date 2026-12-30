@@ -13,7 +13,11 @@ fn member(input: StorageMember) -> wire::StorageInput {
         start: input.range.map(|range| range.start()),
         length: input.range.map(|range| range.length()),
         native_version: input.native_version,
-        root_ids: input.root_ids.into_iter().collect(),
+        root_ids: input
+            .roots
+            .into_iter()
+            .map(|root| root.capture.source.source_id)
+            .collect(),
     }
 }
 

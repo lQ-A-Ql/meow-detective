@@ -2,7 +2,34 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{canonical_identity, ByteRange, CanonicalIdentityError, SourceRevisionRef};
+use super::{
+    canonical_identity, ByteRange, CanonicalIdentityError, SourceCaptureRef, SourceRevisionRef,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageRoot {
+    pub capture: SourceCaptureRef,
+    pub verified_container_sha256: Option<String>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum RootIdentity<'a> {
+    Container(&'a str),
+    AcquisitionSource(&'a str, &'a str),
+}
+
+impl StorageRoot {
+    fn identity(&self) -> RootIdentity<'_> {
+        match &self.verified_container_sha256 {
+            Some(digest) => RootIdentity::Container(digest),
+            None => RootIdentity::AcquisitionSource(
+                self.capture.acquisition_id.as_str(),
+                &self.capture.source.source_id,
+            ),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -13,8 +40,7 @@ pub struct StorageMember {
     pub role: String,
     pub range: Option<ByteRange>,
     pub native_version: String,
-    pub root_ids: BTreeSet<String>,
-    pub roots_complete: bool,
+    pub roots: Vec<StorageRoot>,
     pub expected_members: Option<u64>,
 }
 
@@ -33,19 +59,21 @@ impl StorageInventory {
 
     pub fn shared_roots(&self) -> BTreeSet<String> {
         let mut roots = BTreeMap::new();
-        let mut shared = BTreeSet::new();
         for member in &self.members {
-            for root in &member.root_ids {
-                let owner = (&member.device_id, member.slot);
-                if roots
-                    .insert(root, owner)
-                    .is_some_and(|prior| prior != owner)
-                {
-                    shared.insert(root.clone());
-                }
+            for root in &member.roots {
+                let (owners, sources) = roots
+                    .entry(root.identity())
+                    .or_insert_with(|| (BTreeSet::new(), BTreeSet::new()));
+                owners.insert((&member.device_id, member.slot));
+                sources.insert(&root.capture.source.source_id);
             }
         }
-        shared
+        roots
+            .into_values()
+            .filter(|(owners, _)| owners.len() > 1)
+            .flat_map(|(_, sources)| sources)
+            .cloned()
+            .collect()
     }
 
     pub fn missing_slots(&self) -> Vec<u64> {

@@ -151,9 +151,10 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
             repo.bind_inputs("case-a", &id, &[parent]).unwrap();
             parent = child;
         }
-        let roots = repo.root_captures(&parent).unwrap();
+        let roots = repo.storage_roots(&parent).unwrap();
         assert_eq!(roots.len(), 1);
-        assert_eq!(roots[0].source, disk);
+        assert_eq!(roots[0].capture.source, disk);
+        assert_eq!(roots[0].capture.acquisition_id, content().acquisition_id);
         members.push(domain::structure::StorageMember {
             source: parent,
             device_id: name.into(),
@@ -161,8 +162,7 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
             role: "md".into(),
             range: Some(domain::structure::ByteRange::new(0, 1024).unwrap()),
             native_version: "7".into(),
-            root_ids: roots.into_iter().map(|r| r.source.source_id).collect(),
-            roots_complete: true,
+            roots,
             expected_members: Some(2),
         });
     }
@@ -173,18 +173,72 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
     };
     assert!(inventory.missing_slots().is_empty());
     assert_eq!(inventory.shared_roots(), [disk.source_id.clone()].into());
-    inventory.members[0].root_ids.insert("disk-b".into());
-    inventory.members[1].root_ids.insert("disk-c".into());
+    for (member, id) in inventory.members.iter_mut().zip(["disk-b", "disk-c"]) {
+        insert_source(&conn, "case-a", id, id, "raw", id).unwrap();
+        let source = repo.bind("case-a", id, &content(), true).unwrap();
+        member.roots.extend(repo.storage_roots(&source).unwrap());
+    }
     assert_eq!(inventory.shared_roots(), [disk.source_id].into());
     inventory.members[0].role = "lv:left".into();
     let mut second_extent = inventory.members[0].clone();
     second_extent.source.source_id = "another-pv".into();
-    second_extent.root_ids = ["disk-b".into()].into();
+    second_extent
+        .roots
+        .retain(|r| r.capture.source.source_id == "disk-b");
     inventory.members.push(second_extent);
     assert_eq!(inventory.state(), "candidate");
     assert!(!inventory.shared_roots().contains("disk-b"));
     inventory.members[2].role = "lv:another".into();
     assert_eq!(inventory.state(), "conflict");
+}
+
+#[test]
+fn only_verified_container_copies_share_a_root_across_acquisitions() {
+    use domain::structure::{StorageInventory, StorageMember};
+    use sha2::{Digest, Sha256};
+
+    let conn = setup();
+    let repo = SourceRevisionRepo::new(&conn);
+    let image = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/raw/tiny.raw");
+    let bytes = std::fs::read(&image).unwrap();
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let directory = tempfile::tempdir().unwrap();
+    let mut inventory = StorageInventory {
+        kind: "ceph".into(),
+        native_id: "fsid".into(),
+        members: Vec::new(),
+    };
+    for (id, status) in [
+        ("original", DigestVerification::Verified),
+        ("recorded", DigestVerification::Recorded),
+        ("copy", DigestVerification::Verified),
+    ] {
+        let path = directory.path().join(format!("{id}.raw"));
+        std::fs::copy(&image, &path).unwrap();
+        insert_source(&conn, "case-a", id, id, "raw", path.to_str().unwrap()).unwrap();
+        let mut revision =
+            SourceRevisionContent::observed(AcquisitionId(id.into()), bytes.len() as u64, None);
+        let actual = format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()));
+        assert_eq!(actual, digest);
+        revision.container_sha256 = Some(actual);
+        revision.container_sha256_status = status;
+        let source = repo.bind("case-a", id, &revision, true).unwrap();
+        inventory.members.push(StorageMember {
+            roots: repo.storage_roots(&source).unwrap(),
+            source,
+            device_id: id.into(),
+            slot: Some(inventory.members.len() as u64),
+            role: "osd".into(),
+            range: None,
+            native_version: "1".into(),
+            expected_members: None,
+        });
+    }
+    assert_eq!(
+        inventory.shared_roots(),
+        ["original".into(), "copy".into()].into()
+    );
 }
 
 #[test]
