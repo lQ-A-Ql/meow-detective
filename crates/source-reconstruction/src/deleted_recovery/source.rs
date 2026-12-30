@@ -159,6 +159,9 @@ fn recovery_filesystem(
     if platform == DataSourcePlatform::Linux && (label == "xfs" || label.contains("xfs")) {
         return Some(("xfs", ImageFilesystemKind::Xfs));
     }
+    if platform == DataSourcePlatform::Linux && (label == "btrfs" || label.contains("btrfs")) {
+        return Some(("btrfs", ImageFilesystemKind::Btrfs));
+    }
     None
 }
 

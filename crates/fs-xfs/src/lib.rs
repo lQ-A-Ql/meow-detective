@@ -17,7 +17,7 @@ mod repair;
 mod rewrite;
 
 pub mod log;
-pub use repair::{XfsLogClearPlan, XfsRepairPatch};
+pub use repair::{XfsLogClearPlan, XfsRepairPatch, XfsReplayedInodeSummary};
 pub use rewrite::{
     XfsFileRewritePatch, XfsFileRewritePlan, XfsInPlaceAssessment, XfsRewriteBlocker,
 };

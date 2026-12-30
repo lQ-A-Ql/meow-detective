@@ -54,15 +54,26 @@ pub(super) fn run_deleted_recovery_in_context(
     // parallel journal snapshots would amplify seeks and peak memory.
     for target in targets {
         let started_at = chrono::Utc::now().to_rfc3339();
-        let result = open_target_reader(context, &source, &target).and_then(|(reader, offset)| {
-            scan_target(
+        let result = if source.kind == domain::DataSourceKind::BtrfsPool
+            && target.filesystem_type == "btrfs"
+        {
+            super::btrfs::scan_btrfs_pool(
                 &context.data_source_id.0,
                 &target,
-                reader,
-                offset,
+                &source.path,
                 started_at,
             )
-        });
+        } else {
+            open_target_reader(context, &source, &target).and_then(|(reader, offset)| {
+                scan_target(
+                    &context.data_source_id.0,
+                    &target,
+                    reader,
+                    offset,
+                    started_at,
+                )
+            })
+        };
         match result {
             Ok(aggregate) => {
                 DeletedRecoveryRepo::new(&ready.connection).replace_scan(&aggregate)?;
@@ -113,6 +124,13 @@ fn scan_target(
             started_at,
         ),
         "ntfs" => super::ntfs::scan_ntfs(
+            data_source_id,
+            target,
+            reader,
+            filesystem_offset,
+            started_at,
+        ),
+        "btrfs" => super::btrfs::scan_btrfs(
             data_source_id,
             target,
             reader,

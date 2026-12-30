@@ -121,7 +121,7 @@ impl XfsReader {
         Ok(())
     }
 
-    fn decode_inode_structural_metadata(inode: &[u8]) -> io::Result<XfsInodeMetadata> {
+    pub(crate) fn decode_inode_structural_metadata(inode: &[u8]) -> io::Result<XfsInodeMetadata> {
         Self::validate_inode_magic(inode)?;
         let version = *inode
             .get(di_off::VERSION)

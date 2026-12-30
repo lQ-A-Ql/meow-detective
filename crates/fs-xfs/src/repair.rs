@@ -42,6 +42,14 @@ pub struct XfsRepairPatch {
     pub bytes: Vec<u8>,
 }
 
+/// Minimal inode core metadata recovered from a read-only XFS log replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XfsReplayedInodeSummary {
+    pub mode: u32,
+    pub size: u64,
+    pub ctime_unix: Option<i64>,
+}
+
 /// The repair plan: replay patches (if any committed transactions were
 /// found) followed by the cleared-log rewrite of the whole log area.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,6 +406,44 @@ impl XfsReader {
             }
         }
         Ok(patches)
+    }
+
+    /// Inspect the latest replayed inode core covering `inode` within a
+    /// read-only plan returned by [`Self::plan_log_repair`], skipping the
+    /// rewritten log-area patch itself.
+    pub fn inspect_replayed_inode(
+        &self,
+        plan: &XfsLogClearPlan,
+        inode: u64,
+    ) -> Option<XfsReplayedInodeSummary> {
+        let volume_rel = self
+            .inode_offset(inode)
+            .ok()?
+            .checked_sub(self.volume_offset)?;
+        let inode_len = usize::from(self.inode_size);
+        let inode_end = volume_rel.checked_add(u64::try_from(inode_len).ok()?)?;
+        for patch in plan.patches.iter().rev() {
+            if patch.offset == plan.log_offset {
+                continue;
+            }
+            let patch_end = patch
+                .offset
+                .checked_add(u64::try_from(patch.bytes.len()).ok()?)?;
+            if patch.offset <= volume_rel && inode_end <= patch_end {
+                let start = usize::try_from(volume_rel - patch.offset).ok()?;
+                let end = start.checked_add(inode_len)?;
+                let slice = patch.bytes.get(start..end)?;
+                let metadata = Self::decode_inode_metadata(slice)
+                    .or_else(|_| Self::decode_inode_structural_metadata(slice))
+                    .ok()?;
+                return Some(XfsReplayedInodeSummary {
+                    mode: metadata.unix_mode,
+                    size: metadata.size,
+                    ctime_unix: metadata.changed_at.map(|ts| ts.timestamp()),
+                });
+            }
+        }
+        None
     }
 
     fn inode_number_for_agino(&self, ag: u32, agino: u32) -> Result<u64, String> {

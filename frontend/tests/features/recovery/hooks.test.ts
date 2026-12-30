@@ -71,6 +71,15 @@ const source: DataSourceSummary = {
       length: 1024n * 1024n,
       filesystem: 'xfs',
     },
+    {
+      index: 3,
+      name: 'snapshots',
+      kindLabel: 'Btrfs',
+      status: 'ready',
+      offset: 2048n * 1024n,
+      length: 1024n * 1024n,
+      filesystem: 'btrfs',
+    },
   ],
 };
 
@@ -172,7 +181,7 @@ describe('useDeletedRecoveryModel', () => {
 
     await waitFor(() => expect(result.current.state).toBe('unscanned'));
     expect(result.current.error).toBeUndefined();
-    expect(result.current.partitions.map((partition) => partition.index)).toEqual([2]);
+    expect(result.current.partitions.map((partition) => partition.index)).toEqual([2, 3]);
   });
 
   it('queries only the selected source-local NTFS/EXT4/XFS partition', async () => {

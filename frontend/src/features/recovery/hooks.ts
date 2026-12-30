@@ -26,7 +26,9 @@ const MAX_READ_LENGTH = 1024 * 1024;
 
 function isSupportedPartition(partition: DataSourcePartition, platform: DataSourceSummary['platform']) {
   const filesystem = partition.filesystem?.trim().toLowerCase();
-  return platform === 'windows' ? filesystem === 'ntfs' : filesystem === 'ext4' || filesystem === 'xfs';
+  return platform === 'windows'
+    ? filesystem === 'ntfs'
+    : filesystem === 'ext4' || filesystem === 'xfs' || filesystem === 'btrfs';
 }
 
 function isMissingScan(error: unknown) {

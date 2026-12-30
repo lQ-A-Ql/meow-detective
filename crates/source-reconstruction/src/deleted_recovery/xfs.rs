@@ -29,12 +29,14 @@ pub(super) fn scan_xfs(
             snapshot.byte_limit
         ));
     }
-    let issues = analysis
+    let mut issues = analysis
         .issues
         .iter()
         .enumerate()
         .map(|(ordinal, issue)| issue_record(ordinal, issue))
         .collect::<Vec<_>>();
+    let replay = inspection::plan_xfs_forensic_replay(&filesystem);
+    let replayed_plan = record_replay_outcome(&replay, &mut warnings, &mut issues);
     if !issues.is_empty() {
         warnings.push(format!(
             "{} XFS log record or operation issue(s) were retained for review",
@@ -46,13 +48,17 @@ pub(super) fn scan_xfs(
         .deleted_file_candidates
         .into_iter()
         .filter_map(|candidate| {
-            deleted_candidate_record(
+            let mut record = deleted_candidate_record(
                 data_source_id,
                 target.partition.partition_index,
                 &snapshot_identity,
                 &snapshot.bytes,
                 candidate,
-            )
+            )?;
+            if let (Some(plan), Ok(inode)) = (replayed_plan, record.inode.parse::<u64>()) {
+                apply_replayed_inode(&filesystem, plan, inode, &mut record);
+            }
+            Some(record)
         })
         .collect::<Vec<_>>();
     if recoveries.is_empty() {
@@ -200,6 +206,66 @@ fn issue_record(ordinal: usize, issue: &inspection::XfsLogIssue) -> RecoveryIssu
             .log_block
             .map(|block| block.saturating_mul(inspection::XLOG_BASIC_BLOCK_SIZE as u64)),
         sequence: None,
+    }
+}
+
+fn record_replay_outcome<'a>(
+    replay: &'a inspection::XfsForensicReplayOutcome,
+    warnings: &mut Vec<String>,
+    issues: &mut Vec<RecoveryIssueRecord>,
+) -> Option<&'a inspection::XfsLogClearPlan> {
+    match replay {
+        inspection::XfsForensicReplayOutcome::Clean => None,
+        inspection::XfsForensicReplayOutcome::Replayed(plan) => {
+            let metadata_patches = plan
+                .patches
+                .iter()
+                .filter(|patch| patch.offset != plan.log_offset)
+                .count();
+            warnings.push(format!(
+                "XFS forensic log replay materialized {} committed transaction(s) across {} metadata patch(es) (read-only view; evidence unmodified)",
+                plan.replayed_transactions, metadata_patches
+            ));
+            Some(plan)
+        }
+        inspection::XfsForensicReplayOutcome::Unavailable(reason) => {
+            issues.push(RecoveryIssueRecord {
+                ordinal: issues.len() as u32,
+                severity: "warning".to_string(),
+                code: "xfs.log_replay_unavailable".to_string(),
+                message: reason.clone(),
+                log_offset: None,
+                sequence: None,
+            });
+            None
+        }
+    }
+}
+
+fn apply_replayed_inode(
+    filesystem: &inspection::XfsReader,
+    plan: &inspection::XfsLogClearPlan,
+    inode: u64,
+    record: &mut DeletedRecoveryRecord,
+) {
+    let Some(summary) = filesystem.inspect_replayed_inode(plan, inode) else {
+        return;
+    };
+    record.mode = u16::try_from(summary.mode).ok();
+    record.entry_type = xfs_entry_type(summary.mode).map(str::to_string);
+    record.declared_size = summary.size;
+    record.deleted_at_unix = summary.ctime_unix.and_then(|ts| u64::try_from(ts).ok());
+    record
+        .warnings
+        .push("Inode metadata confirmed from read-only XFS log replay".to_string());
+}
+
+fn xfs_entry_type(mode: u32) -> Option<&'static str> {
+    match mode & 0o170_000 {
+        0o100_000 => Some("file"),
+        0o040_000 => Some("directory"),
+        0o120_000 => Some("symlink"),
+        _ => None,
     }
 }
 
