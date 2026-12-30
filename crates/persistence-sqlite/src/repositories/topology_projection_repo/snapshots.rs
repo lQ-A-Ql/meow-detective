@@ -122,9 +122,13 @@ impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
         history: bool,
     ) -> DbResult<Vec<ClusterSnapshot>> {
         let mut query = self.conn.prepare(
-            "SELECT s.sequence,s.id,s.scope_id,s.kind,s.name,s.members,h.snapshot_id IS NOT NULL
-             FROM topology_snapshots s LEFT JOIN topology_snapshot_heads h ON h.snapshot_id=s.id
-             WHERE s.case_id=?1 AND (?2 IS NULL OR s.sequence<?2) AND (?3 OR h.snapshot_id IS NOT NULL)
+            "SELECT s.sequence,s.id,s.scope_id,s.kind,s.name,s.members,h.snapshot_id IS s.id,
+                (SELECT COUNT(*) FROM topology_snapshots other
+                 WHERE other.case_id=s.case_id AND other.scope_id=s.scope_id
+                   AND other.id IS NOT h.snapshot_id)
+             FROM topology_snapshots s LEFT JOIN topology_snapshot_heads h
+                ON h.case_id=s.case_id AND h.scope_id=s.scope_id
+             WHERE s.case_id=?1 AND (?2 IS NULL OR s.sequence<?2) AND (?3 OR h.snapshot_id=s.id)
              ORDER BY s.sequence DESC LIMIT 65",
         )?;
         let mut rows = query.query(params![case, before, history])?;
@@ -143,6 +147,7 @@ impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
                 members: serde_json::from_str(&row.get::<_, String>(5)?)
                     .map_err(|error| DbError::System(error.to_string()))?,
                 current,
+                history_count: row.get(7)?,
                 judgments,
             });
         }

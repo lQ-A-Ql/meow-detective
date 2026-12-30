@@ -216,7 +216,17 @@ fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() 
     assert_eq!(current[0].state, "conflict");
     assert_eq!(current[0].inventory.members.len(), 3);
     assert_eq!(current[1].state, "missing");
-    assert_eq!(list(true).len(), 3);
+    assert!(current
+        .iter()
+        .all(|row| row.current && row.history_count == 1));
+    let history = list(true);
+    assert_eq!(history.len(), 3);
+    assert!(!history[2].current);
+    let page = repository
+        .list_storage_objects("case", Some(current[1].sequence), true)
+        .unwrap();
+    assert_eq!(page.objects.len(), 1);
+    assert_eq!(page.objects[0].history_count, 1);
 }
 
 #[test]
@@ -224,6 +234,7 @@ fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution(
     use domain::structure::{InputSetMember, InputSetRevision, ResourceKind};
     let (connection, owner) = setup(&[]);
     let run = StructureRunRepo::new(&connection);
+    assert!(run.discovery_usage(&owner.key).unwrap().is_none());
     let new_parent = || {
         let capture = source_capture(&connection, "case");
         InputSetRevision::new(
@@ -277,6 +288,10 @@ fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution(
             limit: 16_384,
         })
     ));
+    let usage = run.discovery_usage(&owner.key).unwrap().unwrap();
+    assert_eq!((usage.steps, usage.step_limit), (16_384, 16_384));
+    assert_eq!((usage.views, usage.view_limit), (4_096, 4_096));
+    assert_eq!((usage.max_children, usage.child_limit), (256, 256));
 }
 
 fn result(selector: &TargetSelector, verified: bool) -> TargetResult {

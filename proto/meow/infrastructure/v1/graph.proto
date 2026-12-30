@@ -105,6 +105,8 @@ message StorageObject {
   repeated string publication_sources = 11;
   string object_id = 12;
   repeated string evidence_ids = 13;
+  uint64 history_count = 14;
+  bool current = 15;
 }
 
 message StorageObjectPage {
@@ -159,6 +161,7 @@ message ClusterSnapshot {
   bool current = 6;
   repeated ClusterMember members = 7;
   repeated JudgmentEvent judgments = 8;
+  uint64 history_count = 9;
 }
 
 message ClusterSnapshotPage {

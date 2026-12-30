@@ -18,7 +18,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_structure_query_v1_query: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiNtZW93L3N0cnVjdHVyZS9xdWVyeS92MS9xdWVyeS5wcm90bxIXbWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEiaAoHUnVuUGxhbhIWCg5yZXF1ZXN0X3NoYTI1NhgBIAEoCRJFCgpzdWJtaXNzaW9uGAIgASgLMjEubWVvdy5zdHJ1Y3R1cmUuc3VibWlzc2lvbi52MS5TdHJ1Y3R1cmVTdWJtaXNzaW9uIlUKElJ1blJlY292ZXJ5RmFpbHVyZRINCgVzdGFnZRgBIAEoCRIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEQoJcmV0cnlhYmxlGAQgASgIItgCCgpSdW5TdW1tYXJ5EjIKCXJlZmVyZW5jZRgBIAEoCzIfLm1lb3cuc3RydWN0dXJlLnYxLlJ1blJlZmVyZW5jZRIWCg5hdHRlbXB0X251bWJlchgCIAEoDRIWCg5ldmVudF9zZXF1ZW5jZRgDIAEoBBIVCg1xdWVyeV92ZXJzaW9uGAQgASgJEhQKDHRhcmdldF9jb3VudBgFIAEoBBIWCg5hY3Rpdml0eV9jb3VudBgGIAEoBBIuCgRwbGFuGAcgASgLMiAubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuUGxhbhJFChByZWNvdmVyeV9mYWlsdXJlGAggASgLMisubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuUmVjb3ZlcnlGYWlsdXJlEhIKCmNhbl9jYW5jZWwYCSABKAgSFgoOY2FuX3JlZ2VuZXJhdGUYCiABKAgifwoSUnVuU3VtbWFyeVJlc3BvbnNlEjQKBXZhbHVlGAEgASgLMiMubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuU3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQidAoOUnVuUGFnZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEwoGY3Vyc29yGAMgASgJSACIAQESDQoFbGltaXQYBCABKA0SEgoKcGFnZV9ieXRlcxgFIAEoDUIJCgdfY3Vyc29yIpwBCgxQYWdlU25hcHNob3QSDwoHY2FzZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEgoKYXR0ZW1wdF9pZBgDIAEoCRIVCg1xdWVyeV92ZXJzaW9uGAQgASgJEhYKDmV2ZW50X3NlcXVlbmNlGAUgASgEEhgKC25leHRfY3Vyc29yGAYgASgJSACIAQFCDgoMX25leHRfY3Vyc29yYgZwcm90bzM',
+    'CiNtZW93L3N0cnVjdHVyZS9xdWVyeS92MS9xdWVyeS5wcm90bxIXbWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEiaAoHUnVuUGxhbhIWCg5yZXF1ZXN0X3NoYTI1NhgBIAEoCRJFCgpzdWJtaXNzaW9uGAIgASgLMjEubWVvdy5zdHJ1Y3R1cmUuc3VibWlzc2lvbi52MS5TdHJ1Y3R1cmVTdWJtaXNzaW9uIlUKElJ1blJlY292ZXJ5RmFpbHVyZRINCgVzdGFnZRgBIAEoCRIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEQoJcmV0cnlhYmxlGAQgASgIIoEBCg5EaXNjb3ZlcnlVc2FnZRINCgVzdGVwcxgBIAEoBBISCgpzdGVwX2xpbWl0GAIgASgEEg0KBXZpZXdzGAMgASgEEhIKCnZpZXdfbGltaXQYBCABKAQSFAoMbWF4X2NoaWxkcmVuGAUgASgEEhMKC2NoaWxkX2xpbWl0GAYgASgEIpQDCgpSdW5TdW1tYXJ5EjIKCXJlZmVyZW5jZRgBIAEoCzIfLm1lb3cuc3RydWN0dXJlLnYxLlJ1blJlZmVyZW5jZRIWCg5hdHRlbXB0X251bWJlchgCIAEoDRIWCg5ldmVudF9zZXF1ZW5jZRgDIAEoBBIVCg1xdWVyeV92ZXJzaW9uGAQgASgJEhQKDHRhcmdldF9jb3VudBgFIAEoBBIWCg5hY3Rpdml0eV9jb3VudBgGIAEoBBIuCgRwbGFuGAcgASgLMiAubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuUGxhbhJFChByZWNvdmVyeV9mYWlsdXJlGAggASgLMisubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuUmVjb3ZlcnlGYWlsdXJlEhIKCmNhbl9jYW5jZWwYCSABKAgSFgoOY2FuX3JlZ2VuZXJhdGUYCiABKAgSOgoJZGlzY292ZXJ5GAsgASgLMicubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuRGlzY292ZXJ5VXNhZ2UifwoSUnVuU3VtbWFyeVJlc3BvbnNlEjQKBXZhbHVlGAEgASgLMiMubWVvdy5zdHJ1Y3R1cmUucXVlcnkudjEuUnVuU3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQidAoOUnVuUGFnZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEwoGY3Vyc29yGAMgASgJSACIAQESDQoFbGltaXQYBCABKA0SEgoKcGFnZV9ieXRlcxgFIAEoDUIJCgdfY3Vyc29yIpwBCgxQYWdlU25hcHNob3QSDwoHY2FzZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEgoKYXR0ZW1wdF9pZBgDIAEoCRIVCg1xdWVyeV92ZXJzaW9uGAQgASgJEhYKDmV2ZW50X3NlcXVlbmNlGAUgASgEEhgKC25leHRfY3Vyc29yGAYgASgJSACIAQFCDgoMX25leHRfY3Vyc29yYgZwcm90bzM',
     [file_meow_common_v1_error, file_meow_structure_submission_v1_submission, file_meow_structure_v1_run],
   );
 
@@ -77,6 +77,49 @@ export const RunRecoveryFailureSchema: GenMessage<RunRecoveryFailure> =
   messageDesc(file_meow_structure_query_v1_query, 1);
 
 /**
+ * @generated from message meow.structure.query.v1.DiscoveryUsage
+ */
+export type DiscoveryUsage = Message<'meow.structure.query.v1.DiscoveryUsage'> & {
+  /**
+   * @generated from field: uint64 steps = 1;
+   */
+  steps: bigint;
+
+  /**
+   * @generated from field: uint64 step_limit = 2;
+   */
+  stepLimit: bigint;
+
+  /**
+   * @generated from field: uint64 views = 3;
+   */
+  views: bigint;
+
+  /**
+   * @generated from field: uint64 view_limit = 4;
+   */
+  viewLimit: bigint;
+
+  /**
+   * @generated from field: uint64 max_children = 5;
+   */
+  maxChildren: bigint;
+
+  /**
+   * @generated from field: uint64 child_limit = 6;
+   */
+  childLimit: bigint;
+};
+
+/**
+ * Describes the message meow.structure.query.v1.DiscoveryUsage.
+ * Use `create(DiscoveryUsageSchema)` to create a new message.
+ */
+export const DiscoveryUsageSchema: GenMessage<DiscoveryUsage> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_query_v1_query, 2);
+
+/**
  * @generated from message meow.structure.query.v1.RunSummary
  */
 export type RunSummary = Message<'meow.structure.query.v1.RunSummary'> & {
@@ -131,6 +174,11 @@ export type RunSummary = Message<'meow.structure.query.v1.RunSummary'> & {
    * @generated from field: bool can_regenerate = 10;
    */
   canRegenerate: boolean;
+
+  /**
+   * @generated from field: meow.structure.query.v1.DiscoveryUsage discovery = 11;
+   */
+  discovery?: DiscoveryUsage | undefined;
 };
 
 /**
@@ -139,7 +187,7 @@ export type RunSummary = Message<'meow.structure.query.v1.RunSummary'> & {
  */
 export const RunSummarySchema: GenMessage<RunSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_query_v1_query, 2);
+  messageDesc(file_meow_structure_query_v1_query, 3);
 
 /**
  * @generated from message meow.structure.query.v1.RunSummaryResponse
@@ -172,7 +220,7 @@ export type RunSummaryResponse = Message<'meow.structure.query.v1.RunSummaryResp
  */
 export const RunSummaryResponseSchema: GenMessage<RunSummaryResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_query_v1_query, 3);
+  messageDesc(file_meow_structure_query_v1_query, 4);
 
 /**
  * @generated from message meow.structure.query.v1.RunPageRequest
@@ -210,7 +258,7 @@ export type RunPageRequest = Message<'meow.structure.query.v1.RunPageRequest'> &
  */
 export const RunPageRequestSchema: GenMessage<RunPageRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_query_v1_query, 4);
+  messageDesc(file_meow_structure_query_v1_query, 5);
 
 /**
  * @generated from message meow.structure.query.v1.PageSnapshot
@@ -253,4 +301,4 @@ export type PageSnapshot = Message<'meow.structure.query.v1.PageSnapshot'> & {
  */
 export const PageSnapshotSchema: GenMessage<PageSnapshot> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_query_v1_query, 5);
+  messageDesc(file_meow_structure_query_v1_query, 6);

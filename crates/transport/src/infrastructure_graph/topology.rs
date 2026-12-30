@@ -72,6 +72,7 @@ fn snapshot(value: ClusterSnapshot) -> wire::ClusterSnapshot {
         kind: value.kind,
         name: value.name,
         current: value.current,
+        history_count: value.history_count,
         members: value
             .members
             .into_iter()

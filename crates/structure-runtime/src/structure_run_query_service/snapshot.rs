@@ -59,9 +59,10 @@ pub(super) fn summary(
     let record = require_run(connection, active, &request.run_id)?;
     let owner = &record.registration.owner;
     // Counts are indexed, scoped reads; execution rows remain owned by StructureRunRepo.
-    let (target_count, activity_count) =
-        StructureRunRepo::new(connection).snapshot_counts(owner, record.event_sequence)?;
-    let recovery_failure = StructureRunRepo::new(connection).recovery_failure(owner)?;
+    let runs = StructureRunRepo::new(connection);
+    let (target_count, activity_count) = runs.snapshot_counts(owner, record.event_sequence)?;
+    let recovery_failure = runs.recovery_failure(owner)?;
+    let discovery = runs.discovery_usage(&owner.key)?;
     let controls = StructureRunControlRepo::new(connection);
     let can_cancel = controls.can_cancel_run(owner).map_err(control_error)?;
     let can_regenerate = controls.can_regenerate(owner).map_err(control_error)?;
@@ -86,6 +87,7 @@ pub(super) fn summary(
         query_version,
         target_count,
         activity_count,
+        discovery,
         // The repository stores submission, activity definitions and target results.
         // It has no persisted aggregate coverage, execution plan or run result.
         plan: None,

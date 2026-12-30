@@ -18,6 +18,7 @@ pub struct ClusterSnapshot {
     pub kind: String,
     pub name: String,
     pub current: bool,
+    pub history_count: u64,
     pub members: Vec<ClusterMember>,
     pub judgments: Vec<JudgmentEvent>,
 }

@@ -140,6 +140,8 @@ impl StorageInventory {
 #[derive(Debug, Clone)]
 pub struct StorageObjectRow {
     pub sequence: u64,
+    pub current: bool,
+    pub history_count: u64,
     pub object_id: String,
     pub version_id: String,
     pub name: String,

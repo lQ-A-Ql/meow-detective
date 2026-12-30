@@ -15,5 +15,5 @@ pub use request::{
     MAX_RUN_PAGE_BYTES, MAX_RUN_PAGE_LIMIT, MAX_RUN_SCOPE_TARGETS,
 };
 pub use signal::{RunSignal, RunSignalScope};
-pub use summary::{RunPage, RunPageSizing, RunPlan, RunSummary};
+pub use summary::{DiscoveryUsage, RunPage, RunPageSizing, RunPlan, RunSummary};
 pub use target::StructureTarget;

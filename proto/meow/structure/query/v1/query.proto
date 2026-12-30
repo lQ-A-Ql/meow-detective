@@ -18,6 +18,15 @@ message RunRecoveryFailure {
   bool retryable = 4;
 }
 
+message DiscoveryUsage {
+  uint64 steps = 1;
+  uint64 step_limit = 2;
+  uint64 views = 3;
+  uint64 view_limit = 4;
+  uint64 max_children = 5;
+  uint64 child_limit = 6;
+}
+
 message RunSummary {
   meow.structure.v1.RunReference reference = 1;
   uint32 attempt_number = 2;
@@ -30,6 +39,7 @@ message RunSummary {
   // Current full-Run capability. Cancellation requests still revalidate their owner and contents.
   bool can_cancel = 9;
   bool can_regenerate = 10;
+  DiscoveryUsage discovery = 11;
 }
 
 message RunSummaryResponse {

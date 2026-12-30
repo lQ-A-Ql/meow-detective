@@ -18,6 +18,21 @@ pub struct RunRecoveryFailure {
     #[prost(bool, tag = "4")]
     pub retryable: bool,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiscoveryUsage {
+    #[prost(uint64, tag = "1")]
+    pub steps: u64,
+    #[prost(uint64, tag = "2")]
+    pub step_limit: u64,
+    #[prost(uint64, tag = "3")]
+    pub views: u64,
+    #[prost(uint64, tag = "4")]
+    pub view_limit: u64,
+    #[prost(uint64, tag = "5")]
+    pub max_children: u64,
+    #[prost(uint64, tag = "6")]
+    pub child_limit: u64,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummary {
     #[prost(message, optional, tag = "1")]
@@ -41,6 +56,8 @@ pub struct RunSummary {
     pub can_cancel: bool,
     #[prost(bool, tag = "10")]
     pub can_regenerate: bool,
+    #[prost(message, optional, tag = "11")]
+    pub discovery: ::core::option::Option<DiscoveryUsage>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummaryResponse {

@@ -41,9 +41,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                    ) THEN 'conflict'
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
-             )
-             SELECT sequence,object_id,version_id,name,effective FROM entries i
-             WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR (
+             ), classified AS (
+               SELECT sequence,object_id,version_id,name,effective,
                effective NOT IN ('retired','invalidated') AND (
                  effective IN ('published','conflict') OR NOT EXISTS(
                     SELECT 1 FROM entries other WHERE other.object_id=i.object_id
@@ -55,8 +54,13 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                         EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=other.sequence
                     )
                  )
-               )
-             ))
+               ) AS is_current FROM entries i
+             ), counted AS (
+               SELECT *, COUNT(*) FILTER (WHERE NOT is_current)
+                 OVER (PARTITION BY object_id) AS history_count FROM classified
+             )
+             SELECT sequence,object_id,version_id,name,effective,is_current,history_count
+             FROM counted WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR is_current)
              ORDER BY sequence DESC LIMIT ?4",
         )?;
         let mut rows = statement.query(params![case, before, history, PAGE_SIZE + 1])?;
@@ -89,6 +93,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 .collect::<Result<Vec<String>, _>>()?;
             objects.push(StorageObjectRow {
                 sequence,
+                current: row.get(5)?,
+                history_count: row.get(6)?,
                 object_id: row.get(1)?,
                 version_id,
                 name: row.get(3)?,

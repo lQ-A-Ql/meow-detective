@@ -21,6 +21,7 @@ fn summary(recovery_failure: Option<RunRecoveryFailure>) -> RunSummary {
         query_version: "saved-recovery-version".into(),
         target_count: 2,
         activity_count: 5,
+        discovery: None,
         plan: None,
         can_cancel: false,
         can_regenerate: false,
@@ -35,6 +36,24 @@ fn decode(summary: RunSummary) -> wire::RunSummary {
         panic!("a stored run summary must remain a successful typed response");
     };
     *value
+}
+
+#[test]
+fn discovery_counters_are_present_only_for_discovery_runs() {
+    let mut run = summary(None);
+    assert!(decode(run.clone()).discovery.is_none());
+    run.discovery = Some(domain::structure_query::DiscoveryUsage {
+        steps: 21,
+        step_limit: 16384,
+        views: 4,
+        view_limit: 4096,
+        max_children: 2,
+        child_limit: 256,
+    });
+    let usage = decode(run).discovery.unwrap();
+    assert_eq!((usage.steps, usage.step_limit), (21, 16384));
+    assert_eq!((usage.views, usage.view_limit), (4, 4096));
+    assert_eq!((usage.max_children, usage.child_limit), (2, 256));
 }
 
 #[test]

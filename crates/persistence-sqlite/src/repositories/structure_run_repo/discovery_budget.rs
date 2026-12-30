@@ -1,5 +1,6 @@
-use domain::structure::{InputSetRevision, ResourceKind, RunOwner};
-use rusqlite::params;
+use domain::structure::{InputSetRevision, ResourceKind, RunKey, RunOwner};
+use domain::structure_query::DiscoveryUsage;
+use rusqlite::{params, OptionalExtension};
 
 use super::{DbError, StructureRunRepo};
 use crate::{repositories::SourceRevisionRepo, DbResult};
@@ -7,6 +8,33 @@ use crate::{repositories::SourceRevisionRepo, DbResult};
 const STEPS: u64 = 16_384;
 const VIEWS: u64 = 4_096;
 const CHILDREN: u64 = 256;
+
+impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
+    pub fn discovery_usage(&self, key: &RunKey) -> DbResult<Option<DiscoveryUsage>> {
+        self.conn
+            .prepare_cached(
+                "SELECT steps,
+                    (SELECT COUNT(*) FROM storage_discovery_views WHERE case_id=?1 AND run_id=?2),
+                    (SELECT COALESCE(MAX(children),0) FROM (
+                        SELECT COUNT(*) AS children FROM storage_discovery_children
+                        WHERE case_id=?1 AND run_id=?2 GROUP BY source_id,revision
+                    ))
+                 FROM storage_discovery_budget WHERE case_id=?1 AND run_id=?2",
+            )?
+            .query_row(params![key.case_id, key.run_id], |row| {
+                Ok(DiscoveryUsage {
+                    steps: row.get(0)?,
+                    step_limit: STEPS,
+                    views: row.get(1)?,
+                    view_limit: VIEWS,
+                    max_children: row.get(2)?,
+                    child_limit: CHILDREN,
+                })
+            })
+            .optional()
+            .map_err(Into::into)
+    }
+}
 
 impl<M: crate::CaseWriteMode> StructureRunRepo<'_, M> {
     pub fn admit_discovery(

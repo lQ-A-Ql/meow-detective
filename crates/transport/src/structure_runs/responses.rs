@@ -25,6 +25,14 @@ pub fn summary_response(result: Result<model::RunSummary, CommandError>) -> Vec<
                 query_version: value.query_version,
                 target_count: value.target_count,
                 activity_count: value.activity_count,
+                discovery: value.discovery.map(|usage| query::DiscoveryUsage {
+                    steps: usage.steps,
+                    step_limit: usage.step_limit,
+                    views: usage.views,
+                    view_limit: usage.view_limit,
+                    max_children: usage.max_children,
+                    child_limit: usage.child_limit,
+                }),
                 can_cancel: value.can_cancel,
                 can_regenerate: value.can_regenerate,
                 recovery_failure: value

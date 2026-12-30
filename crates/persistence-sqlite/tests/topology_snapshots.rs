@@ -61,6 +61,7 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
     repository.snapshot_scope(&scope).unwrap();
     let first = repository.list_snapshots("case", None, true).unwrap();
     assert_eq!(first.len(), 1);
+    assert_eq!(first[0].history_count, 0);
     let mut judgment = TopologyJudgment {
         snapshot_id: first[0].id.clone(),
         source_id: "disk-one".into(),
@@ -79,6 +80,7 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
     assert_eq!(current.len(), 1);
     let current = &current[0];
     assert_eq!(current.members.len(), 2);
+    assert_eq!(current.history_count, 1);
     assert_ne!(first[0].id, current.id);
     assert_eq!(
         current.review_state(&current.judgments[0]),
@@ -110,6 +112,7 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
         .is_empty());
     let history = repository.list_snapshots("case", None, true).unwrap();
     assert_eq!(history[0].review_state(&history[0].judgments[0]), "REVOKED");
+    assert!(history.iter().all(|item| item.history_count == 2));
     repository.snapshot_scope(&scope).unwrap();
     let reactivated = repository.list_snapshots("case", None, false).unwrap();
     assert_eq!(reactivated[0].id, first[0].id);

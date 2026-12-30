@@ -165,6 +165,10 @@ pub struct StorageObject {
     pub object_id: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "13")]
     pub evidence_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint64, tag = "14")]
+    pub history_count: u64,
+    #[prost(bool, tag = "15")]
+    pub current: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StorageObjectPage {
@@ -256,6 +260,8 @@ pub struct ClusterSnapshot {
     pub members: ::prost::alloc::vec::Vec<ClusterMember>,
     #[prost(message, repeated, tag = "8")]
     pub judgments: ::prost::alloc::vec::Vec<JudgmentEvent>,
+    #[prost(uint64, tag = "9")]
+    pub history_count: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterSnapshotPage {

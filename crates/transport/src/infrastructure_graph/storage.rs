@@ -26,6 +26,8 @@ fn object(row: StorageObjectRow) -> wire::StorageObject {
     let missing_slots = row.inventory.missing_slots();
     wire::StorageObject {
         sequence: row.sequence,
+        current: row.current,
+        history_count: row.history_count,
         version_id: row.version_id,
         object_id: row.object_id,
         kind: row.inventory.kind,
