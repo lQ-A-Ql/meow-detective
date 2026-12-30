@@ -22,6 +22,7 @@ impl NtfsReader {
         }
         let record_offset = self.mft_record_source_offset(inode)?;
         let attributes = inspect_attributes(self, &record)?;
+        let alternate_streams = inspect_alternate_streams(self, inode, &record)?;
         let parent_reference = attributes
             .iter()
             .find_map(|attribute| {
@@ -39,7 +40,7 @@ impl NtfsReader {
             record_decoded: record,
             source_ranges: self.mft_record_source_ranges(inode)?,
             attributes,
-            alternate_streams: inspect_alternate_streams(self, inode)?,
+            alternate_streams,
         })
     }
 }
@@ -67,7 +68,7 @@ fn inspect_attributes(
         if length < 0x18 || end > record.len() {
             return Err(invalid_fs_data("invalid NTFS attribute range"));
         }
-        let raw = record[position..end].to_vec();
+        let raw = &record[position..end];
         let non_resident = record[position + 8] & 1 != 0;
         let name = crate::attribute::read_attribute_name(record, position, length)?;
         let instance = u16::from_le_bytes([record[position + 0x0e], record[position + 0x0f]]);
@@ -120,26 +121,20 @@ fn inspect_attributes(
 fn inspect_alternate_streams(
     reader: &NtfsReader,
     inode: u64,
+    record: &[u8],
 ) -> io::Result<Vec<NtfsAlternateStream>> {
-    let mut streams = Vec::new();
-    for entry in reader
-        .list_ads_by_inode(inode)?
-        .into_iter()
-        .take(MAX_INSPECTED_ADS_STREAMS)
-    {
-        let preview = reader
-            .read_ads_range_by_inode(inode, &entry.name, 0, MAX_ADS_PREVIEW_BYTES)
-            .unwrap_or_default();
+    reader.map_named_data_streams(inode, record, MAX_INSPECTED_ADS_STREAMS, |name, extents| {
+        let entry = reader.ads_entry(name, extents)?;
+        let preview = reader.read_data_extents_range(extents, 0, MAX_ADS_PREVIEW_BYTES)?;
         let preview_truncated = entry.size > preview.len() as u64;
-        streams.push(NtfsAlternateStream {
+        Ok(NtfsAlternateStream {
             name: entry.name,
             size: entry.size,
             allocated_size: entry.allocated_size,
             preview,
             preview_truncated,
-        });
-    }
-    Ok(streams)
+        })
+    })
 }
 
 fn parse_file_name_parent(attribute: &[u8]) -> Option<u64> {

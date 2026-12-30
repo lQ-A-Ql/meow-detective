@@ -204,17 +204,35 @@ fn missing_initialized_mapping_is_not_fabricated_as_zero_data() {
     );
 }
 
-#[test]
-fn named_nonresident_stream_obeys_its_own_valid_data_length() {
+fn named_stream_image() -> Vec<u8> {
     let mut fixture = image(900, 600, false);
     fixture[ATTRIBUTE_OFFSET + 9] = 1;
     fixture[ATTRIBUTE_OFFSET + 10..ATTRIBUTE_OFFSET + 12].copy_from_slice(&68u16.to_le_bytes());
     fixture[ATTRIBUTE_OFFSET + 68..ATTRIBUTE_OFFSET + 70]
         .copy_from_slice(&(b'Z' as u16).to_le_bytes());
-    let (reader, _directory) = filesystem(&fixture);
+    fixture
+}
+
+#[test]
+fn named_nonresident_stream_obeys_its_own_valid_data_length() {
+    let (reader, _directory) = filesystem(&named_stream_image());
     assert_eq!(
         reader.read_ads_by_inode(6, "Z").unwrap(),
         expected(900, 600)
+    );
+    let inspected = reader.inspect_file_by_inode(6).unwrap();
+    assert_eq!(inspected.alternate_streams[0].preview, expected(900, 600));
+}
+
+#[test]
+fn named_stream_inspection_propagates_physical_read_errors() {
+    let mut fixture = named_stream_image();
+    fixture[ATTRIBUTE_OFFSET + 66] = 64;
+    let (reader, _directory) = filesystem(&fixture);
+    let error = reader.read_ads_range_by_inode(6, "Z", 0, 4096).unwrap_err();
+    assert_eq!(
+        reader.inspect_file_by_inode(6).unwrap_err().kind(),
+        error.kind()
     );
 }
 

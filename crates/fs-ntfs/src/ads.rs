@@ -56,39 +56,26 @@ impl NtfsReader {
         if rec.len() < 0x18 || &rec[..4] != b"FILE" {
             return Ok(Vec::new());
         }
-        let mut streams = Vec::new();
-        for name in self.collect_named_data_stream_names(&rec)? {
-            let extents =
-                self.collect_attribute_extents_from_base(inode, &rec, ATTR_TYPE_DATA, Some(&name))?;
-            if extents.is_empty() {
-                continue;
-            }
-            let size = data_extents_declared_size(&extents, self.cluster_size)?;
-            let allocated_size = stream_allocated_size(&extents, self.cluster_size)?;
-            streams.push(AdsEntry {
-                name,
-                size,
-                allocated_size,
-            });
-        }
-        Ok(streams)
+        self.map_named_data_streams(inode, &rec, usize::MAX, |name, extents| {
+            self.ads_entry(name, extents)
+        })
+    }
+
+    pub(crate) fn ads_entry(
+        &self,
+        name: String,
+        extents: &[DataAttributeExtent],
+    ) -> io::Result<AdsEntry> {
+        Ok(AdsEntry {
+            name,
+            size: data_extents_declared_size(extents, self.cluster_size)?,
+            allocated_size: stream_allocated_size(extents, self.cluster_size)?,
+        })
     }
 
     /// Read the content of a named `$DATA` stream by MFT inode and stream name.
     pub fn read_ads_by_inode(&self, inode: u64, stream_name: &str) -> io::Result<Vec<u8>> {
-        let rec = self.read_mft_record(inode)?;
-        if rec.len() < 0x18 || &rec[..4] != b"FILE" {
-            return Ok(Vec::new());
-        }
-        let extents = self.collect_attribute_extents_from_base(
-            inode,
-            &rec,
-            ATTR_TYPE_DATA,
-            Some(stream_name),
-        )?;
-        if extents.is_empty() {
-            return Ok(Vec::new());
-        }
+        let extents = self.ads_extents(inode, stream_name)?;
         self.read_data_extents_to_vec(&extents)
     }
 
@@ -103,20 +90,16 @@ impl NtfsReader {
         if length == 0 {
             return Ok(Vec::new());
         }
+        let extents = self.ads_extents(inode, stream_name)?;
+        self.read_data_extents_range(&extents, offset, length)
+    }
+
+    fn ads_extents(&self, inode: u64, stream_name: &str) -> io::Result<Vec<DataAttributeExtent>> {
         let rec = self.read_mft_record(inode)?;
         if rec.len() < 0x18 || &rec[..4] != b"FILE" {
             return Ok(Vec::new());
         }
-        let extents = self.collect_attribute_extents_from_base(
-            inode,
-            &rec,
-            ATTR_TYPE_DATA,
-            Some(stream_name),
-        )?;
-        if extents.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.read_data_extents_range(&extents, offset, length)
+        self.collect_attribute_extents_from_base(inode, &rec, ATTR_TYPE_DATA, Some(stream_name))
     }
 }
 

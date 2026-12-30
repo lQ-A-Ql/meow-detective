@@ -25,36 +25,57 @@ impl crate::NtfsReader {
         self.collect_attribute_extents_from_base(inode, record, ATTR_TYPE_DATA, None)
     }
 
-    pub(crate) fn collect_named_data_stream_names(&self, record: &[u8]) -> io::Result<Vec<String>> {
+    pub(crate) fn map_named_data_streams<T>(
+        &self,
+        inode: u64,
+        record: &[u8],
+        limit: usize,
+        mut map: impl FnMut(String, &[DataAttributeExtent]) -> io::Result<T>,
+    ) -> io::Result<Vec<T>> {
+        validate_file_record(record, inode)?;
+        let entries = self.attribute_list_entries(record)?;
         let mut names = Vec::new();
+        let mut seen = HashSet::new();
         let mut push_name = |name: Option<String>| {
+            if names.len() == limit {
+                return;
+            }
             let Some(name) = name.filter(|value| !value.is_empty()) else {
                 return;
             };
-            if !names
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(&name))
-            {
+            if seen.insert(name.to_ascii_lowercase()) {
                 names.push(name);
             }
         };
-        if let Some(entries) = self.attribute_list_entries(record)? {
-            for entry in entries {
+        if let Some(list) = &entries {
+            for entry in list {
                 if entry.attr_type == ATTR_TYPE_DATA {
-                    push_name(entry.name);
+                    push_name(entry.name.clone());
                 }
             }
-            return Ok(names);
+        } else {
+            for_attribute(record, |position, length, attribute_type| {
+                if attribute_type == ATTR_TYPE_DATA {
+                    push_name(crate::attribute::read_attribute_name(
+                        record, position, length,
+                    )?);
+                }
+                Ok(())
+            })?;
         }
-        for_attribute(record, |position, length, attribute_type| {
-            if attribute_type == ATTR_TYPE_DATA {
-                push_name(crate::attribute::read_attribute_name(
-                    record, position, length,
-                )?);
-            }
-            Ok(())
-        })?;
-        Ok(names)
+        names
+            .into_iter()
+            .map(|name| {
+                let extents = self.attribute_extents(
+                    inode,
+                    record,
+                    entries.as_deref(),
+                    ATTR_TYPE_DATA,
+                    Some(&name),
+                )?;
+                map(name, &extents)
+            })
+            .collect()
     }
 
     pub(crate) fn collect_attribute_extents_from_base(
@@ -65,7 +86,25 @@ impl crate::NtfsReader {
         attribute_name: Option<&str>,
     ) -> io::Result<Vec<DataAttributeExtent>> {
         validate_file_record(record, inode)?;
-        let mut extents = match self.attribute_list_entries(record)? {
+        let entries = self.attribute_list_entries(record)?;
+        self.attribute_extents(
+            inode,
+            record,
+            entries.as_deref(),
+            attribute_type,
+            attribute_name,
+        )
+    }
+
+    fn attribute_extents(
+        &self,
+        inode: u64,
+        record: &[u8],
+        entries: Option<&[AttributeListEntry]>,
+        attribute_type: u32,
+        attribute_name: Option<&str>,
+    ) -> io::Result<Vec<DataAttributeExtent>> {
+        let mut extents = match entries {
             Some(entries) => {
                 self.collect_listed_extents(inode, record, entries, attribute_type, attribute_name)?
             }
@@ -80,14 +119,14 @@ impl crate::NtfsReader {
         &self,
         inode: u64,
         base_record: &[u8],
-        entries: Vec<AttributeListEntry>,
+        entries: &[AttributeListEntry],
         attribute_type: u32,
         attribute_name: Option<&str>,
     ) -> io::Result<Vec<DataAttributeExtent>> {
         let base_sequence = file_record_sequence(base_record)
             .ok_or_else(|| invalid_fs_data("base FILE record has no sequence number"))?;
         let entries = entries
-            .into_iter()
+            .iter()
             .filter(|entry| {
                 entry.attr_type == attribute_type
                     && optional_name_matches(entry.name.as_deref(), attribute_name)
@@ -111,8 +150,8 @@ impl crate::NtfsReader {
                     .map(Vec::as_slice)
                     .ok_or_else(|| invalid_fs_data("external FILE record cache lookup failed"))?
             };
-            validate_list_record(record, inode, base_sequence, &entry)?;
-            extents.push(collect_listed_extent(record, &entry, attribute_name)?);
+            validate_list_record(record, inode, base_sequence, entry)?;
+            extents.push(collect_listed_extent(record, entry, attribute_name)?);
         }
         Ok(extents)
     }
@@ -228,7 +267,7 @@ fn validate_list_record(
     Ok(())
 }
 
-fn validate_external_record_limit(inode: u64, entries: &[AttributeListEntry]) -> io::Result<()> {
+fn validate_external_record_limit(inode: u64, entries: &[&AttributeListEntry]) -> io::Result<()> {
     let external = entries
         .iter()
         .filter(|entry| entry.record_number != inode)
