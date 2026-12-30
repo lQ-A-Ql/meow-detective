@@ -47,7 +47,6 @@ impl NativeStoragePlan {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativePlanReference {
     pub fingerprint: String,
-    pub import_set_id: Option<String>,
     pub parents: Vec<NativeInputBinding>,
     pub plan: NativeStoragePlan,
 }
@@ -157,7 +156,6 @@ impl NativeObservationResult {
         root: &Path,
         cancel: &AtomicBool,
     ) -> Result<(), RuntimeError> {
-        super::collection_scope::require_same(connection, &self.inputs)?;
         for input in &self.inputs {
             super::validation::current_capture(connection, &input.capture)?;
             super::probe::observation_scope(connection, root, &input.capture)?.validate_full()?;

@@ -1,7 +1,6 @@
 mod binding;
 mod catalog_input;
 mod collection;
-pub(in crate::structure_runtime) mod collection_scope;
 mod inputs;
 mod lvm_publications;
 mod materialization;
@@ -46,7 +45,7 @@ pub const NATIVE_SOURCE_ROLE: &str = "native-source";
 pub const STORAGE_MEMBER_ROLE: &str = "storage-member";
 pub const FILESYSTEM_CANDIDATE_ROLE: &str = "native-filesystem-candidate";
 pub const BLUESTORE_CANDIDATE_ROLE: &str = "native-bluestore-candidate";
-pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/2";
+pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/3";
 
 #[derive(Clone)]
 struct PreparedInput {
@@ -55,11 +54,9 @@ struct PreparedInput {
     probed: Option<ProbedCollectionSource>,
     scope_id: String,
     producer: String,
-    import_set_id: Option<String>,
     groups: std::collections::BTreeSet<String>,
     lvm_members: std::collections::BTreeSet<String>,
     lvm_groups: BTreeMap<String, std::collections::BTreeSet<String>>,
-    group_minimums: BTreeMap<String, usize>,
 }
 
 #[derive(Default)]

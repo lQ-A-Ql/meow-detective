@@ -45,13 +45,7 @@ impl StructureOperation for CollectionOperation {
         }
         let state = self.state.lock().map_err(|_| super::state_error())?;
         let mut definitions = Vec::new();
-        for (group, mut inputs) in super::binding::groups(context, &state)? {
-            inputs.sort_by(|left, right| {
-                left.frozen
-                    .source()
-                    .source_path
-                    .cmp(&right.frozen.source().source_path)
-            });
+        for (group, inputs) in super::binding::groups(context, &state)? {
             let bindings = inputs
                 .iter()
                 .map(|input| input.binding.clone())
@@ -87,7 +81,6 @@ impl StructureOperation for CollectionOperation {
         let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
-        super::collection_scope::require_same(&context.connection, &parameters.inputs)?;
         let capture = activity
             .subject
             .source()

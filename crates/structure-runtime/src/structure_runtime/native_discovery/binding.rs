@@ -53,9 +53,11 @@ pub(super) fn groups(
     context: &BindingContext<'_>,
     state: &NativeState,
 ) -> Result<Vec<(String, Vec<PreparedInput>)>, RuntimeError> {
+    if !collection_is_probed(context)? {
+        return Ok(Vec::new());
+    }
     let prepared = inputs_in_collection(context, state)?;
     let mut result = Vec::new();
-    let all_probed = collection_is_probed(context, state)?;
     let all_groups = prepared
         .iter()
         .flat_map(|input| input.groups.iter().cloned())
@@ -69,15 +71,6 @@ pub(super) fn groups(
             .filter(|input| input.groups.contains(group))
             .cloned()
             .collect::<Vec<_>>();
-        let minimum = selected
-            .iter()
-            .filter_map(|input| input.group_minimums.get(group))
-            .copied()
-            .max()
-            .unwrap_or(1);
-        if selected.len() < minimum && !all_probed {
-            continue;
-        }
         result.push((group.clone(), selected));
     }
     let mut groups = std::collections::BTreeMap::<String, BTreeSet<String>>::new();
@@ -106,15 +99,7 @@ pub(super) fn groups(
     Ok(result)
 }
 
-fn collection_is_probed(
-    context: &BindingContext<'_>,
-    state: &NativeState,
-) -> Result<bool, RuntimeError> {
-    let changed = state
-        .inputs
-        .get(&context.changed.capability.id)
-        .ok_or(RuntimeError::InvalidDefinition)?;
-    let collection_role = super::collection_scope::role(&changed.import_set_id)?;
+fn collection_is_probed(context: &BindingContext<'_>) -> Result<bool, RuntimeError> {
     let probed_views = context
         .capabilities
         .matching(&BindingPrerequisite {
@@ -131,12 +116,9 @@ fn collection_is_probed(
             kind,
             native_role: super::NATIVE_SOURCE_ROLE.into(),
         })? {
-            if !entry.native_roles.contains(&collection_role)
-                || probed_views.contains(&entry.capability.view_id)
-            {
-                continue;
+            if !probed_views.contains(&entry.capability.view_id) {
+                return Ok(false);
             }
-            return Ok(false);
         }
     }
     Ok(true)
@@ -146,10 +128,6 @@ fn inputs_in_collection(
     context: &BindingContext<'_>,
     state: &NativeState,
 ) -> Result<Vec<PreparedInput>, RuntimeError> {
-    let changed = state
-        .inputs
-        .get(&context.changed.capability.id)
-        .ok_or(RuntimeError::InvalidDefinition)?;
     let mut prepared = Vec::new();
     for entry in context.capabilities.matching(&BindingPrerequisite {
         scope_id: context.changed.scope_id.clone(),
@@ -168,10 +146,15 @@ fn inputs_in_collection(
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        if input.import_set_id == changed.import_set_id {
-            prepared.push(input.clone());
-        }
+        prepared.push(input.clone());
     }
+    prepared.sort_by(|left, right| {
+        left.binding
+            .capture
+            .source
+            .source_id
+            .cmp(&right.binding.capture.source.source_id)
+    });
     Ok(prepared)
 }
 

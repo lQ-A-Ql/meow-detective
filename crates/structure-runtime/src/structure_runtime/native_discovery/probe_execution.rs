@@ -31,9 +31,7 @@ pub(super) fn execute(
     context.require_running_activity(connection, activity)?;
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
     let frozen = load_input(connection, &input, activity, context, &scope)?;
-    let (mut probe, observations, probed) = observe(&frozen, connection, context)?;
-    probe["importSetId"] =
-        serde_json::to_value(super::collection_scope::import_set(connection, capture)?)?;
+    let (probe, observations, probed) = observe(&frozen, connection, context)?;
     let result = NativeObservationResult {
         kind: NativeObservationKind::Probe,
         capture: capture.clone(),
@@ -74,7 +72,7 @@ fn observe(
         "storedReads": metrics.stored_reads, "storedBytes": metrics.stored_bytes,
         "decodedChunks": metrics.decoded_chunks, "decodedBytes": metrics.decoded_bytes,
     });
-    probe["collectionInputIdentitySha256"] = frozen
+    probe["collectionInputIdentityBlake3"] = frozen
         .identity_blake3()
         .map_err(super::validation::collection_error)?
         .into();
@@ -148,11 +146,6 @@ pub(super) fn validate_input_result(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
 ) -> Result<(), RuntimeError> {
-    let import_set_id: Option<String> =
-        serde_json::from_value(result.probe["importSetId"].clone())?;
-    if import_set_id != super::collection_scope::import_set(connection, &result.capture)? {
-        return Err(RuntimeError::InvalidOutput);
-    }
     let identity: CollectionInput =
         serde_json::from_value(result.probe["collectionInput"].clone())?;
     identity
@@ -166,7 +159,7 @@ pub(super) fn validate_input_result(
     {
         return Err(RuntimeError::InvalidOutput);
     }
-    if result.probe["collectionInputIdentitySha256"].as_str()
+    if result.probe["collectionInputIdentityBlake3"].as_str()
         != Some(
             identity
                 .identity_blake3()

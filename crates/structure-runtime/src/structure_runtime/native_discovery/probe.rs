@@ -53,9 +53,6 @@ pub fn native_source_seed(
     let mut entry = super::super::registered_source_seed(connection, capture, scope_id)?;
     if kind != domain::DataSourceKind::CephRbd {
         entry.native_roles.insert(super::NATIVE_SOURCE_ROLE.into());
-        entry.native_roles.insert(super::collection_scope::role(
-            &super::collection_scope::import_set(connection, capture)?,
-        )?);
     }
     Ok(entry)
 }
@@ -113,7 +110,7 @@ impl StructureOperation for ProbeOperation {
         let Some(NativeActivityResult::Observation(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
         };
-        let manifest = result.probe["collectionInputIdentitySha256"]
+        let manifest = result.probe["collectionInputIdentityBlake3"]
             .as_str()
             .ok_or(RuntimeError::InvalidOutput)?;
         let kind = DataSourceRepo::new(&context.connection).source_kind(&domain::DataSourceId(
@@ -183,14 +180,10 @@ impl ProbeOperation {
                     probed,
                     scope_id: activity.scope_id.clone(),
                     producer: activity.key()?,
-                    import_set_id: serde_json::from_value(result.probe["importSetId"].clone())
-                        .map_err(|_| RuntimeError::InvalidOutput)?,
                     groups: result_groups(result)?,
                     lvm_members: serde_json::from_value(result.probe["lvmMembers"].clone())
                         .map_err(|_| RuntimeError::InvalidOutput)?,
                     lvm_groups: serde_json::from_value(result.probe["lvmGroups"].clone())
-                        .map_err(|_| RuntimeError::InvalidOutput)?,
-                    group_minimums: serde_json::from_value(result.probe["groupMinimums"].clone())
                         .map_err(|_| RuntimeError::InvalidOutput)?,
                 },
             );
@@ -224,10 +217,6 @@ pub(super) fn expected_capabilities(
         witness_digest: canonical_blake3("native-source-observation-v1", result)?,
     };
     let mut roles = BTreeSet::from(["native-probed-source".into()]);
-    roles.insert(super::collection_scope::role(
-        &serde_json::from_value(result.probe["importSetId"].clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?,
-    )?);
     if !groups.is_empty() {
         roles.insert(super::STORAGE_MEMBER_ROLE.into());
     }
@@ -336,7 +325,6 @@ pub(super) fn project_probe(native: &NativeCollectionProbe) -> serde_json::Value
         "btrfsDevices": native.btrfs_devices,
         "lvmMembers": native.lvm_members,
         "lvmGroups": native.lvm_groups,
-        "groupMinimums": native.group_minimums,
         "warnings": probe.warnings,
     })
 }

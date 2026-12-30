@@ -166,7 +166,7 @@ fn assert_missing_member_activities(
 }
 
 #[test]
-fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
+fn selected_members_across_batches_complete_md_lvm_and_btrfs() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
     for (profile, prefix) in [
         ("mdraid/raid0-ext4", "member"),
@@ -178,10 +178,22 @@ fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
         register_collection(&fixture, "first-set", &captures[..1]);
         register_collection(&fixture, "second-set", &captures[1..]);
         let report = discover(&mut fixture, captures.clone());
-        assert!(!report
+        let derived = report
             .native_results
             .values()
-            .any(|result| matches!(result, NativeActivityResult::Derived(_))));
+            .find_map(|result| match result {
+                NativeActivityResult::Derived(value) => Some(value),
+                _ => None,
+            });
+        let derived = derived.unwrap_or_else(|| panic!("{profile}: {:?}", report.activities));
+        assert_eq!(derived.parents.len(), 2);
+        assert!(derived
+            .parents
+            .iter()
+            .all(|input| captures.contains(&input.capture)));
+        derived
+            .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
+            .unwrap();
         let probes = report
             .native_results
             .values()
@@ -191,13 +203,10 @@ fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
             })
             .count();
         assert_eq!(probes, 2, "{profile}: {:?}", report.activities);
-        if profile == "mdraid/raid0-ext4" {
-            assert_missing_member_activities(&fixture, &report, &captures);
-        }
         for result in report.native_results.values() {
             if let NativeActivityResult::Observation(result) = result {
                 if result.kind == NativeObservationKind::Collection {
-                    assert_eq!(result.inputs.len(), 1);
+                    assert_eq!(result.inputs.len(), 2);
                 }
             }
         }
@@ -205,13 +214,13 @@ fn cross_collection_members_cannot_complete_md_lvm_or_btrfs() {
 }
 
 #[test]
-fn a_standalone_source_cannot_complete_an_import_set_member() {
+fn selected_standalone_and_batched_sources_can_complete_one_array() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
     let mut fixture = catalog_fixture::Fixture::new();
     let captures = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
     register_collection(&fixture, "selected-set", &captures[..1]);
     let report = discover(&mut fixture, captures);
-    assert!(!report
+    assert!(report
         .native_results
         .values()
         .any(|result| matches!(result, NativeActivityResult::Derived(_))));
@@ -228,6 +237,7 @@ fn unselected_case_members_cannot_complete_the_selected_native_group() {
         .unwrap();
     std::fs::remove_file(unselected).unwrap();
     let report = discover(&mut fixture, captures[..1].to_vec());
+    assert_missing_member_activities(&fixture, &report, &captures[..1]);
     assert!(!report
         .native_results
         .values()
@@ -237,7 +247,7 @@ fn unselected_case_members_cannot_complete_the_selected_native_group() {
 }
 
 #[test]
-fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
+fn cloned_native_uuids_preserve_observations_without_choosing_an_arbitrary_pair() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
     let mut fixture = catalog_fixture::Fixture::new();
     let first = fixture::images(&mut fixture, "mdraid/raid0-ext4", "member", 2);
@@ -266,23 +276,15 @@ fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(derived.len(), 2, "{:?}", report.activities);
-    assert_ne!(derived[0].capture, derived[1].capture);
-    for expected in [&first, &cloned] {
-        let result = derived
+    assert!(derived.is_empty(), "{:?}", report.activities);
+    assert!(
+        report
+            .activities
             .iter()
-            .find(|result| {
-                result.parents.len() == expected.len()
-                    && result
-                        .parents
-                        .iter()
-                        .all(|parent| expected.contains(&parent.capture))
-            })
-            .unwrap();
-        result
-            .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
-            .unwrap();
-    }
+            .any(|activity| matches!(activity.failure, Some(TargetFailure::Conflicted { .. }))),
+        "{:?}",
+        report.activities
+    );
     for (original, cloned) in first.iter().zip(&cloned) {
         let observations = |capture: &SourceCaptureRef| {
             report

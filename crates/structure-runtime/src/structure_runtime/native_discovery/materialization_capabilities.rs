@@ -77,10 +77,7 @@ pub(in crate::structure_runtime) fn expected_capabilities(
                 format!("native-platform-{}", platform.as_storage_str()),
             ])
         } else {
-            BTreeSet::from([
-                super::NATIVE_SOURCE_ROLE.into(),
-                super::collection_scope::role(&result.plan.import_set_id)?,
-            ])
+            BTreeSet::from([super::NATIVE_SOURCE_ROLE.into()])
         },
     }];
     if !is_namespace {

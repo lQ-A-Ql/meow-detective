@@ -30,7 +30,7 @@ pub use payload::{
 };
 pub use rbd::rbd_plan_target;
 
-pub const NATIVE_CEPH_VERSION: &str = "native-ceph/1";
+pub const NATIVE_CEPH_VERSION: &str = "native-ceph/2";
 pub const NATIVE_CEPH_PUBLISHED_ROLE: &str = "native-ceph-published";
 pub const NATIVE_CEPH_SOURCE_ROLE: &str = "native-ceph-source";
 pub const NATIVE_CEPH_RBD_PLAN_ROLE: &str = "native-ceph-rbd-plan";
@@ -49,7 +49,6 @@ struct SourceBinding {
     evidence: NativeCephSourceEvidence,
     producer: String,
     scope_id: String,
-    import_set_id: Option<String>,
 }
 
 pub fn register_native_ceph(registry: &mut ExecutableRegistry) -> Result<(), RuntimeError> {

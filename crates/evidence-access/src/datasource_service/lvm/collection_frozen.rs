@@ -49,7 +49,6 @@ pub struct NativeCollectionProbe {
     pub btrfs_devices: Vec<(u64, fs_btrfs::BtrfsDeviceIdentity)>,
     pub lvm_members: Vec<String>,
     pub lvm_groups: std::collections::BTreeMap<String, Vec<String>>,
-    pub group_minimums: std::collections::BTreeMap<String, usize>,
     pub probed: ProbedCollectionSource,
 }
 
@@ -379,21 +378,6 @@ impl ImageCollectionPlan {
             }
         }
         snapshot.validate()?;
-        let mut group_minimums = members
-            .iter()
-            .map(|member| {
-                (
-                    format!("md:{}", hex::encode(member.superblock.array_uuid)),
-                    member.superblock.raid_disks as usize,
-                )
-            })
-            .collect::<std::collections::BTreeMap<_, _>>();
-        for (_, device) in &devices {
-            group_minimums.insert(
-                format!("btrfs:{}", device.fsid),
-                device.device_count as usize,
-            );
-        }
         let probed = ProbedCollectionSource {
             frozen,
             snapshot,
@@ -410,7 +394,6 @@ impl ImageCollectionPlan {
             btrfs_devices: devices,
             lvm_members,
             lvm_groups,
-            group_minimums,
             probed,
         })
     }

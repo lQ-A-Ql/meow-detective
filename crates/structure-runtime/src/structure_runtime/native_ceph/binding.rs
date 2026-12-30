@@ -88,7 +88,6 @@ pub(super) fn validate_inputs(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
-    super::super::native_discovery::collection_scope::require_same(&context.connection, inputs)?;
     let mut ids = BTreeSet::new();
     let mut captures = BTreeSet::new();
     for input in inputs {
