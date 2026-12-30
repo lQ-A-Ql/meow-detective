@@ -8,7 +8,7 @@ use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use source_reconstruction::cluster_service;
+use source_reconstruction::storage;
 use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 
 #[path = "support/registered_block_verification.rs"]
@@ -49,7 +49,7 @@ fn exercise(name: &str, filesystem: &str) {
     assert_eq!(arrays.len(), 1);
     let array = &arrays[0];
     let cancel = AtomicBool::new(false);
-    let mut logical = cluster_service::open_mdraid_reader(array, &cancel).unwrap();
+    let mut logical = evidence_access::storage_pools::open_mdraid_reader(array, &cancel).unwrap();
     let mut digest = Sha256::new();
     let mut bytes = vec![0; 1024 * 1024];
     loop {
@@ -105,7 +105,7 @@ fn exercise(name: &str, filesystem: &str) {
     }
     let mut foreign = inputs.clone();
     foreign[0].case_id = uuid::Uuid::new_v4().to_string();
-    assert!(cluster_service::materialize_mdraid_array_with_guard(
+    assert!(storage::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -116,7 +116,7 @@ fn exercise(name: &str, filesystem: &str) {
         None
     )
     .is_err());
-    let source = cluster_service::materialize_mdraid_array_with_guard(
+    let source = storage::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,

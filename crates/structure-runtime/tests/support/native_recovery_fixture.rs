@@ -47,7 +47,7 @@ pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
     assert_eq!(arrays.len(), 1);
     let plan = arrays.pop().unwrap();
     let parents = super::native::register_inputs(&case, &plan.source_content);
-    let source = source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
+    let source = source_reconstruction::storage::materialize_mdraid_array_with_guard(
         &mut case.connection,
         case.root.path(),
         &case.case_id,
@@ -95,7 +95,7 @@ pub fn thin() -> NativeFixture {
         .into_iter()
         .find(|plan| plan.lv_name == "thin")
         .unwrap();
-    let source = source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
+    let source = source_reconstruction::storage::materialize_lvm_volume_with_guard(
         &mut case.connection,
         case.root.path(),
         &case.case_id,

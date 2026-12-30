@@ -18,7 +18,7 @@ use evidence_access::structure_access::NATIVE_OPERATION_PAGE_BYTES;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use source_reconstruction::cluster_service;
+use source_reconstruction::storage;
 
 pub fn verify_registered_lvm_on_md(
     connection: &mut persistence_sqlite::CaseWriteSession,
@@ -47,7 +47,7 @@ pub fn verify_registered_lvm_on_md(
     let plan = &plans[0];
     assert_eq!(plan.sources.len(), 1);
     assert_eq!(plan.sources[0].source_kind, domain::DataSourceKind::MdRaid);
-    let source = cluster_service::materialize_lvm_volume_with_guard(
+    let source = storage::materialize_lvm_volume_with_guard(
         connection,
         root,
         case,

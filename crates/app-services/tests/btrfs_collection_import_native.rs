@@ -22,7 +22,7 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::VerificationBatch;
-use source_reconstruction::cluster_service;
+use source_reconstruction::{cluster_service, storage};
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -143,7 +143,7 @@ fn exercise(profile: &str, members: usize) {
                 .0
         })
         .collect::<Vec<_>>();
-    let source = cluster_service::materialize_btrfs_pool_with_guard(
+    let source = storage::materialize_btrfs_pool_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -156,7 +156,7 @@ fn exercise(profile: &str, members: usize) {
     .unwrap();
     let source = &source;
     assert_eq!(source.kind, domain::DataSourceKind::BtrfsPool);
-    let repeated = cluster_service::materialize_btrfs_pool_with_guard(
+    let repeated = storage::materialize_btrfs_pool_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -190,7 +190,7 @@ fn exercise(profile: &str, members: usize) {
         .update_import_state(&source.id, "pending", None)
         .unwrap();
     assert_eq!(
-        cluster_service::materialize_btrfs_pool_with_guard(
+        storage::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
@@ -404,7 +404,7 @@ fn exercise(profile: &str, members: usize) {
         let inputs = SourceRevisionRepo::new(&*connection)
             .inputs(&case.meta.id.0, &source.id.0)
             .unwrap();
-        assert!(cluster_service::materialize_btrfs_pool_with_guard(
+        assert!(storage::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
@@ -417,7 +417,7 @@ fn exercise(profile: &str, members: usize) {
         .is_err());
         let mut foreign = inputs.clone();
         foreign[0].case_id = uuid::Uuid::new_v4().to_string();
-        assert!(cluster_service::materialize_btrfs_pool_with_guard(
+        assert!(storage::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
@@ -439,7 +439,7 @@ fn exercise(profile: &str, members: usize) {
             &"f".repeat(64),
         )
         .unwrap();
-        assert!(cluster_service::materialize_btrfs_pool_with_guard(
+        assert!(storage::materialize_btrfs_pool_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,

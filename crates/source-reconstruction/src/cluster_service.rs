@@ -3,7 +3,6 @@ use thiserror::Error;
 use evidence_access::datasource_service;
 
 mod audit_parser;
-mod btrfs_materialization;
 #[cfg(feature = "test-fixtures")]
 mod capability;
 #[cfg(feature = "test-fixtures")]
@@ -23,16 +22,12 @@ mod kubernetes_parser_error;
 mod kubernetes_read;
 mod kubernetes_yaml;
 mod linux_import;
-mod lvm_materialization;
 mod manifest_parser;
 mod manifest_summary;
-mod mdraid_materialization;
 mod member_binding;
 mod network_parser;
 #[cfg(feature = "test-fixtures")]
 mod phase_ledger;
-mod publication_guard;
-pub use publication_guard::PublicationGuard;
 mod resource_projection;
 mod topology_projection;
 
@@ -47,24 +42,15 @@ pub use topology_projection::{
 pub use ::ceph_reconstruction::cluster_scope::read_ceph_scope_coverage_report;
 pub use ::ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report;
 pub use ::ceph_reconstruction::cluster_scope::CephScopeReportError;
-pub use ::evidence_access::storage_pools::mdraid_descriptor_path;
-pub use ::evidence_access::storage_pools::open_mdraid_reader;
-pub use ::evidence_access::storage_pools::write_mdraid_descriptor;
-pub use ::evidence_access::storage_pools::MdRaidArrayPlan;
-pub use ::evidence_access::storage_pools::MdRaidMemberOrigin;
-pub use ::evidence_access::storage_pools::MdRaidMemberPlan;
-pub use ::evidence_access::storage_pools::MdRaidPlanError;
 pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,
 };
-pub use btrfs_materialization::materialize_btrfs_pool_with_guard;
 #[cfg(feature = "test-fixtures")]
 pub use capability::{require_ceph_scope, require_kubernetes_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
-pub use evidence_access::storage_pools::LvmPlanError;
 pub use kubeconfig_parser::{
     parse_kubeconfig, KubeconfigCluster, KubeconfigContext, KubeconfigSummary, KubeconfigUser,
 };
@@ -92,20 +78,10 @@ pub use linux_import::{
 pub use linux_import::{
     write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
 };
-pub use lvm_materialization::materialize_lvm_volume_with_guard;
-#[cfg(feature = "test-fixtures")]
-pub use lvm_materialization::{
-    materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,
-};
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
 pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
-pub use mdraid_materialization::materialize_mdraid_array_with_guard;
-#[cfg(feature = "test-fixtures")]
-pub use mdraid_materialization::{
-    materialize_mdraid_source_catalog, materialize_mdraid_source_catalog_with_cancel,
-};
 #[cfg(feature = "test-fixtures")]
 pub use member_binding::get_linux_import_member_source_id;
 pub use network_parser::{

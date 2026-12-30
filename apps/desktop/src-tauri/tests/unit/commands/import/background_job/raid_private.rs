@@ -134,7 +134,7 @@ fn assert_import(
         .collect::<Vec<_>>();
     assert_eq!(arrays.len(), 1, "one degraded native RAID5");
     for source in arrays {
-        let descriptor: cluster_service::MdRaidArrayPlan =
+        let descriptor: evidence_access::storage_pools::MdRaidArrayPlan =
             serde_json::from_slice(&std::fs::read(&source.source_path).unwrap()).unwrap();
         let inputs = SourceRevisionRepo::new(conn)
             .inputs(&case.0, &source.id.0)

@@ -79,7 +79,7 @@ impl StructurePublicationAttempt for RbdPublicationAttempt<'_> {
 
 pub(super) struct RbdPublicationValidator<'a> {
     pub(super) case_root: &'a Path,
-    pub(super) publication_guard: Option<&'a crate::cluster_service::PublicationGuard<'a>>,
+    pub(super) publication_guard: Option<&'a crate::storage::PublicationGuard<'a>>,
 }
 
 impl StructurePublicationValidator for RbdPublicationValidator<'_> {

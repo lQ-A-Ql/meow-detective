@@ -14,7 +14,7 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
 use source_kernel::source_db::ActiveCase;
-use source_reconstruction::cluster_service;
+use source_reconstruction::storage;
 use transport::CommandError;
 
 fn request(source: &str, start: u64, length: u64) -> StorageRangeRequest {
@@ -199,7 +199,7 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
             .unwrap();
         inputs.push(reference);
     }
-    let source = cluster_service::materialize_mdraid_array_with_guard(
+    let source = storage::materialize_mdraid_array_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,

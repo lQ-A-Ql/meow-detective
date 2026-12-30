@@ -25,6 +25,7 @@ use evidence_access::datasource_service::{
     ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
 };
 use evidence_access::file_service;
+use evidence_access::storage_pools::{open_mdraid_reader, MdRaidMemberOrigin};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use import_core::catalog::format_partition_record_root_name;
@@ -33,9 +34,7 @@ use persistence_source::test_fixtures as linux_fixture;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
-use source_reconstruction::cluster_service::{
-    open_mdraid_reader, plan_linux_evidence_set_import, MdRaidMemberOrigin,
-};
+use source_reconstruction::cluster_service::plan_linux_evidence_set_import;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom};
@@ -142,7 +141,7 @@ fn pve_cluster_root() -> PathBuf {
 
 fn discover_plan_arrays(
     plan: &source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan,
-) -> Vec<source_reconstruction::cluster_service::MdRaidArrayPlan> {
+) -> Vec<evidence_access::storage_pools::MdRaidArrayPlan> {
     let members = plan
         .members
         .iter()

@@ -4,6 +4,9 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
 };
 use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
+use evidence_access::storage_pools::{
+    write_mdraid_descriptor, MdRaidArrayPlan, MdRaidMemberOrigin, MdRaidMemberPlan,
+};
 use fs_lvm::mdraid::MdRaidSuperblock;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
@@ -11,10 +14,7 @@ use persistence_sqlite::repositories::LinuxImportSetRecord;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::StepFilters;
 use serde_json::Value;
-use source_reconstruction::cluster_service::{
-    self, write_mdraid_descriptor, ClusterServiceError, LinuxImportPhaseInput, MdRaidArrayPlan,
-    MdRaidMemberPlan,
-};
+use source_reconstruction::cluster_service::{self, ClusterServiceError, LinuxImportPhaseInput};
 
 #[test]
 fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
@@ -289,7 +289,7 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
                 dev_roles: vec![0],
                 checksum_valid: true,
             },
-            origin: source_reconstruction::cluster_service::MdRaidMemberOrigin::Lvm {
+            origin: MdRaidMemberOrigin::Lvm {
                 vg_name: "vg".into(),
                 vg_uuid: "vg-1".into(),
                 lv_name: "lv".into(),
@@ -419,8 +419,7 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
     let mut outside = plan.clone();
     outside.array_uuid = [9; 16];
     outside.members[0].superblock.array_uuid = outside.array_uuid;
-    let cluster_service::MdRaidMemberOrigin::Lvm { identity, .. } = &mut outside.members[0].origin
-    else {
+    let MdRaidMemberOrigin::Lvm { identity, .. } = &mut outside.members[0].origin else {
         panic!("expected logical volume origin")
     };
     identity.pv_sources.push(LvmPhysicalVolumeSource {

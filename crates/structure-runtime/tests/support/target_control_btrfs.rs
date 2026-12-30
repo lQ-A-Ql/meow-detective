@@ -93,7 +93,7 @@ pub fn source_profile(fixture: &mut Fixture, profile: &str, count: usize) -> Sou
             reference
         })
         .collect::<Vec<_>>();
-    let source = source_reconstruction::cluster_service::materialize_btrfs_pool_with_guard(
+    let source = source_reconstruction::storage::materialize_btrfs_pool_with_guard(
         &mut fixture.connection,
         fixture.root.path(),
         &fixture.case_id,

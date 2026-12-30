@@ -25,7 +25,7 @@ pub(super) fn reuse_existing_catalog(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    publication_guard: Option<&crate::storage::PublicationGuard<'_>>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
     super::ensure_not_cancelled(cancel)?;
@@ -102,7 +102,7 @@ pub(super) fn recover_persisted_catalog(
     case_root: &Path,
     case_id: &CaseId,
     data_source: DataSource,
-    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    publication_guard: Option<&crate::storage::PublicationGuard<'_>>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
     recover_catalog(
@@ -122,7 +122,7 @@ fn recover_catalog(
     case_id: &CaseId,
     data_source: DataSource,
     existing_attempt: Option<&ProcessingPhaseAttempt>,
-    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    publication_guard: Option<&crate::storage::PublicationGuard<'_>>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> DerivedSourceResult<Option<MaterializedRbdSource>> {
     let data_source_id = data_source.id.clone();

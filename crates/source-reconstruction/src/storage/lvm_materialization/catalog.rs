@@ -55,5 +55,5 @@ fn catalog_reader_error(error: FileServiceError) -> DbError {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/cluster_service/lvm_catalog_reader.rs"]
+#[path = "../../../tests/unit/storage/lvm_catalog_reader.rs"]
 mod tests;

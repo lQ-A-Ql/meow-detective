@@ -34,7 +34,7 @@ impl NativeDerived {
         assert_eq!(arrays.len(), 1);
         let array = arrays.pop().unwrap();
         let parents = register_inputs(&case, &array.source_content);
-        let source = source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
+        let source = source_reconstruction::storage::materialize_mdraid_array_with_guard(
             &mut case.connection,
             case.root.path(),
             &case.case_id,
@@ -84,7 +84,7 @@ impl NativeDerived {
                 .map(|source| source.content.clone())
                 .collect::<Vec<_>>(),
         );
-        let source = source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
+        let source = source_reconstruction::storage::materialize_lvm_volume_with_guard(
             &mut case.connection,
             case.root.path(),
             &case.case_id,

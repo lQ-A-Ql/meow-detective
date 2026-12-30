@@ -1,10 +1,10 @@
 //! Persistence of case-local RAID descriptors.
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
-use fs_lvm::mdraid::MdRaidSuperblock;
-use source_reconstruction::cluster_service::{
+use evidence_access::storage_pools::{
     mdraid_descriptor_path, write_mdraid_descriptor, MdRaidArrayPlan, MdRaidMemberPlan,
 };
+use fs_lvm::mdraid::MdRaidSuperblock;
 
 fn plan() -> MdRaidArrayPlan {
     let superblock = MdRaidSuperblock {
@@ -57,7 +57,7 @@ fn plan() -> MdRaidArrayPlan {
         source_content: Vec::new(),
         members: vec![MdRaidMemberPlan {
             superblock,
-            origin: source_reconstruction::cluster_service::MdRaidMemberOrigin::Lvm {
+            origin: evidence_access::storage_pools::MdRaidMemberOrigin::Lvm {
                 vg_name: "vg".to_string(),
                 vg_uuid: "vg-1".to_string(),
                 lv_name: "lv".to_string(),

@@ -1,4 +1,4 @@
-use super::*;
+use super::{catalog_reader_error, DbError, FileServiceError, ResourceError};
 use std::io;
 
 #[test]

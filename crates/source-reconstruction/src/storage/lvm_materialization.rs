@@ -52,17 +52,14 @@ pub fn materialize_lvm_source_catalog(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> Result<(), LvmPlanError> {
-    materialize_lvm_source_catalog_with_cancel(conn, case_root, source_id, &AtomicBool::new(false))
-}
-
-#[cfg(feature = "test-fixtures")]
-pub fn materialize_lvm_source_catalog_with_cancel(
-    conn: &mut persistence_sqlite::CaseWriteSession,
-    case_root: &std::path::Path,
-    source_id: &DataSourceId,
-    cancel: &AtomicBool,
-) -> Result<(), LvmPlanError> {
-    materialize_lvm_source_catalog_guarded(conn, case_root, source_id, cancel, None, None)
+    materialize_lvm_source_catalog_guarded(
+        conn,
+        case_root,
+        source_id,
+        &AtomicBool::new(false),
+        None,
+        None,
+    )
 }
 
 fn materialize_lvm_source_catalog_guarded(

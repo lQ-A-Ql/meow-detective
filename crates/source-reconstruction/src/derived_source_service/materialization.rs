@@ -41,7 +41,7 @@ pub(super) struct RbdMaterializationContext<'a> {
     pub(super) policy: &'a RbdReplicaPolicy,
     pub(super) cancel_token: &'a AtomicBool,
     pub(super) deadline_unix_ms: Option<u64>,
-    pub(super) publication_guard: Option<&'a crate::cluster_service::PublicationGuard<'a>>,
+    pub(super) publication_guard: Option<&'a crate::storage::PublicationGuard<'a>>,
 }
 
 enum PreparedDerivedSource {
@@ -199,7 +199,7 @@ fn handle_catalog_result(
     fingerprint: &str,
     catalog_attempt: &ProcessingPhaseAttempt,
     cancel_token: &AtomicBool,
-    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    publication_guard: Option<&crate::storage::PublicationGuard<'_>>,
     catalog_result: DerivedSourceResult<(MaterializedRbdSource, String)>,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     match catalog_result {
@@ -274,7 +274,7 @@ fn finish_materialization(
     fingerprint: &str,
     catalog_attempt: &ProcessingPhaseAttempt,
     cancel_token: &AtomicBool,
-    publication_guard: Option<&crate::cluster_service::PublicationGuard<'_>>,
+    publication_guard: Option<&crate::storage::PublicationGuard<'_>>,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     ensure_not_cancelled(cancel_token)?;
     let validator = RbdPublicationValidator {

@@ -79,7 +79,7 @@ pub struct AuthorizedRbdMaterialization<'a> {
     pub descriptor: &'a RbdImageDescriptor,
     pub policy: &'a RbdReplicaPolicy,
     pub coverage: &'a InventoryCoverageReport,
-    pub guard: &'a crate::cluster_service::PublicationGuard<'a>,
+    pub guard: &'a crate::storage::PublicationGuard<'a>,
     pub cancel: &'a AtomicBool,
     pub deadline_unix_ms: Option<u64>,
 }

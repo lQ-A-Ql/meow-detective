@@ -22,7 +22,7 @@ use persistence_sqlite::repositories::ProcessingPhaseState;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::repositories::StructureViewAttemptRepo;
-use source_reconstruction::cluster_service;
+use source_reconstruction::{cluster_service, storage};
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -149,7 +149,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 .0
         })
         .collect::<Vec<_>>();
-    let logical = cluster_service::materialize_lvm_volume_with_guard(
+    let logical = storage::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -277,7 +277,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .len(),
         3
     );
-    let repeated = cluster_service::materialize_lvm_volume_with_guard(
+    let repeated = storage::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -289,12 +289,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     assert_eq!(repeated.id, logical.id);
-    assert!(cluster_service::materialize_lvm_source_catalog(
-        &mut connection,
-        &case.case_root,
-        &logical.id,
-    )
-    .is_ok());
+    storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id).unwrap();
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &logical.id)
             .unwrap();
@@ -341,7 +336,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
 
     let cancelled = AtomicBool::new(true);
     assert!(matches!(
-        cluster_service::materialize_lvm_volume_with_guard(
+        storage::materialize_lvm_volume_with_guard(
             &mut connection,
             &case.case_root,
             &case.meta.id,
@@ -351,7 +346,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             None,
             None
         ),
-        Err(cluster_service::LvmPlanError::Cancelled)
+        Err(evidence_access::storage_pools::LvmPlanError::Cancelled)
     ));
 
     let catalog_phase = DataSourceProcessingPhaseRepo::new(&*connection)
@@ -376,12 +371,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap();
     assert!(matches!(competing_claim, ProcessingPhaseClaim::Acquired(_)));
     assert!(matches!(
-        cluster_service::materialize_lvm_source_catalog(
-            &mut connection,
-            &case.case_root,
-            &logical.id,
-        ),
-        Err(cluster_service::LvmPlanError::Busy)
+        storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id),
+        Err(evidence_access::storage_pools::LvmPlanError::Busy)
     ));
     persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
@@ -395,8 +386,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .unwrap(),
         1
     );
-    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
-        .unwrap();
+    storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id).unwrap();
 
     let publication = CatalogPublicationRepo::new(&*connection)
         .find(&logical.id)
@@ -417,8 +407,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     DataSourceRepo::new(&*connection)
         .update_import_state(&logical.id, "pending", None)
         .unwrap();
-    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
-        .unwrap();
+    storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id).unwrap();
     assert_eq!(
         CatalogPublicationRepo::new(&*connection)
             .find(&logical.id)
@@ -453,12 +442,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .bind(&case.meta.id.0, &tampered_attempt)
         .unwrap();
     assert!(matches!(
-        cluster_service::materialize_lvm_source_catalog(
-            &mut connection,
-            &case.case_root,
-            &logical.id,
-        ),
-        Err(cluster_service::LvmPlanError::InvalidPublication)
+        storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id),
+        Err(evidence_access::storage_pools::LvmPlanError::InvalidPublication)
     ));
     persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
@@ -469,8 +454,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     StructureViewAttemptRepo::new(&*connection)
         .bind(&case.meta.id.0, &recovered_attempt)
         .unwrap();
-    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
-        .unwrap();
+    storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id).unwrap();
 
     let version = StorageObjectRepo::new(&*connection)
         .version_for_source(&case.meta.id.0, &logical.id.0)
@@ -605,8 +589,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .items
         .iter()
         .all(|event| event.data_source_id.as_deref() == Some(logical.id.0.as_str())));
-    cluster_service::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id)
-        .unwrap();
+    storage::materialize_lvm_source_catalog(&mut connection, &case.case_root, &logical.id).unwrap();
 
     let old_inputs = SourceRevisionRepo::new(&*connection)
         .inputs(&case.meta.id.0, &logical.id.0)
@@ -701,7 +684,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         evidence_access::storage_pools::discover_volumes_from_collection(&updated_shared, &cancel)
             .unwrap();
     assert_eq!(updated_plans.len(), 1);
-    let replacement = cluster_service::materialize_lvm_volume_with_guard(
+    let replacement = storage::materialize_lvm_volume_with_guard(
         &mut connection,
         &case.case_root,
         &case.meta.id,

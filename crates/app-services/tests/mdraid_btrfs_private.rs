@@ -5,9 +5,8 @@ use domain::{CaseId, CaseMeta};
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use source_reconstruction::cluster_service::{
-    materialize_mdraid_array_with_guard, plan_linux_evidence_set_import,
-};
+use source_reconstruction::cluster_service::plan_linux_evidence_set_import;
+use source_reconstruction::storage::materialize_mdraid_array_with_guard;
 use std::time::Instant;
 #[test]
 #[ignore = "requires FORENSICS_PVE_CLUSTER_ROOT real mdraid Btrfs E01 directory"]

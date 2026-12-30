@@ -204,7 +204,7 @@ fn materialize(
     };
     let outcome = match &plan.plan {
         NativeStoragePlan::Md(native) => {
-            source_reconstruction::cluster_service::materialize_mdraid_array_with_guard(
+            source_reconstruction::storage::materialize_mdraid_array_with_guard(
                 writer,
                 context.case_root,
                 &case,
@@ -217,7 +217,7 @@ fn materialize(
             .map_err(super::validation::md_error)
         }
         NativeStoragePlan::Lvm(native) => {
-            source_reconstruction::cluster_service::materialize_lvm_volume_with_guard(
+            source_reconstruction::storage::materialize_lvm_volume_with_guard(
                 writer,
                 context.case_root,
                 &case,
@@ -230,7 +230,7 @@ fn materialize(
             .map_err(super::validation::lvm_error)
         }
         NativeStoragePlan::Btrfs(native) => {
-            source_reconstruction::cluster_service::materialize_btrfs_pool_with_guard(
+            source_reconstruction::storage::materialize_btrfs_pool_with_guard(
                 writer,
                 context.case_root,
                 &case,
