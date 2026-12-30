@@ -29,6 +29,7 @@ fn member(connection: &CaseWriteSession, id: &str, confidence: &str) {
             member_index: None,
             confidence: confidence.into(),
             provenance_json: serde_json::json!({
+                "projection": "native-source-topology",
                 "sourceRevision": revision,
                 "assertionVersionId": domain::structure::canonical_identity("inventory", &revision).unwrap()
             })
@@ -109,6 +110,34 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
         .is_empty());
     let history = repository.list_snapshots("case", None, true).unwrap();
     assert_eq!(history[0].review_state(&history[0].judgments[0]), "REVOKED");
+    repository.snapshot_scope(&scope).unwrap();
+    let reactivated = repository.list_snapshots("case", None, false).unwrap();
+    assert_eq!(reactivated[0].id, first[0].id);
+    assert_eq!(reactivated[0].judgments[0].sequence, event);
+    assert_eq!(
+        reactivated[0].review_state(&reactivated[0].judgments[0]),
+        "RECORDED"
+    );
+    judgment.snapshot_id = reactivated[0].id.clone();
+    judgment.previous_event = Some(event);
+    repository.record_judgment("case", &judgment).unwrap();
+    member(&connection, "disk-three", "candidate");
+    repository.snapshot_scope(&scope).unwrap();
+    let next = repository.list_snapshots("case", None, false).unwrap();
+    assert!(next[0].judgments.is_empty());
+    judgment.snapshot_id = next[0].id.clone();
+    judgment.previous_event = None;
+    judgment.decision = JudgmentDecision::Confirm;
+    repository.record_judgment("case", &judgment).unwrap();
+    repository.cleanup_source("case", "disk-three").unwrap();
+    assert!(repository
+        .list_snapshots("case", None, false)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        repository.list_snapshots("case", None, true).unwrap().len(),
+        3
+    );
     assert!(
         LedgerRepo::new(&connection)
             .verify(Some("case"))

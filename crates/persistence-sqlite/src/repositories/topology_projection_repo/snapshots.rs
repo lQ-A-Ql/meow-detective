@@ -78,8 +78,9 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
                  WHERE h.case_id=?1 AND h.snapshot_id=?2
                   AND (?5<>'revoke' OR EXISTS(SELECT 1 FROM topology_judgments j
                        WHERE j.sequence=?8 AND j.snapshot_id=?2 AND j.decision<>'revoke'))
-                  AND ?8 IS (SELECT MAX(sequence) FROM topology_judgments j
-                       WHERE j.case_id=?1 AND j.scope_id=h.scope_id AND j.source_id=?3 AND j.role=?4)
+                  AND ?8 IS (SELECT sequence FROM topology_current_judgments j
+                       WHERE j.case_id=?1 AND j.scope_id=h.scope_id AND j.target_id=?2
+                         AND j.source_id=?3 AND j.role=?4)
                  RETURNING sequence",
                 params![
                     case,
@@ -158,8 +159,11 @@ impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
         let mut query = self.conn.prepare_cached(
             "SELECT sequence,recorded_at,snapshot_id,source_id,role,decision,actor,reason,previous_event
              FROM topology_judgments WHERE sequence IN (
+                SELECT sequence FROM topology_current_judgments
+                WHERE ?4 AND case_id=?1 AND scope_id=?2 AND target_id=?3
+                UNION ALL
                 SELECT MAX(sequence) FROM topology_judgments
-                WHERE case_id=?1 AND scope_id=?2 AND (?4 OR snapshot_id=?3)
+                WHERE NOT ?4 AND case_id=?1 AND scope_id=?2 AND snapshot_id=?3
                 GROUP BY source_id,role
              ) ORDER BY sequence DESC",
         )?;

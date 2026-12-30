@@ -35,6 +35,21 @@ CREATE TABLE topology_judgments (
 CREATE INDEX topology_judgment_relation ON topology_judgments(case_id,scope_id,source_id,role,sequence);
 CREATE TRIGGER topology_judgment_immutable BEFORE UPDATE ON topology_judgments
 BEGIN SELECT RAISE(ABORT,'investigation judgments are immutable'); END;
+
+CREATE VIEW topology_current_judgments AS
+SELECT case_id,scope_id,target_id,source_id,role,sequence
+FROM (
+    SELECT h.case_id,h.scope_id,h.snapshot_id AS target_id,j.source_id,j.role,
+           j.sequence,j.snapshot_id,j.decision,
+           ROW_NUMBER() OVER (
+               PARTITION BY h.case_id,h.scope_id,h.snapshot_id,j.source_id,j.role
+               ORDER BY (j.snapshot_id=h.snapshot_id) DESC,j.sequence DESC
+           ) AS priority
+    FROM topology_snapshot_heads h JOIN topology_judgments j
+        ON j.case_id=h.case_id AND j.scope_id=h.scope_id
+)
+WHERE priority=1 AND (snapshot_id=target_id OR decision<>'revoke');
+
 CREATE TRIGGER topology_judgment_binding BEFORE INSERT ON topology_judgments
 WHEN NOT EXISTS (
     SELECT 1 FROM topology_snapshot_heads h JOIN topology_snapshots s ON h.snapshot_id=s.id
@@ -43,15 +58,18 @@ WHEN NOT EXISTS (
       AND json_extract(member.value,'$.sourceId')=NEW.source_id
       AND json_extract(member.value,'$.role')=NEW.role
 ) OR NEW.previous_event IS NOT (
-    SELECT MAX(sequence) FROM topology_judgments
-    WHERE case_id=NEW.case_id AND scope_id=NEW.scope_id AND source_id=NEW.source_id AND role=NEW.role
+    SELECT sequence FROM topology_current_judgments
+    WHERE case_id=NEW.case_id AND scope_id=NEW.scope_id AND target_id=NEW.snapshot_id
+      AND source_id=NEW.source_id AND role=NEW.role
 )
 BEGIN SELECT RAISE(ABORT,'cluster review context changed'); END;
-CREATE TRIGGER topology_source_retired AFTER DELETE ON data_sources
+CREATE TRIGGER topology_member_removed AFTER DELETE ON linux_topology_memberships
 BEGIN
-    DELETE FROM topology_snapshot_heads WHERE case_id=OLD.case_id AND snapshot_id IN (
-        SELECT s.id FROM topology_snapshots s JOIN json_each(s.members) m
-        WHERE s.case_id=OLD.case_id AND json_extract(m.value,'$.sourceId')=OLD.id
+    DELETE FROM topology_snapshot_heads WHERE scope_id=OLD.scope_id AND EXISTS (
+        SELECT 1 FROM topology_snapshots s JOIN json_each(s.members) m
+        WHERE s.id=topology_snapshot_heads.snapshot_id
+          AND json_extract(m.value,'$.sourceId')=OLD.data_source_id
+          AND json_extract(m.value,'$.role')=OLD.role
     );
 END;
 CREATE TRIGGER topology_source_revised AFTER INSERT ON source_revisions WHEN NEW.revision>1
