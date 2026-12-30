@@ -19,6 +19,26 @@ import type { InfrastructureEvidence, InfrastructureGraphNode } from '@/types/mo
 import { DiscoverStorageRequestSchema, RunReferenceResponseSchema } from '@/gen/proto/meow/structure/v1/run_pb';
 import { runReference } from './structure-codec';
 import type { SourceCaptureRef } from '@/gen/proto/meow/common/v1/identity_pb';
+import {
+  GetStorageRangePlanRequestSchema,
+  GetStorageRangePlanResponseSchema,
+} from '@/gen/proto/meow/infrastructure/v1/storage_range_pb';
+
+export async function getStorageRangePlan(
+  caseId: string,
+  sourceId: string,
+  revision: bigint,
+  start: bigint,
+  length: bigint,
+) {
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.GET_STORAGE_RANGE_PLAN,
+    GetStorageRangePlanRequestSchema,
+    { caseId, sourceId, revision, start, length },
+    GetStorageRangePlanResponseSchema,
+  );
+  return protobufValue(response.result);
+}
 
 export async function listClusterScopes(caseId: string, includeHistory: boolean, beforeSequence?: bigint) {
   const response = await apiClient.requestProto(

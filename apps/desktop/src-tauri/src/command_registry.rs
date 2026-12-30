@@ -111,8 +111,8 @@ pub(crate) use crate::commands::{
     hex_search_commands::{cancel_hex_search, get_hex_search_status, start_hex_search},
     import::pipeline::import_data_source,
     infrastructure_commands::{
-        get_infrastructure_graph, list_cluster_scopes, list_storage_objects,
-        record_topology_judgment,
+        get_infrastructure_graph, get_storage_range_plan, list_cluster_scopes,
+        list_storage_objects, record_topology_judgment,
     },
     job_commands::get_jobs_snapshot,
     registry_browser_commands::{

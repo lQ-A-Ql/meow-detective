@@ -119,6 +119,7 @@ macro_rules! desktop_command_handler {
             get_plugin_family_entries,
             get_case_overview_snapshot,
             get_infrastructure_graph,
+            get_storage_range_plan,
             list_storage_objects,
             list_cluster_scopes,
             record_topology_judgment,

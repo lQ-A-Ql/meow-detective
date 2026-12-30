@@ -20,6 +20,7 @@ use transport::CommandError;
 fn request(source: &str, start: u64, length: u64) -> StorageRangeRequest {
     StorageRangeRequest {
         source_id: DataSourceId(source.into()),
+        revision: 1,
         range: ByteRange::new(start, length).unwrap(),
     }
 }
@@ -117,6 +118,41 @@ fn enforces_active_case_membership_and_ready_publication() {
     )
     .unwrap_err();
     assert!(matches!(error, StorageRangeServiceError::SourceNotReady));
+}
+
+#[test]
+fn rejects_replaced_revision_before_opening_the_source() {
+    let (case, _workspace) = pending_case();
+    let source = "range-source";
+    {
+        let connection = case.write_session().unwrap();
+        let revisions = SourceRevisionRepo::new(&*connection);
+        for acquisition in ["original", "replacement"] {
+            revisions
+                .bind(
+                    &case.meta.id.0,
+                    source,
+                    &SourceRevisionContent::observed(AcquisitionId(acquisition.into()), 4096, None),
+                    true,
+                )
+                .unwrap();
+        }
+        DataSourceRepo::new(&*connection)
+            .update_import_state(&DataSourceId(source.into()), "ready", None)
+            .unwrap();
+    }
+    let error = get_storage_range_plan(
+        &mut CaseReadSession::open(&case.db_path()).unwrap(),
+        &case.case_root,
+        &case.meta.id,
+        &request(source, 0, 512),
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        StorageRangeServiceError::Database(persistence_sqlite::DbError::SourceRevisionChanged)
+    ));
 }
 
 #[test]

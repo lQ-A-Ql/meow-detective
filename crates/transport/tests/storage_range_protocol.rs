@@ -54,6 +54,7 @@ fn binary_request_keeps_large_ranges_and_rejects_overflow_before_execution() {
     let request = wire::GetStorageRangePlanRequest {
         case_id: "case".into(),
         source_id: "source".into(),
+        revision: 7,
         start: LARGE_OFFSET,
         length: 4096,
     };
@@ -62,6 +63,15 @@ fn binary_request_keeps_large_ranges_and_rejects_overflow_before_execution() {
     let model = storage_range::request(decoded, "case").unwrap();
     assert_eq!(model.range, ByteRange::new(LARGE_OFFSET, 4096).unwrap());
     assert_eq!(model.source_id.0, "source");
+    assert_eq!(model.revision, 7);
+    assert!(storage_range::request(
+        wire::GetStorageRangePlanRequest {
+            revision: 0,
+            ..request.clone()
+        },
+        "case",
+    )
+    .is_err());
     assert_eq!(
         storage_range::request(request.clone(), "another-case")
             .unwrap_err()

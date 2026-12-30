@@ -69,6 +69,39 @@ pub fn record_topology_judgment(
 }
 
 #[tauri::command(async)]
+pub fn get_storage_range_plan(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input =
+        super::protobuf::decode::<wire::GetStorageRangePlanRequest>(&request).and_then(|input| {
+            let active = require_case(&state, &input.case_id)?;
+            let range = transport::storage_range::request(input, &active.case_id)?;
+            Ok((active, range))
+        });
+    let app_state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((active, range)) => {
+                run_bound_case_read_command(app_state, active, move |connection, active| {
+                    app_services::evidence::get_storage_range_plan(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &range,
+                        &std::sync::atomic::AtomicBool::new(false),
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::storage_range::response(result))
+    }
+}
+
+#[tauri::command(async)]
 pub fn list_storage_objects(
     state: State<'_, AppState>,
     request: Request<'_>,

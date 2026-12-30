@@ -18,7 +18,7 @@ Rust 后端 · Tauri 2 桌面应用 · React 18 调查界面
 
 Meow~Detective 把证据接入、文件浏览、制品提取、全文检索、时间线与关联分析整合在同一个桌面工作台中。所有处理在本机离线完成，原始证据全程只读，调查员可以从镜像导入一路走到报告导出。
 
-后端由 59 Rust crates 组成（另有桌面应用，共 60 个成员），覆盖 12 frontend pages、149 Tauri commands、33 source modules、migration scripts (97)、204 test files。上述计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+后端由 59 Rust crates 组成（另有桌面应用，共 60 个成员），覆盖 12 frontend pages、150 Tauri commands、33 source modules、migration scripts (97)、204 test files。上述计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 ## 功能亮点
 

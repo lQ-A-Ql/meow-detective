@@ -19,13 +19,14 @@ pub fn request(
     if value.case_id.trim().is_empty() || value.case_id != active_case {
         return Err(CommandError::conflict("Case context changed"));
     }
-    if value.source_id.trim().is_empty() || value.length == 0 {
+    if value.source_id.trim().is_empty() || value.revision == 0 || value.length == 0 {
         return Err(CommandError::invalid_input(
-            "sourceId and length are required",
+            "sourceId, revision and length are required",
         ));
     }
     Ok(StorageRangeRequest {
         source_id: DataSourceId(value.source_id),
+        revision: value.revision,
         range: ByteRange::new(value.start, value.length)
             .map_err(|error| CommandError::invalid_input(error.to_string()))?,
     })

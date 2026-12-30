@@ -11,6 +11,7 @@ message GetStorageRangePlanRequest {
   string source_id = 2;
   uint64 start = 3;
   uint64 length = 4;
+  uint64 revision = 5;
 }
 
 message StorageRangePlan {

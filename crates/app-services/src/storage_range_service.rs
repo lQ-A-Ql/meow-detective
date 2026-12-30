@@ -10,7 +10,7 @@ use domain::{
     CaseId,
 };
 use evidence_access::structure_access::{
-    acquire_registered_scope, plan_registered_read_operations, RegisteredMappingError,
+    acquire_registered_scope, prepare_registered_read_operations, RegisteredMappingError,
     TargetAccessError,
 };
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -100,14 +100,22 @@ pub fn get_storage_range_plan(
         }
         let revisions = SourceRevisionRepo::new(transaction);
         let (source, content) = revisions.current(&active_case_id.0, &source_id.0)?;
-        revisions.require_current(&source)?;
+        if source.revision != request.revision {
+            return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
+        }
         range.validate(content.logical_size)?;
         let scope = acquire_registered_scope(transaction, case_root, &source)?;
         scope.validate_full()?;
         check_cancel(cancel)?;
-        let plan = plan_registered_read_operations(transaction, case_root, &source, range, cancel)?;
+        let prepared = prepare_registered_read_operations(
+            transaction,
+            case_root,
+            scope.clone(),
+            range,
+            cancel,
+        )?;
+        let plan = prepared.plan().clone();
         plan.validate()?;
-        revisions.require_current(&source)?;
         scope.validate_cached()?;
         check_cancel(cancel)?;
         Ok(StorageRangePlan { source, plan })

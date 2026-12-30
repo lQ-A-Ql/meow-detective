@@ -6,6 +6,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct StorageRangeRequest {
     pub source_id: DataSourceId,
+    pub revision: u64,
     pub range: ByteRange,
 }
 
