@@ -224,15 +224,19 @@ fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution(
     use domain::structure::{InputSetMember, InputSetRevision, ResourceKind};
     let (connection, owner) = setup(&[]);
     let run = StructureRunRepo::new(&connection);
-    let parent = InputSetRevision::new(
-        "publish",
-        "policy",
-        vec![InputSetMember {
-            capture: source_capture(&connection, "case"),
-            capability_id: "native-view".into(),
-        }],
-    )
-    .unwrap();
+    let new_parent = || {
+        let capture = source_capture(&connection, "case");
+        InputSetRevision::new(
+            "publish",
+            "policy",
+            vec![InputSetMember {
+                capability_id: format!("native-view-{}", capture.source.source_id),
+                capture,
+            }],
+        )
+        .unwrap()
+    };
+    let parent = new_parent();
     for i in 0..256 {
         run.admit_discovery(&owner, Some((&format!("view-{i}"), &parent)))
             .unwrap();
@@ -245,9 +249,24 @@ fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution(
             limit: 256
         })
     ));
+    for group in 1..16 {
+        let other = new_parent();
+        for i in 0..256 {
+            run.admit_discovery(&owner, Some((&format!("view-{group}-{i}"), &other)))
+                .unwrap();
+        }
+    }
+    assert!(matches!(
+        run.admit_discovery(&owner, Some(("another-view", &new_parent()))),
+        Err(persistence_sqlite::DbError::SourceDependencyLimit {
+            resource: ResourceKind::DerivedViews,
+            required: 4_097,
+            limit: 4_096,
+        })
+    ));
     run.admit_discovery(&owner, Some(("view-0", &parent)))
         .unwrap();
-    for _ in 257..16_384 {
+    for _ in 4_097..16_384 {
         run.admit_discovery(&owner, None).unwrap();
     }
     assert!(matches!(
