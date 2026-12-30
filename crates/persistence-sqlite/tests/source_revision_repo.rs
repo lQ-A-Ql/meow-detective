@@ -130,6 +130,52 @@ fn case_boundary_and_invalid_range_or_digest_are_rejected() {
 }
 
 #[test]
+fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers() {
+    let conn = setup();
+    let repo = SourceRevisionRepo::new(&conn);
+    let disk = repo.bind("case-a", "source-a", &content(), true).unwrap();
+    let mut members = Vec::new();
+    for name in ["left", "right"] {
+        let mut parent = disk.clone();
+        for layer in ["partition", "volume"] {
+            let id = format!("{layer}-{name}");
+            insert_source(&conn, "case-a", &id, name, "lvm_logical_volume", &id).unwrap();
+            let child = repo
+                .bind(
+                    "case-a",
+                    &id,
+                    &SourceRevisionContent::derived(AcquisitionId(id.clone()), 1024, id.clone()),
+                    true,
+                )
+                .unwrap();
+            repo.bind_inputs("case-a", &id, &[parent]).unwrap();
+            parent = child;
+        }
+        let roots = repo.root_captures(&parent).unwrap();
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].source, disk);
+        members.push(domain::structure::StorageMember {
+            source: parent,
+            device_id: name.into(),
+            slot: Some(members.len() as u64),
+            role: "md".into(),
+            range: Some(domain::structure::ByteRange::new(0, 1024).unwrap()),
+            native_version: "7".into(),
+            root_ids: roots.into_iter().map(|r| r.source.source_id).collect(),
+            roots_complete: true,
+            expected_members: Some(2),
+        });
+    }
+    let inventory = domain::structure::StorageInventory {
+        kind: "md_raid".into(),
+        native_id: "array".into(),
+        members,
+    };
+    assert!(inventory.missing_slots().is_empty());
+    assert_eq!(inventory.shared_roots(), [disk.source_id].into());
+}
+
+#[test]
 fn fixed_inputs_reject_rebinding_cycles_and_parent_changes() {
     let conn = setup();
     insert_source(&conn, "case-a", "derived", "D", "md_raid", "array.json").unwrap();

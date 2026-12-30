@@ -90,6 +90,9 @@ fn resource_name(value: model::ResourceKind) -> &'static str {
         model::ResourceKind::MappingNodes => "mapping_nodes",
         model::ResourceKind::ReadOperations => "read_operations",
         model::ResourceKind::DependencyEdges => "dependency_edges",
+        model::ResourceKind::ChildViews => "child_views",
+        model::ResourceKind::DerivedViews => "derived_views",
+        model::ResourceKind::DiscoverySteps => "discovery_steps",
     }
 }
 

@@ -435,8 +435,15 @@ impl Coordinator<'_> {
         reservation: Box<dyn Send>,
     ) -> Result<bool, RuntimeError> {
         let pool = permit.pool();
-        let definition =
-            crate::postprocess_timing::measure("startActivity", || self.prepare_activity(key))?;
+        let definition = match crate::postprocess_timing::measure("startActivity", || {
+            self.prepare_activity(key)
+        }) {
+            Ok(definition) => definition,
+            Err(error) => {
+                self.fail_operation(key, error)?;
+                return Ok(true);
+            }
+        };
         let item = ActivityWorkItem::new(definition, &self.proofs, permit, workers.limits())?
             .with_resource_pool(pool)
             .with_cancel(cancel)

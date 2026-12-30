@@ -9,12 +9,26 @@ const MAX_DEPTH: usize = 64;
 type Graph = BTreeMap<String, Vec<String>>;
 
 impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
+    pub(crate) fn require_child_depth(&self, source: &SourceRevisionRef) -> DbResult<()> {
+        self.require_current_revision(source)?;
+        let (_, depth) = validated_graph(self, &source.case_id, &source.source_id, None, false)?;
+        if depth >= MAX_DEPTH {
+            return Err(limit_error(
+                ResourceKind::DependencyDepth,
+                depth + 1,
+                MAX_DEPTH,
+            ));
+        }
+        Ok(())
+    }
+
     pub fn root_captures(
         &self,
         reference: &SourceRevisionRef,
     ) -> DbResult<Vec<domain::structure::SourceCaptureRef>> {
         self.require_current_revision(reference)?;
-        let graph = validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
+        let (graph, _) =
+            validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
         graph
             .iter()
             .filter(|(_, parents)| parents.is_empty())
@@ -44,7 +58,7 @@ pub(super) fn snapshot<M: crate::CaseAccessMode>(
     reference: &SourceRevisionRef,
 ) -> DbResult<Vec<SourceRevisionRef>> {
     repo.require_current_revision(reference)?;
-    let graph = validated_graph(repo, &reference.case_id, &reference.source_id, None, false)?;
+    let (graph, _) = validated_graph(repo, &reference.case_id, &reference.source_id, None, false)?;
     graph
         .keys()
         .map(|source| {
@@ -60,7 +74,7 @@ fn validated_graph<M: crate::CaseAccessMode>(
     root: &str,
     proposed_inputs: Option<&[SourceRevisionRef]>,
     require_inputs: bool,
-) -> DbResult<Graph> {
+) -> DbResult<(Graph, usize)> {
     require_case(repo.conn, case_id, root)?;
     let mut graph = Graph::new();
     let mut pending = VecDeque::from([root.to_owned()]);
@@ -98,8 +112,8 @@ fn validated_graph<M: crate::CaseAccessMode>(
         }
         graph.insert(source, parents);
     }
-    validate_topology(&graph, root)?;
-    Ok(graph)
+    let depth = validate_topology(&graph, root)?;
+    Ok((graph, depth))
 }
 
 fn bounded_inputs<M: crate::CaseAccessMode>(
@@ -131,7 +145,7 @@ fn bounded_inputs<M: crate::CaseAccessMode>(
     Ok(records)
 }
 
-fn validate_topology(graph: &Graph, root: &str) -> DbResult<()> {
+fn validate_topology(graph: &Graph, root: &str) -> DbResult<usize> {
     let mut incoming = graph
         .keys()
         .map(|id| (id.as_str(), 0usize))
@@ -173,7 +187,7 @@ fn validate_topology(graph: &Graph, root: &str) -> DbResult<()> {
     if visited != graph.len() {
         return Err(cycle_error());
     }
-    Ok(())
+    Ok(depths.into_values().max().unwrap_or(0))
 }
 
 fn cycle_error() -> DbError {

@@ -113,6 +113,9 @@ pub enum ResourceKind {
     MappingNodes,
     ReadOperations,
     DependencyEdges,
+    ChildViews,
+    DerivedViews,
+    DiscoverySteps,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

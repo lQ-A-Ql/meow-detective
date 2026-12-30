@@ -87,6 +87,23 @@ impl<'case> Coordinator<'case> {
         &mut self,
         key: &str,
     ) -> Result<ActivityDefinition, RuntimeError> {
+        let activity = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+        if matches!(
+            activity.work.goal_id.as_str(),
+            "native-storage-discovery" | "native-ceph-reconstruction"
+        ) {
+            let output = match &activity.subject {
+                domain::structure::ActivitySubject::InputSet { revision }
+                    if activity.stage == domain::structure::StructureStage::AtomicPublication =>
+                {
+                    Some((activity.work.version_witness_blake3.as_str(), revision))
+                }
+                _ => None,
+            };
+            persistence_sqlite::repositories::StructureRunRepo::new(&*self.start.connection)
+                .admit_discovery(self.start.owner, output)
+                .map_err(super::native_catalog::catalog_database_error)?;
+        }
         let state = self
             .states
             .get_mut(key)
@@ -100,7 +117,7 @@ impl<'case> Coordinator<'case> {
             ActivityState::Running => {}
             _ => return Err(RuntimeError::InvalidDefinition),
         }
-        Ok(self.dag.get(key).expect("ready activity is absent").clone())
+        Ok(activity.clone())
     }
 
     pub(super) fn accept_completion(

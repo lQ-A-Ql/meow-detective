@@ -9,6 +9,7 @@ mod checkpoints;
 mod completion;
 mod definitions;
 mod dependencies;
+mod discovery_budget;
 mod events;
 mod goal_results;
 mod inventory_reuse;

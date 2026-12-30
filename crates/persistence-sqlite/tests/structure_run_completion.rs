@@ -93,6 +93,47 @@ fn coverage(verified: bool) -> TargetCoverage {
     })
 }
 
+#[test]
+fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution() {
+    use domain::structure::{InputSetMember, InputSetRevision, ResourceKind};
+    let (connection, owner) = setup(&[]);
+    let run = StructureRunRepo::new(&connection);
+    let parent = InputSetRevision::new(
+        "publish",
+        "policy",
+        vec![InputSetMember {
+            capture: source_capture(&connection, "case"),
+            capability_id: "native-view".into(),
+        }],
+    )
+    .unwrap();
+    for i in 0..256 {
+        run.admit_discovery(&owner, Some((&format!("view-{i}"), &parent)))
+            .unwrap();
+    }
+    assert!(matches!(
+        run.admit_discovery(&owner, Some(("next", &parent))),
+        Err(persistence_sqlite::DbError::SourceDependencyLimit {
+            resource: ResourceKind::ChildViews,
+            required: 257,
+            limit: 256
+        })
+    ));
+    run.admit_discovery(&owner, Some(("view-0", &parent)))
+        .unwrap();
+    for _ in 257..16_384 {
+        run.admit_discovery(&owner, None).unwrap();
+    }
+    assert!(matches!(
+        run.admit_discovery(&owner, None),
+        Err(persistence_sqlite::DbError::SourceDependencyLimit {
+            resource: ResourceKind::DiscoverySteps,
+            required: 16_385,
+            limit: 16_384,
+        })
+    ));
+}
+
 fn result(selector: &TargetSelector, verified: bool) -> TargetResult {
     TargetResult {
         target_id: selector.identity().unwrap(),

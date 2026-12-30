@@ -63,6 +63,17 @@ pub(super) fn require_running_activity<'a>(
     if owner.key.case_id != context.request.case_id {
         return Err(RuntimeError::LostOwner);
     }
+    if activity.stage == domain::structure::StructureStage::AtomicPublication
+        && context.request.adapter_hints.contains("native-collection")
+    {
+        context.check_active()?;
+        let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(connection);
+        for capture in &context.request.source_scope {
+            revisions
+                .require_current(&capture.source)
+                .map_err(super::native_catalog::catalog_database_error)?;
+        }
+    }
     let running = StructureRunRepo::new(connection).activity_is_running(
         owner,
         &activity.key()?,
