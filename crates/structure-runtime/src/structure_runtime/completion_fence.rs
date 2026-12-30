@@ -404,6 +404,7 @@ fn commit_success(
                         owner,
                         native,
                         output.proof.id(),
+                        request.version_selection.storage(),
                     )?;
                 }
                 crate::postprocess_timing::measure("saveCheckpoint", || {

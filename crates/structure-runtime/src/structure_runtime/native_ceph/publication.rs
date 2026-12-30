@@ -231,6 +231,7 @@ pub(super) fn capabilities(
         scope_id: scope.into(),
         native_roles: BTreeSet::from([
             "registered-derived-block".into(),
+            super::super::native_discovery::NATIVE_SOURCE_ROLE.into(),
             canonical_identity("registered-derived-capture-v1", &result.capture)?,
         ]),
     };

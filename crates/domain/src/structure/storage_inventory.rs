@@ -50,6 +50,7 @@ pub struct StorageInventory {
     pub kind: String,
     pub native_id: String,
     pub members: Vec<StorageMember>,
+    pub missing_devices: BTreeSet<String>,
 }
 
 impl StorageInventory {
@@ -130,7 +131,10 @@ impl StorageInventory {
                 return "conflict";
             }
         }
-        if (expected > 0 && devices.len() < expected as usize) || !self.missing_slots().is_empty() {
+        if !self.missing_devices.is_empty()
+            || (expected > 0 && devices.len() < expected as usize)
+            || !self.missing_slots().is_empty()
+        {
             return "missing";
         }
         "candidate"

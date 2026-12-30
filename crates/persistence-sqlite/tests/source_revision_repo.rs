@@ -167,6 +167,7 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         });
     }
     let mut inventory = domain::structure::StorageInventory {
+        missing_devices: Default::default(),
         kind: "md_raid".into(),
         native_id: "array".into(),
         members,
@@ -205,6 +206,7 @@ fn only_verified_container_copies_share_a_root_across_acquisitions() {
     let digest = format!("{:x}", Sha256::digest(&bytes));
     let directory = tempfile::tempdir().unwrap();
     let mut inventory = StorageInventory {
+        missing_devices: Default::default(),
         kind: "ceph".into(),
         native_id: "fsid".into(),
         members: Vec::new(),

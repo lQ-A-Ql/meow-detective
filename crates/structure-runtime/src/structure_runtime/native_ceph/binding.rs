@@ -28,13 +28,15 @@ pub(super) fn descriptor(
 }
 
 pub(super) fn needed(context: &BindingContext<'_>) -> bool {
-    matches!(context.request.version_selection, VersionSelection::Current)
-        && context.request.goals.iter().any(|goal| {
-            matches!(
-                goal,
-                StructureGoal::Inventory | StructureGoal::Analyze | StructureGoal::NamespaceQuery
-            )
-        })
+    matches!(
+        context.request.version_selection,
+        VersionSelection::Current | VersionSelection::Storage { .. }
+    ) && context.request.goals.iter().any(|goal| {
+        matches!(
+            goal,
+            StructureGoal::Inventory | StructureGoal::Analyze | StructureGoal::NamespaceQuery
+        )
+    })
 }
 
 pub(super) fn definition(

@@ -43,6 +43,14 @@ impl StructureOperation for CollectionOperation {
         if !super::binding::needs_discovery(context) {
             return Ok(BindingDecision::NotMatched);
         }
+        if !context
+            .source_queries
+            .as_ref()
+            .is_some_and(|queries| queries.settling_inventory)
+            && !super::binding::collection_is_probed(context)?
+        {
+            return Ok(BindingDecision::AwaitInventory);
+        }
         let state = self.state.lock().map_err(|_| super::state_error())?;
         let mut definitions = Vec::new();
         for (group, inputs) in super::binding::groups(context, &state)? {
@@ -111,7 +119,18 @@ impl StructureOperation for CollectionOperation {
             .collect::<Result<Vec<_>, _>>()?;
         let native = ImageCollectionPlan::from_probed(probed_inputs, context.cancel)
             .map_err(super::validation::collection_error)?;
-        let result = collection_result(&native, &prepared, parameters, capture, context.cancel)?;
+        let mut result =
+            collection_result(&native, &prepared, parameters, capture, context.cancel)?;
+        if context
+            .request
+            .version_selection
+            .storage()
+            .is_some_and(|options| {
+                options.publication == domain::structure::StoragePublication::Inspect
+            })
+        {
+            super::proposal::retain_readable(&mut result.plans, context.cancel)?;
+        }
         let output =
             context.native_snapshot(activity, scope, NativeActivityResult::Observation(result))?;
         self.restore(activity, &output, context)?;

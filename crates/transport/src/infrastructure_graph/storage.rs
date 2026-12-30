@@ -36,6 +36,7 @@ fn object(row: StorageObjectRow) -> wire::StorageObject {
         state: row.state,
         members: row.inventory.members.into_iter().map(member).collect(),
         missing_slots,
+        missing_devices: row.inventory.missing_devices.into_iter().collect(),
         fault_domain: if shared.is_empty() {
             "FAULT_DOMAIN_UNPROVEN".into()
         } else {

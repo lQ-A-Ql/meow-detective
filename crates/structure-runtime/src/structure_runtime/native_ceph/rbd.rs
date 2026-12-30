@@ -42,6 +42,9 @@ impl StructureOperation for CephRbdOperation {
             .plans
             .get(&context.changed.capability.id)
             .ok_or(RuntimeError::InvalidDefinition)?;
+        if !plan.selected(&context.request.version_selection)? {
+            return Ok(BindingDecision::NotMatched);
+        }
         if context.request.targets.is_empty()
             && plan.coverage.state
                 == ceph_reconstruction::ceph_reconstruction::InventoryCoverageState::Incomplete
@@ -113,8 +116,9 @@ impl StructureOperation for CephRbdOperation {
             .get(&parameters.plan_capability_id)
             .map(|(plan, _)| plan.clone())
             .ok_or(RuntimeError::InvalidDefinition)?;
-        if parameters.plan_blake3
-            != domain::structure::canonical_blake3("native-ceph-rbd-plan-v1", &plan)?
+        if !plan.selected(&context.request.version_selection)?
+            || parameters.plan_blake3
+                != domain::structure::canonical_blake3("native-ceph-rbd-plan-v1", &plan)?
         {
             return Err(RuntimeError::InvalidDefinition);
         }

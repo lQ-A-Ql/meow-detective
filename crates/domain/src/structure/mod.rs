@@ -30,6 +30,7 @@ mod selection;
 mod snapshot_receipt;
 mod stage;
 mod storage_inventory;
+mod storage_selection;
 mod submission;
 mod target;
 mod target_query;
@@ -90,6 +91,7 @@ pub use run::{
 };
 pub use run_reference::RunReference;
 pub use snapshot_receipt::{SnapshotAnalysisReceipt, SnapshotAnalysisReceiptError};
+pub use storage_selection::{StorageProposal, StoragePublication, StorageSelection};
 pub use target::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, RuntimeScope, TargetEventClock,
     TargetEventOrdering, TargetEventTimeRange, TargetKeyBound, TargetKeyOrdering, TargetKeyRange,

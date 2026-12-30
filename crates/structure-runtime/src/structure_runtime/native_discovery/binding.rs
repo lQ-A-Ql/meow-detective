@@ -53,9 +53,6 @@ pub(super) fn groups(
     context: &BindingContext<'_>,
     state: &NativeState,
 ) -> Result<Vec<(String, Vec<PreparedInput>)>, RuntimeError> {
-    if !collection_is_probed(context)? {
-        return Ok(Vec::new());
-    }
     let prepared = inputs_in_collection(context, state)?;
     let mut result = Vec::new();
     let all_groups = prepared
@@ -88,18 +85,14 @@ pub(super) fn groups(
             .filter(|input| !input.lvm_members.is_disjoint(&members))
             .cloned()
             .collect::<Vec<_>>();
-        let observed = selected
-            .iter()
-            .flat_map(|input| input.lvm_members.iter().cloned())
-            .collect::<BTreeSet<_>>();
-        if members.is_subset(&observed) {
+        if !selected.is_empty() {
             result.push((id, selected));
         }
     }
     Ok(result)
 }
 
-fn collection_is_probed(context: &BindingContext<'_>) -> Result<bool, RuntimeError> {
+pub(super) fn collection_is_probed(context: &BindingContext<'_>) -> Result<bool, RuntimeError> {
     let probed_views = context
         .capabilities
         .matching(&BindingPrerequisite {
@@ -188,6 +181,7 @@ pub(super) fn needs_discovery(context: &BindingContext<'_>) -> bool {
     matches!(
         context.request.version_selection,
         domain::structure::VersionSelection::Current
+            | domain::structure::VersionSelection::Storage { .. }
     ) && context.request.goals.iter().any(|goal| {
         matches!(
             goal,

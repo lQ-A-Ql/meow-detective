@@ -50,6 +50,47 @@ fn plan() -> StorageRangePlan {
 }
 
 #[test]
+fn storage_windows_are_sorted_bound_to_sources_and_never_widen_an_empty_selection() {
+    use domain::structure::{StoragePublication, VersionSelection};
+    use transport::proto::meow::structure::primitives::v1 as primitive;
+    use transport::structure_runs::storage_selection;
+    let range = |start, length| primitive::ByteRange { start, length };
+    let input = |ranges| primitive::StorageWindow {
+        source_id: "disk".into(),
+        ranges,
+    };
+    let request = |windows| primitive::StorageSelection {
+        windows,
+        publication: Some(primitive::storage_selection::Publication::Inspect(
+            primitive::Empty {},
+        )),
+    };
+    let selection = storage_selection(request(vec![input(vec![
+        range(LARGE_OFFSET, 1024),
+        range(1, 7),
+    ])]))
+    .unwrap();
+    assert_eq!(selection.publication, StoragePublication::Inspect);
+    assert_eq!(selection.windows["disk"][0].start(), 1);
+    assert_eq!(selection.windows["disk"][1].start(), LARGE_OFFSET);
+    let version = VersionSelection::Storage { selection };
+    assert_eq!(
+        serde_json::from_value::<VersionSelection>(serde_json::to_value(&version).unwrap())
+            .unwrap(),
+        version
+    );
+    for windows in [
+        vec![input(vec![])],
+        vec![input(vec![range(1, 0)])],
+        vec![input(vec![range(u64::MAX, 1)])],
+        vec![input(vec![range(3, 8), range(1, 3)])],
+        vec![input(vec![range(0, 1)]), input(vec![range(2, 1)])],
+    ] {
+        assert!(storage_selection(request(windows)).is_err());
+    }
+}
+
+#[test]
 fn binary_request_keeps_large_ranges_and_rejects_overflow_before_execution() {
     let request = wire::GetStorageRangePlanRequest {
         case_id: "case".into(),

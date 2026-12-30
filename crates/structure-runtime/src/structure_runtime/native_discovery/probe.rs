@@ -40,6 +40,17 @@ pub fn native_source_seed(
     let sources = DataSourceRepo::new(connection);
     let id = domain::DataSourceId(capture.source.source_id.clone());
     let kind = sources.source_kind(&id)?;
+    if kind == domain::DataSourceKind::NestedRange {
+        let mut entry =
+            super::source_seed::catalog_source_seed(connection, capture, scope_id, &kind)?;
+        if sources
+            .find_storage(&id)?
+            .is_some_and(|stored| stored.import_state == "ready")
+        {
+            entry.native_roles = BTreeSet::from([super::NATIVE_SOURCE_ROLE.into()]);
+        }
+        return Ok(entry);
+    }
     if !matches!(
         kind,
         domain::DataSourceKind::Raw
@@ -51,9 +62,7 @@ pub fn native_source_seed(
         return super::source_seed::catalog_source_seed(connection, capture, scope_id, &kind);
     }
     let mut entry = super::super::registered_source_seed(connection, capture, scope_id)?;
-    if kind != domain::DataSourceKind::CephRbd {
-        entry.native_roles.insert(super::NATIVE_SOURCE_ROLE.into());
-    }
+    entry.native_roles.insert(super::NATIVE_SOURCE_ROLE.into());
     Ok(entry)
 }
 
@@ -126,16 +135,26 @@ impl StructureOperation for ProbeOperation {
                 &result.capture,
                 context.cancel,
             )
-        } else {
-            FrozenCollectionSource::restore_derived(
+        } else if matches!(
+            kind,
+            domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+        ) {
+            FrozenCollectionSource::virtual_disk(
                 &context.connection,
                 context.case_root,
                 &result.capture,
-                manifest,
+                context.cancel,
+            )
+        } else {
+            FrozenCollectionSource::derived(
+                &context.connection,
+                context.case_root,
+                &result.capture,
                 context.cancel,
             )
         }
         .map_err(super::validation::collection_error)?;
+        let frozen = super::probe_execution::restrict(frozen, context, &result.capture)?;
         if frozen
             .identity_blake3()
             .map_err(super::validation::collection_error)?
@@ -246,7 +265,7 @@ pub(super) fn expected_capabilities(
         native_roles: roles,
     };
     let mut entries = vec![member];
-    if result.probe["catalogCandidate"] == true {
+    if result.probe["catalogCandidate"] == true && result.probe["catalogRegistered"] != true {
         let probe: evidence_access::datasource_service::ImageFilesystemProbe =
             serde_json::from_value(result.probe["nativeProbe"].clone())
                 .map_err(|_| RuntimeError::InvalidOutput)?;

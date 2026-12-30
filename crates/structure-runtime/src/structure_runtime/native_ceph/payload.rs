@@ -55,6 +55,7 @@ pub struct NativeCephSourceEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRbdPlan {
+    pub native_id: String,
     pub ceph_scope_id: String,
     pub anchor: SourceCaptureRef,
     pub inputs: Vec<NativeInputBinding>,

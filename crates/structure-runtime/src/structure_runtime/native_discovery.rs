@@ -9,6 +9,7 @@ mod materialization_capabilities;
 mod payload;
 mod probe;
 mod probe_execution;
+mod proposal;
 mod source_seed;
 mod validation;
 

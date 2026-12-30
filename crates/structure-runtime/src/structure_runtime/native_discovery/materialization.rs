@@ -80,6 +80,9 @@ impl StructureOperation for MaterializeOperation {
             .plans
             .get(&context.changed.capability.id)
             .ok_or(RuntimeError::InvalidDefinition)?;
+        if !plan.selected(&context.request.version_selection)? {
+            return Ok(BindingDecision::NotMatched);
+        }
         let mut definition = super::binding::definition(
             self.descriptor(),
             super::NativeInputBinding::subject(&plan.parents, &self.descriptor())?,
@@ -107,7 +110,9 @@ impl StructureOperation for MaterializeOperation {
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
         let plan = self.with_activity_plan(activity, |plan| Ok(plan.clone()))?;
-        if !super::NativeInputBinding::matches_set(&plan.parents, &activity.subject) {
+        if !plan.selected(&context.request.version_selection)?
+            || !super::NativeInputBinding::matches_set(&plan.parents, &activity.subject)
+        {
             return Err(RuntimeError::InvalidDefinition);
         }
         super::inputs::validate_proofs(&plan.parents, activity, context)?;

@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_structure_primitives_v1_primitives: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ci1tZW93L3N0cnVjdHVyZS9wcmltaXRpdmVzL3YxL3ByaW1pdGl2ZXMucHJvdG8SHG1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEiBwoFRW1wdHkiKgoJQnl0ZVJhbmdlEg0KBXN0YXJ0GAEgASgEEg4KBmxlbmd0aBgCIAEoBCJuCg9WZXJzaW9uQm91bmRhcnkSEgoKYWRhcHRlcl9pZBgBIAEoCRITCgtuYXRpdmVfa2luZBgCIAEoCRIUCgxuYXRpdmVfdmFsdWUYAyABKAkSFgoOd2l0bmVzc19kaWdlc3QYBSABKAlKBAgEEAUitQEKEFZlcnNpb25TZWxlY3Rpb24SNgoHY3VycmVudBgBIAEoCzIjLm1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEuRW1wdHlIABIXCg1leGFjdF92aWV3X2lkGAIgASgJSAASQwoKaGlzdG9yaWNhbBgDIAEoCzItLm1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEuVmVyc2lvbkJvdW5kYXJ5SABCCwoJc2VsZWN0aW9uKuYBCgRHb2FsEhQKEEdPQUxfVU5TUEVDSUZJRUQQABISCg5HT0FMX0lOVkVOVE9SWRABEhgKFEdPQUxfTkFNRVNQQUNFX1FVRVJZEAISEwoPR09BTF9SQU5HRV9SRUFEEAMSDwoLR09BTF9FWFBPUlQQBBIQCgxHT0FMX0FOQUxZWkUQBRIUChBHT0FMX0VWRU5UX1FVRVJZEAYSGQoVR09BTF9ISVNUT1JJQ0FMX1FVRVJZEAcSFAoQR09BTF9ERUVQX1ZFUklGWRAIEhsKF0dPQUxfUlVOVElNRV9JTlNQRUNUSU9OEAkq2QQKDkNhcGFiaWxpdHlLaW5kEh8KG0NBUEFCSUxJVFlfS0lORF9VTlNQRUNJRklFRBAAEiIKHkNBUEFCSUxJVFlfS0lORF9BQ1FVSVJFRF9CWVRFUxABEiYKIkNBUEFCSUxJVFlfS0lORF9DT05UQUlORVJfTUVUQURBVEEQAhIjCh9DQVBBQklMSVRZX0tJTkRfTUVNQkVSX01FVEFEQVRBEAMSHwobQ0FQQUJJTElUWV9LSU5EX0JMT0NLX1JBTkdFEAQSHgoaQ0FQQUJJTElUWV9LSU5EX0RFVklDRV9TRVQQBRIiCh5DQVBBQklMSVRZX0tJTkRfQ09NTUlUVEVEX1RSRUUQBhIdChlDQVBBQklMSVRZX0tJTkRfTkFNRVNQQUNFEAcSHgoaQ0FQQUJJTElUWV9LSU5EX0ZJTEVfUkFOR0UQCBIkCiBDQVBBQklMSVRZX0tJTkRfT0JKRUNUX0lOVkVOVE9SWRAJEiAKHENBUEFCSUxJVFlfS0lORF9PQkpFQ1RfUkFOR0UQChIgChxDQVBBQklMSVRZX0tJTkRfS1ZfSU5WRU5UT1JZEAsSHQoZQ0FQQUJJTElUWV9LSU5EX0tFWV9SQU5HRRAMEh4KGkNBUEFCSUxJVFlfS0lORF9MT0dfRlJBTUVTEA0SHwobQ0FQQUJJTElUWV9LSU5EX0VWRU5UX1JBTkdFEA4SJAogQ0FQQUJJTElUWV9LSU5EX1JFU09VUkNFX1JFQ09SRFMQDxIhCh1DQVBBQklMSVRZX0tJTkRfUlVOVElNRV9TVEFURRAQKoIBCgxSZWFkUHJpb3JpdHkSHQoZUkVBRF9QUklPUklUWV9VTlNQRUNJRklFRBAAEh0KGVJFQURfUFJJT1JJVFlfSU5URVJBQ1RJVkUQARIYChRSRUFEX1BSSU9SSVRZX05PUk1BTBACEhoKFlJFQURfUFJJT1JJVFlfREVGRVJSRUQQA2IGcHJvdG8z',
+    'Ci1tZW93L3N0cnVjdHVyZS9wcmltaXRpdmVzL3YxL3ByaW1pdGl2ZXMucHJvdG8SHG1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEiBwoFRW1wdHkiKgoJQnl0ZVJhbmdlEg0KBXN0YXJ0GAEgASgEEg4KBmxlbmd0aBgCIAEoBCJuCg9WZXJzaW9uQm91bmRhcnkSEgoKYWRhcHRlcl9pZBgBIAEoCRITCgtuYXRpdmVfa2luZBgCIAEoCRIUCgxuYXRpdmVfdmFsdWUYAyABKAkSFgoOd2l0bmVzc19kaWdlc3QYBSABKAlKBAgEEAUiWwoNU3RvcmFnZVdpbmRvdxIRCglzb3VyY2VfaWQYASABKAkSNwoGcmFuZ2VzGAIgAygLMicubWVvdy5zdHJ1Y3R1cmUucHJpbWl0aXZlcy52MS5CeXRlUmFuZ2Ui5QEKEFN0b3JhZ2VTZWxlY3Rpb24SPAoHd2luZG93cxgBIAMoCzIrLm1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEuU3RvcmFnZVdpbmRvdxI4CglhdXRvbWF0aWMYAiABKAsyIy5tZW93LnN0cnVjdHVyZS5wcmltaXRpdmVzLnYxLkVtcHR5SAASNgoHaW5zcGVjdBgDIAEoCzIjLm1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEuRW1wdHlIABISCghzZWxlY3RlZBgEIAEoCUgAQg0KC3B1YmxpY2F0aW9uIvgBChBWZXJzaW9uU2VsZWN0aW9uEjYKB2N1cnJlbnQYASABKAsyIy5tZW93LnN0cnVjdHVyZS5wcmltaXRpdmVzLnYxLkVtcHR5SAASFwoNZXhhY3Rfdmlld19pZBgCIAEoCUgAEkMKCmhpc3RvcmljYWwYAyABKAsyLS5tZW93LnN0cnVjdHVyZS5wcmltaXRpdmVzLnYxLlZlcnNpb25Cb3VuZGFyeUgAEkEKB3N0b3JhZ2UYBCABKAsyLi5tZW93LnN0cnVjdHVyZS5wcmltaXRpdmVzLnYxLlN0b3JhZ2VTZWxlY3Rpb25IAEILCglzZWxlY3Rpb24q5gEKBEdvYWwSFAoQR09BTF9VTlNQRUNJRklFRBAAEhIKDkdPQUxfSU5WRU5UT1JZEAESGAoUR09BTF9OQU1FU1BBQ0VfUVVFUlkQAhITCg9HT0FMX1JBTkdFX1JFQUQQAxIPCgtHT0FMX0VYUE9SVBAEEhAKDEdPQUxfQU5BTFlaRRAFEhQKEEdPQUxfRVZFTlRfUVVFUlkQBhIZChVHT0FMX0hJU1RPUklDQUxfUVVFUlkQBxIUChBHT0FMX0RFRVBfVkVSSUZZEAgSGwoXR09BTF9SVU5USU1FX0lOU1BFQ1RJT04QCSrZBAoOQ2FwYWJpbGl0eUtpbmQSHwobQ0FQQUJJTElUWV9LSU5EX1VOU1BFQ0lGSUVEEAASIgoeQ0FQQUJJTElUWV9LSU5EX0FDUVVJUkVEX0JZVEVTEAESJgoiQ0FQQUJJTElUWV9LSU5EX0NPTlRBSU5FUl9NRVRBREFUQRACEiMKH0NBUEFCSUxJVFlfS0lORF9NRU1CRVJfTUVUQURBVEEQAxIfChtDQVBBQklMSVRZX0tJTkRfQkxPQ0tfUkFOR0UQBBIeChpDQVBBQklMSVRZX0tJTkRfREVWSUNFX1NFVBAFEiIKHkNBUEFCSUxJVFlfS0lORF9DT01NSVRURURfVFJFRRAGEh0KGUNBUEFCSUxJVFlfS0lORF9OQU1FU1BBQ0UQBxIeChpDQVBBQklMSVRZX0tJTkRfRklMRV9SQU5HRRAIEiQKIENBUEFCSUxJVFlfS0lORF9PQkpFQ1RfSU5WRU5UT1JZEAkSIAocQ0FQQUJJTElUWV9LSU5EX09CSkVDVF9SQU5HRRAKEiAKHENBUEFCSUxJVFlfS0lORF9LVl9JTlZFTlRPUlkQCxIdChlDQVBBQklMSVRZX0tJTkRfS0VZX1JBTkdFEAwSHgoaQ0FQQUJJTElUWV9LSU5EX0xPR19GUkFNRVMQDRIfChtDQVBBQklMSVRZX0tJTkRfRVZFTlRfUkFOR0UQDhIkCiBDQVBBQklMSVRZX0tJTkRfUkVTT1VSQ0VfUkVDT1JEUxAPEiEKHUNBUEFCSUxJVFlfS0lORF9SVU5USU1FX1NUQVRFEBAqggEKDFJlYWRQcmlvcml0eRIdChlSRUFEX1BSSU9SSVRZX1VOU1BFQ0lGSUVEEAASHQoZUkVBRF9QUklPUklUWV9JTlRFUkFDVElWRRABEhgKFFJFQURfUFJJT1JJVFlfTk9STUFMEAISGgoWUkVBRF9QUklPUklUWV9ERUZFUlJFRBADYgZwcm90bzM',
   );
 
 /**
@@ -85,6 +85,74 @@ export const VersionBoundarySchema: GenMessage<VersionBoundary> =
   messageDesc(file_meow_structure_primitives_v1_primitives, 2);
 
 /**
+ * @generated from message meow.structure.primitives.v1.StorageWindow
+ */
+export type StorageWindow = Message<'meow.structure.primitives.v1.StorageWindow'> & {
+  /**
+   * @generated from field: string source_id = 1;
+   */
+  sourceId: string;
+
+  /**
+   * @generated from field: repeated meow.structure.primitives.v1.ByteRange ranges = 2;
+   */
+  ranges: ByteRange[];
+};
+
+/**
+ * Describes the message meow.structure.primitives.v1.StorageWindow.
+ * Use `create(StorageWindowSchema)` to create a new message.
+ */
+export const StorageWindowSchema: GenMessage<StorageWindow> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_primitives_v1_primitives, 3);
+
+/**
+ * @generated from message meow.structure.primitives.v1.StorageSelection
+ */
+export type StorageSelection = Message<'meow.structure.primitives.v1.StorageSelection'> & {
+  /**
+   * @generated from field: repeated meow.structure.primitives.v1.StorageWindow windows = 1;
+   */
+  windows: StorageWindow[];
+
+  /**
+   * @generated from oneof meow.structure.primitives.v1.StorageSelection.publication
+   */
+  publication:
+    | {
+        /**
+         * @generated from field: meow.structure.primitives.v1.Empty automatic = 2;
+         */
+        value: Empty;
+        case: 'automatic';
+      }
+    | {
+        /**
+         * @generated from field: meow.structure.primitives.v1.Empty inspect = 3;
+         */
+        value: Empty;
+        case: 'inspect';
+      }
+    | {
+        /**
+         * @generated from field: string selected = 4;
+         */
+        value: string;
+        case: 'selected';
+      }
+    | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message meow.structure.primitives.v1.StorageSelection.
+ * Use `create(StorageSelectionSchema)` to create a new message.
+ */
+export const StorageSelectionSchema: GenMessage<StorageSelection> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_primitives_v1_primitives, 4);
+
+/**
  * @generated from message meow.structure.primitives.v1.VersionSelection
  */
 export type VersionSelection = Message<'meow.structure.primitives.v1.VersionSelection'> & {
@@ -113,6 +181,13 @@ export type VersionSelection = Message<'meow.structure.primitives.v1.VersionSele
         value: VersionBoundary;
         case: 'historical';
       }
+    | {
+        /**
+         * @generated from field: meow.structure.primitives.v1.StorageSelection storage = 4;
+         */
+        value: StorageSelection;
+        case: 'storage';
+      }
     | { case: undefined; value?: undefined };
 };
 
@@ -122,7 +197,7 @@ export type VersionSelection = Message<'meow.structure.primitives.v1.VersionSele
  */
 export const VersionSelectionSchema: GenMessage<VersionSelection> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_primitives_v1_primitives, 3);
+  messageDesc(file_meow_structure_primitives_v1_primitives, 5);
 
 /**
  * @generated from enum meow.structure.primitives.v1.Goal

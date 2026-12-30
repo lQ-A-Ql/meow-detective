@@ -313,7 +313,7 @@ pub(super) fn selected(
                         .iter()
                         .any(|target| target.view_id() == view_id))
         }
-        VersionSelection::Historical { .. } => false,
+        VersionSelection::Historical { .. } | VersionSelection::Storage { .. } => false,
     };
     Ok(version
         && (context.request.targets.is_empty()

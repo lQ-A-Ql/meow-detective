@@ -221,6 +221,11 @@ fn plan_with_policy(
     let mut coverage = assess_inventory_coverage(evidence, &resolution.policy);
     coverage.diagnostics.extend(resolution.diagnostics);
     Ok(NativeRbdPlan {
+        native_id: ceph_reconstruction::ceph_reconstruction::rbd_native_object_id(
+            &anchor.source.case_id,
+            descriptor,
+        )
+        .native_id,
         anchor: anchor.clone(),
         ceph_scope_id: scope_id.into(),
         inputs: parents.to_vec(),

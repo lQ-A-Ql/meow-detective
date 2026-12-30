@@ -107,6 +107,7 @@ message StorageObject {
   repeated string evidence_ids = 13;
   uint64 history_count = 14;
   bool current = 15;
+  repeated string missing_devices = 16;
 }
 
 message StorageObjectPage {

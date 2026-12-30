@@ -4,6 +4,7 @@ package meow.structure.v1;
 
 import "meow/common/v1/error.proto";
 import "meow/common/v1/identity.proto";
+import "meow/structure/primitives/v1/primitives.proto";
 
 enum RunState {
   RUN_STATE_UNSPECIFIED = 0;
@@ -56,6 +57,7 @@ message DiscoverStorageRequest {
   string case_id = 1;
   repeated meow.common.v1.SourceCaptureRef captures = 2;
   string client_request_key = 3;
+  meow.structure.primitives.v1.StorageSelection selection = 4;
 }
 
 message RunScope {

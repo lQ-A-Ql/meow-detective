@@ -5,6 +5,32 @@ use super::{params, DbError, DbResult, StorageObjectRepo};
 const PAGE_SIZE: usize = 64;
 
 impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
+    pub fn proposal(
+        &self,
+        case: &str,
+        id: &str,
+    ) -> DbResult<Option<domain::structure::StorageProposal>> {
+        use rusqlite::OptionalExtension;
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT proposal_json FROM storage_inventory
+             WHERE case_id=?1 AND version_id=?2 AND state='planned'",
+                params![case, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        json.map(|json| {
+            let proposal: domain::structure::StorageProposal =
+                serde_json::from_str(&json).map_err(|error| DbError::System(error.to_string()))?;
+            if proposal.id().map_err(|e| DbError::System(e.to_string()))? != id {
+                return Err(DbError::SourceRevisionChanged);
+            }
+            Ok(proposal)
+        })
+        .transpose()
+    }
+
     pub fn list_storage_objects(
         &self,
         case: &str,
@@ -42,13 +68,18 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
              ), classified AS (
-               SELECT sequence,object_id,version_id,name,effective,
+               SELECT sequence,object_id,version_id,name,effective,missing_devices,
                effective NOT IN ('retired','invalidated') AND (
                  effective IN ('published','conflict') OR NOT EXISTS(
                     SELECT 1 FROM entries other WHERE other.object_id=i.object_id
                     AND other.sequence<>i.sequence
                     AND (other.effective='published'
-                         OR (i.effective='missing' AND other.effective IN ('missing','candidate')))
+                         OR (i.effective IN ('missing','candidate') AND other.effective='planned')
+                         OR (i.effective='missing' AND other.effective='candidate')
+                         OR (i.effective='missing' AND other.effective='missing' AND EXISTS (
+                             SELECT member_id FROM storage_inventory_members WHERE inventory_id=other.sequence
+                             EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=i.sequence
+                         )))
                     AND NOT EXISTS (
                         SELECT member_id FROM storage_inventory_members WHERE inventory_id=i.sequence
                         EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=other.sequence
@@ -59,7 +90,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                SELECT *, COUNT(*) FILTER (WHERE NOT is_current)
                  OVER (PARTITION BY object_id) AS history_count FROM classified
              )
-             SELECT sequence,object_id,version_id,name,effective,is_current,history_count
+             SELECT sequence,object_id,version_id,name,effective,is_current,history_count,missing_devices
              FROM counted WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR is_current)
              ORDER BY sequence DESC LIMIT ?4",
         )?;
@@ -99,7 +130,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 version_id,
                 name: row.get(3)?,
                 state,
-                inventory: self.inventory(sequence)?,
+                inventory: self.inventory(sequence, row.get(7)?)?,
                 publication_sources,
                 evidence_ids,
             });
@@ -110,7 +141,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         })
     }
 
-    fn inventory(&self, sequence: u64) -> DbResult<StorageInventory> {
+    fn inventory(&self, sequence: u64, missing: String) -> DbResult<StorageInventory> {
         let mut statement = self.conn.prepare_cached(
             "SELECT f.kind,f.native_id,f.member_json FROM storage_inventory_members m
              JOIN storage_member_facts f ON f.id=m.member_id
@@ -120,6 +151,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         let mut inventory = None;
         while let Some(row) = rows.next()? {
             let record = inventory.get_or_insert(StorageInventory {
+                missing_devices: Default::default(),
                 kind: row.get(0)?,
                 native_id: row.get(1)?,
                 members: Vec::new(),
@@ -129,6 +161,10 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                     .map_err(|error| DbError::System(error.to_string()))?,
             );
         }
-        inventory.ok_or_else(|| DbError::System("storage inventory is empty".into()))
+        let mut inventory =
+            inventory.ok_or_else(|| DbError::System("storage inventory is empty".into()))?;
+        inventory.missing_devices =
+            serde_json::from_str(&missing).map_err(|error| DbError::System(error.to_string()))?;
+        Ok(inventory)
     }
 }

@@ -88,7 +88,7 @@ pub(super) fn commit_report(
                     &mut goals,
                 )?;
             repository.record_goal_results_in_transaction(owner, &goals)?;
-            let state = classify(
+            let mut state = classify(
                 report,
                 &goals.results,
                 cancelled || run_cancelled,
@@ -98,6 +98,23 @@ pub(super) fn commit_report(
                         .goals
                         .contains(&domain::structure::StructureGoal::Inventory),
             )?;
+            if submission
+                .version_selection
+                .storage()
+                .is_some_and(|selection| {
+                    matches!(
+                        selection.publication,
+                        domain::structure::StoragePublication::Selected(_)
+                    )
+                })
+                && state != RunState::Cancelled
+                && !report
+                    .native_results
+                    .values()
+                    .any(|native| native.is_derived_source())
+            {
+                state = RunState::Failed;
+            }
             if scopes.is_empty() && !matches!(state, RunState::Failed | RunState::Cancelled) {
                 return Err(StructureRunServiceError::InvalidRequest);
             }

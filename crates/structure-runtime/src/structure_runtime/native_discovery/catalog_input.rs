@@ -170,6 +170,16 @@ fn frozen_inputs(
                     &input.capture,
                     context.cancel,
                 )
+            } else if matches!(
+                source.source_kind,
+                domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+            ) {
+                FrozenCollectionSource::virtual_disk(
+                    &context.connection,
+                    context.case_root,
+                    &input.capture,
+                    context.cancel,
+                )
             } else {
                 FrozenCollectionSource::restore_derived(
                     &context.connection,

@@ -57,10 +57,25 @@ message VersionBoundary {
   string witness_digest = 5;
 }
 
+message StorageWindow {
+  string source_id = 1;
+  repeated ByteRange ranges = 2;
+}
+
+message StorageSelection {
+  repeated StorageWindow windows = 1;
+  oneof publication {
+    Empty automatic = 2;
+    Empty inspect = 3;
+    string selected = 4;
+  }
+}
+
 message VersionSelection {
   oneof selection {
     Empty current = 1;
     string exact_view_id = 2;
     VersionBoundary historical = 3;
+    StorageSelection storage = 4;
   }
 }

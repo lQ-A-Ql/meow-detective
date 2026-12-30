@@ -26,6 +26,8 @@ pub struct DiscoverStorageRequest {
     pub captures: ::prost::alloc::vec::Vec<super::super::common::v1::SourceCaptureRef>,
     #[prost(string, tag = "3")]
     pub client_request_key: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub selection: ::core::option::Option<super::primitives::v1::StorageSelection>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RunScope {

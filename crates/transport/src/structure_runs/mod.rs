@@ -9,7 +9,9 @@ mod receipts;
 mod requests;
 mod responses;
 mod selectors;
+mod storage;
 mod submission;
+pub use storage::storage_selection;
 
 pub use primitives::{activity_state, capture_input, run_reference, run_state, target_status};
 pub use requests::{

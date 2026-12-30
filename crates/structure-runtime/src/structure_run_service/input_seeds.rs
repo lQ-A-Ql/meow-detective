@@ -25,10 +25,30 @@ pub(super) fn prepare(
             continue;
         }
         if submission.import_options.is_some() || super::storage_discovery(submission) {
-            add(
-                &mut seeds,
-                native_source_seed(execution.connection, capture, scope)?,
-            )?;
+            let mut entry = native_source_seed(execution.connection, capture, scope)?;
+            if let Some(windows) = request
+                .version_selection
+                .storage()
+                .and_then(|selection| selection.windows.get(&capture.source.source_id))
+            {
+                use domain::structure::{CapabilityRef, TargetCoverage};
+                let capability = entry.capability;
+                let TargetCoverage::Bytes(mut bytes) = capability.coverage else {
+                    return Err(StructureRunServiceError::InvalidRequest);
+                };
+                bytes.requested.clone_from(windows);
+                bytes.unknown.clone_from(windows);
+                entry.capability = CapabilityRef::new(
+                    capability.target_id,
+                    capability.view_id,
+                    capability.kind,
+                    capability.revision,
+                    capability.integrity,
+                    TargetCoverage::Bytes(bytes),
+                )
+                .map_err(|_| StructureRunServiceError::InvalidRequest)?;
+            }
+            add(&mut seeds, entry)?;
             continue;
         }
         if range {

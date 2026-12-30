@@ -6,6 +6,9 @@ use super::{canonical_identity, CanonicalIdentityError};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum VersionSelection {
     Current,
+    Storage {
+        selection: super::StorageSelection,
+    },
     Exact {
         #[serde(rename = "viewId")]
         view_id: String,
@@ -19,8 +22,16 @@ impl VersionSelection {
     pub fn validate(&self) -> Result<(), VersionSelectionError> {
         match self {
             Self::Current => Ok(()),
+            Self::Storage { selection } => selection.validate(),
             Self::Exact { view_id } => require_value(view_id, "view_id"),
             Self::Historical { boundary } => boundary.validate(),
+        }
+    }
+
+    pub fn storage(&self) -> Option<&super::StorageSelection> {
+        match self {
+            Self::Storage { selection } => Some(selection),
+            _ => None,
         }
     }
 
@@ -36,6 +47,9 @@ impl<'de> Deserialize<'de> for VersionSelection {
         #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
         enum Record {
             Current {},
+            Storage {
+                selection: super::StorageSelection,
+            },
             Exact {
                 #[serde(rename = "viewId")]
                 view_id: String,
@@ -46,6 +60,7 @@ impl<'de> Deserialize<'de> for VersionSelection {
         }
         let selection = match Record::deserialize(deserializer)? {
             Record::Current {} => Self::Current,
+            Record::Storage { selection } => Self::Storage { selection },
             Record::Exact { view_id } => Self::Exact { view_id },
             Record::Historical { boundary } => Self::Historical { boundary },
         };
@@ -114,6 +129,8 @@ impl<'de> Deserialize<'de> for VersionBoundary {
 
 #[derive(Debug, thiserror::Error)]
 pub enum VersionSelectionError {
+    #[error("invalid storage input ranges")]
+    InvalidWindows,
     #[error("version selection field '{field}' is empty")]
     EmptyField { field: &'static str },
     #[error("version selection witness must contain 64 lowercase hexadecimal characters")]

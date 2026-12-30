@@ -175,6 +175,70 @@ fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
 }
 
 #[test]
+fn planned_storage_is_case_bound_unpublished_and_keeps_exact_ranges() {
+    use domain::structure::{StorageInventory, StorageMember, StorageProposal};
+    use persistence_sqlite::repositories::StorageObjectRepo;
+    let (connection, owner) = setup(&[]);
+    let capture = source_capture(&connection, "case");
+    let repository = StorageObjectRepo::new(&connection);
+    let range = ByteRange::new(1, 3).unwrap();
+    let member = StorageMember {
+        source: capture.source.clone(),
+        device_id: "pv0".into(),
+        slot: None,
+        role: "pv".into(),
+        range: Some(range),
+        native_version: "7".into(),
+        roots: SourceRevisionRepo::new(&connection)
+            .storage_roots(&capture.source)
+            .unwrap(),
+        expected_members: None,
+    };
+    let mut inventory = StorageInventory {
+        kind: "lvm_logical_volume".into(),
+        native_id: "lv".into(),
+        members: vec![member],
+        missing_devices: Default::default(),
+    };
+    let proposal = StorageProposal {
+        windows: [(capture.source.source_id.clone(), vec![range])].into(),
+        captures: vec![capture],
+        mapping: canonical_blake3("volume", &inventory).unwrap(),
+    };
+    let id = proposal.id().unwrap();
+    let member_id = repository
+        .record_member(
+            &owner,
+            &inventory.kind,
+            &inventory.native_id,
+            &inventory.members[0],
+            "observed",
+        )
+        .unwrap();
+    let ids = [member_id];
+    repository
+        .record_inventory(&owner, &inventory, &ids, None, Some(&proposal))
+        .unwrap();
+    repository.record_candidates(&owner).unwrap();
+    let current = repository
+        .list_storage_objects("case", None, false)
+        .unwrap();
+    assert_eq!(current.objects.len(), 1);
+    assert_eq!(current.objects[0].state, "planned");
+    assert_eq!(current.objects[0].version_id, id);
+    assert!(current.objects[0].publication_sources.is_empty());
+    assert!(repository.proposal("other", &id).unwrap().is_none());
+    assert_eq!(repository.proposal("case", &id).unwrap(), Some(proposal));
+    inventory.missing_devices.insert("pv1".into());
+    repository
+        .record_inventory(&owner, &inventory, &ids, None, None)
+        .unwrap();
+    let history = repository.list_storage_objects("case", None, true).unwrap();
+    assert_eq!(history.objects[0].state, "missing");
+    assert_eq!(history.objects[0].inventory, inventory);
+}
+
+#[test]
 fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() {
     use domain::structure::StorageMember;
     use persistence_sqlite::repositories::StorageObjectRepo;

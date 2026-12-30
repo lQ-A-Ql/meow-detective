@@ -169,6 +169,8 @@ pub struct StorageObject {
     pub history_count: u64,
     #[prost(bool, tag = "15")]
     pub current: bool,
+    #[prost(string, repeated, tag = "16")]
+    pub missing_devices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StorageObjectPage {

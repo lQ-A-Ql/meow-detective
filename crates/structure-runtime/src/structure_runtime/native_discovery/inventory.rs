@@ -1,6 +1,6 @@
 use domain::structure::{
     ByteRange, NativeVersion, ObservationLocation, RunOwner, SourceRevisionRef, StorageInventory,
-    StorageMember, StorageObjectVersion,
+    StorageMember, StorageObjectVersion, StorageProposal, StoragePublication, StorageSelection,
 };
 use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
 use evidence_access::storage_pools::{BtrfsDeviceIdentity, MdRaidMemberOrigin, MdRaidSuperblock};
@@ -9,16 +9,20 @@ use persistence_sqlite::CaseWriteTx;
 
 use super::super::{native_ceph::NativeCephResult, NativeActivityResult, RuntimeError};
 use super::{
-    DerivedPublicationResult, NativeObservationKind, NativeObservationResult, NativeStoragePlan,
+    NativeObservationKind, NativeObservationResult, NativePlanReference, NativeStoragePlan,
 };
+
+mod missing_volumes;
 
 pub(in crate::structure_runtime) fn record_inventory(
     tx: &CaseWriteTx<'_>,
     owner: &RunOwner,
     native: &NativeActivityResult,
     receipt: &str,
+    selection: Option<&StorageSelection>,
 ) -> Result<(), RuntimeError> {
     let repo = StorageObjectRepo::new(tx);
+    let inspect = selection.filter(|s| s.publication == StoragePublication::Inspect);
     match native {
         NativeActivityResult::Observation(result)
             if result.kind == NativeObservationKind::Probe =>
@@ -27,9 +31,30 @@ pub(in crate::structure_runtime) fn record_inventory(
                 repo.record_member(owner, kind, &id, &member, receipt)?;
             }
         }
+        NativeActivityResult::Observation(result) => {
+            if result.probe["group"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("lvm:"))
+            {
+                missing_volumes::record(tx, owner, result, receipt)?;
+            }
+            let Some(selection) = inspect else {
+                return Ok(());
+            };
+            for plan in &result.plans {
+                let inventory = planned(tx, plan)?;
+                let proposal = plan.proposal(selection);
+                record_plan(tx, owner, receipt, None, Some(&proposal), inventory)?;
+            }
+        }
+        NativeActivityResult::Ceph(NativeCephResult::Discovery(result)) => {
+            if let Some(selection) = inspect {
+                record_rbd_plans(tx, owner, receipt, selection, result)?;
+            }
+        }
         NativeActivityResult::Derived(result) => {
-            let inventory = published(tx, result)?;
-            record_publication(tx, owner, receipt, &result.version, inventory)?;
+            let inventory = planned(tx, &result.plan)?;
+            record_plan(tx, owner, receipt, Some(&result.version), None, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Rbd(result)) => {
             let aggregate = CephRbdLineageRepo::new(tx)
@@ -48,11 +73,12 @@ pub(in crate::structure_runtime) fn record_inventory(
                 members.push(member);
             }
             let inventory = StorageInventory {
+                missing_devices: Default::default(),
                 kind: "ceph_rbd".into(),
                 native_id: result.version.native_object_id.native_id.clone(),
                 members,
             };
-            record_publication(tx, owner, receipt, &result.version, inventory)?;
+            record_plan(tx, owner, receipt, Some(&result.version), None, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. }) => {
             for osd in &evidence.inventories {
@@ -75,11 +101,52 @@ pub(in crate::structure_runtime) fn record_inventory(
     Ok(())
 }
 
-fn record_publication(
+fn record_rbd_plans(
     tx: &CaseWriteTx<'_>,
     owner: &RunOwner,
     receipt: &str,
-    version: &StorageObjectVersion,
+    selection: &StorageSelection,
+    result: &super::super::NativeCephDiscovery,
+) -> Result<(), RuntimeError> {
+    for plan in result.rbd.iter().filter(|plan| plan.coverage.is_complete()) {
+        let mut members = Vec::new();
+        for input in &plan.inputs {
+            let source = result
+                .sources
+                .iter()
+                .find(|s| s.capture == input.capture)
+                .ok_or(RuntimeError::InvalidOutput)?;
+            for osd in &source.inventories {
+                let mut item = member(tx, &input.capture.source, &osd.inventory_id, "osd")?;
+                item.slot = osd.osd_id.map(u64::from);
+                item.native_version = plan.descriptor_blake3.clone();
+                members.push(item);
+            }
+        }
+        let inventory = StorageInventory {
+            missing_devices: Default::default(),
+            kind: "ceph_rbd".into(),
+            native_id: plan.native_id.clone(),
+            members,
+        };
+        record_plan(
+            tx,
+            owner,
+            receipt,
+            None,
+            Some(&plan.proposal(selection)?),
+            inventory,
+        )?;
+    }
+    Ok(())
+}
+
+fn record_plan(
+    tx: &CaseWriteTx<'_>,
+    owner: &RunOwner,
+    receipt: &str,
+    version: Option<&StorageObjectVersion>,
+    proposal: Option<&StorageProposal>,
     inventory: StorageInventory,
 ) -> Result<(), RuntimeError> {
     let repo = StorageObjectRepo::new(tx);
@@ -93,7 +160,7 @@ fn record_publication(
             receipt,
         )?);
     }
-    repo.record_inventory(owner, &inventory, &ids, Some(version))?;
+    repo.record_inventory(owner, &inventory, &ids, version, proposal)?;
     Ok(())
 }
 
@@ -205,11 +272,11 @@ fn observations(
     Ok(rows)
 }
 
-fn published(
+fn planned(
     tx: &CaseWriteTx<'_>,
-    result: &DerivedPublicationResult,
+    result: &NativePlanReference,
 ) -> Result<StorageInventory, RuntimeError> {
-    let contents = super::inputs::distinct_inputs(&result.plan.plan)?;
+    let contents = super::inputs::distinct_inputs(&result.plan)?;
     let source = |path: &str| {
         contents
             .iter()
@@ -219,7 +286,7 @@ fn published(
             .ok_or(RuntimeError::InvalidOutput)
     };
     let mut members = Vec::new();
-    let kind = match &result.plan.plan {
+    let (kind, native_id) = match &result.plan {
         NativeStoragePlan::Md(plan) => {
             for entry in &plan.members {
                 match &entry.origin {
@@ -248,7 +315,7 @@ fn published(
                     }
                 }
             }
-            "md_raid"
+            ("md_raid", hex::encode(plan.array_uuid))
         }
         NativeStoragePlan::Lvm(plan) => {
             for pv in &plan.sources {
@@ -256,7 +323,10 @@ fn published(
                 input.native_version = plan.vg_seqno.to_string();
                 members.push(input);
             }
-            "lvm_logical_volume"
+            (
+                "lvm_logical_volume",
+                normalize_lvm_uuid_for_match(&plan.lv_uuid),
+            )
         }
         NativeStoragePlan::Btrfs(plan) => {
             for entry in &plan.members {
@@ -267,12 +337,13 @@ fn published(
                     entry.offset,
                 )?);
             }
-            "btrfs_pool"
+            ("btrfs_pool", plan.identity.devices[0].fsid.clone())
         }
     };
     Ok(StorageInventory {
+        missing_devices: Default::default(),
         kind: kind.into(),
-        native_id: result.version.native_object_id.native_id.clone(),
+        native_id,
         members,
     })
 }

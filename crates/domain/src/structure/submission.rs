@@ -67,6 +67,20 @@ impl StructureSubmission {
                 }
             }
         }
+        if let Some(selection) = self.version_selection.storage() {
+            if self.import_options.is_some()
+                || !self.targets.is_empty()
+                || self.goals != BTreeSet::from([StructureGoal::Inventory])
+                || !self.adapter_hints.contains("native-collection")
+                || !tickets.is_empty()
+                || selection
+                    .windows
+                    .keys()
+                    .any(|id| !sources.contains_key(id.as_str()))
+            {
+                return Err(StructureSubmissionError::Scope);
+            }
+        }
         if let Some(options) = &self.import_options {
             options.validate_inputs(&self.inputs)?;
         }

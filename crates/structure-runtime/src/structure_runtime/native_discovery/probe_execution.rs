@@ -32,7 +32,11 @@ pub(super) fn execute(
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
     let frozen = load_input(connection, &input, activity, context, &scope)?;
     let (mut probe, observations, probed) = observe(&frozen, connection, context)?;
+    if matches!(frozen.identity().base(), CollectionInput::Virtual(_)) {
+        probe["catalogRegistered"] = true.into();
+    }
     if probe["catalogContent"] == "bluestore_metadata"
+        && frozen.identity().windows().is_empty()
         && context.request.adapter_hints.contains("native-ceph-source")
     {
         let published = import_core::catalog::published_catalog_result(
@@ -92,7 +96,7 @@ fn observe(
         .map_err(super::validation::collection_error)?
         .into();
     probe["collectionInput"] = serde_json::to_value(frozen.identity())?;
-    if matches!(frozen.identity(), CollectionInput::MappedVersion(_)) {
+    if matches!(frozen.identity().base(), CollectionInput::MappedVersion(_)) {
         let batch = VerificationBatch::new(Some(StructureAttemptRef {
             attempt_id: context.owner.attempt_id.clone(),
             owner: context.owner.owner_id.clone(),
@@ -129,16 +133,55 @@ fn load_input(
             )
             .and_then(|frozen| frozen.with_read_tracking(scope.clone(), context.cancel))
         }
-        domain::DataSourceKind::MdRaid | domain::DataSourceKind::LvmLogicalVolume => {
+        domain::DataSourceKind::MdRaid
+        | domain::DataSourceKind::LvmLogicalVolume
+        | domain::DataSourceKind::CephRbd
+        | domain::DataSourceKind::NestedRange => {
             if !context.request.source_scope.contains(capture) {
                 super::inputs::validate_proofs(std::slice::from_ref(input), activity, context)?;
             }
-            FrozenCollectionSource::derived(connection, context.case_root, capture, context.cancel)
+            if matches!(
+                kind,
+                domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+            ) {
+                FrozenCollectionSource::virtual_disk(
+                    connection,
+                    context.case_root,
+                    capture,
+                    context.cancel,
+                )
+                .and_then(|frozen| frozen.with_read_tracking(scope.clone(), context.cancel))
+            } else {
+                FrozenCollectionSource::derived(
+                    connection,
+                    context.case_root,
+                    capture,
+                    context.cancel,
+                )
+            }
         }
         _ => return Err(RuntimeError::InvalidDefinition),
     }
     .map_err(super::validation::collection_error)?;
-    Ok(frozen)
+    restrict(frozen, context, capture)
+}
+
+pub(super) fn restrict(
+    frozen: FrozenCollectionSource,
+    context: &ExecutionContext<'_>,
+    capture: &SourceCaptureRef,
+) -> Result<FrozenCollectionSource, RuntimeError> {
+    match context
+        .request
+        .version_selection
+        .storage()
+        .and_then(|selection| selection.windows.get(&capture.source.source_id))
+    {
+        Some(windows) => frozen
+            .restrict(windows)
+            .map_err(super::validation::collection_error),
+        None => Ok(frozen),
+    }
 }
 
 fn require_root_or_proof(
@@ -168,10 +211,13 @@ pub(super) fn validate_input_result(
         .map_err(super::inputs::identity_error)?;
     let ranges: Option<domain::structure::ByteRangeSet> =
         serde_json::from_value(result.probe["readRanges"].clone())?;
-    if ranges
-        .as_ref()
-        .is_some_and(|ranges| ranges.target_size() != identity.logical_size())
-    {
+    if ranges.as_ref().is_some_and(|ranges| {
+        ranges.target_size() != identity.logical_size()
+            || ranges
+                .ranges()
+                .iter()
+                .any(|range| !identity.permits(*range))
+    }) {
         return Err(RuntimeError::InvalidOutput);
     }
     if result.probe["collectionInputIdentityBlake3"].as_str()
@@ -184,7 +230,7 @@ pub(super) fn validate_input_result(
     {
         return Err(RuntimeError::InvalidOutput);
     }
-    if let CollectionInput::MappedVersion(input) = identity {
+    if let CollectionInput::MappedVersion(input) = identity.base() {
         let receipt: domain::structure::VerificationReceipt =
             serde_json::from_value(result.probe["mappedReadReceipt"].clone())?;
         let scope = super::probe::observation_scope(connection, root, &result.capture)?;

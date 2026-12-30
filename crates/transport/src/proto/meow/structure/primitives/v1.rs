@@ -20,14 +20,40 @@ pub struct VersionBoundary {
     #[prost(string, tag = "5")]
     pub witness_digest: ::prost::alloc::string::String,
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageWindow {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub ranges: ::prost::alloc::vec::Vec<ByteRange>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageSelection {
+    #[prost(message, repeated, tag = "1")]
+    pub windows: ::prost::alloc::vec::Vec<StorageWindow>,
+    #[prost(oneof = "storage_selection::Publication", tags = "2, 3, 4")]
+    pub publication: ::core::option::Option<storage_selection::Publication>,
+}
+/// Nested message and enum types in `StorageSelection`.
+pub mod storage_selection {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Publication {
+        #[prost(message, tag = "2")]
+        Automatic(super::Empty),
+        #[prost(message, tag = "3")]
+        Inspect(super::Empty),
+        #[prost(string, tag = "4")]
+        Selected(::prost::alloc::string::String),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VersionSelection {
-    #[prost(oneof = "version_selection::Selection", tags = "1, 2, 3")]
+    #[prost(oneof = "version_selection::Selection", tags = "1, 2, 3, 4")]
     pub selection: ::core::option::Option<version_selection::Selection>,
 }
 /// Nested message and enum types in `VersionSelection`.
 pub mod version_selection {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Selection {
         #[prost(message, tag = "1")]
         Current(super::Empty),
@@ -35,6 +61,8 @@ pub mod version_selection {
         ExactViewId(::prost::alloc::string::String),
         #[prost(message, tag = "3")]
         Historical(super::VersionBoundary),
+        #[prost(message, tag = "4")]
+        Storage(super::StorageSelection),
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

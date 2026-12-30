@@ -45,7 +45,9 @@ impl StructureOperation for DerivedRangeOperation {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id }
                 if view_id == &context.changed.capability.view_id => {}
-            VersionSelection::Exact { .. } | VersionSelection::Historical { .. } => {
+            VersionSelection::Exact { .. }
+            | VersionSelection::Historical { .. }
+            | VersionSelection::Storage { .. } => {
                 return Ok(not_matched());
             }
         }

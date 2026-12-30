@@ -27,7 +27,10 @@ CREATE TABLE storage_inventory (
     version_id TEXT NOT NULL,
     published_version TEXT REFERENCES storage_object_versions(id),
     name TEXT NOT NULL,
-    state TEXT NOT NULL CHECK(state IN ('candidate','conflict','missing','published')),
+    state TEXT NOT NULL CHECK(state IN ('candidate','conflict','missing','planned','published')),
+    proposal_json TEXT CHECK(proposal_json IS NULL OR json_valid(proposal_json)),
+    missing_devices TEXT NOT NULL CHECK(json_type(missing_devices)='array'),
+    CHECK((state='planned')=(proposal_json IS NOT NULL)),
     UNIQUE(case_id,version_id)
 );
 CREATE INDEX storage_inventory_object ON storage_inventory(case_id,object_id,sequence);

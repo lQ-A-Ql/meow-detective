@@ -96,6 +96,11 @@ fn version_input(
 ) -> Result<model::VersionSelection, CommandError> {
     Ok(match required(value.selection, "version selection")? {
         primitive::version_selection::Selection::Current(_) => model::VersionSelection::Current,
+        primitive::version_selection::Selection::Storage(value) => {
+            model::VersionSelection::Storage {
+                selection: super::storage_selection(value)?,
+            }
+        }
         primitive::version_selection::Selection::ExactViewId(view_id) => {
             model::VersionSelection::Exact { view_id }
         }
@@ -110,6 +115,9 @@ fn version_input(
 fn version(value: &model::VersionSelection) -> primitive::VersionSelection {
     primitive::VersionSelection {
         selection: Some(match value {
+            model::VersionSelection::Storage { selection } => {
+                primitive::version_selection::Selection::Storage(super::storage::output(selection))
+            }
             model::VersionSelection::Current => {
                 primitive::version_selection::Selection::Current(primitive::Empty {})
             }

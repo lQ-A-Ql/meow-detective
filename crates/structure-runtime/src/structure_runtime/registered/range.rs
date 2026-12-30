@@ -57,7 +57,9 @@ impl StructureOperation for RegisteredRangeOperation {
             VersionSelection::Current => {}
             VersionSelection::Exact { view_id } if view_id == &entry.capability.view_id => {}
             VersionSelection::Exact { .. } => return Ok(not_matched()),
-            VersionSelection::Historical { .. } => return Ok(not_matched()),
+            VersionSelection::Historical { .. } | VersionSelection::Storage { .. } => {
+                return Ok(not_matched())
+            }
         }
         let source = context
             .admitted_captures
