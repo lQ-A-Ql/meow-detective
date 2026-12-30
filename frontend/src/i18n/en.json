@@ -1193,12 +1193,12 @@
     },
     "modes": {
       "single": "Single Image",
-      "linuxEvidenceSet": "Linux Evidence Set / RAID",
+      "linuxEvidenceSet": "Linux image batch import",
       "localDisk": "Local Physical Disk"
     },
     "hints": {
       "single": "Import one image or logical directory.",
-      "linuxEvidenceSet": "Select a folder containing at least two E01/RAW member images. The images are imported and LVM logical volumes are checked for MD RAID0.",
+      "linuxEvidenceSet": "Select a folder with one or more E01 or RAW images. You can select sources from different batches in Storage Reconstruction.",
       "localDisk": "Import a Windows host physical disk read-only. Administrator access is required; enter \\\\.\\PhysicalDriveN."
     },
     "errors": {

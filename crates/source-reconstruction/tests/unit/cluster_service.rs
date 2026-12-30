@@ -73,14 +73,26 @@ fn evidence_set_plan_preserves_nested_member_order() {
 }
 
 #[test]
-fn evidence_set_requires_multiple_images() {
+fn evidence_set_accepts_one_volume_member_and_rejects_empty_directories() {
     let tmp = tempfile::TempDir::new().unwrap();
-    std::fs::write(tmp.path().join("single.raw"), b"raw").unwrap();
-
     assert!(matches!(
         plan_linux_evidence_set_import(tmp.path(), None),
-        Err(ClusterServiceError::InsufficientSources)
+        Err(ClusterServiceError::NoSupportedImages)
     ));
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/lvm-native/shared-ext4/pv-0.raw.gz");
+    std::io::copy(
+        &mut flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap()),
+        &mut std::fs::File::create(tmp.path().join("pv-0.raw")).unwrap(),
+    )
+    .unwrap();
+    let plan = plan_linux_evidence_set_import(tmp.path(), None).unwrap();
+    let configs = plan.member_import_configs().unwrap();
+    assert_eq!(configs.len(), 1);
+    let membership = configs[0].import_set.as_ref().unwrap();
+    assert_eq!(membership.member_count, 1);
+    assert_eq!(membership.member_index, 0);
+    assert_eq!(membership.import_set_id, plan.import_set_id);
 }
 
 #[test]

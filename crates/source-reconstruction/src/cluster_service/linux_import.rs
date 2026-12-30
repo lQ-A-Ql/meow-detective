@@ -193,10 +193,6 @@ pub fn plan_linux_evidence_set_import(
     if members.is_empty() {
         return Err(ClusterServiceError::NoSupportedImages);
     }
-    if members.len() < 2 {
-        return Err(ClusterServiceError::InsufficientSources);
-    }
-
     let import_set_id = uuid::Uuid::new_v4().to_string();
     let import_set_name = import_set_name.unwrap_or_else(|| derive_source_name(&root_path));
     let manifest_rel_path = format!("import-sets/{import_set_id}/import-set-manifest.json");

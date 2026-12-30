@@ -60,7 +60,7 @@ describe('ImportDataSourceDialog', () => {
     expect(screen.getByLabelText('Android')).toBeDefined();
   });
 
-  it('supports a Linux RAID import preset', () => {
+  it('supports the Linux image batch preset', () => {
     render(
       createElement(ImportDataSourceDialog, {
         ...baseProps,
@@ -70,7 +70,7 @@ describe('ImportDataSourceDialog', () => {
       }),
     );
 
-    expect(screen.getByText(/至少两个 E01\/RAW/)).toBeInTheDocument();
+    expect(screen.getByText(/一份或多份 E01、RAW/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
     fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: 'L:/RAID' } });
     advanceToConfirm();
@@ -142,12 +142,12 @@ describe('ImportDataSourceDialog', () => {
     });
   });
 
-  it('calls onImport with linuxEvidenceSet source kind when cluster mode is selected', () => {
+  it('submits the linuxEvidenceSet source kind for a Linux image batch', () => {
     render(createElement(ImportDataSourceDialog, baseProps));
 
     fireEvent.click(screen.getByLabelText('Linux'));
     advanceToSource();
-    fireEvent.click(screen.getByLabelText('Linux 证据集合 / RAID'));
+    fireEvent.click(screen.getByLabelText('Linux 镜像批量导入'));
     advanceToConfig();
     const [nameInput, pathInput] = screen.getAllByRole('textbox') as HTMLInputElement[];
     fireEvent.change(nameInput, { target: { value: '  pve-cluster  ' } });

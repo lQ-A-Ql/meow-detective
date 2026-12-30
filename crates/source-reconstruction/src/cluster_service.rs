@@ -102,19 +102,17 @@ pub enum ClusterServiceError {
     KubernetesParser(#[from] KubernetesParserError),
     #[error("Kubernetes artifact could not be read: {0}")]
     FileRead(#[from] evidence_access::file_service::FileServiceError),
-    #[error("cluster parsing is planned but not implemented in this milestone")]
+    #[error("unsupported analysis capability")]
     Unsupported,
-    #[error("at least two evidence sources are required for cluster parsing")]
-    InsufficientSources,
     #[error("Linux evidence-set import is incomplete")]
     IncompleteImportSet,
-    #[error("cluster root must point to a readable directory")]
+    #[error("the import folder must be a readable directory")]
     InvalidClusterRoot,
     #[error("cluster id is invalid")]
     InvalidClusterId,
     #[error("Linux import member index is out of range")]
     InvalidMemberIndex,
-    #[error("linux cluster import did not find supported E01/RAW images in the selected folder")]
+    #[error("the selected folder contains no supported E01/RAW images")]
     NoSupportedImages,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -140,8 +138,7 @@ impl domain::error::ServiceErrorCategory for ClusterServiceError {
             Self::KubernetesParser(error) => error.category(),
             Self::FileRead(error) => error.category(),
             Self::Unsupported => domain::error::ErrorCategory::Unsupported,
-            Self::InsufficientSources
-            | Self::IncompleteImportSet
+            Self::IncompleteImportSet
             | Self::InvalidClusterRoot
             | Self::InvalidClusterId
             | Self::InvalidMemberIndex
