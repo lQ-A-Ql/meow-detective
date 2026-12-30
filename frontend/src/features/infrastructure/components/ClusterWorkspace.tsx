@@ -15,6 +15,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { ClusterObjectInspector } from './ClusterObjectInspector';
 import { StorageWorkspace } from './StorageWorkspace';
+import { ClusterSnapshots } from './ClusterSnapshots';
 import { stateLabel } from '../logic/labels';
 
 export function ClusterWorkspace({
@@ -41,7 +42,12 @@ export function ClusterWorkspace({
           >
             {t(model.storage.open ? 'clusterWorkspace.title' : 'storageWorkspace.title')}
           </Button>
-          {!model.storage.open && model.sets.length ? (
+          {!model.storage.open && (
+            <Button shape="pill" size="xs" variant="solid" onClick={model.snapshots.toggle}>
+              {t(model.snapshots.open ? 'clusterSnapshots.graph' : 'clusterSnapshots.title')}
+            </Button>
+          )}
+          {!model.storage.open && !model.snapshots.open && model.sets.length ? (
             <Select value={model.selectedSetId ?? 'all'} onValueChange={model.selectSet}>
               <SelectTrigger className="mr-auto w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
                 <SelectValue />
@@ -70,12 +76,13 @@ export function ClusterWorkspace({
           </Button>
         </ContextBar>
         {model.storage.open && <StorageWorkspace model={model.storage} />}
-        {!model.storage.open && model.error ? (
+        {!model.storage.open && model.snapshots.open && <ClusterSnapshots model={model.snapshots} />}
+        {!model.storage.open && !model.snapshots.open && model.error ? (
           <StatusNotice tone="error" role="alert" className="py-2 text-xs">
             {model.error}
           </StatusNotice>
         ) : null}
-        <div className={model.storage.open ? 'hidden' : 'flex min-h-0 flex-1'}>
+        <div className={model.storage.open || model.snapshots.open ? 'hidden' : 'flex min-h-0 flex-1'}>
           <aside className="flex w-56 shrink-0 flex-col border-r border-forensics-divider">
             <div className="border-b border-forensics-divider p-3">
               <div className="text-xs text-forensics-text">
@@ -183,7 +190,7 @@ export function ClusterWorkspace({
             <div className="min-h-0 flex-1 overflow-auto">
               {model.loading ? (
                 <EmptyState>{t('common.loading')}</EmptyState>
-              ) : model.storage.open ? null : model.nodes.length ? (
+              ) : model.storage.open || model.snapshots.open ? null : model.nodes.length ? (
                 topologyCanvas
               ) : (
                 <EmptyState

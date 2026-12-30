@@ -9,6 +9,66 @@ use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
+pub fn list_cluster_scopes(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::protobuf::decode::<wire::ListClusterScopesRequest>(&request)
+        .and_then(|input| Ok((require_case(&state, &input.case_id)?, input)));
+    let app_state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((active, input)) => {
+                run_bound_case_read_command(app_state, active, move |connection, active| {
+                    app_services::graph::list_cluster_scopes(
+                        connection,
+                        &active.meta.id,
+                        input.before_sequence,
+                        input.include_history,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::infrastructure_graph::snapshots_response(result))
+    }
+}
+
+#[tauri::command(async)]
+pub fn record_topology_judgment(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::protobuf::decode(&request)
+        .and_then(transport::infrastructure_graph::judgment_request)
+        .and_then(|(case, value)| Ok((require_case(&state, &case)?, value)));
+    let app_state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((active, value)) => {
+                super::command_support::run_bound_case_write_command(
+                    app_state,
+                    active,
+                    move |connection, active| {
+                        app_services::graph::record_topology_judgment(
+                            connection,
+                            &active.meta.id,
+                            &value,
+                        )
+                        .map_err(CommandError::from_typed_service_error)
+                    },
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::infrastructure_graph::judgment_response(result))
+    }
+}
+
+#[tauri::command(async)]
 pub fn list_storage_objects(
     state: State<'_, AppState>,
     request: Request<'_>,

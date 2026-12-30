@@ -17,6 +17,7 @@ import {
 } from '../logic/cluster-workspace';
 import type { InfrastructureEvidence } from '@/types/models';
 import { useStorageWorkspace } from './use-storage-workspace';
+import { useClusterSnapshots } from './use-cluster-snapshots';
 
 export function useClusterWorkspaceModel() {
   const currentCase = useCurrentCase();
@@ -48,6 +49,7 @@ export function useClusterWorkspaceModel() {
   });
   const allSources = useMemo(() => sources.data ?? [], [sources.data]);
   const storage = useStorageWorkspace(caseId, allSources);
+  const snapshots = useClusterSnapshots(caseId, allSources);
   const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
   const visible = useMemo(
     () => clusterGraphView(graph.data, sourceIds, view, query, status),
@@ -75,6 +77,7 @@ export function useClusterWorkspaceModel() {
   }));
   return {
     storage,
+    snapshots,
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
@@ -118,7 +121,8 @@ export function useClusterWorkspaceModel() {
     openTimeline: () =>
       navigate(selectedSetId ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}` : '/timeline'),
     refresh: () => {
-      if (storage.open) void storage.refresh();
+      if (storage.open) return void storage.refresh();
+      if (snapshots.open) return void snapshots.refresh();
       void graph.refetch();
       if (selectedSetId) void summary.refetch();
       void sets.refetch();

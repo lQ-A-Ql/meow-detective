@@ -21,3 +21,24 @@ pub fn list_storage_objects(
     persistence_sqlite::repositories::StorageObjectRepo::new(connection)
         .list_storage_objects(&case.0, before, history)
 }
+
+pub fn list_cluster_scopes(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case: &domain::CaseId,
+    before: Option<u64>,
+    history: bool,
+) -> persistence_sqlite::DbResult<Vec<domain::investigation::ClusterSnapshot>> {
+    persistence_sqlite::repositories::TopologyProjectionRepo::new(connection)
+        .list_snapshots(&case.0, before, history)
+}
+
+pub fn record_topology_judgment(
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    case: &domain::CaseId,
+    judgment: &domain::investigation::TopologyJudgment,
+) -> persistence_sqlite::DbResult<u64> {
+    connection.with_immediate_tx(|transaction| {
+        persistence_sqlite::repositories::TopologyProjectionRepo::new(transaction)
+            .record_judgment(&case.0, judgment)
+    })
+}

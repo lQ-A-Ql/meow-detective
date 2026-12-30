@@ -6,6 +6,11 @@ import {
   GetInfrastructureGraphResponseSchema,
   ListStorageObjectsRequestSchema,
   ListStorageObjectsResponseSchema,
+  ListClusterScopesRequestSchema,
+  ListClusterScopesResponseSchema,
+  RecordTopologyJudgmentRequestSchema,
+  RecordTopologyJudgmentResponseSchema,
+  type TopologyJudgment,
   type InfrastructureGraph as InfrastructureGraphMessage,
 } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import { requireFileReference } from '@/lib/evidence-reference';
@@ -14,6 +19,26 @@ import type { InfrastructureEvidence, InfrastructureGraphNode } from '@/types/mo
 import { DiscoverStorageRequestSchema, RunReferenceResponseSchema } from '@/gen/proto/meow/structure/v1/run_pb';
 import { runReference } from './structure-codec';
 import type { SourceCaptureRef } from '@/gen/proto/meow/common/v1/identity_pb';
+
+export async function listClusterScopes(caseId: string, includeHistory: boolean, beforeSequence?: bigint) {
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.LIST_CLUSTER_SCOPES,
+    ListClusterScopesRequestSchema,
+    { caseId, includeHistory, beforeSequence },
+    ListClusterScopesResponseSchema,
+  );
+  return protobufValue(response.result);
+}
+
+export async function recordTopologyJudgment(caseId: string, judgment: Omit<TopologyJudgment, '$typeName'>) {
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.RECORD_JUDGMENT,
+    RecordTopologyJudgmentRequestSchema,
+    { caseId, judgment },
+    RecordTopologyJudgmentResponseSchema,
+  );
+  return protobufValue(response.result);
+}
 
 export async function listStorageObjects(caseId: string, includeHistory: boolean, beforeSequence?: bigint) {
   const response = await apiClient.requestProto(

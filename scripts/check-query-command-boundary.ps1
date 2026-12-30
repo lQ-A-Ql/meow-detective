@@ -88,7 +88,7 @@ $policies = [ordered]@{
   "analysis_commands/case_overview.rs" = @(
     "get_case_overview_snapshot"
   )
-  "infrastructure_commands.rs" = @("get_infrastructure_graph")
+  "infrastructure_commands.rs" = @("get_infrastructure_graph", "list_storage_objects", "list_cluster_scopes")
   "graph_commands.rs" = @(
     "get_graph_snapshot",
     "query_graph",

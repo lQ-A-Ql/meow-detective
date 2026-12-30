@@ -27,6 +27,19 @@ fn directory_import_publishes_queryable_topology_versions_and_preserves_every_fi
     let (activity, output, facts) = &publications[0];
     assert!(facts.memberships.iter().all(|m| m.member_index.is_none()));
     assert_eq!(facts.scopes.len(), 4);
+    let snapshots =
+        persistence_sqlite::repositories::TopologyProjectionRepo::new(&fixture.connection)
+            .list_snapshots(&fixture.case_id.0, None, false)
+            .unwrap();
+    assert_eq!(snapshots.len(), 2);
+    for snapshot in snapshots {
+        assert_eq!(snapshot.members.len(), 1);
+        assert_eq!(
+            snapshot.members[0].source_id,
+            facts.capture.source.source_id
+        );
+        assert!(!snapshot.members[0].evidence_id.is_empty());
+    }
     assert_eq!(facts.artifacts.len(), 1);
     assert_eq!(
         activity.registration.activity.state,

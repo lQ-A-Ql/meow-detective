@@ -120,6 +120,8 @@ macro_rules! desktop_command_handler {
             get_case_overview_snapshot,
             get_infrastructure_graph,
             list_storage_objects,
+            list_cluster_scopes,
+            record_topology_judgment,
             get_graph_snapshot,
             query_graph,
             list_graph_nodes,

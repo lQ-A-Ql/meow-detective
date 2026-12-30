@@ -1412,6 +1412,30 @@
       "ide-media-limit": "The guest IDE driver cannot attach all parent media."
     }
   },
+  "clusterSnapshots": {
+    "title": "Cluster snapshots",
+    "graph": "Relationship graph",
+    "current": "Current version {{id}} · {{count}} members",
+    "history": "Historical version {{id}} · {{count}} members",
+    "select": "Select a cluster snapshot to inspect membership and judgments.",
+    "actor": "Investigator",
+    "reason": "Reason for judgment",
+    "role": "Member role",
+    "confirm": "Confirm link",
+    "reject": "Reject link",
+    "revoke": "Revoke judgment",
+    "REVIEW_REQUIRED": "Previous judgment needs review",
+    "JUDGMENT_CONFLICT": "Judgment conflicts with native evidence",
+    "RECORDED": "Recorded judgment",
+    "REVOKED": "Revoked",
+    "roles": {
+      "unknown": "Role unknown",
+      "storage_node": "Storage node",
+      "control_plane": "Control plane",
+      "worker": "Worker",
+      "host": "Host"
+    }
+  },
   "storageWorkspace": {
     "title": "Storage reconstruction",
     "inputs": "Select evidence sources",

@@ -4,7 +4,9 @@ use prost::Message;
 use crate::{proto::meow::infrastructure::v1 as wire, CommandError};
 
 mod storage;
+mod topology;
 pub use storage::storage_response;
+pub use topology::{judgment_request, judgment_response, snapshots_response};
 
 fn evidence(
     value: model::InfrastructureEvidence,

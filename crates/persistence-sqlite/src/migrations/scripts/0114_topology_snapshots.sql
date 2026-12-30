@@ -1,0 +1,64 @@
+CREATE TABLE topology_snapshots (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    scope_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('pve','kubernetes','ceph')),
+    name TEXT NOT NULL,
+    members TEXT NOT NULL CHECK(json_valid(members) AND json_array_length(members)>0),
+    UNIQUE(case_id,scope_id,id)
+);
+CREATE INDEX topology_snapshot_page ON topology_snapshots(case_id,sequence);
+CREATE TRIGGER topology_snapshot_immutable BEFORE UPDATE ON topology_snapshots
+BEGIN SELECT RAISE(ABORT,'cluster snapshots are immutable'); END;
+CREATE TABLE topology_snapshot_heads (
+    case_id TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    PRIMARY KEY(case_id,scope_id),
+    FOREIGN KEY(case_id,scope_id,snapshot_id) REFERENCES topology_snapshots(case_id,scope_id,id) ON DELETE CASCADE
+);
+CREATE TABLE topology_judgments (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK(decision IN ('confirm','reject','revoke')),
+    actor TEXT NOT NULL CHECK(length(trim(actor)) BETWEEN 1 AND 256),
+    reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 4096),
+    previous_event INTEGER REFERENCES topology_judgments(sequence),
+    recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    FOREIGN KEY(case_id,scope_id,snapshot_id) REFERENCES topology_snapshots(case_id,scope_id,id) ON DELETE CASCADE
+);
+CREATE INDEX topology_judgment_relation ON topology_judgments(case_id,scope_id,source_id,role,sequence);
+CREATE TRIGGER topology_judgment_immutable BEFORE UPDATE ON topology_judgments
+BEGIN SELECT RAISE(ABORT,'investigation judgments are immutable'); END;
+CREATE TRIGGER topology_judgment_binding BEFORE INSERT ON topology_judgments
+WHEN NOT EXISTS (
+    SELECT 1 FROM topology_snapshot_heads h JOIN topology_snapshots s ON h.snapshot_id=s.id
+    JOIN json_each(s.members) member
+    WHERE h.case_id=NEW.case_id AND h.scope_id=NEW.scope_id AND s.id=NEW.snapshot_id
+      AND json_extract(member.value,'$.sourceId')=NEW.source_id
+      AND json_extract(member.value,'$.role')=NEW.role
+) OR NEW.previous_event IS NOT (
+    SELECT MAX(sequence) FROM topology_judgments
+    WHERE case_id=NEW.case_id AND scope_id=NEW.scope_id AND source_id=NEW.source_id AND role=NEW.role
+)
+BEGIN SELECT RAISE(ABORT,'cluster review context changed'); END;
+CREATE TRIGGER topology_source_retired AFTER DELETE ON data_sources
+BEGIN
+    DELETE FROM topology_snapshot_heads WHERE case_id=OLD.case_id AND snapshot_id IN (
+        SELECT s.id FROM topology_snapshots s JOIN json_each(s.members) m
+        WHERE s.case_id=OLD.case_id AND json_extract(m.value,'$.sourceId')=OLD.id
+    );
+END;
+CREATE TRIGGER topology_source_revised AFTER INSERT ON source_revisions WHEN NEW.revision>1
+BEGIN
+    DELETE FROM topology_snapshot_heads WHERE case_id=NEW.case_id AND snapshot_id IN (
+        SELECT s.id FROM topology_snapshots s JOIN json_each(s.members) m
+        WHERE s.case_id=NEW.case_id AND json_extract(m.value,'$.sourceId')=NEW.source_id
+          AND json_extract(m.value,'$.revision')<>NEW.revision
+    );
+END;

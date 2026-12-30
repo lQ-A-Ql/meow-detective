@@ -28,6 +28,7 @@ pub mod hex_search;
 pub mod image_inspection;
 pub mod import;
 pub mod infrastructure_graph;
+pub mod investigation;
 pub mod investigation_steps;
 pub mod job;
 pub mod job_query;

@@ -155,6 +155,8 @@ export const COMMANDS = {
     GET_GRAPH: 'get_infrastructure_graph',
     DISCOVER_STORAGE: 'discover_storage',
     LIST_STORAGE_OBJECTS: 'list_storage_objects',
+    LIST_CLUSTER_SCOPES: 'list_cluster_scopes',
+    RECORD_JUDGMENT: 'record_topology_judgment',
   },
   analysis: {
     GET_SYSTEM_INFO: 'get_system_info',

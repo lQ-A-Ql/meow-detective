@@ -2,6 +2,7 @@
 
 mod cleanup;
 mod rows;
+mod snapshots;
 
 use std::marker::PhantomData;
 

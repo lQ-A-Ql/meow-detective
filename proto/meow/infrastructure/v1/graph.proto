@@ -118,3 +118,69 @@ message ListStorageObjectsResponse {
     meow.common.v1.RpcError error = 2;
   }
 }
+
+message ListClusterScopesRequest {
+  string case_id = 1;
+  optional uint64 before_sequence = 2;
+  bool include_history = 3;
+}
+
+message ClusterMember {
+  string source_id = 1;
+  uint64 revision = 2;
+  string role = 3;
+  string confidence = 4;
+  string evidence_id = 5;
+}
+
+message TopologyJudgment {
+  string snapshot_id = 1;
+  string source_id = 2;
+  string role = 3;
+  string decision = 4;
+  string actor = 5;
+  string reason = 6;
+  optional uint64 previous_event = 7;
+}
+
+message JudgmentEvent {
+  uint64 sequence = 1;
+  string recorded_at = 2;
+  TopologyJudgment judgment = 3;
+  string review_state = 4;
+}
+
+message ClusterSnapshot {
+  uint64 sequence = 1;
+  string id = 2;
+  string scope_id = 3;
+  string kind = 4;
+  string name = 5;
+  bool current = 6;
+  repeated ClusterMember members = 7;
+  repeated JudgmentEvent judgments = 8;
+}
+
+message ClusterSnapshotPage {
+  repeated ClusterSnapshot snapshots = 1;
+  optional uint64 next_sequence = 2;
+}
+
+message ListClusterScopesResponse {
+  oneof result {
+    ClusterSnapshotPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RecordTopologyJudgmentRequest {
+  string case_id = 1;
+  TopologyJudgment judgment = 2;
+}
+
+message RecordTopologyJudgmentResponse {
+  oneof result {
+    uint64 value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

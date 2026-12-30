@@ -68,6 +68,10 @@ fn project_source(
         }
         rows::edge(transaction, edge, facts, version_id)?;
     }
+    let topology = persistence_sqlite::repositories::TopologyProjectionRepo::new(transaction);
+    for scope in &facts.scopes {
+        topology.snapshot_scope(scope)?;
+    }
     for storage in &facts.storage_objects {
         if storage.case_id != facts.capture.source.case_id {
             return Err(LineagePublicationError::Binding);

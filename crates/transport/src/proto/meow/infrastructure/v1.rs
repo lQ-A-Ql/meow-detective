@@ -189,6 +189,119 @@ pub mod list_storage_objects_response {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListClusterScopesRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "2")]
+    pub before_sequence: ::core::option::Option<u64>,
+    #[prost(bool, tag = "3")]
+    pub include_history: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClusterMember {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub revision: u64,
+    #[prost(string, tag = "3")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub confidence: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub evidence_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TopologyJudgment {
+    #[prost(string, tag = "1")]
+    pub snapshot_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub decision: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub actor: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub reason: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "7")]
+    pub previous_event: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct JudgmentEvent {
+    #[prost(uint64, tag = "1")]
+    pub sequence: u64,
+    #[prost(string, tag = "2")]
+    pub recorded_at: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub judgment: ::core::option::Option<TopologyJudgment>,
+    #[prost(string, tag = "4")]
+    pub review_state: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClusterSnapshot {
+    #[prost(uint64, tag = "1")]
+    pub sequence: u64,
+    #[prost(string, tag = "2")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub scope_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bool, tag = "6")]
+    pub current: bool,
+    #[prost(message, repeated, tag = "7")]
+    pub members: ::prost::alloc::vec::Vec<ClusterMember>,
+    #[prost(message, repeated, tag = "8")]
+    pub judgments: ::prost::alloc::vec::Vec<JudgmentEvent>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClusterSnapshotPage {
+    #[prost(message, repeated, tag = "1")]
+    pub snapshots: ::prost::alloc::vec::Vec<ClusterSnapshot>,
+    #[prost(uint64, optional, tag = "2")]
+    pub next_sequence: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListClusterScopesResponse {
+    #[prost(oneof = "list_cluster_scopes_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<list_cluster_scopes_response::Result>,
+}
+/// Nested message and enum types in `ListClusterScopesResponse`.
+pub mod list_cluster_scopes_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::ClusterSnapshotPage),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RecordTopologyJudgmentRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub judgment: ::core::option::Option<TopologyJudgment>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RecordTopologyJudgmentResponse {
+    #[prost(oneof = "record_topology_judgment_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<record_topology_judgment_response::Result>,
+}
+/// Nested message and enum types in `RecordTopologyJudgmentResponse`.
+pub mod record_topology_judgment_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(uint64, tag = "1")]
+        Value(u64),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetStorageRangePlanRequest {
     #[prost(string, tag = "1")]
     pub case_id: ::prost::alloc::string::String,
