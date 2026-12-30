@@ -54,7 +54,6 @@ export function ImportDataSourceDialogView({ model }: { model: ImportWizardModel
     goBack,
     pickFile,
     pickDirectory,
-    pickLinuxEvidenceSetDirectory,
     handleImport,
   } = model;
 
@@ -205,18 +204,6 @@ export function ImportDataSourceDialogView({ model }: { model: ImportWizardModel
                         <ActionIcon name="folder" />
                       </Button>
                     </Tooltip>
-                    {platform === 'linux' && sourceKind === 'auto' ? (
-                      <Tooltip content={t('importDataSource.buttons.clusterDirectory')}>
-                        <Button
-                          type="button"
-                          variant="forensicsOutline"
-                          aria-label={t('importDataSource.buttons.clusterDirectory')}
-                          onClick={() => void pickLinuxEvidenceSetDirectory()}
-                        >
-                          <ActionIcon name="hard-drive" />
-                        </Button>
-                      </Tooltip>
-                    ) : null}
                   </div>
                 </div>
                 <p className="text-[11px] leading-5 text-forensics-ink-3">

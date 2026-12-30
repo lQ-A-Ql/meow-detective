@@ -1133,7 +1133,6 @@
       "androidSubtitle": "Sparse / ext4 / F2FS / EROFS"
     },
     "openButton": "Import Data Source",
-    "raidEntry": "Import RAID Images",
     "title": "Import Data Source",
     "steps": {
       "platform": "Step 1/4: Select target platform",
@@ -1187,7 +1186,6 @@
       "back": "Back",
       "file": "File",
       "directory": "Directory",
-      "clusterDirectory": "Cluster Folder",
       "import": "Import",
       "importing": "Importing..."
     },

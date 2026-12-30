@@ -60,19 +60,17 @@ describe('ImportDataSourceDialog', () => {
     expect(screen.getByLabelText('Android')).toBeDefined();
   });
 
-  it('supports the Linux image batch preset', () => {
-    render(
-      createElement(ImportDataSourceDialog, {
-        ...baseProps,
-        initialPlatform: 'linux',
-        initialSourceKind: 'linuxEvidenceSet',
-        initialStep: 'config',
-      }),
-    );
-
+  it('imports a Linux image batch through the folder picker without a profile', async () => {
+    render(createElement(ImportDataSourceDialog, baseProps));
+    fireEvent.click(screen.getByLabelText('Linux'));
+    advanceToSource();
+    fireEvent.click(screen.getByLabelText('Linux 镜像批量导入'));
+    advanceToConfig();
     expect(screen.getByText(/一份或多份 E01、RAW/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
-    fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: 'L:/RAID' } });
+    mocks.pickDirectoryPath.mockResolvedValueOnce('L:/RAID');
+    fireEvent.click(screen.getByRole('button', { name: '目录' }));
+    await screen.findByDisplayValue('L:/RAID');
     advanceToConfirm();
     clickImport();
     expect(baseProps.onImport).toHaveBeenCalledWith({
@@ -245,13 +243,14 @@ describe('ImportDataSourceDialog', () => {
     expect(mocks.pickDirectoryPath).toHaveBeenCalledOnce();
   });
 
-  it('shows linux cluster folder picker for linux imports', () => {
+  it('uses the regular file and directory pickers for individual Linux sources', () => {
     render(createElement(ImportDataSourceDialog, baseProps));
 
     fireEvent.click(screen.getByLabelText('Linux'));
     advanceToConfig();
 
-    expect(screen.getByRole('button', { name: '集群目录' })).toBeDefined();
+    expect(screen.getByRole('button', { name: '目录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '文件' })).toBeInTheDocument();
   });
 
   it('loads and submits a selected local physical disk', async () => {

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/lib/errors';
 import { formatBytes } from '@/lib/format-bytes';
-import type { ImportDataSourceRequest, ImportTargetPlatform, LocalDisk } from '@/types/models';
-import type { ImportDataSourceDialogProps, SourceKind, Step } from './types';
+import type { ImportDataSourceRequest, ImportSourceKind, ImportTargetPlatform, LocalDisk } from '@/types/models';
+import type { ImportDataSourceDialogProps, Step } from './types';
 import { STEP_ORDER } from './steps';
 import { subscribeToEvent } from '@/lib/events/subscribers';
 
@@ -15,16 +15,11 @@ export function useImportWizardModel({
   pickSourcePath,
   pickDirectoryPath,
   listLocalDisks,
-  initialPlatform: configuredPlatform,
-  initialSourceKind: configuredSourceKind,
-  initialStep = 'platform',
 }: ImportDataSourceDialogProps) {
   const { t } = useTranslation();
-  const initialPlatform = configuredPlatform ?? 'windows';
-  const initialSourceKind = configuredSourceKind ?? 'auto';
-  const [step, setStep] = useState<Step>(initialStep);
-  const [platform, setPlatform] = useState<ImportTargetPlatform>(initialPlatform);
-  const [sourceKind, setSourceKind] = useState<SourceKind>(initialSourceKind);
+  const [step, setStep] = useState<Step>('platform');
+  const [platform, setPlatform] = useState<ImportTargetPlatform>('windows');
+  const [sourceKind, setSourceKind] = useState<ImportSourceKind>('auto');
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
   const [error, setError] = useState('');
@@ -47,15 +42,15 @@ export function useImportWizardModel({
 
   const reset = useCallback(() => {
     operation.current = undefined;
-    setStep(initialStep);
-    setPlatform(initialPlatform);
-    setSourceKind(initialSourceKind);
+    setStep('platform');
+    setPlatform('windows');
+    setSourceKind('auto');
     setName('');
     setPath('');
     setError('');
     setDisks([]);
     setDisksLoading(false);
-  }, [initialPlatform, initialSourceKind, initialStep]);
+  }, []);
 
   useEffect(() => {
     if (!open) reset();
@@ -119,14 +114,6 @@ export function useImportWizardModel({
     if (selectedPath) setPath(selectedPath);
   }
 
-  async function pickLinuxEvidenceSetDirectory() {
-    const selectedPath = await pickDirectoryPath();
-    if (selectedPath) {
-      setSourceKind('linuxEvidenceSet');
-      setPath(selectedPath);
-    }
-  }
-
   function handleImport() {
     const trimmedPath = path.trim();
     if (!trimmedPath) {
@@ -148,7 +135,7 @@ export function useImportWizardModel({
   }
 
   const sourceOptions = useMemo(() => {
-    const options: SourceKind[] = ['auto'];
+    const options: ImportSourceKind[] = ['auto'];
     if (platform === 'linux') options.push('linuxEvidenceSet');
     if (platform === 'windows') options.push('localDisk');
     return options;
@@ -176,8 +163,6 @@ export function useImportWizardModel({
     [t('importDataSource.confirmRows.stages'), t('importDataSource.confirmValues.stages')],
   ];
 
-  const importing = importPending;
-
   function selectPlatform(value: string) {
     if (value !== 'windows' && value !== 'linux' && value !== 'android') return;
     setPlatform(value);
@@ -187,8 +172,9 @@ export function useImportWizardModel({
     }
   }
   function selectSource(value: string) {
-    if (!sourceOptions.includes(value as SourceKind)) return;
-    setSourceKind(value as SourceKind);
+    const selected = sourceOptions.find((option) => option === value);
+    if (!selected) return;
+    setSourceKind(selected);
     if (value !== sourceKind) setPath('');
     setError('');
   }
@@ -202,7 +188,7 @@ export function useImportWizardModel({
     error,
     disks,
     disksLoading,
-    importing,
+    importing: importPending,
     sourceOptions,
     confirmRows,
     setName,
@@ -215,7 +201,6 @@ export function useImportWizardModel({
     goBack,
     pickFile,
     pickDirectory,
-    pickLinuxEvidenceSetDirectory,
     handleImport,
   };
 }
