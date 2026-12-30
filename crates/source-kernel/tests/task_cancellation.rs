@@ -41,6 +41,38 @@ fn finish_root(manager: &TaskManager, id: &str, release: mpsc::Sender<()>) {
 }
 
 #[test]
+fn retiring_one_input_cancels_the_shared_run_and_refuses_partial_readmission() {
+    let manager = TaskManager::new();
+    let scope = TaskScope::sources("case", targets(&["disk", "lv", "other"]), "assembly");
+    let cancellation = Arc::new(AtomicBool::new(false));
+    let registration = manager
+        .reserve_scoped("assembly".into(), &scope, &cancellation)
+        .unwrap();
+    let unrelated = start_root(
+        &manager,
+        "unrelated",
+        TaskScope::data_source("case", "b", "b"),
+    );
+    assert_eq!(manager.task_count_for_case_wide("case"), 0);
+    for input in ["disk", "lv", "other"] {
+        assert_eq!(
+            manager.active_task_ids_for_data_source("case", input),
+            ["assembly"]
+        );
+    }
+    manager.retire_source_and_drain("case", "lv", Duration::ZERO);
+    assert!(cancellation.load(Ordering::Acquire));
+    drop(registration);
+    assert!(manager
+        .reserve_scoped("retry".into(), &scope, &Arc::new(AtomicBool::new(false)))
+        .is_err());
+    assert!(manager
+        .active_task_ids_for_data_source("case", "disk")
+        .is_empty());
+    finish_root(&manager, "unrelated", unrelated);
+}
+
+#[test]
 fn shared_consumers_and_late_children_use_the_same_attempt_cancellation() {
     let manager = TaskManager::new();
     let scope = manager.cancellation_scope("root", "attempt-a");

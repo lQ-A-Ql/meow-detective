@@ -14,7 +14,7 @@ struct QueuedHeavyTask {
     task_id: String,
     cancel_token: Arc<AtomicBool>,
     body: HeavyTaskBody,
-    source: Option<(String, String)>,
+    sources: Vec<(String, String)>,
     priority: TaskPriority,
 }
 
@@ -79,12 +79,15 @@ impl HeavyTaskQueue {
             task_id,
             cancel_token,
             body: Box::new(body),
-            source: scope.and_then(|scope| {
-                scope
-                    .data_source_id
-                    .as_ref()
-                    .map(|source| (scope.case_id.clone(), source.clone()))
-            }),
+            sources: scope
+                .into_iter()
+                .flat_map(|scope| {
+                    scope
+                        .sources
+                        .iter()
+                        .map(|source| (scope.case_id.clone(), source.clone()))
+                })
+                .collect(),
             priority,
         };
         let position = queue
@@ -141,13 +144,11 @@ fn run_worker(state: Arc<HeavyQueueState>) {
             catch_unwind(AssertUnwindSafe(task.body))
                 .unwrap_or_else(|_| Err("Task panicked".to_string()))
         };
-        if let Some(source) = &task.source {
-            state
-                .queue
-                .lock()
-                .expect("task queue lock poisoned")
-                .busy_sources
-                .remove(source);
+        if !task.sources.is_empty() {
+            let mut queue = state.queue.lock().expect("task queue lock poisoned");
+            for source in &task.sources {
+                queue.busy_sources.remove(source);
+            }
         }
         state.registry.complete(task.task_id, result);
         state.changed.notify_all();
@@ -161,17 +162,15 @@ fn next_task(state: &HeavyQueueState) -> Option<QueuedHeavyTask> {
         .unwrap_or_else(|error| error.into_inner());
     loop {
         if let Some(position) = queue.tasks.iter().position(|task| {
-            task.source
-                .as_ref()
-                .is_none_or(|source| !queue.busy_sources.contains(source))
+            task.sources
+                .iter()
+                .all(|source| !queue.busy_sources.contains(source))
         }) {
             let task = queue
                 .tasks
                 .remove(position)
                 .expect("queued task position is valid");
-            if let Some(source) = &task.source {
-                queue.busy_sources.insert(source.clone());
-            }
+            queue.busy_sources.extend(task.sources.iter().cloned());
             return Some(task);
         }
         if state.shutdown.load(Ordering::Acquire) {

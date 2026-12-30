@@ -1,6 +1,6 @@
 //! Shared task identity, admission, cancellation and completion registry.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -30,7 +30,7 @@ impl TaskEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskScope {
     pub(super) case_id: String,
-    pub(super) data_source_id: Option<String>,
+    pub(super) sources: BTreeSet<String>,
     pub(super) group_id: String,
 }
 
@@ -38,7 +38,7 @@ impl TaskScope {
     pub fn case(case_id: impl Into<String>, group_id: impl Into<String>) -> Self {
         Self {
             case_id: case_id.into(),
-            data_source_id: None,
+            sources: BTreeSet::new(),
             group_id: group_id.into(),
         }
     }
@@ -48,9 +48,17 @@ impl TaskScope {
         data_source_id: impl Into<String>,
         group_id: impl Into<String>,
     ) -> Self {
+        Self::sources(case_id, BTreeSet::from([data_source_id.into()]), group_id)
+    }
+
+    pub fn sources(
+        case_id: impl Into<String>,
+        sources: BTreeSet<String>,
+        group_id: impl Into<String>,
+    ) -> Self {
         Self {
             case_id: case_id.into(),
-            data_source_id: Some(data_source_id.into()),
+            sources,
             group_id: group_id.into(),
         }
     }
@@ -187,7 +195,7 @@ pub(super) fn validate_registration(
     if state.retired_cases.contains(&scope.case_id) {
         return Err(TaskRegistrationError::RetiredCase(scope.case_id.clone()));
     }
-    if let Some(data_source_id) = &scope.data_source_id {
+    for data_source_id in &scope.sources {
         if state
             .retired_sources
             .contains(&(scope.case_id.clone(), data_source_id.clone()))

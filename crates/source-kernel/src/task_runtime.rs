@@ -254,7 +254,7 @@ impl TaskManager {
                 .retired_sources
                 .insert((case_id.to_string(), data_source_id.to_string()));
             cancel_and_collect(&state.tasks, |scope| {
-                scope.case_id == case_id && scope.data_source_id.as_deref() == Some(data_source_id)
+                scope.case_id == case_id && scope.sources.contains(data_source_id)
             })
         };
         self.work_queue.cancel_queued(&task_ids);
@@ -376,7 +376,7 @@ impl TaskManager {
     }
 
     pub fn task_count_for_case_wide(&self, case_id: &str) -> usize {
-        self.count_matching(|scope| scope.case_id == case_id && scope.data_source_id.is_none())
+        self.count_matching(|scope| scope.case_id == case_id && scope.sources.is_empty())
     }
 
     pub fn active_task_ids_for_data_source(
@@ -386,7 +386,7 @@ impl TaskManager {
     ) -> Vec<String> {
         let mut task_ids = self.task_ids_matching(|entry| {
             entry.scope.as_ref().is_some_and(|scope| {
-                scope.case_id == case_id && scope.data_source_id.as_deref() == Some(data_source_id)
+                scope.case_id == case_id && scope.sources.contains(data_source_id)
             })
         });
         task_ids.sort();
