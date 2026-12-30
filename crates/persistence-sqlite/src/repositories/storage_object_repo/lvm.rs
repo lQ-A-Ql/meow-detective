@@ -43,7 +43,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
              JOIN storage_lvm_members m ON m.version_id=v.id
              JOIN structure_view_inputs i ON i.derived_source_id=p.source_id AND i.parent_source_id=m.parent_id
              JOIN data_sources parent ON parent.id=m.parent_id AND parent.case_id=o.case_id
-             WHERE o.case_id=?1 AND i.parent_revision=(
+             WHERE o.case_id=?1 AND i.state='BOUND' AND i.parent_revision=(
                SELECT MAX(revision) FROM source_revisions WHERE source_id=m.parent_id
              ) ORDER BY p.source_id,m.pv_id",
         )?;

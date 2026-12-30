@@ -59,6 +59,9 @@ fn structure_s01_migration_preserves_existing_object_versions() {
              ('derived','case','D','md_raid','array.json');
          INSERT INTO storage_objects(id,case_id,object_kind,name)
              VALUES('object','case','md_raid','Native MD');
+         INSERT INTO source_revisions(source_id,revision,content_json,observations_json)
+             VALUES('physical',1,'{}','[]');
+         INSERT INTO structure_view_inputs VALUES('derived','physical',1);
          INSERT INTO storage_object_versions(
              id,storage_object_id,derived_source_id,adapter_version,
              mapping_sha256,native_versions_json
@@ -92,6 +95,21 @@ fn structure_s01_migration_preserves_existing_object_versions() {
     assert!(row.2.contains("\"adapter\":\"legacy\""));
     assert_eq!(row.3, "legacy-v1");
     assert_eq!(row.4, "derived_output");
+    let history: (String, String, i64) = conn
+        .query_row(
+            "SELECT state,reason,parent_revision FROM structure_view_inputs
+             WHERE derived_source_id='derived' AND parent_source_id='physical'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(history, ("HISTORY_ONLY".into(), "RANGE_UNKNOWN".into(), 1));
+    assert!(conn
+        .execute(
+            "UPDATE structure_view_inputs SET state='BOUND',reason=NULL",
+            []
+        )
+        .is_err());
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM storage_version_publications",

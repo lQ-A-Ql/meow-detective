@@ -140,7 +140,9 @@ pub fn insert_unchecked_structure_view_input(
     parent_revision: u64,
 ) -> DbResult<()> {
     crate::session::write_conn(session).execute(
-        "INSERT INTO structure_view_inputs VALUES (?1, ?2, ?3)",
+        "INSERT INTO structure_view_inputs(case_id,derived_source_id,input_ordinal,parent_source_id,parent_revision,state)
+         SELECT (SELECT case_id FROM data_sources WHERE id=?1),?1,
+           COALESCE(MAX(input_ordinal)+1,0),?2,?3,'BOUND' FROM structure_view_inputs WHERE derived_source_id=?1",
         params![derived_source_id, parent_source_id, parent_revision],
     )?;
     Ok(())

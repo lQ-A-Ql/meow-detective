@@ -28,17 +28,54 @@ WHEN EXISTS (SELECT 1 FROM source_revisions WHERE source_id=NEW.id)
 BEGIN SELECT RAISE(ABORT, 'source identity is retired'); END;
 
 -- Preserve sealed references without admitting unverified mappings for execution.
-CREATE TABLE storage_version_history AS
-SELECT o.case_id, v.* FROM storage_object_versions v JOIN storage_objects o ON o.id=v.storage_object_id;
-CREATE UNIQUE INDEX idx_storage_history_id ON storage_version_history(case_id,id);
+CREATE TABLE storage_version_history (
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    storage_object_id TEXT NOT NULL REFERENCES storage_objects(id),
+    native_object_id_json TEXT NOT NULL,
+    owner_source_id TEXT NOT NULL,
+    derived_source_id TEXT NOT NULL,
+    adapter_version TEXT NOT NULL,
+    policy_version TEXT NOT NULL,
+    mapping_digest TEXT NOT NULL,
+    acquisition_ids_json TEXT NOT NULL,
+    parent_source_revisions_json TEXT NOT NULL,
+    native_versions_json TEXT NOT NULL,
+    consistency TEXT NOT NULL,
+    version_kind TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(case_id,id)
+);
+INSERT INTO storage_version_history
+SELECT (SELECT case_id FROM storage_objects WHERE id=v.storage_object_id),v.*
+FROM storage_object_versions v;
 CREATE TRIGGER storage_version_history_immutable BEFORE UPDATE ON storage_version_history
 BEGIN SELECT RAISE(ABORT, 'storage history is immutable'); END;
-CREATE TABLE storage_input_history AS
-SELECT s.case_id, i.*, 'HISTORY_ONLY' AS state, 'RANGE_UNKNOWN' AS reason
-FROM structure_view_inputs i JOIN data_sources s ON s.id=i.derived_source_id;
-CREATE UNIQUE INDEX idx_storage_input_history ON storage_input_history(case_id,derived_source_id,parent_source_id);
-CREATE TRIGGER storage_input_history_immutable BEFORE UPDATE ON storage_input_history
-BEGIN SELECT RAISE(ABORT, 'storage input history is immutable'); END;
+CREATE TABLE structure_view_inputs_new (
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    derived_source_id TEXT NOT NULL,
+    input_ordinal INTEGER NOT NULL CHECK(input_ordinal>=0),
+    parent_source_id TEXT NOT NULL,
+    parent_revision INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('BOUND','HISTORY_ONLY')),
+    reason TEXT,
+    PRIMARY KEY(case_id,derived_source_id,input_ordinal),
+    UNIQUE(derived_source_id,parent_source_id),
+    CHECK(derived_source_id<>parent_source_id),
+    CHECK((state='BOUND' AND reason IS NULL) OR (state='HISTORY_ONLY' AND reason IS NOT NULL)),
+    FOREIGN KEY(parent_source_id,parent_revision) REFERENCES source_revisions(source_id,revision)
+        DEFERRABLE INITIALLY DEFERRED
+);
+INSERT INTO structure_view_inputs_new
+SELECT (SELECT case_id FROM data_sources WHERE id=i.derived_source_id),
+       i.derived_source_id,ROW_NUMBER() OVER(PARTITION BY i.derived_source_id ORDER BY i.parent_source_id)-1,
+       i.parent_source_id,i.parent_revision,'HISTORY_ONLY','RANGE_UNKNOWN'
+FROM structure_view_inputs i;
+DROP TABLE structure_view_inputs;
+ALTER TABLE structure_view_inputs_new RENAME TO structure_view_inputs;
+CREATE INDEX idx_view_parent_revision ON structure_view_inputs(case_id,parent_source_id,parent_revision);
+CREATE TRIGGER structure_view_inputs_immutable BEFORE UPDATE ON structure_view_inputs
+BEGIN SELECT RAISE(ABORT, 'structure view inputs are immutable'); END;
 
 DROP TABLE storage_object_versions;
 CREATE TABLE storage_object_versions (

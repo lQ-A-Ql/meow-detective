@@ -123,18 +123,28 @@ fn bounded_inputs<M: crate::CaseAccessMode>(
     remaining: usize,
 ) -> DbResult<Vec<SourceRevisionRef>> {
     let mut statement = repo.conn.prepare(
-        "SELECT parent_source_id, parent_revision FROM structure_view_inputs
-         WHERE derived_source_id = ?1 ORDER BY parent_source_id LIMIT ?2",
+        "SELECT parent_source_id, parent_revision,state FROM structure_view_inputs
+         WHERE derived_source_id = ?1 ORDER BY input_ordinal LIMIT ?2",
     )?;
     let records = statement
         .query_map(rusqlite::params![source, remaining + 1], |row| {
-            Ok(SourceRevisionRef {
-                case_id: case_id.into(),
-                source_id: row.get(0)?,
-                revision: row.get(1)?,
-            })
+            Ok((
+                SourceRevisionRef {
+                    case_id: case_id.into(),
+                    source_id: row.get(0)?,
+                    revision: row.get(1)?,
+                },
+                row.get::<_, String>(2)?,
+            ))
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|result| {
+            let (reference, state) = result?;
+            if state != "BOUND" {
+                return Err(DbError::SourceRevisionChanged);
+            }
+            Ok(reference)
+        })
+        .collect::<DbResult<Vec<_>>>()?;
     if records.len() > remaining {
         return Err(limit_error(
             ResourceKind::DependencyEdges,

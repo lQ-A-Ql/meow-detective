@@ -252,10 +252,17 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
             return Err(DbError::System("structure view inputs changed".into()));
         }
         if prior.is_empty() {
-            for input in expected {
+            for (ordinal, input) in expected.into_iter().enumerate() {
                 self.conn.execute(
-                    "INSERT INTO structure_view_inputs VALUES (?1, ?2, ?3)",
-                    params![derived_source_id, input.source_id, input.revision],
+                    "INSERT INTO structure_view_inputs(case_id,derived_source_id,input_ordinal,
+                     parent_source_id,parent_revision,state) VALUES (?1,?2,?3,?4,?5,'BOUND')",
+                    params![
+                        case_id,
+                        derived_source_id,
+                        ordinal,
+                        input.source_id,
+                        input.revision
+                    ],
                 )?;
             }
         }
@@ -273,7 +280,7 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
         require_case(self.conn, case_id, derived_source_id)?;
         let mut statement = self.conn.prepare(
             "SELECT parent_source_id, parent_revision FROM structure_view_inputs
-             WHERE derived_source_id = ?1 ORDER BY parent_source_id",
+             WHERE derived_source_id = ?1 AND state='BOUND' ORDER BY input_ordinal",
         )?;
         let inputs = statement
             .query_map([derived_source_id], |row| {
@@ -297,7 +304,7 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
              FROM structure_view_inputs AS input
              JOIN data_sources AS derived ON derived.id = input.derived_source_id
              JOIN data_sources AS parent ON parent.id = input.parent_source_id
-             WHERE derived.case_id = ?1
+             WHERE derived.case_id = ?1 AND input.state='BOUND'
              ORDER BY input.derived_source_id, input.parent_source_id",
         )?;
         let rows = statement.query_map([case_id], |row| {
