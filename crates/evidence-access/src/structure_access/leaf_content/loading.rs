@@ -13,6 +13,7 @@ use source_kernel::source_runtime::GoalId;
 use source_kernel::source_runtime::HostIoDomainId;
 use source_kernel::source_runtime::LeafAdmissionError;
 use source_kernel::source_runtime::LeafConsumer;
+use source_kernel::source_runtime::LeafRangeDemand;
 use source_kernel::source_runtime::LeafReadKey;
 use source_kernel::source_runtime::VerifiedLeafBuffer;
 
@@ -95,19 +96,7 @@ impl LeafContentReader {
     ) -> io::Result<Vec<u8>> {
         service.kind = NativeReadServiceKind::Loaded;
         check()?;
-        let consumer = LeafConsumer {
-            target: ConsumerTarget::new(
-                GoalId::new(format!("{:?}", demand.intent)).map_err(io::Error::other)?,
-                demand
-                    .attempt
-                    .as_ref()
-                    .map_or("registered-read", |attempt| attempt.attempt_id.as_str()),
-                &demand.target_fingerprint,
-            )
-            .map_err(io::Error::other)?,
-            priority: demand.priority,
-            deadline_unix_ms: demand.deadline_unix_ms,
-        };
+        let consumer = resolve_unit_consumer(key, range, demand)?;
         let mut permit = global_leaf_admission()
             .acquire(
                 key.clone(),
@@ -155,6 +144,74 @@ impl LeafContentReader {
         permit.finish(service.stored_bytes).map_err(admission_io)?;
         Ok(bytes)
     }
+}
+
+fn resolve_unit_consumer(
+    key: &LeafReadKey,
+    range: ByteRange,
+    demand: &domain::structure::ReadDemand,
+) -> io::Result<LeafConsumer> {
+    let goal = GoalId::new(format!("{:?}", demand.intent)).map_err(io::Error::other)?;
+    let attempt_id = demand
+        .attempt
+        .as_ref()
+        .map_or("registered-read", |attempt| attempt.attempt_id.as_str());
+    let primary = LeafConsumer {
+        target: ConsumerTarget::new(goal.clone(), attempt_id, &demand.target_fingerprint)
+            .map_err(io::Error::other)?,
+        priority: demand.priority,
+        deadline_unix_ms: demand.deadline_unix_ms,
+    };
+    let mut subranges = demand
+        .ranges
+        .ranges()
+        .iter()
+        .filter_map(|requested| {
+            let start = requested.start().max(range.start());
+            let end = requested.end().min(range.end());
+            (start < end).then(|| ByteRange::new(start, end - start))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(io::Error::other)?;
+    if subranges.is_empty() {
+        subranges.push(range);
+    }
+    let mut demands = Vec::with_capacity(subranges.len() * (demand.consumers.len() + 1));
+    for subrange in &subranges {
+        demands.push(LeafRangeDemand {
+            key: key.clone(),
+            range: *subrange,
+            consumer: primary.clone(),
+        });
+        for name in &demand.consumers {
+            if name.trim().is_empty() {
+                continue;
+            }
+            demands.push(LeafRangeDemand {
+                key: key.clone(),
+                range: *subrange,
+                consumer: LeafConsumer {
+                    target: ConsumerTarget::new(
+                        goal.clone(),
+                        format!("{attempt_id}:{name}"),
+                        &demand.target_fingerprint,
+                    )
+                    .map_err(io::Error::other)?,
+                    priority: demand.priority,
+                    deadline_unix_ms: demand.deadline_unix_ms,
+                },
+            });
+        }
+    }
+    let swept = global_leaf_admission()
+        .plan_demands(&demands)
+        .map_err(|error| admission_io(LeafAdmissionError::from(error)))?;
+    swept
+        .intervals
+        .into_iter()
+        .flat_map(|interval| interval.consumers)
+        .find(|consumer| consumer.target == primary.target)
+        .ok_or_else(|| invalid("swept leaf demand omitted the primary consumer"))
 }
 
 fn admission_io(error: LeafAdmissionError) -> io::Error {

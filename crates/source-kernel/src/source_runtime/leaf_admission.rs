@@ -15,7 +15,10 @@ use std::{
 
 use crate::resource_budget::{ResourceError, ResourcePool};
 
-use super::leaf_schedule::{LeafScheduleError, LeafScheduler, SchedulerLimits};
+use super::leaf_schedule::{
+    sweep_leaf_ranges, LeafRangeDemand, LeafScheduleError, LeafScheduler, SchedulerLimits,
+    SweepBudget, SweepResult,
+};
 pub use global::global_leaf_admission;
 pub use permit::LeafIoPermit;
 use state::State;
@@ -127,6 +130,20 @@ impl LeafAdmission {
             .lock()
             .expect("leaf admission state poisoned")
             .snapshot()
+    }
+
+    /// Interval-sweep budget bounded by the admission scheduler limits.
+    pub fn sweep_budget(&self) -> SweepBudget {
+        LeafScheduler::sweep_budget_for(self.inner.limits.scheduler)
+    }
+
+    /// Decompose overlapping leaf-range demands into elementary intervals under
+    /// this admission instance's scheduler budget.
+    pub fn plan_demands(
+        &self,
+        inputs: &[LeafRangeDemand],
+    ) -> Result<SweepResult, LeafScheduleError> {
+        sweep_leaf_ranges(inputs, self.sweep_budget())
     }
 }
 

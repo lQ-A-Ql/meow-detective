@@ -22,8 +22,8 @@ use source_kernel::{
     resources::{ResourceError, ResourcePool, Resources},
     source_runtime::{
         global_leaf_admission, ConsumerTarget, GoalId, HostIoDomainId, LeafAdmission,
-        LeafAdmissionError, LeafAdmissionLimits, LeafConsumer, LeafIoPermit, LeafReadIdentity,
-        LeafReadKey, SchedulerLimits,
+        LeafAdmissionError, LeafAdmissionLimits, LeafConsumer, LeafIoPermit, LeafRangeDemand,
+        LeafReadIdentity, LeafReadKey, LeafScheduleError, SchedulerLimits,
     },
 };
 
@@ -522,4 +522,52 @@ fn invalid_vectors_and_pre_cancelled_calls_do_not_enter_the_queue() {
     })));
     assert_eq!(admission.snapshot().callers, 0);
     assert_eq!(pool.snapshot().0, Resources::default());
+}
+
+#[test]
+fn plan_demands_decomposes_overlaps_and_enforces_scheduler_budget() {
+    let fixture = Fixture::new();
+    let pool = ResourcePool::new(Resources {
+        cpu: 1,
+        io_domains: 1,
+        ..Default::default()
+    });
+    let limited = LeafAdmission::new(
+        pool,
+        LeafAdmissionLimits {
+            scheduler: SchedulerLimits {
+                max_domains: 1,
+                max_work_items: 3,
+                max_consumers: 2,
+                max_poll_steps: 8,
+            },
+            max_waiters: 2,
+            known_domain_inflight: 1,
+            wait_interval: Duration::from_millis(5),
+        },
+    )
+    .unwrap();
+    let a = LeafRangeDemand {
+        key: fixture.key.clone(),
+        range: ByteRange::new(0, 8).unwrap(),
+        consumer: consumer("A"),
+    };
+    let b = LeafRangeDemand {
+        key: fixture.key.clone(),
+        range: ByteRange::new(4, 8).unwrap(),
+        consumer: consumer("B"),
+    };
+    let swept = limited.plan_demands(&[a.clone(), b.clone()]).unwrap();
+    assert_eq!(swept.intervals.len(), 3);
+    assert_eq!(swept.intervals[1].consumers.len(), 2);
+    assert_eq!(swept.output_links, 4);
+    let c = LeafRangeDemand {
+        key: fixture.key.clone(),
+        range: ByteRange::new(8, 8).unwrap(),
+        consumer: consumer("C"),
+    };
+    assert!(matches!(
+        limited.plan_demands(&[a, b, c]),
+        Err(LeafScheduleError::BudgetExceeded("sweep_inputs"))
+    ));
 }
