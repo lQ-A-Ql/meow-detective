@@ -42,12 +42,14 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
              SELECT sequence,object_id,version_id,name,effective FROM entries i
              WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR (
                effective NOT IN ('retired','invalidated') AND (
-                 effective='conflict' OR NOT EXISTS(
-                    SELECT 1 FROM entries newer WHERE newer.object_id=i.object_id
-                    AND newer.effective='published' AND i.effective<>'published'
+                 effective IN ('published','conflict') OR NOT EXISTS(
+                    SELECT 1 FROM entries other WHERE other.object_id=i.object_id
+                    AND other.sequence<>i.sequence
+                    AND (other.effective='published'
+                         OR (i.effective='missing' AND other.effective IN ('missing','candidate')))
                     AND NOT EXISTS (
                         SELECT member_id FROM storage_inventory_members WHERE inventory_id=i.sequence
-                        EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=newer.sequence
+                        EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=other.sequence
                     )
                  )
                )

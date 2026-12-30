@@ -102,7 +102,15 @@ impl StorageInventory {
         let mut slots = BTreeSet::new();
         let mut devices = BTreeMap::new();
         let expected = self.expected();
+        let md_events = self
+            .members
+            .first()
+            .filter(|_| self.kind == "md_raid")
+            .map(|first| &first.native_version);
         for member in &self.members {
+            if md_events.is_some_and(|events| events != &member.native_version) {
+                return "conflict";
+            }
             if let Some(previous) = devices.insert(&member.device_id, member) {
                 if member.role.starts_with("lv:")
                     && member.role == previous.role

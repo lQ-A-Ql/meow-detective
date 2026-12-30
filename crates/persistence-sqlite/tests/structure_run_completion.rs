@@ -175,6 +175,51 @@ fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
 }
 
 #[test]
+fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() {
+    use domain::structure::StorageMember;
+    use persistence_sqlite::repositories::StorageObjectRepo;
+    let (connection, owner) = setup(&[]);
+    let repository = StorageObjectRepo::new(&connection);
+    let list = |history| {
+        repository
+            .list_storage_objects("case", None, history)
+            .unwrap()
+            .objects
+    };
+    for (slot, events) in [(0, "23"), (1, "23"), (2, "24")] {
+        let source = source_capture(&connection, "case").source;
+        let receipt = format!("receipt-{slot}");
+        let member = StorageMember {
+            roots: SourceRevisionRepo::new(&connection)
+                .storage_roots(&source)
+                .unwrap(),
+            source,
+            device_id: format!("member-{slot}"),
+            slot: Some(slot),
+            role: "md".into(),
+            range: Some(ByteRange::new(0, 4).unwrap()),
+            native_version: events.into(),
+            expected_members: Some(3),
+        };
+        repository
+            .record_member(&owner, "md_raid", "native-array", &member, &receipt)
+            .unwrap();
+        repository.record_candidates(&owner).unwrap();
+        if slot == 1 {
+            let current = list(false);
+            assert_eq!(current.len(), 1);
+            assert_eq!(current[0].inventory.missing_slots(), [2]);
+        }
+    }
+    let current = list(false);
+    assert_eq!(current.len(), 2);
+    assert_eq!(current[0].state, "conflict");
+    assert_eq!(current[0].inventory.members.len(), 3);
+    assert_eq!(current[1].state, "missing");
+    assert_eq!(list(true).len(), 3);
+}
+
+#[test]
 fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution() {
     use domain::structure::{InputSetMember, InputSetRevision, ResourceKind};
     let (connection, owner) = setup(&[]);
