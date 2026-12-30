@@ -1411,6 +1411,7 @@
     }
   },
   "clusterSnapshots": {
+    "pending": "{{count}} judgments to review",
     "title": "Cluster snapshots",
     "graph": "Relationship graph",
     "current": "Current version {{id}} · {{count}} members",
@@ -1475,6 +1476,8 @@
     "noInputs": "No disks or logical volumes are available for discovery.",
     "discover": "Discover storage ({{count}})",
     "history": "Show historical versions",
+    "historical": "Historical version",
+    "historyCount": "{{total}} historical versions",
     "empty": "No storage objects in this scope.",
     "more": "Load more versions",
     "select": "Select a storage object to inspect its members and evidence.",

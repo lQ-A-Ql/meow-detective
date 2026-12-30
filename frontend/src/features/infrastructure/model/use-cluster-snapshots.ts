@@ -18,7 +18,15 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     getNextPageParam: (page) => page.nextSequence,
     enabled: !!caseId && open,
   });
-  const rows = query.data?.pages.flatMap((page) => page.snapshots) ?? [];
+  const rows =
+    query.data?.pages.flatMap((page) =>
+      page.snapshots.map((snapshot) => ({
+        ...snapshot,
+        reviewCount: snapshot.judgments.filter(
+          (event) => event.reviewState === 'REVIEW_REQUIRED' || event.reviewState === 'JUDGMENT_CONFLICT',
+        ).length,
+      })),
+    ) ?? [];
   const current = rows.find((snapshot) => snapshot.id === snapshotId);
   const member = current?.members.find(
     (entry) => entry.sourceId === selection?.sourceId && entry.role === selection.role,

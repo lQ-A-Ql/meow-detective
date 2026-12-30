@@ -19,6 +19,7 @@ interface Props {
 export function StructureRunStatusView({ model, expanded, onExpandedChange }: Props) {
   const { t } = useTranslation();
   const summary = model.summary;
+  const discovery = summary?.discovery;
   const active = summary?.state === 'queued' || summary?.state === 'running';
   const recovery = summary?.recoveryFailure;
   const canRetryPublication = summary?.state === 'succeeded' && recovery?.stage === 'publication' && recovery.retryable;
@@ -35,6 +36,18 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
           <div className="text-forensics-text-secondary">
             {t('structureRun.counts', { targets: summary.targetCount, activities: summary.activityCount })}
           </div>
+          {discovery && (
+            <div className="text-forensics-text-secondary">
+              {t('structureRun.discovery', {
+                steps: discovery.steps.toString(),
+                stepLimit: discovery.stepLimit.toString(),
+                views: discovery.views.toString(),
+                viewLimit: discovery.viewLimit.toString(),
+                children: discovery.maxChildren.toString(),
+                childLimit: discovery.childLimit.toString(),
+              })}
+            </div>
+          )}
         </>
       ) : null}
       {active || model.loading ? <Progress value={null} indeterminate aria-label={t('structureRun.loading')} /> : null}

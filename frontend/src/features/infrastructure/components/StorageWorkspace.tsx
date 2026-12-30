@@ -73,6 +73,10 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
               <span className="min-w-0 text-left">
                 <span className="block">{kindLabel(item.kind, t)}</span>
                 <span className="block truncate font-mono text-[10px] text-forensics-muted">{item.nativeId}</span>
+                {!item.current && <span>{t('storageWorkspace.historical')}</span>}
+                {item.current && item.historyCount > 0n && (
+                  <span>{t('storageWorkspace.historyCount', { total: item.historyCount.toString() })}</span>
+                )}
               </span>
               <StatusBadge
                 label={stateLabel(item.state, t)}

@@ -35,6 +35,14 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                   count: row.members.length,
                 })}
               </span>
+              {row.current && row.historyCount > 0n && (
+                <span className="block">
+                  {t('storageWorkspace.historyCount', { total: row.historyCount.toString() })}
+                </span>
+              )}
+              {row.reviewCount > 0 && (
+                <span className="block">{t('clusterSnapshots.pending', { count: row.reviewCount })}</span>
+              )}
             </span>
           </Button>
         ))}

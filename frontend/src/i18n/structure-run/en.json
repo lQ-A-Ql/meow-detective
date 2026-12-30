@@ -3,6 +3,7 @@
   "loading": "Import processing",
   "details": "Processing details",
   "counts": "{{targets}} targets · {{activities}} activities",
+  "discovery": "Discovery steps {{steps}}/{{stepLimit}} · Derived views {{views}}/{{viewLimit}} · Most views from one source {{children}}/{{childLimit}}",
   "targets": "Targets",
   "target": "Target {{number}}",
   "activities": "Activities",
