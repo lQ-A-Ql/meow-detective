@@ -3,7 +3,9 @@ use domain::external_evidence::{
     ExternalEvidenceMember, ExternalEvidenceMode, ExternalEvidenceProvider,
 };
 use persistence_sqlite::{
-    repositories::ExternalEvidenceRepo, test_fixtures::insert_case, CaseWriteSession,
+    repositories::{AuditRepo, ExternalEvidenceRepo},
+    test_fixtures::insert_case,
+    CaseWriteSession,
 };
 
 fn manifest() -> ExternalEvidenceManifest {
@@ -52,19 +54,20 @@ fn external_evidence_manifest_is_stored_with_immutable_context_and_audit_entry()
     connection.run_migrations().unwrap();
     insert_case(&connection, "case", "Case").unwrap();
     let manifest = manifest();
-    let (summary, member_count, audit_count) = connection
+    let (summary, listed) = connection
         .with_immediate_tx(|transaction| {
             let repo = ExternalEvidenceRepo::new(transaction);
             let summary = repo.insert("case", &manifest)?;
-            Ok::<_, persistence_sqlite::DbError>((
-                summary,
-                repo.member_count("case", "cloud-set")?,
-                repo.audit_count("case", "external_evidence.register")?,
-            ))
+            let listed = repo.list("case")?;
+            Ok::<_, persistence_sqlite::DbError>((summary, listed))
         })
+        .unwrap();
+    let audit = AuditRepo::new(&connection)
+        .query(Some("case"), Some("external_evidence.register"), 10, 0)
         .unwrap();
     assert_eq!(summary.provider, ExternalEvidenceProvider::Gcp);
     assert_eq!(summary.member_count, 1);
-    assert_eq!(member_count, 1);
-    assert_eq!(audit_count, 1);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].manifest_blake3, summary.manifest_blake3);
+    assert_eq!(audit.len(), 1);
 }

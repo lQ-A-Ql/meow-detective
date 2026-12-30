@@ -105,6 +105,7 @@ macro_rules! desktop_command_handler {
             get_linux_evidence_set_summary,
             list_linux_evidence_sets,
             register_external_evidence_manifest,
+            list_external_evidence_sets,
             get_android_device_info,
             get_android_package_summary,
             get_evidence_classification_summary,

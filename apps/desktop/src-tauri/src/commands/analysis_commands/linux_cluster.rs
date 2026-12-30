@@ -88,3 +88,25 @@ pub fn register_external_evidence_manifest(
         Response::new(transport::analysis::external_evidence(result))
     }
 }
+
+#[tauri::command(async)]
+pub fn list_external_evidence_sets(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = case_request(state.inner(), &request);
+    let state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok(active) => {
+                run_bound_read(state, active, |connection, active| {
+                    analysis_service::list_external_evidence_sets(connection, &active.meta.id)
+                        .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::analysis::external_evidence_sets(result))
+    }
+}

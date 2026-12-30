@@ -24,6 +24,13 @@ response!(
     SystemInfo
 );
 response!(
+    external_evidence_sets,
+    Vec<model::ExternalEvidenceSetSummaryDto>,
+    ListExternalEvidenceResponse,
+    list_external_evidence_response,
+    ExternalEvidenceSets
+);
+response!(
     android_device,
     model::AndroidDeviceInfoDto,
     AndroidDeviceInfoResponse,

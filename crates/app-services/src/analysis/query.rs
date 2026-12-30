@@ -78,6 +78,30 @@ pub fn register_external_evidence_manifest(
     })
 }
 
+pub fn list_external_evidence_sets(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case_id: &CaseId,
+) -> Result<Vec<ExternalEvidenceSetSummaryDto>, ClusterServiceError> {
+    persistence_sqlite::repositories::ExternalEvidenceRepo::from_session(connection)
+        .list(&case_id.0)
+        .map(|items| {
+            items
+                .into_iter()
+                .map(|summary| ExternalEvidenceSetSummaryDto {
+                    case_id: summary.case_id,
+                    set_id: summary.set_id,
+                    provider: summary.provider.as_str().into(),
+                    kind: summary.kind.as_str().into(),
+                    state: summary.state,
+                    manifest_blake3: summary.manifest_blake3,
+                    member_count: summary.member_count,
+                    created_at: summary.created_at,
+                })
+                .collect()
+        })
+        .map_err(ClusterServiceError::from)
+}
+
 pub fn get_linux_evidence_events(
     connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,

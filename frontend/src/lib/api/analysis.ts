@@ -190,6 +190,18 @@ export async function registerExternalEvidenceManifest(caseId: string, manifestJ
   return analysisProjection(Cluster.ExternalEvidenceSetSummarySchema, protobufValue(response.result));
 }
 
+export async function listExternalEvidenceSets(caseId: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.LIST_EXTERNAL_EVIDENCE_SETS,
+    Cluster.ListExternalEvidenceRequestSchema,
+    { caseId },
+    Cluster.ListExternalEvidenceResponseSchema,
+  );
+  return protobufValue(response.result).items.map((value) =>
+    analysisProjection(Cluster.ExternalEvidenceSetSummarySchema, value),
+  );
+}
+
 export async function getAndroidDeviceInfo(caseId: string, dataSourceId: string, result: ReceiptRef | undefined) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_ANDROID_DEVICE_INFO,

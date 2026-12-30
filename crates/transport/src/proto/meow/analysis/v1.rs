@@ -834,6 +834,31 @@ pub mod register_external_evidence_response {
         Error(super::super::super::common::v1::RpcError),
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListExternalEvidenceRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ExternalEvidenceSets {
+    #[prost(message, repeated, tag = "1")]
+    pub items: ::prost::alloc::vec::Vec<ExternalEvidenceSetSummary>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListExternalEvidenceResponse {
+    #[prost(oneof = "list_external_evidence_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<list_external_evidence_response::Result>,
+}
+/// Nested message and enum types in `ListExternalEvidenceResponse`.
+pub mod list_external_evidence_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::ExternalEvidenceSets),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EmailExtractionSummary {
     #[prost(message, optional, tag = "100")]

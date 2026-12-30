@@ -2,7 +2,7 @@ use domain::external_evidence::{ExternalEvidenceManifest, ExternalEvidenceSetSum
 use rusqlite::params;
 
 use crate::repositories::{AuditAction, AuditRepo};
-use crate::{CaseWriteTx, DbError, DbResult};
+use crate::{CaseReadAccess, CaseWriteTx, DbError, DbResult};
 
 pub struct ExternalEvidenceRepo<'a> {
     tx: &'a rusqlite::Connection,
@@ -12,6 +12,12 @@ impl<'a> ExternalEvidenceRepo<'a> {
     pub fn new(tx: &'a CaseWriteTx<'_>) -> Self {
         Self {
             tx: tx.transaction(),
+        }
+    }
+
+    pub fn from_session(session: &'a (impl CaseReadAccess + ?Sized)) -> Self {
+        Self {
+            tx: crate::session::read_conn(session),
         }
     }
 
@@ -115,19 +121,69 @@ impl<'a> ExternalEvidenceRepo<'a> {
         })
     }
 
-    pub fn member_count(&self, case_id: &str, set_id: &str) -> DbResult<u32> {
-        self.tx.query_row(
-            "SELECT COUNT(*) FROM external_evidence_members WHERE case_id=?1 AND set_id=?2",
-            params![case_id, set_id],
-            |row| row.get(0),
-        ).map_err(Into::into)
+    pub fn list(&self, case_id: &str) -> DbResult<Vec<ExternalEvidenceSetSummary>> {
+        let mut statement = self.tx.prepare(
+            "SELECT id,provider,evidence_kind,state,manifest_blake3,
+                    json_array_length(json_extract(manifest_json,'$.members')),created_at
+             FROM external_evidence_sets
+             WHERE case_id=?1 ORDER BY created_at DESC,id DESC",
+        )?;
+        let rows = statement.query_map([case_id], |row| {
+            let provider: String = row.get(1)?;
+            let kind: String = row.get(2)?;
+            Ok((
+                row.get(0)?,
+                provider,
+                kind,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (set_id, provider, kind, state, manifest_blake3, member_count, created_at) = row?;
+            let provider = parse_provider(&provider)?;
+            let kind = parse_kind(&kind)?;
+            Ok(ExternalEvidenceSetSummary {
+                case_id: case_id.into(),
+                set_id,
+                provider,
+                kind,
+                state,
+                manifest_blake3,
+                member_count,
+                created_at,
+            })
+        })
+        .collect()
     }
+}
 
-    pub fn audit_count(&self, case_id: &str, action: &str) -> DbResult<u32> {
-        self.tx.query_row(
-            "SELECT COUNT(*) FROM audit_log WHERE case_id=?1 AND action=?2",
-            params![case_id, action],
-            |row| row.get(0),
-        ).map_err(Into::into)
+fn parse_provider(
+    value: &str,
+) -> rusqlite::Result<domain::external_evidence::ExternalEvidenceProvider> {
+    use domain::external_evidence::ExternalEvidenceProvider;
+    match value {
+        "aws" => Ok(ExternalEvidenceProvider::Aws),
+        "azure" => Ok(ExternalEvidenceProvider::Azure),
+        "gcp" => Ok(ExternalEvidenceProvider::Gcp),
+        "kubernetes" => Ok(ExternalEvidenceProvider::Kubernetes),
+        "generic" => Ok(ExternalEvidenceProvider::Generic),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
+fn parse_kind(value: &str) -> rusqlite::Result<domain::external_evidence::ExternalEvidenceKind> {
+    use domain::external_evidence::ExternalEvidenceKind;
+    match value {
+        "cloud_trail" => Ok(ExternalEvidenceKind::CloudTrail),
+        "azure_activity" => Ok(ExternalEvidenceKind::AzureActivity),
+        "gcp_audit" => Ok(ExternalEvidenceKind::GcpAudit),
+        "kubernetes_audit" => Ok(ExternalEvidenceKind::KubernetesAudit),
+        "etcd_snapshot" => Ok(ExternalEvidenceKind::EtcdSnapshot),
+        "volume_snapshot" => Ok(ExternalEvidenceKind::VolumeSnapshot),
+        "object_version" => Ok(ExternalEvidenceKind::ObjectVersion),
+        _ => Err(rusqlite::Error::InvalidQuery),
     }
 }

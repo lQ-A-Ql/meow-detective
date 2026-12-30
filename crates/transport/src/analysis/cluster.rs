@@ -45,3 +45,4 @@ message!(ExternalEvidenceSetSummaryDto => ExternalEvidenceSetSummary {
     manifest_blake3: direct, member_count: direct, created_at: direct,
 });
 collection!(LinuxEvidenceSetListItemDto => LinuxEvidenceSets);
+collection!(ExternalEvidenceSetSummaryDto => ExternalEvidenceSets);
