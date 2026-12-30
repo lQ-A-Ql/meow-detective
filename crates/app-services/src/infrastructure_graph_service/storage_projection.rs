@@ -1,17 +1,12 @@
 use domain::infrastructure_graph::{
     InfrastructureEvidence, InfrastructureGraphEdge as Edge, InfrastructureGraphNode as Node,
 };
-use domain::{
-    structure::{SourceRevisionRef, StorageObjectVersion},
-    CaseId, DataSourceKind,
-};
-use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
+use domain::CaseId;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::DbResult;
-use std::collections::BTreeMap;
 
 pub(super) fn append(
     conn: &(impl CaseReadAccess + ?Sized),
@@ -22,20 +17,8 @@ pub(super) fn append(
 ) -> DbResult<()> {
     let repo = DataSourceRepo::new(conn);
     let sources = repo.find_by_case_with_storage(case)?;
-    let mut paths = BTreeMap::new();
-    let mut versions = BTreeMap::new();
-    for (source, _) in &sources {
-        versions.insert(
-            source.id.0.clone(),
-            StorageObjectRepo::new(conn).versions_for_source(&case.0, &source.id.0)?,
-        );
-        paths.insert(
-            source.source_path.to_string_lossy().into_owned(),
-            source.id.0.clone(),
-        );
-        if let Some(path) = &source.provenance.canonical_source_path {
-            paths.insert(path.to_string_lossy().into_owned(), source.id.0.clone());
-        }
+    for member in StorageObjectRepo::new(conn).lvm_members(&case.0)? {
+        append_lvm(member, nodes, edges);
     }
     for (source, storage) in &sources {
         let id = format!("data-source:{}", source.id.0);
@@ -48,9 +31,6 @@ pub(super) fn append(
             state,
             "source.registry",
         ));
-        if source.kind == DataSourceKind::LvmLogicalVolume {
-            append_lvm(conn, case, source, &paths, &versions, nodes, edges)?;
-        }
         if !matches!(state, "ready" | "ready_metadata") {
             continue;
         }
@@ -126,156 +106,62 @@ fn append_partitions(
 }
 
 fn append_lvm(
-    conn: &(impl CaseReadAccess + ?Sized),
-    case: &CaseId,
-    source: &domain::DataSource,
-    paths: &BTreeMap<String, String>,
-    versions: &BTreeMap<String, Vec<StorageObjectVersion>>,
+    member: persistence_sqlite::repositories::LvmMember,
     nodes: &mut Vec<Node>,
     edges: &mut Vec<Edge>,
-) -> DbResult<()> {
-    let plan = evidence_access::storage_pools::read_lvm_descriptor(&source.source_path)
-        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let inputs = SourceRevisionRepo::new(conn).inputs(&case.0, &source.id.0)?;
-    let vg_id = native_identity(versions, &inputs, "lvm.vg_uuid", &plan.vg_uuid)?;
+) {
     nodes.push(node(
-        &vg_id,
+        &member.vg_id,
         "volume_group",
-        &plan.vg_name,
-        &source.id.0,
+        &member.vg_name,
+        &member.source,
         "observed",
         "fs-lvm",
     ));
-    append_logical_volume(source, &plan, &inputs, versions, &vg_id, nodes, edges)?;
-    for pv in plan.sources {
-        let parent = paths.get(&pv.source_path).ok_or_else(|| {
-            persistence_sqlite::DbError::System(
-                "LVM physical source has no registered graph parent".into(),
-            )
-        })?;
-        let parent_revision = inputs
-            .iter()
-            .find(|input| &input.source_id == parent)
-            .ok_or_else(|| {
-                persistence_sqlite::DbError::System("LVM graph input revision is absent".into())
-            })?;
-        let pv_id = native_identity(
-            versions,
-            std::slice::from_ref(parent_revision),
-            "lvm.pv_uuid",
-            &pv.pv_uuid,
-        )?;
-        nodes.push(node(
-            &pv_id,
-            "lvm_physical_volume",
-            &pv.pv_uuid,
-            parent,
-            "observed",
-            "fs-lvm",
-        ));
-        edges.push(edge(
-            &format!("data-source:{parent}"),
-            &pv_id,
-            "contains",
-            parent,
-            "fs-lvm",
-        ));
-        edges.push(edge(&pv_id, &vg_id, "member_of", parent, "fs-lvm"));
-    }
-    Ok(())
-}
-
-fn append_logical_volume(
-    source: &domain::DataSource,
-    plan: &evidence_access::storage_pools::LvmVolumePlan,
-    inputs: &[SourceRevisionRef],
-    versions: &BTreeMap<String, Vec<StorageObjectVersion>>,
-    vg_id: &str,
-    nodes: &mut Vec<Node>,
-    edges: &mut Vec<Edge>,
-) -> DbResult<()> {
-    let lv_id = native_identity(versions, inputs, "lvm.lv_uuid", &plan.lv_uuid)?;
-    if let Some(outputs) = versions.get(&source.id.0) {
-        for version in outputs {
-            if version.version_kind == domain::structure::StorageObjectVersionKind::DerivedOutput
-                && version.storage_object_id != lv_id
-            {
-                // The native LV and its published data source already represent this output.
-                nodes.retain(|node| node.id != version.storage_object_id);
-                for edge in edges.iter_mut() {
-                    if edge.source_id == version.storage_object_id {
-                        edge.source_id = lv_id.clone();
-                    }
-                    if edge.target_id == version.storage_object_id {
-                        edge.target_id = lv_id.clone();
-                    }
-                }
-            }
-        }
-    }
     nodes.push(node(
-        &lv_id,
-        "logical_volume",
-        &plan.lv_name,
-        &source.id.0,
+        &member.pv_id,
+        "lvm_physical_volume",
+        &member.pv_uuid,
+        &member.parent,
         "observed",
         "fs-lvm",
     ));
-    edges.push(edge(vg_id, &lv_id, "contains", &source.id.0, "fs-lvm"));
+    nodes.push(node(
+        &member.lv_id,
+        "logical_volume",
+        &member.lv_name,
+        &member.source,
+        "observed",
+        "fs-lvm",
+    ));
     edges.push(edge(
-        &lv_id,
-        &format!("data-source:{}", source.id.0),
+        &format!("data-source:{}", member.parent),
+        &member.pv_id,
+        "contains",
+        &member.parent,
+        "fs-lvm",
+    ));
+    edges.push(edge(
+        &member.pv_id,
+        &member.vg_id,
+        "member_of",
+        &member.parent,
+        "fs-lvm",
+    ));
+    edges.push(edge(
+        &member.vg_id,
+        &member.lv_id,
+        "contains",
+        &member.source,
+        "fs-lvm",
+    ));
+    edges.push(edge(
+        &member.lv_id,
+        &format!("data-source:{}", member.source),
         "materializes_as",
-        &source.id.0,
+        &member.source,
         "source.revision",
     ));
-    Ok(())
-}
-
-fn native_identity(
-    versions: &BTreeMap<String, Vec<StorageObjectVersion>>,
-    inputs: &[SourceRevisionRef],
-    space: &str,
-    uuid: &str,
-) -> DbResult<String> {
-    let mut matches = std::collections::BTreeSet::new();
-    for input in inputs {
-        for version in versions.get(&input.source_id).into_iter().flatten() {
-            if version.native_object_id.identity_space == space
-                && normalize_lvm_uuid_for_match(&version.native_object_id.native_id)
-                    == normalize_lvm_uuid_for_match(uuid)
-                && version.parent_source_revisions.contains(input)
-            {
-                matches.insert(version.storage_object_id.clone());
-            }
-        }
-    }
-    if matches.len() > 1 {
-        return Err(persistence_sqlite::DbError::System(
-            "LVM graph native object identity is ambiguous".into(),
-        ));
-    }
-    if let Some(id) = matches.into_iter().next() {
-        return Ok(id);
-    }
-    let mut parents = inputs
-        .iter()
-        .map(|input| input.source_id.as_str())
-        .collect::<Vec<_>>();
-    parents.sort_unstable();
-    parents.dedup();
-    let case = &inputs
-        .first()
-        .ok_or_else(|| persistence_sqlite::DbError::System("LVM graph inputs are absent".into()))?
-        .case_id;
-    domain::structure::NativeObjectId::new(
-        "fs-lvm",
-        space,
-        normalize_lvm_uuid_for_match(uuid),
-        format!("{case}:{}", parents.join("\u{1f}")),
-    )
-    .map(|identity| identity.storage_object_id())
-    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
 }
 
 fn node(id: &str, kind: &str, name: &str, source: &str, status: &str, parser: &str) -> Node {

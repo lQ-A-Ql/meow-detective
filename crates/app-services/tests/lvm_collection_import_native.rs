@@ -727,13 +727,20 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         replacement_version.storage_object_id
     );
     assert_ne!(old_version.id, replacement_version.id);
+    let versions = StorageObjectRepo::new(&*connection)
+        .versions_for_object(&case.meta.id.0, &old_version.storage_object_id)
+        .unwrap();
+    let (observations, publications): (Vec<_>, Vec<_>) = versions.iter().partition(|item| {
+        item.version_kind == domain::structure::StorageObjectVersionKind::NativeObservation
+    });
+    assert_eq!(observations.len(), 1, "{versions:?}");
     assert_eq!(
-        StorageObjectRepo::new(&*connection)
-            .versions_for_object(&case.meta.id.0, &old_version.storage_object_id)
-            .unwrap()
-            .len(),
-        2
+        observations[0].native_object_id,
+        old_version.native_object_id
     );
+    assert_eq!(publications.len(), 2);
+    assert!(publications.contains(&&old_version));
+    assert!(publications.contains(&&replacement_version));
     let (_, output_revision) = SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &replacement.id.0)
         .unwrap();

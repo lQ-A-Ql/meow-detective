@@ -21,13 +21,12 @@ pub(super) fn bind(
     plan: &LvmVolumePlan,
     fingerprint: &str,
     inputs: &[domain::structure::SourceRevisionRef],
+    physical: &[(String, String)],
 ) -> Result<(), LvmPlanError> {
-    let native_object_id = native_object_id(case_id, plan, inputs)?;
-    let acquisition_id = AcquisitionId(native_object_id.scope.clone());
-    let object_id = native_object_id.storage_object_id();
+    let volume = native_object_id(case_id, "lvm.lv_uuid", &plan.lv_uuid)?;
     let repo = StorageObjectRepo::new(conn);
     repo.insert_if_absent(&StorageObjectRecord {
-        id: object_id.clone(),
+        id: volume.storage_object_id(),
         case_id: case_id.0.clone(),
         object_kind: StorageObjectKind::LogicalVolume.as_str().into(),
         name: source.name.clone(),
@@ -36,13 +35,11 @@ pub(super) fn bind(
         provenance_json: serde_json::json!({
             "vgUuid": plan.vg_uuid,
             "lvUuid": plan.lv_uuid,
-            "acquisitionScope": native_object_id.scope,
-            "versionFingerprint": fingerprint,
         })
         .to_string(),
     })?;
     let version = StorageObjectVersion::new(
-        native_object_id,
+        volume,
         SourceRevisionRepo::new(conn).acquisition_ids(inputs)?,
         LVM_ADAPTER_VERSION.into(),
         LVM_POLICY_VERSION.into(),
@@ -54,10 +51,26 @@ pub(super) fn bind(
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     repo.bind_version(&case_id.0, &source.id.0, &version)?;
+    let group = native_object_id(case_id, "lvm.vg_uuid", &plan.vg_uuid)?.storage_object_id();
+    for (parent, uuid) in physical {
+        let pv = native_object_id(case_id, "lvm.pv_uuid", uuid)?;
+        repo.bind_lvm_member(
+            &version.id.0,
+            parent,
+            &pv.storage_object_id(),
+            uuid,
+            &group,
+            &plan.vg_name,
+        )?;
+    }
     SourceRevisionRepo::new(conn).bind(
         &case_id.0,
         &source.id.0,
-        &SourceRevisionContent::derived(acquisition_id, plan.logical_size, version.id.0.clone()),
+        &SourceRevisionContent::derived(
+            AcquisitionId(version.id.0.clone()),
+            plan.logical_size,
+            version.id.0.clone(),
+        ),
         true,
     )?;
     Ok(())
@@ -85,21 +98,14 @@ pub(super) fn validate(
 
 fn native_object_id(
     case_id: &CaseId,
-    plan: &LvmVolumePlan,
-    inputs: &[domain::structure::SourceRevisionRef],
+    space: &str,
+    uuid: &str,
 ) -> Result<NativeObjectId, persistence_sqlite::DbError> {
-    let mut source_ids = inputs
-        .iter()
-        .map(|input| input.source_id.as_str())
-        .collect::<Vec<_>>();
-    source_ids.sort_unstable();
-    source_ids.dedup();
-    let scope = format!("{}:{}", case_id.0, source_ids.join("\u{1f}"));
     NativeObjectId::new(
         "fs-lvm",
-        "lvm.lv_uuid",
-        evidence_access::datasource_service::normalize_lvm_uuid_for_match(&plan.lv_uuid),
-        scope,
+        space,
+        evidence_access::datasource_service::normalize_lvm_uuid_for_match(uuid),
+        &case_id.0,
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
 }

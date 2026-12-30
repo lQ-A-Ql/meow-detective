@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_blake3, canonical_identity, canonical_identity_digest, CapabilityIntegrity,
-    CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef,
-    TargetCoverage, VersionBoundary,
+    canonical_blake3, canonical_identity, CapabilityIntegrity, CapabilityKind, CapabilityRef,
+    CoverageContext, NamespaceCoverage, SourceCaptureRef, TargetCoverage, VersionBoundary,
 };
 use import_core::catalog::CatalogBuildResult;
 use import_core::catalog::CatalogContent;
@@ -42,7 +41,7 @@ pub(super) fn source_entry(
         scope,
         super::NATIVE_CEPH_SOURCE_ROLE,
         "native-ceph-source",
-        &canonical_identity_digest("native-ceph-source-evidence-v1", evidence)?,
+        &canonical_blake3("native-ceph-source-evidence-v1", evidence)?,
         &evidence.manifest.immutable_data_digest,
     )
 }

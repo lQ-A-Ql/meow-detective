@@ -31,7 +31,7 @@ pub(super) fn register_lvm_volume(
     plan: &LvmVolumePlan,
     inputs: &[domain::structure::SourceRevisionRef],
 ) -> Result<DataSource, LvmPlanError> {
-    super::inputs::validate_registered(conn, case_id, plan, inputs)?;
+    let physical = super::inputs::validate_registered(conn, case_id, plan, inputs)?;
     let cancelled = std::sync::atomic::AtomicBool::new(false);
     let logical_size = open_lvm_volume_reader(plan, &cancelled)?.info().size;
     let fingerprint = lvm_volume_fingerprint(plan)?;
@@ -54,7 +54,15 @@ pub(super) fn register_lvm_volume(
             &existing.id.0,
             inputs,
         )?;
-        super::object_version::bind(conn, case_id, &existing, plan, &fingerprint, inputs)?;
+        super::object_version::bind(
+            conn,
+            case_id,
+            &existing,
+            plan,
+            &fingerprint,
+            inputs,
+            &physical,
+        )?;
         return Ok(existing);
     }
     let descriptor_path = write_lvm_descriptor(case_root, plan)?;
@@ -89,7 +97,15 @@ pub(super) fn register_lvm_volume(
             &source.id.0,
             inputs,
         )?;
-        super::object_version::bind(transaction, case_id, &source, plan, &fingerprint, inputs)?;
+        super::object_version::bind(
+            transaction,
+            case_id,
+            &source,
+            plan,
+            &fingerprint,
+            inputs,
+            &physical,
+        )?;
 
         Ok::<_, LvmPlanError>(())
     })?;

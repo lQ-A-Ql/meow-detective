@@ -142,7 +142,7 @@ pub use storage_control_repo::{
     ArtifactObjectRecord, ArtifactReferenceRecord, StorageControlRepo, StorageManifestRecord,
     StorageOperationRecord, StorageOperationState, StorageRepairEventRecord,
 };
-pub use storage_object_repo::{StorageObjectRecord, StorageObjectRepo};
+pub use storage_object_repo::{LvmMember, StorageObjectRecord, StorageObjectRepo};
 pub use storage_recovery_repo::StorageRecoveryStatusRecord;
 pub use structure_activity_repo::{ActivityRecord, StructureActivityRepo};
 pub use structure_intake_repo::{

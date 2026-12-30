@@ -191,11 +191,13 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                  WHERE storage_object_id=?1
                    AND native_versions_json=?2
                    AND mapping_digest<>?3
+                   AND version_kind=?4
              )",
             params![
                 version.storage_object_id,
                 native_json,
-                version.mapping_digest
+                version.mapping_digest,
+                version.version_kind.as_str(),
             ],
             |row| row.get(0),
         )?;

@@ -83,16 +83,7 @@ fn bind_version(
     inputs: &[SourceRevisionRef],
 ) -> Result<(), BtrfsSourceError> {
     let native = &plan.identity.devices[0];
-    let scope = format!(
-        "{}:{}",
-        case_id.0,
-        inputs
-            .iter()
-            .map(|input| input.source_id.as_str())
-            .collect::<Vec<_>>()
-            .join("\u{1f}")
-    );
-    let object = NativeObjectId::new("fs-btrfs", "btrfs.fsid", native.fsid.clone(), scope.clone())
+    let object = NativeObjectId::new("fs-btrfs", "btrfs.fsid", native.fsid.clone(), &case_id.0)
         .map_err(|_| BtrfsSourceError::Identity)?;
     let acquisitions = SourceRevisionRepo::new(conn).acquisition_ids(inputs)?;
     let version = StorageObjectVersion::new(
@@ -127,7 +118,7 @@ fn bind_version(
         &case_id.0,
         &source.id.0,
         &SourceRevisionContent::derived(
-            domain::structure::AcquisitionId(scope),
+            domain::structure::AcquisitionId(version.id.0.clone()),
             plan.identity.total_bytes,
             version.id.0,
         ),

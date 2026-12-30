@@ -23,8 +23,13 @@ pub(super) fn bind(
     logical_size: u64,
     inputs: &[domain::structure::SourceRevisionRef],
 ) -> Result<(), MdRaidPlanError> {
-    let native_object_id = native_object_id(case_id, plan, inputs)?;
-    let acquisition_id = AcquisitionId(native_object_id.scope.clone());
+    let native_object_id = NativeObjectId::new(
+        "fs-lvm",
+        "mdraid.array_uuid",
+        hex::encode(plan.array_uuid),
+        &case_id.0,
+    )
+    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let object_id = native_object_id.storage_object_id();
     let repo = StorageObjectRepo::new(conn);
     repo.insert_if_absent(&StorageObjectRecord {
@@ -36,8 +41,8 @@ pub(super) fn bind(
         status: "discovered".into(),
         provenance_json: serde_json::json!({
             "arrayUuid": hex::encode(plan.array_uuid),
-            "acquisitionScope": native_object_id.scope,
-            "versionFingerprint": fingerprint,
+            "level": plan.level,
+            "raidDisks": plan.raid_disks,
         })
         .to_string(),
     })?;
@@ -67,7 +72,7 @@ pub(super) fn bind(
         source,
         &version.id.0,
         logical_size,
-        acquisition_id,
+        AcquisitionId(version.id.0.clone()),
     )?;
     Ok(())
 }
@@ -107,25 +112,4 @@ pub(super) fn validate(
     }
     SourceRevisionRepo::new(conn).require_current_inputs(case_id, source_id)?;
     Ok(())
-}
-
-fn native_object_id(
-    case_id: &CaseId,
-    plan: &MdRaidArrayPlan,
-    inputs: &[domain::structure::SourceRevisionRef],
-) -> Result<NativeObjectId, persistence_sqlite::DbError> {
-    let mut source_ids = inputs
-        .iter()
-        .map(|input| input.source_id.as_str())
-        .collect::<Vec<_>>();
-    source_ids.sort_unstable();
-    source_ids.dedup();
-    let scope = format!("{}:{}", case_id.0, source_ids.join("\u{1f}"));
-    NativeObjectId::new(
-        "fs-lvm",
-        "mdraid.array_uuid",
-        hex::encode(plan.array_uuid),
-        scope,
-    )
-    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
 }

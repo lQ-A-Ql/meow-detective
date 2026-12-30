@@ -9,25 +9,27 @@ pub(super) fn validate_registered(
     case_id: &domain::CaseId,
     plan: &LvmVolumePlan,
     inputs: &[domain::structure::SourceRevisionRef],
-) -> Result<(), LvmPlanError> {
+) -> Result<Vec<(String, String)>, LvmPlanError> {
     let mut expected = std::collections::BTreeMap::new();
     for source in &plan.sources {
         let key = (
             std::path::Path::new(&source.source_path).canonicalize()?,
             source.source_kind.to_string(),
         );
-        if let Some(previous) = expected.insert(key, source) {
-            if previous.content != source.content {
-                return Err(LvmPlanError::InvalidContentIdentity);
-            }
+        let (content, pvs) = expected
+            .entry(key)
+            .or_insert_with(|| (&source.content, Vec::new()));
+        if *content != &source.content {
+            return Err(LvmPlanError::InvalidContentIdentity);
         }
+        pvs.push(&source.pv_uuid);
     }
     if inputs.len() != expected.len() {
         return Err(LvmPlanError::InvalidContentIdentity);
     }
-    let revisions = SourceRevisionRepo::new(conn);
     let sources = DataSourceRepo::new(conn);
     let mut seen = std::collections::HashSet::new();
+    let mut physical = Vec::new();
     for input in inputs {
         if input.case_id != case_id.0 || !seen.insert(input.source_id.as_str()) {
             return Err(LvmPlanError::InvalidContentIdentity);
@@ -39,13 +41,15 @@ pub(super) fn validate_registered(
             std::path::Path::new(&source_path).canonicalize()?,
             kind.to_string(),
         );
-        let source = expected
+        let (content, pvs) = expected
             .remove(&key)
             .ok_or(LvmPlanError::InvalidContentIdentity)?;
-        revisions.require_current(input)?;
-        source.content.validate_revision(conn, input)?;
+        content.validate_revision(conn, input)?;
+        for uuid in pvs {
+            physical.push((input.source_id.clone(), uuid.clone()));
+        }
     }
-    Ok(())
+    Ok(physical)
 }
 
 pub(super) fn validate(

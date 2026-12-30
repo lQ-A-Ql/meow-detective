@@ -2,7 +2,10 @@ use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection, OptionalExtension};
 mod inventory;
 mod inventory_query;
+mod lvm;
 mod versions;
+
+pub use lvm::LvmMember;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StorageObjectRecord {

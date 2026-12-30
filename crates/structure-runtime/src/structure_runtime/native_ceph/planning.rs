@@ -4,10 +4,7 @@ use ceph_reconstruction::ceph_reconstruction::{
     assess_cephfs_presence, assess_inventory_coverage, validate_inventory_membership,
     InventoryEvidence, LoadedClusterPolicyEvidence, RbdImageDescriptor,
 };
-use domain::{
-    structure::{canonical_blake3, canonical_identity_digest},
-    CaseId, DataSourceId,
-};
+use domain::{structure::canonical_blake3, CaseId, DataSourceId};
 
 use source_reconstruction::derived_source_service::load_rbd_inputs;
 use source_reconstruction::derived_source_service::AuthorizedRbdInputs;
@@ -96,7 +93,7 @@ pub(super) fn scope_id(
 ) -> Result<String, RuntimeError> {
     Ok(format!(
         "scope:ceph:{}",
-        canonical_identity_digest(
+        canonical_blake3(
             "native-ceph-authorized-scope-v1",
             &(
                 cluster,

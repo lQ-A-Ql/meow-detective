@@ -6,7 +6,6 @@ use domain::{
     CaseId, StorageObjectKind,
 };
 use persistence_sqlite::repositories::StorageObjectRecord;
-use sha2::{Digest, Sha256};
 
 use super::StructureObservationError;
 
@@ -134,8 +133,8 @@ fn prepare_version(
     let native_object_id = NativeObjectId::new(
         "fs-lvm",
         identity_space,
-        native_id,
-        format!("{}:{}", case_id.0, acquisition_id),
+        crate::datasource_service::normalize_lvm_uuid_for_match(native_id),
+        &case_id.0,
     )
     .map_err(|error| {
         StructureObservationError::Database(persistence_sqlite::DbError::System(error.to_string()))
@@ -174,7 +173,7 @@ fn prepare_version(
 
 fn mapping_digest(value: &serde_json::Value) -> Result<String, StructureObservationError> {
     let bytes = serde_json::to_vec(value)?;
-    Ok(hex::encode(Sha256::digest(bytes)))
+    Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
 fn normalized_vg_mapping(details: &serde_json::Value) -> serde_json::Value {
