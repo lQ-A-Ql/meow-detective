@@ -150,19 +150,21 @@ fn recovery_filesystem(
         .unwrap_or(&partition.kind_label)
         .trim()
         .to_ascii_lowercase();
-    if platform == DataSourcePlatform::Windows && (label == "ntfs" || label.contains("ntfs")) {
-        return Some(("ntfs", ImageFilesystemKind::Ntfs));
+    match platform {
+        DataSourcePlatform::Windows if label.contains("ntfs") => {
+            Some(("ntfs", ImageFilesystemKind::Ntfs))
+        }
+        DataSourcePlatform::Linux if label.contains("ext4") => {
+            Some(("ext4", ImageFilesystemKind::Ext4))
+        }
+        DataSourcePlatform::Linux if label.contains("xfs") => {
+            Some(("xfs", ImageFilesystemKind::Xfs))
+        }
+        DataSourcePlatform::Linux if label.contains("btrfs") => {
+            Some(("btrfs", ImageFilesystemKind::Btrfs))
+        }
+        _ => None,
     }
-    if platform == DataSourcePlatform::Linux && (label == "ext4" || label.contains("ext4")) {
-        return Some(("ext4", ImageFilesystemKind::Ext4));
-    }
-    if platform == DataSourcePlatform::Linux && (label == "xfs" || label.contains("xfs")) {
-        return Some(("xfs", ImageFilesystemKind::Xfs));
-    }
-    if platform == DataSourcePlatform::Linux && (label == "btrfs" || label.contains("btrfs")) {
-        return Some(("btrfs", ImageFilesystemKind::Btrfs));
-    }
-    None
 }
 
 fn candidate_from_partition(

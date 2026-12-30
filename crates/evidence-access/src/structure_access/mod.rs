@@ -48,14 +48,12 @@ pub use crate::structure_observation::{
     StructureObservationError,
 };
 
-mod btrfs_inspection;
 mod inspection;
-pub use btrfs_inspection::{inspect_btrfs_snapshots, BtrfsSnapshotInspection};
 #[cfg(feature = "android")]
 pub use image_android::SparseImageError;
 pub use inspection::{
     assess_xfs_log, inspect_ext4_recovery, inspect_xfs_recovery, open_e01_reader,
-    plan_xfs_forensic_replay, Ext4RecoverySnapshot, XfsForensicReplayOutcome,
+    Ext4RecoverySnapshot,
 };
 #[cfg(feature = "android")]
 pub use inspection::{open_sparse_reader, sparse_logical_size};
@@ -84,8 +82,11 @@ pub use fs_xfs::{
 
 // Emulation plans patches against read-only evidence. The EFI installer takes
 // a separate block I/O implementation supplied by the COW overlay.
-pub use fs_btrfs::{snapshot::SnapshotFileChange, BtrfsReader, BtrfsSubvol};
+pub use fs_btrfs::{
+    snapshot::{BtrfsSnapshotInspection, SnapshotChange, SnapshotFile, SnapshotTree},
+    BtrfsReader, BtrfsSubvol,
+};
 pub use fs_ext4::{journal::Ext4JournalRepairPlan, Ext4FileExtent};
 pub use fs_fat::{install_efi_fallback as install_overlay_efi_fallback, FatBlockIo, FatReader};
 pub use fs_ntfs::PlannedDiskEdit;
-pub use fs_xfs::{XfsLogClearPlan, XfsRepairPatch, XfsReplayedInodeSummary, XfsRewriteBlocker};
+pub use fs_xfs::{XfsLogClearPlan, XfsRepairPatch, XfsReplaySummary, XfsRewriteBlocker};

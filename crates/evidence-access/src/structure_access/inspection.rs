@@ -57,17 +57,3 @@ pub fn inspect_xfs_recovery(
 pub fn assess_xfs_log(fs: &fs_xfs::XfsReader) -> Result<XfsLogState, XfsLogError> {
     Ok(log::assess_log_state(&xfs_snapshot(fs)?))
 }
-
-pub enum XfsForensicReplayOutcome {
-    Clean,
-    Replayed(fs_xfs::XfsLogClearPlan),
-    Unavailable(String),
-}
-
-pub fn plan_xfs_forensic_replay(fs: &fs_xfs::XfsReader) -> XfsForensicReplayOutcome {
-    match fs.plan_log_repair() {
-        Ok(None) => XfsForensicReplayOutcome::Clean,
-        Ok(Some(plan)) => XfsForensicReplayOutcome::Replayed(plan),
-        Err(error) => XfsForensicReplayOutcome::Unavailable(error.to_string()),
-    }
-}

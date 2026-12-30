@@ -259,50 +259,19 @@ fn replays_a_committed_inode_transaction_with_stamped_lsn_and_valid_crc() {
 }
 
 #[test]
-fn inspects_replayed_inode_core_and_skips_log_area_patch() {
-    let image = filesystem_with_record(0, RECORD_CYCLE, 32 * 1024, &[]);
+fn inspection_counts_only_committed_metadata_in_the_captured_snapshot() {
+    let operations = inode_transaction(1, 66, 201 * 8);
+    let mut image = filesystem_with_record(0, RECORD_CYCLE, 32 * 1024, &operations);
+    let inode = current_inode(66, RECORD_LSN - 1);
+    let offset = 201 * FS_BLOCK_SIZE;
+    image[offset..offset + inode.len()].copy_from_slice(&inode);
     let reader = XfsReader::open(Box::new(MemoryReader::new(image)), 0).unwrap();
-    let inode_number = 128u64;
-    let inode_offset = reader.inode_offset(inode_number).unwrap();
-    let mut inode = current_inode(inode_number, RECORD_LSN);
-    inode[crate::di_off::MODE..crate::di_off::MODE + 2].copy_from_slice(&0o100644u16.to_be_bytes());
-    inode[crate::di_off::SIZE..crate::di_off::SIZE + 8].copy_from_slice(&4096u64.to_be_bytes());
-    let log_offset = inode_offset + 4096;
-    let plan = crate::XfsLogClearPlan {
-        patches: vec![
-            crate::XfsRepairPatch {
-                offset: inode_offset,
-                bytes: inode.clone(),
-            },
-            crate::XfsRepairPatch {
-                offset: log_offset,
-                bytes: vec![0u8; 512],
-            },
-        ],
-        log_offset,
-        log_bytes: 512,
-        replayed_transactions: 1,
-        skipped_items: 0,
-    };
-    let summary = reader
-        .inspect_replayed_inode(&plan, inode_number)
-        .expect("replayed inode summary should decode");
-    assert_eq!(summary.mode, 0o100644);
-    assert_eq!(summary.size, 4096);
-    assert!(reader.inspect_replayed_inode(&plan, 129).is_none());
-    let log_only_plan = crate::XfsLogClearPlan {
-        patches: vec![crate::XfsRepairPatch {
-            offset: inode_offset,
-            bytes: inode,
-        }],
-        log_offset: inode_offset,
-        log_bytes: 512,
-        replayed_transactions: 0,
-        skipped_items: 0,
-    };
-    assert!(reader
-        .inspect_replayed_inode(&log_only_plan, inode_number)
-        .is_none());
+    let snapshot = reader
+        .read_internal_log_snapshot(crate::log::XFS_LOG_MAX_SNAPSHOT_BYTES)
+        .unwrap();
+    let summary = reader.inspect_log_replay(&snapshot).unwrap().unwrap();
+    assert_eq!(summary.replayed_transactions, 1);
+    assert_eq!(summary.metadata_patches, 1);
 }
 
 #[test]

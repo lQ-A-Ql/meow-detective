@@ -333,6 +333,33 @@ fn reassembles_a_real_continued_operation_region_before_classification() {
 }
 
 #[test]
+fn inode_release_and_reuse_preserve_the_metadata_of_each_logged_deletion() {
+    let inode = 42;
+    let mut operations = Vec::new();
+    for (tid, links, mode, size) in [
+        (1, 0, 0o100640u16, 4096u64),
+        (2, 0, 0, 0),
+        (3, 1, 0o040755, 128),
+    ] {
+        let mut transaction = committed_inode_transaction_with_nlink(tid, inode, links);
+        let mut core = logged_inode_core_v3(inode, links);
+        core[2..4].copy_from_slice(&mode.to_le_bytes());
+        core[56..64].copy_from_slice(&size.to_le_bytes());
+        transaction[3] = operation(tid, 0, &core);
+        operations.extend(transaction);
+    }
+    let reader = open_reader(filesystem_with_record(0, 41, 32 * 1024, &operations));
+    let snapshot = reader
+        .read_internal_log_snapshot(XFS_LOG_MAX_SNAPSHOT_BYTES)
+        .unwrap();
+    let analysis = analyze_log_snapshot(&snapshot, XfsLogParseLimits::default()).unwrap();
+    let deleted = &analysis.deleted_file_candidates;
+    assert_eq!(deleted.len(), 2);
+    assert_eq!((deleted[0].mode, deleted[0].size), (Some(0o100640), 4096));
+    assert_eq!((deleted[1].mode, deleted[1].size), (None, 0));
+}
+
+#[test]
 fn committed_complete_inode_item_with_zero_nlink_is_a_deleted_file_candidate() {
     let inode = 0x1234_5678;
     let image = filesystem_with_record(

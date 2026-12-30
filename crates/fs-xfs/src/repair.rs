@@ -27,6 +27,7 @@ use std::collections::HashSet;
 
 use crate::log::replay::{
     finalize_replay, replay_log_snapshot, stamp_crc32c, stamp_metadata_crc, ReplayGeometry,
+    XfsReplayFinal,
 };
 use crate::log::{
     assess_log_state, dummy_unmount_record, XfsLogError, XfsLogSnapshot, XfsLogState,
@@ -42,12 +43,11 @@ pub struct XfsRepairPatch {
     pub bytes: Vec<u8>,
 }
 
-/// Minimal inode core metadata recovered from a read-only XFS log replay.
+/// Committed metadata replay, excluding changes made only for log clearing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct XfsReplayedInodeSummary {
-    pub mode: u32,
-    pub size: u64,
-    pub ctime_unix: Option<i64>,
+pub struct XfsReplaySummary {
+    pub replayed_transactions: u32,
+    pub metadata_patches: usize,
 }
 
 /// The repair plan: replay patches (if any committed transactions were
@@ -105,7 +105,34 @@ impl XfsReader {
         if assess_log_state(&snapshot) != XfsLogState::Dirty {
             return Ok(None);
         }
-        self.build_plan(&snapshot).map(Some)
+        let (lsn, transactions, finalized) = self.replay_metadata(&snapshot)?;
+        self.finish_clear_plan(
+            &snapshot,
+            lsn,
+            transactions,
+            finalized.patches,
+            finalized.skipped_items,
+        )
+        .map(Some)
+    }
+
+    pub fn inspect_log_replay(
+        &self,
+        snapshot: &XfsLogSnapshot,
+    ) -> Result<Option<XfsReplaySummary>, XfsLogError> {
+        if &snapshot.geometry != self.log_geometry() {
+            return Err(XfsLogError::InvalidGeometry(
+                "XFS snapshot geometry differs from the volume".into(),
+            ));
+        }
+        if assess_log_state(snapshot) == XfsLogState::Clean {
+            return Ok(None);
+        }
+        let (_, replayed_transactions, finalized) = self.replay_metadata(snapshot)?;
+        Ok(Some(XfsReplaySummary {
+            replayed_transactions,
+            metadata_patches: finalized.patches.len(),
+        }))
     }
 
     /// Plan the conservative equivalent of `xfs_repair -L`: discard the
@@ -150,21 +177,16 @@ impl XfsReader {
         }
     }
 
-    fn build_plan(&self, snapshot: &XfsLogSnapshot) -> Result<XfsLogClearPlan, XfsLogError> {
-        let geometry = self.log_geometry();
-        let basic_blocks = usize::try_from(geometry.basic_block_count()?)
-            .map_err(|_| XfsLogError::InvalidGeometry("log basic-block count overflows".into()))?;
-        if basic_blocks < 1024 {
-            return Err(XfsLogError::InvalidGeometry(
-                "log too small for the stamped clear layout".into(),
-            ));
-        }
+    fn replay_metadata(
+        &self,
+        snapshot: &XfsLogSnapshot,
+    ) -> Result<(u64, u32, XfsReplayFinal), XfsLogError> {
         let replay = replay_log_snapshot(snapshot, &self.replay_geometry())?;
         let max_record_lsn = replay.max_record_lsn;
         let replayed_transactions = replay.replayed_transactions;
         let finalized = finalize_replay(
             replay,
-            geometry.metadata_crc,
+            snapshot.geometry.metadata_crc,
             &self.metadata_uuid,
             |offset, length| {
                 let absolute = self.volume_offset.checked_add(offset).ok_or_else(|| {
@@ -175,13 +197,7 @@ impl XfsReader {
             },
         )?;
 
-        self.finish_clear_plan(
-            snapshot,
-            max_record_lsn,
-            replayed_transactions,
-            finalized.patches,
-            finalized.skipped_items,
-        )
+        Ok((max_record_lsn, replayed_transactions, finalized))
     }
 
     fn finish_clear_plan(
@@ -406,44 +422,6 @@ impl XfsReader {
             }
         }
         Ok(patches)
-    }
-
-    /// Inspect the latest replayed inode core covering `inode` within a
-    /// read-only plan returned by [`Self::plan_log_repair`], skipping the
-    /// rewritten log-area patch itself.
-    pub fn inspect_replayed_inode(
-        &self,
-        plan: &XfsLogClearPlan,
-        inode: u64,
-    ) -> Option<XfsReplayedInodeSummary> {
-        let volume_rel = self
-            .inode_offset(inode)
-            .ok()?
-            .checked_sub(self.volume_offset)?;
-        let inode_len = usize::from(self.inode_size);
-        let inode_end = volume_rel.checked_add(u64::try_from(inode_len).ok()?)?;
-        for patch in plan.patches.iter().rev() {
-            if patch.offset == plan.log_offset {
-                continue;
-            }
-            let patch_end = patch
-                .offset
-                .checked_add(u64::try_from(patch.bytes.len()).ok()?)?;
-            if patch.offset <= volume_rel && inode_end <= patch_end {
-                let start = usize::try_from(volume_rel - patch.offset).ok()?;
-                let end = start.checked_add(inode_len)?;
-                let slice = patch.bytes.get(start..end)?;
-                let metadata = Self::decode_inode_metadata(slice)
-                    .or_else(|_| Self::decode_inode_structural_metadata(slice))
-                    .ok()?;
-                return Some(XfsReplayedInodeSummary {
-                    mode: metadata.unix_mode,
-                    size: metadata.size,
-                    ctime_unix: metadata.changed_at.map(|ts| ts.timestamp()),
-                });
-            }
-        }
-        None
     }
 
     fn inode_number_for_agino(&self, ag: u32, agino: u32) -> Result<u64, String> {

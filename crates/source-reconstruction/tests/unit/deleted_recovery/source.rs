@@ -45,7 +45,7 @@ fn windows_recovery_accepts_only_ntfs() {
 }
 
 #[test]
-fn linux_recovery_accepts_only_ext4_and_xfs() {
+fn linux_recovery_recognizes_ext4_xfs_and_btrfs() {
     assert_eq!(
         recovery_filesystem(&partition("Ext4"), DataSourcePlatform::Linux),
         Some(("ext4", ImageFilesystemKind::Ext4)),
@@ -53,6 +53,10 @@ fn linux_recovery_accepts_only_ext4_and_xfs() {
     assert_eq!(
         recovery_filesystem(&partition("XFS"), DataSourcePlatform::Linux),
         Some(("xfs", ImageFilesystemKind::Xfs)),
+    );
+    assert_eq!(
+        recovery_filesystem(&partition("Btrfs"), DataSourcePlatform::Linux),
+        Some(("btrfs", ImageFilesystemKind::Btrfs)),
     );
     assert_eq!(
         recovery_filesystem(&partition("NTFS"), DataSourcePlatform::Linux),

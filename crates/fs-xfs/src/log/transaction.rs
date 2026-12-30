@@ -297,6 +297,8 @@ impl PendingTransaction {
         if core.link_count == 0 {
             self.deleted_candidates.push(XfsDeletedFileCandidate {
                 inode: inode.descriptor.inode,
+                mode: (core.mode != 0).then_some(core.mode),
+                size: core.size,
                 record_lsn: inode.origin.record_lsn,
                 record_log_block: inode.origin.record_log_block,
                 record_source_offset: inode.origin.record_source_offset,

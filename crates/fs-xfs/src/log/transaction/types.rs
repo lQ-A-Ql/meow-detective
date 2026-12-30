@@ -96,6 +96,8 @@ pub struct XfsMetadataCandidate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XfsDeletedFileCandidate {
     pub inode: u64,
+    pub mode: Option<u16>,
+    pub size: u64,
     pub record_lsn: u64,
     pub record_log_block: u32,
     pub record_source_offset: u64,

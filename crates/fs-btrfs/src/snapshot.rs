@@ -1,241 +1,191 @@
-//! Btrfs subvolume and snapshot enumeration.
+//! Compare files relative to each committed Btrfs tree root.
 
-use crate::reader::btrfs_error;
-use crate::{BtrfsReader, BtrfsSubvol};
-use btrfs_driver::subvol::Subvolume;
-use btrfs_driver::Filesystem;
-use evidence_core::filesystem::{fs_node, FsNode};
-use std::collections::HashMap;
-use std::io;
-use std::sync::Arc;
+use crate::{reader::btrfs_error, BtrfsReader};
+use btrfs_driver::{subvol::Subvolume, Filesystem};
+use evidence_core::filesystem::{invalid_fs_data, is_special_directory_name};
+use std::{collections::BTreeMap, io};
 
-const FIRST_FREE_OBJECTID: u64 = 256;
+const MAX_INSPECTED_SNAPSHOTS: usize = 32;
 const MAX_SNAPSHOT_NODES: usize = 1_000_000;
 const MAX_SNAPSHOT_DIRECTORY_DEPTH: usize = 256;
-const MAX_SNAPSHOT_PATH_BYTES: usize = 64 * 1024;
+const MAX_SNAPSHOT_PATH_BYTES: usize = 16 * 1024;
 
-#[derive(Debug, Clone)]
-pub struct SnapshotDiff {
-    pub added: Vec<FsNode>,
-    pub removed: Vec<FsNode>,
-    pub changed: Vec<SnapshotFileChange>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BtrfsSubvol {
+    pub id: u64,
+    pub name: String,
+    pub tree_root_bytenr: u64,
 }
 
-#[derive(Debug, Clone)]
-pub struct SnapshotFileChange {
-    pub path: String,
-    pub old_size: u64,
-    pub new_size: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapshotFile {
+    pub inode: u64,
+    pub mode: u32,
+    pub size: u64,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotChange {
+    MissingFromCurrent,
+    Resized { current_size: u64 },
+    MissingFromSnapshot { other_id: u64 },
+}
+
+#[derive(Debug)]
+pub struct SnapshotTree {
+    pub snapshot: BtrfsSubvol,
+    pub changes: Vec<(String, SnapshotFile, SnapshotChange)>,
+}
+
+#[derive(Debug)]
+pub struct BtrfsSnapshotInspection {
+    pub fsid: String,
+    pub generation: u64,
+    pub trees: Vec<SnapshotTree>,
+    pub warnings: Vec<String>,
+}
+
+type Files = BTreeMap<String, SnapshotFile>;
 
 impl BtrfsReader {
     pub fn list_snapshots(&self) -> io::Result<Vec<BtrfsSubvol>> {
-        self.filesystem
-            .subvolumes()
-            .map_err(btrfs_error)
-            .map(|subvolumes| {
-                subvolumes
-                    .into_iter()
-                    .filter(|subvolume| !subvolume.is_default())
-                    .map(snapshot_from_subvolume)
-                    .collect()
-            })
+        let subvolumes = self.filesystem.subvolumes().map_err(btrfs_error)?;
+        Ok(subvolumes.into_iter().filter_map(snapshot).collect())
     }
 
-    pub fn read_snapshot(&self, snapshot_id: u64) -> io::Result<Vec<FsNode>> {
-        let root = self
+    pub fn inspect_snapshots(&self) -> io::Result<BtrfsSnapshotInspection> {
+        let mut snapshots = self.list_snapshots()?;
+        let superblock = self.filesystem.superblock();
+        let mut result = BtrfsSnapshotInspection {
+            fsid: hex::encode(superblock.fsid),
+            generation: superblock.generation,
+            trees: Vec::new(),
+            warnings: Vec::new(),
+        };
+        if self.has_unreplayed_log() {
+            result.warnings.push(
+                "Btrfs comparison covers committed trees only. The log has pending changes.".into(),
+            );
+        }
+        if snapshots.len() > MAX_INSPECTED_SNAPSHOTS {
+            result.warnings.push(format!(
+                "Btrfs snapshot inspection capped at {MAX_INSPECTED_SNAPSHOTS} of {} snapshots",
+                snapshots.len()
+            ));
+            snapshots.truncate(MAX_INSPECTED_SNAPSHOTS);
+        }
+        let mut snapshots = snapshots.into_iter();
+        let Some(mut snapshot) = snapshots.next() else {
+            return Ok(result);
+        };
+        let current = tree_files(&self.filesystem)?;
+        let mut files = self.snapshot_files(&snapshot)?;
+        let mut remaining = MAX_SNAPSHOT_NODES;
+        loop {
+            let next = snapshots
+                .next()
+                .map(|other| self.snapshot_files(&other).map(|files| (other, files)))
+                .transpose()?;
+            let changes = compare_files(
+                files,
+                &current,
+                next.as_ref().map(|(other, files)| (other.id, files)),
+            );
+            remaining = remaining
+                .checked_sub(changes.len())
+                .ok_or_else(|| invalid_fs_data("too many Btrfs snapshot differences"))?;
+            result.trees.push(SnapshotTree { snapshot, changes });
+            let Some(pair) = next else { break };
+            (snapshot, files) = pair;
+        }
+        Ok(result)
+    }
+
+    fn snapshot_files(&self, snapshot: &BtrfsSubvol) -> io::Result<Files> {
+        let tree = self
             .filesystem
-            .open_subvolume(snapshot_id)
+            .open_subvolume_at(snapshot.tree_root_bytenr)
             .map_err(btrfs_error)?;
-        self.list_all_files_in_tree(Arc::new(root))
+        tree_files(&tree)
     }
+}
 
-    pub fn diff_snapshots(&self, first_id: u64, second_id: u64) -> io::Result<SnapshotDiff> {
-        let first = self.read_snapshot(first_id)?;
-        let second = self.read_snapshot(second_id)?;
-        Ok(diff_file_trees(&first, &second))
+fn snapshot(subvolume: Subvolume) -> Option<BtrfsSubvol> {
+    if !subvolume.is_snapshot || subvolume.is_default() {
+        return None;
     }
+    Some(BtrfsSubvol {
+        id: subvolume.id,
+        name: String::from_utf8_lossy(&subvolume.name).into_owned(),
+        tree_root_bytenr: subvolume.bytenr,
+    })
+}
 
-    fn list_all_files_in_tree(&self, root: Arc<Filesystem>) -> io::Result<Vec<FsNode>> {
-        let mut nodes = Vec::new();
-        let mut pending = vec![SnapshotDirectory {
-            filesystem: root,
-            inode: FIRST_FREE_OBJECTID,
-            path: String::new(),
-            tree_path: String::new(),
-            depth: 0,
-        }];
-
-        while let Some(directory) = pending.pop() {
-            if directory.depth > MAX_SNAPSHOT_DIRECTORY_DEPTH
-                || directory.path.len() > MAX_SNAPSHOT_PATH_BYTES
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Btrfs snapshot directory exceeds safety limits",
-                ));
+fn tree_files(tree: &Filesystem) -> io::Result<Files> {
+    let mut files = Files::new();
+    let root = tree.root_inode().map_err(btrfs_error)?;
+    let mut pending = vec![(root.ino, String::new(), 0usize)];
+    let mut visited = 0;
+    while let Some((inode, parent, depth)) = pending.pop() {
+        if depth > MAX_SNAPSHOT_DIRECTORY_DEPTH {
+            return Err(invalid_fs_data("Btrfs directory depth exceeded"));
+        }
+        for entry in tree.read_dir(inode).map_err(btrfs_error)? {
+            // A nested subvolume has its own inode namespace and snapshot history.
+            if !entry.is_inode() {
+                continue;
             }
-            let entries = directory
-                .filesystem
-                .read_dir(directory.inode)
-                .map_err(btrfs_error)?;
-            for entry in entries {
-                let name = String::from_utf8_lossy(&entry.name).into_owned();
-                if evidence_core::filesystem::is_special_directory_name(&name) {
-                    continue;
-                }
-                let child_path = join_path(&directory.path, &name);
-                let child_tree_path = join_path(&directory.tree_path, &name);
-                if child_path.len() > MAX_SNAPSHOT_PATH_BYTES {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Btrfs snapshot path exceeds safety limits",
-                    ));
-                }
-                if nodes.len() >= MAX_SNAPSHOT_NODES {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Btrfs snapshot contains too many nodes",
-                    ));
-                }
-
-                let child = if entry.is_inode() {
-                    SnapshotTarget {
-                        filesystem: Arc::clone(&directory.filesystem),
-                        inode: directory
-                            .filesystem
-                            .read_inode(entry.ino)
-                            .map_err(btrfs_error)?,
-                        traversable: true,
-                    }
-                } else {
-                    let target = directory
-                        .filesystem
-                        .resolve_path(&child_tree_path)
-                        .map_err(btrfs_error)?;
-                    let traversable = target.tree.is_some();
-                    SnapshotTarget {
-                        filesystem: target
-                            .tree
-                            .map(Arc::new)
-                            .unwrap_or_else(|| Arc::clone(&directory.filesystem)),
-                        inode: target.inode,
-                        traversable,
-                    }
+            let name = String::from_utf8_lossy(&entry.name);
+            if is_special_directory_name(&name) {
+                continue;
+            }
+            let path = format!("{parent}/{name}");
+            visited += 1;
+            if visited > MAX_SNAPSHOT_NODES || path.len() > MAX_SNAPSHOT_PATH_BYTES {
+                return Err(invalid_fs_data("Btrfs tree exceeds inspection limits"));
+            }
+            let child = tree.read_inode(entry.ino).map_err(btrfs_error)?;
+            if child.is_dir() {
+                pending.push((child.ino, path, depth + 1));
+            } else {
+                let file = SnapshotFile {
+                    inode: child.ino,
+                    mode: child.mode,
+                    size: child.size,
                 };
-                let is_dir = child.inode.is_dir();
-                let mut node = fs_node(
-                    name,
-                    is_dir,
-                    if is_dir { 0 } else { child.inode.size },
-                    timestamp(child.inode.otime),
-                    timestamp(child.inode.mtime),
-                    timestamp(child.inode.atime),
-                );
-                node.path = child_path.clone();
-                node.read_only = child.inode.mode & 0o222 == 0;
-                node.unix_mode = Some(child.inode.mode);
-                node.changed_at = timestamp(child.inode.ctime);
-                nodes.push(node);
-                if is_dir && child.traversable {
-                    pending.push(SnapshotDirectory {
-                        filesystem: child.filesystem,
-                        inode: child.inode.ino,
-                        path: child_path,
-                        tree_path: if entry.is_inode() {
-                            child_tree_path
-                        } else {
-                            String::new()
-                        },
-                        depth: directory.depth + 1,
-                    });
+                if files.insert(path, file).is_some() {
+                    return Err(invalid_fs_data("ambiguous Btrfs snapshot path"));
                 }
             }
         }
-        Ok(nodes)
     }
+    Ok(files)
 }
 
-struct SnapshotDirectory {
-    filesystem: Arc<Filesystem>,
-    inode: u64,
-    path: String,
-    tree_path: String,
-    depth: usize,
-}
-
-struct SnapshotTarget {
-    filesystem: Arc<Filesystem>,
-    inode: btrfs_driver::inode::Inode,
-    traversable: bool,
-}
-
-fn snapshot_from_subvolume(subvolume: Subvolume) -> BtrfsSubvol {
-    let name = if subvolume.name.is_empty() {
-        subvolume.path.rsplit('/').next().unwrap_or("/").to_string()
-    } else {
-        String::from_utf8_lossy(&subvolume.name).into_owned()
-    };
-    BtrfsSubvol {
-        id: subvolume.id,
-        name,
-        root_dirid: FIRST_FREE_OBJECTID,
-        tree_root_bytenr: subvolume.bytenr,
-    }
-}
-
-fn timestamp(
-    value: btrfs_driver::inode::Timestamp,
-) -> Option<evidence_core::filesystem::FsTimestamp> {
-    evidence_core::filesystem::FsTimestamp::from_timestamp(value.sec, value.nsec)
-}
-
-fn join_path(parent: &str, name: &str) -> String {
-    if parent.is_empty() {
-        name.to_string()
-    } else {
-        format!("{parent}/{name}")
-    }
-}
-
-fn diff_file_trees(first: &[FsNode], second: &[FsNode]) -> SnapshotDiff {
-    let first_by_path: HashMap<&str, &FsNode> = first
-        .iter()
-        .map(|node| (node.path.as_str(), node))
-        .collect();
-    let second_by_path: HashMap<&str, &FsNode> = second
-        .iter()
-        .map(|node| (node.path.as_str(), node))
-        .collect();
-    let mut added = second
-        .iter()
-        .filter(|node| !first_by_path.contains_key(node.path.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut removed = first
-        .iter()
-        .filter(|node| !second_by_path.contains_key(node.path.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut changed = first
-        .iter()
-        .filter_map(|old| {
-            let new = second_by_path.get(old.path.as_str())?;
-            (old.size != new.size).then(|| SnapshotFileChange {
-                path: old.path.clone(),
-                old_size: old.size,
-                new_size: new.size,
-            })
+fn compare_files(
+    files: Files,
+    current: &Files,
+    next: Option<(u64, &Files)>,
+) -> Vec<(String, SnapshotFile, SnapshotChange)> {
+    files
+        .into_iter()
+        .filter_map(|(path, file)| {
+            let change = match current.get(&path) {
+                None => SnapshotChange::MissingFromCurrent,
+                Some(now) if now.size != file.size => SnapshotChange::Resized {
+                    current_size: now.size,
+                },
+                Some(_) => {
+                    let (other_id, other) = next?;
+                    if other.contains_key(&path) {
+                        return None;
+                    }
+                    SnapshotChange::MissingFromSnapshot { other_id }
+                }
+            };
+            Some((path, file, change))
         })
-        .collect::<Vec<_>>();
-    added.sort_by(|left, right| left.path.cmp(&right.path));
-    removed.sort_by(|left, right| left.path.cmp(&right.path));
-    changed.sort_by(|left, right| left.path.cmp(&right.path));
-    SnapshotDiff {
-        added,
-        removed,
-        changed,
-    }
+        .collect()
 }
 
 #[cfg(test)]

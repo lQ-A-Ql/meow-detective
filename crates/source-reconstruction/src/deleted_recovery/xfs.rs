@@ -9,7 +9,7 @@ use super::identity::{sha256_hex, stable_id};
 use super::source::RecoveryTarget;
 use super::DeletedRecoveryError;
 
-const PARSER_VERSION: &str = "xfs-log-v2";
+const PARSER_VERSION: &str = "xfs-log-v3";
 
 pub(super) fn scan_xfs(
     data_source_id: &str,
@@ -35,8 +35,13 @@ pub(super) fn scan_xfs(
         .enumerate()
         .map(|(ordinal, issue)| issue_record(ordinal, issue))
         .collect::<Vec<_>>();
-    let replay = inspection::plan_xfs_forensic_replay(&filesystem);
-    let replayed_plan = record_replay_outcome(&replay, &mut warnings, &mut issues);
+    if snapshot.complete {
+        record_replay_outcome(
+            filesystem.inspect_log_replay(&snapshot),
+            &mut warnings,
+            &mut issues,
+        );
+    }
     if !issues.is_empty() {
         warnings.push(format!(
             "{} XFS log record or operation issue(s) were retained for review",
@@ -48,17 +53,13 @@ pub(super) fn scan_xfs(
         .deleted_file_candidates
         .into_iter()
         .filter_map(|candidate| {
-            let mut record = deleted_candidate_record(
+            deleted_candidate_record(
                 data_source_id,
                 target.partition.partition_index,
                 &snapshot_identity,
                 &snapshot.bytes,
                 candidate,
-            )?;
-            if let (Some(plan), Ok(inode)) = (replayed_plan, record.inode.parse::<u64>()) {
-                apply_replayed_inode(&filesystem, plan, inode, &mut record);
-            }
-            Some(record)
+            )
         })
         .collect::<Vec<_>>();
     if recoveries.is_empty() {
@@ -133,11 +134,11 @@ fn deleted_candidate_record(
         id: recovery_id,
         inode: inode_string,
         original_path: None,
-        entry_type: None,
-        mode: None,
+        entry_type: candidate.mode.and_then(xfs_entry_type).map(str::to_string),
+        mode: candidate.mode,
         mft_sequence: None,
         deleted_at_unix: None,
-        declared_size: 0,
+        declared_size: candidate.size,
         recoverable_bytes: 0,
         completeness: "metadata_only".to_string(),
         recovery_method: recovery_method.to_string(),
@@ -209,58 +210,33 @@ fn issue_record(ordinal: usize, issue: &inspection::XfsLogIssue) -> RecoveryIssu
     }
 }
 
-fn record_replay_outcome<'a>(
-    replay: &'a inspection::XfsForensicReplayOutcome,
+fn record_replay_outcome(
+    replay: Result<Option<inspection::XfsReplaySummary>, inspection::XfsLogError>,
     warnings: &mut Vec<String>,
     issues: &mut Vec<RecoveryIssueRecord>,
-) -> Option<&'a inspection::XfsLogClearPlan> {
+) {
     match replay {
-        inspection::XfsForensicReplayOutcome::Clean => None,
-        inspection::XfsForensicReplayOutcome::Replayed(plan) => {
-            let metadata_patches = plan
-                .patches
-                .iter()
-                .filter(|patch| patch.offset != plan.log_offset)
-                .count();
+        Ok(None) => {}
+        Ok(Some(summary)) => {
             warnings.push(format!(
-                "XFS forensic log replay materialized {} committed transaction(s) across {} metadata patch(es) (read-only view; evidence unmodified)",
-                plan.replayed_transactions, metadata_patches
+                "Read-only XFS replay processed {} committed transaction(s) and produced {} metadata patch(es)",
+                summary.replayed_transactions, summary.metadata_patches
             ));
-            Some(plan)
         }
-        inspection::XfsForensicReplayOutcome::Unavailable(reason) => {
+        Err(error) => {
             issues.push(RecoveryIssueRecord {
                 ordinal: issues.len() as u32,
                 severity: "warning".to_string(),
                 code: "xfs.log_replay_unavailable".to_string(),
-                message: reason.clone(),
+                message: error.to_string(),
                 log_offset: None,
                 sequence: None,
             });
-            None
         }
     }
 }
 
-fn apply_replayed_inode(
-    filesystem: &inspection::XfsReader,
-    plan: &inspection::XfsLogClearPlan,
-    inode: u64,
-    record: &mut DeletedRecoveryRecord,
-) {
-    let Some(summary) = filesystem.inspect_replayed_inode(plan, inode) else {
-        return;
-    };
-    record.mode = u16::try_from(summary.mode).ok();
-    record.entry_type = xfs_entry_type(summary.mode).map(str::to_string);
-    record.declared_size = summary.size;
-    record.deleted_at_unix = summary.ctime_unix.and_then(|ts| u64::try_from(ts).ok());
-    record
-        .warnings
-        .push("Inode metadata confirmed from read-only XFS log replay".to_string());
-}
-
-fn xfs_entry_type(mode: u32) -> Option<&'static str> {
+fn xfs_entry_type(mode: u16) -> Option<&'static str> {
     match mode & 0o170_000 {
         0o100_000 => Some("file"),
         0o040_000 => Some("directory"),

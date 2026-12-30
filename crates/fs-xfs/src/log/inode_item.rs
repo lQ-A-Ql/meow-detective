@@ -22,7 +22,8 @@ pub(crate) struct XfsInodeLogFormat {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct XfsLoggedInodeCore {
-    pub version: u8,
+    pub mode: u16,
+    pub size: u64,
     pub link_count: u32,
     pub inode: Option<u64>,
 }
@@ -107,7 +108,8 @@ pub(crate) fn parse_logged_inode_core(
         native_u32(format, region, XFS_LOG_DINODE_NLINK_OFFSET)?
     };
     Ok(XfsLoggedInodeCore {
-        version,
+        mode: native_u16(format, region, crate::di_off::MODE)?,
+        size: native_u64(format, region, crate::di_off::SIZE)?,
         link_count,
         inode: (version == 3)
             .then(|| native_u64(format, region, XFS_LOG_DINODE_V3_INO_OFFSET))

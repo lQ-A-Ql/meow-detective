@@ -6,6 +6,8 @@ fn maps_only_explicit_xfs_deletion_proof_with_filesystem_relative_provenance() {
     snapshot[512..].fill(0x6b);
     let candidate = fs_xfs::log::XfsDeletedFileCandidate {
         inode: 42,
+        mode: Some(0o100644),
+        size: 4096,
         record_lsn: (7u64 << 32) | 1,
         record_log_block: 1,
         record_source_offset: 0x20_0000,
@@ -23,6 +25,10 @@ fn maps_only_explicit_xfs_deletion_proof_with_filesystem_relative_provenance() {
         .expect("explicit deletion proof should map");
 
     assert_eq!(recovery.inode, "42");
+    assert_eq!(recovery.mode, Some(0o100644));
+    assert_eq!(recovery.declared_size, 4096);
+    assert_eq!(recovery.entry_type.as_deref(), Some("file"));
+    assert_eq!(recovery.deleted_at_unix, None);
     assert_eq!(recovery.recovery_method, "xfs_logged_inode_nlink_zero");
     assert_eq!(recovery.log_cycle, Some(7));
     assert_eq!(recovery.ranges.len(), 1);
