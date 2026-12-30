@@ -5,11 +5,11 @@
 use std::path::Path;
 
 use analysis_core::analysis_service;
+use domain::analysis_query::ExternalEvidenceSetSummaryDto;
 use domain::analysis_query::{
     KubernetesClusterSummaryDto, LinuxEvidenceEventDto, LinuxEvidenceSetListItemDto,
     LinuxEvidenceSetSummaryDto,
 };
-use domain::analysis_query::ExternalEvidenceSetSummaryDto;
 use domain::external_evidence::ExternalEvidenceManifest;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::CaseReadAccess;
@@ -59,13 +59,11 @@ pub fn register_external_evidence_manifest(
     manifest
         .validate_for_case(&case_id.0)
         .map_err(|error| ClusterServiceError::InvalidInput(error.to_string()))?;
-    let summary = connection
-        .with_immediate_tx(|transaction| {
-            persistence_sqlite::repositories::ExternalEvidenceRepo::new(transaction)
-                .insert(&case_id.0, &manifest)
-                .map_err(ClusterServiceError::from)
-        })
-        ?;
+    let summary = connection.with_immediate_tx(|transaction| {
+        persistence_sqlite::repositories::ExternalEvidenceRepo::new(transaction)
+            .insert(&case_id.0, &manifest)
+            .map_err(ClusterServiceError::from)
+    })?;
     Ok(ExternalEvidenceSetSummaryDto {
         case_id: summary.case_id,
         set_id: summary.set_id,

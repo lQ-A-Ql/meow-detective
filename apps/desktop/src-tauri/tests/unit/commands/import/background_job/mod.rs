@@ -459,10 +459,15 @@ fn real_pve_rbd_head_image_byte_oracle() {
         replicas,
         descriptor.metadata.data_pool_id,
         Vec::new(),
-            ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
-                8, 3, 2, "osdmap:epoch-17", Some(17), None,
-            )
-            .unwrap(),
+        ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
+            8,
+            3,
+            2,
+            "osdmap:epoch-17",
+            Some(17),
+            None,
+        )
+        .unwrap(),
     )
     .expect("open closed RBD replica provider");
     let mut reader =

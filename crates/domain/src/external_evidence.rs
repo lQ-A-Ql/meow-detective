@@ -143,10 +143,7 @@ pub enum ExternalEvidenceError {
 }
 
 impl ExternalEvidenceManifest {
-    pub fn sealed_for_case(
-        mut self,
-        case_id: &str,
-    ) -> Result<Self, ExternalEvidenceError> {
+    pub fn sealed_for_case(mut self, case_id: &str) -> Result<Self, ExternalEvidenceError> {
         self.validate_fields(case_id)?;
         self.manifest_blake3 = String::new();
         self.manifest_blake3 = self.compute_digest()?;
@@ -248,29 +245,50 @@ fn validate_locator(value: &str) -> Result<(), ExternalEvidenceError> {
         || value.len() > 2048
         || value.chars().any(char::is_control)
         || value.contains('\\')
-        || !matches!(scheme, "s3" | "azure" | "gs" | "k8s" | "snapshot" | "object")
+        || !matches!(
+            scheme,
+            "s3" | "azure" | "gs" | "k8s" | "snapshot" | "object"
+        )
     {
         return Err(ExternalEvidenceError::InvalidField("locator"));
     }
     Ok(())
 }
 
-fn provider_accepts_kind(
-    provider: ExternalEvidenceProvider,
-    kind: ExternalEvidenceKind,
-) -> bool {
+fn provider_accepts_kind(provider: ExternalEvidenceProvider, kind: ExternalEvidenceKind) -> bool {
     match provider {
         ExternalEvidenceProvider::Aws => {
-            matches!(kind, ExternalEvidenceKind::CloudTrail | ExternalEvidenceKind::VolumeSnapshot | ExternalEvidenceKind::ObjectVersion)
+            matches!(
+                kind,
+                ExternalEvidenceKind::CloudTrail
+                    | ExternalEvidenceKind::VolumeSnapshot
+                    | ExternalEvidenceKind::ObjectVersion
+            )
         }
         ExternalEvidenceProvider::Azure => {
-            matches!(kind, ExternalEvidenceKind::AzureActivity | ExternalEvidenceKind::VolumeSnapshot | ExternalEvidenceKind::ObjectVersion)
+            matches!(
+                kind,
+                ExternalEvidenceKind::AzureActivity
+                    | ExternalEvidenceKind::VolumeSnapshot
+                    | ExternalEvidenceKind::ObjectVersion
+            )
         }
         ExternalEvidenceProvider::Gcp => {
-            matches!(kind, ExternalEvidenceKind::GcpAudit | ExternalEvidenceKind::VolumeSnapshot | ExternalEvidenceKind::ObjectVersion)
+            matches!(
+                kind,
+                ExternalEvidenceKind::GcpAudit
+                    | ExternalEvidenceKind::VolumeSnapshot
+                    | ExternalEvidenceKind::ObjectVersion
+            )
         }
         ExternalEvidenceProvider::Kubernetes => {
-            matches!(kind, ExternalEvidenceKind::KubernetesAudit | ExternalEvidenceKind::EtcdSnapshot | ExternalEvidenceKind::VolumeSnapshot | ExternalEvidenceKind::ObjectVersion)
+            matches!(
+                kind,
+                ExternalEvidenceKind::KubernetesAudit
+                    | ExternalEvidenceKind::EtcdSnapshot
+                    | ExternalEvidenceKind::VolumeSnapshot
+                    | ExternalEvidenceKind::ObjectVersion
+            )
         }
         ExternalEvidenceProvider::Generic => true,
     }

@@ -59,10 +59,10 @@ pub(crate) use crate::commands::{
     analysis_commands::{
         get_browser_history_summary, get_case_overview_snapshot, get_email_extraction_summary,
         get_evidence_classification_summary, get_evtx_event_summary, get_file_classification_board,
-        get_linux_artifact_summary, get_linux_evidence_set_summary,
-        list_external_evidence_sets, register_external_evidence_manifest, get_plugin_family_entries,
+        get_linux_artifact_summary, get_linux_evidence_set_summary, get_plugin_family_entries,
         get_registry_extraction_summary, get_registry_structured_summary, get_system_info,
-        list_linux_evidence_sets, list_plugin_modules, run_plugin_extraction,
+        list_external_evidence_sets, list_linux_evidence_sets, list_plugin_modules,
+        register_external_evidence_manifest, run_plugin_extraction,
     },
     app_update_commands::{check_app_update, get_app_update_info, install_app_update},
     application_log_commands::{

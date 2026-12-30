@@ -1,6 +1,7 @@
 use domain::external_evidence::{
-    ExternalAcquisitionContext, ExternalEvidenceError, ExternalEvidenceKind, ExternalEvidenceManifest,
-    ExternalEvidenceMember, ExternalEvidenceMode, ExternalEvidenceProvider,
+    ExternalAcquisitionContext, ExternalEvidenceError, ExternalEvidenceKind,
+    ExternalEvidenceManifest, ExternalEvidenceMember, ExternalEvidenceMode,
+    ExternalEvidenceProvider,
 };
 
 fn make_manifest() -> ExternalEvidenceManifest {
@@ -46,7 +47,10 @@ fn sealed_manifest_is_content_addressed_and_preserves_provider_context() {
     let manifest = make_manifest().sealed_for_case("case-1").unwrap();
     manifest.validate_for_case("case-1").unwrap();
     assert_eq!(manifest.provider, ExternalEvidenceProvider::Aws);
-    assert_eq!(manifest.members[0].object_version.as_deref(), Some("version-1"));
+    assert_eq!(
+        manifest.members[0].object_version.as_deref(),
+        Some("version-1")
+    );
     assert_ne!(manifest.manifest_blake3, "b".repeat(64));
 }
 

@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-
 /// The source of truth used to decide how many RBD replicas must be present.
 ///
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
