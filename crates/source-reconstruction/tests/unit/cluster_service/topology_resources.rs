@@ -12,7 +12,9 @@ fn successful_audit_responses_bind_cluster_resources_and_exact_storage() {
     let volume = json!({
         "kind":"PersistentVolume",
         "metadata":{"uid":"00000000-0000-0000-0000-000000000003","name":"data","resourceVersion":"7"},
-        "spec":{"csi":{"driver":"rbd.csi.ceph.com","volumeHandle":"disk",
+        "spec":{"claimRef":{"uid":"00000000-0000-0000-0000-000000000004",
+                 "namespace":"app","name":"data"},
+                "csi":{"driver":"rbd.csi.ceph.com","volumeHandle":"disk",
            "volumeAttributes":{"clusterID":other,"staticVolume":"true","poolID":"17"}}}
     });
     let events = |code: u16, object| {
@@ -31,8 +33,17 @@ fn successful_audit_responses_bind_cluster_resources_and_exact_storage() {
     resources.observe("audit", &events(200, list));
     assert_eq!(resources.identity(), Some(uid));
     let relations = resources.relations("scope");
-    assert_eq!(relations.len(), 3);
+    assert_eq!(relations.len(), 4);
     let usage = relations.iter().find(|r| r.storage.is_some()).unwrap();
+    let claim = relations
+        .iter()
+        .find(|r| r.source_label == "app/data")
+        .unwrap();
+    assert_eq!(claim.target_id, usage.source_id);
+    assert_eq!(
+        claim.source_id,
+        "scope:PersistentVolumeClaim:00000000-0000-0000-0000-000000000004"
+    );
     assert_eq!(usage.version.as_deref(), Some("7"));
     assert_eq!(usage.observed_at, Some(1735689600));
     assert_eq!(

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use domain::investigation::{RelationObservation, StorageReference};
 use serde_json::Value;
@@ -19,6 +19,7 @@ struct Resource {
     version: String,
     file: String,
     name: String,
+    claim: Option<(String, String)>,
     timestamp: Option<i64>,
     storage: Option<StorageReference>,
 }
@@ -79,6 +80,7 @@ impl Resources {
             version: text("/metadata/resourceVersion").unwrap_or_default().into(),
             file: file.into(),
             name: name.into(),
+            claim: claim_reference(object),
             timestamp,
             storage: volume(object),
         });
@@ -120,6 +122,14 @@ impl Resources {
                 observed_at: resource.timestamp,
                 storage: None,
             };
+            if let Some((claim_uid, claim_name)) = &resource.claim {
+                relations.push(RelationObservation {
+                    source_id: format!("{scope}:PersistentVolumeClaim:{claim_uid}"),
+                    source_label: claim_name.clone(),
+                    role: "consumes_storage".into(),
+                    ..observation.clone()
+                });
+            }
             if let Some(storage) = &resource.storage {
                 relations.push(RelationObservation {
                     source_id: target,
@@ -135,6 +145,20 @@ impl Resources {
         }
         relations
     }
+}
+
+fn claim_reference(object: &Value) -> Option<(String, String)> {
+    if object.get("kind")?.as_str()? != "PersistentVolume" {
+        return None;
+    }
+    let claim = object.pointer("/spec/claimRef")?;
+    let uid = uuid::Uuid::parse_str(claim.get("uid")?.as_str()?).ok()?;
+    let name = claim.get("name")?.as_str()?;
+    let namespace = claim.get("namespace")?.as_str()?;
+    if uid.is_nil() || name.is_empty() || namespace.is_empty() {
+        return None;
+    }
+    Some((uid.to_string(), format!("{namespace}/{name}")))
 }
 
 fn volume(object: &Value) -> Option<StorageReference> {

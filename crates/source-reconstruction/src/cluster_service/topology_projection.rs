@@ -69,9 +69,13 @@ fn observe_catalog(
     let mut roots = Catalog::new();
     FileRepo::new(connection).visit_all(Some(&source.0), |entry| {
         system::observe(facts, &entry);
-        let (pve_files, kubernetes) = roots
-            .entry(helpers::system_root(&entry.path).to_owned())
-            .or_insert_with(|| (Vec::new(), MemberArtifactCollector::new(source.clone())));
+        let root = helpers::system_root(&entry.path);
+        let (pve_files, kubernetes) = match roots.get_mut(root) {
+            Some(catalog) => catalog,
+            None => roots
+                .entry(root.to_owned())
+                .or_insert_with(|| (Vec::new(), MemberArtifactCollector::new(source.clone()))),
+        };
         if helpers::is_pve_path(&entry.path) {
             pve_files.push(entry.clone());
         }

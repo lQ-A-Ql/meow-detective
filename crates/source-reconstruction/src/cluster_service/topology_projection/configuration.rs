@@ -103,10 +103,11 @@ impl Configuration {
             }
         }
         for artifact in &inventory.artifacts {
-            if artifact.kind != KubernetesArtifactKind::AuditLog
-                || artifact.deleted
-                || artifact.encrypted
-            {
+            if artifact.kind != KubernetesArtifactKind::AuditLog || artifact.deleted {
+                continue;
+            }
+            if artifact.encrypted {
+                self.resources.mark_incomplete();
                 continue;
             }
             let Some(bytes) = read(reader, &artifact.file_id, artifact.size, budget, cancel)?
@@ -122,7 +123,7 @@ impl Configuration {
                 self.resources.mark_incomplete();
                 continue;
             };
-            if audit.truncated {
+            if audit.truncated || audit.invalid_lines > 0 {
                 self.resources.mark_incomplete();
             }
             self.resources.observe(&artifact.file_id.0, &audit.events);
