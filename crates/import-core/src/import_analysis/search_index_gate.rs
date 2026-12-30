@@ -127,8 +127,9 @@ pub fn quiesce_search_index_dir(index_dir: &Path) -> io::Result<SearchIndexWrite
     state.waiting_writers -= 1;
     state.writer_active = true;
     drop(state);
+    let guard = SearchIndexWriteGuard { slot };
     evict_canonical(&canonical);
-    Ok(SearchIndexWriteGuard { slot })
+    Ok(guard)
 }
 
 fn evict_canonical(canonical: &Path) {

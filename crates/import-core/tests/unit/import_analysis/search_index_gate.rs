@@ -78,6 +78,29 @@ fn quiesce_waits_for_active_readers_evicts_cache_and_blocks_new_readers() {
 }
 
 #[test]
+fn eviction_panic_releases_the_gate_held_by_waiters() {
+    struct FailingEviction(PathBuf);
+
+    impl SearchIndexReaderEvictor for FailingEviction {
+        fn evict_index_dir(&self, index_dir: &Path) {
+            assert_ne!(index_dir, self.0, "index eviction panicked");
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    let slot = gate_slot(&path);
+    let eviction = Arc::new(FailingEviction(path.clone()));
+    register_search_index_evictor(eviction.clone());
+    let result = std::panic::catch_unwind(|| quiesce_search_index_dir(&path));
+    assert!(result.is_err());
+    drop(eviction);
+    assert!(!slot.state.lock().unwrap().writer_active);
+    drop(acquire_search_index_read(&path).unwrap());
+    drop(quiesce_search_index_dir(&path).unwrap());
+}
+
+#[test]
 fn same_search_index_dir_matches_canonical_and_uncreated_paths() {
     let temp = tempfile::tempdir().unwrap();
     let existing = temp.path().join("sources");
