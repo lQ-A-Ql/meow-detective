@@ -3,7 +3,6 @@ use std::path::Path;
 use domain::{
     structure::RunState,
     structure_query::{CancelRunRequest, RunSummary},
-    CaseId,
 };
 use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -11,7 +10,7 @@ use persistence_sqlite::CaseWriteSession;
 use source_kernel::source_db::ActiveCase;
 use structure_runtime::runs::{StructureRunControlError, StructureRunControlService};
 
-use super::{lifecycle, ExecutableCapability, PostImportError, PostImportRuntime};
+use super::{lifecycle, PostImportError, PostImportRuntime};
 
 impl PostImportRuntime {
     pub fn cancel_structure_run(
@@ -30,13 +29,14 @@ impl PostImportRuntime {
     }
 }
 
-pub(super) fn cancel(
+#[cfg(feature = "test-fixtures")]
+pub fn cancel_capability(
     runtime: &PostImportRuntime,
     connection: &mut CaseWriteSession,
-    case: &CaseId,
+    case: &domain::CaseId,
     root: &Path,
     source: &str,
-    kind: ExecutableCapability,
+    kind: super::ExecutableCapability,
 ) -> Result<bool, PostImportError> {
     let Some(run) = StructureRunRepo::new(&*connection).find_processing_run(
         &case.0,

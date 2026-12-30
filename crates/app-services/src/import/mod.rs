@@ -10,6 +10,7 @@ pub use import_core::processing::ImportAnalysisMode;
 pub use request::{ImportRequest, ImportSettings, ImportSourceKind};
 pub use service::{ImportService, ImportTask};
 
+#[cfg(feature = "test-fixtures")]
 pub use crate::post_import_service::cancel_capability;
 pub use crate::post_import_service::enqueue_case_pending;
 pub use crate::post_import_service::rebuild_invalid_search_indexes;

@@ -172,13 +172,5 @@ pub fn retry_capability(
     queue::retry(runtime, connection, case, root, source, kind, None)
 }
 
-pub fn cancel_capability(
-    runtime: &PostImportRuntime,
-    connection: &mut persistence_sqlite::CaseWriteSession,
-    case: &CaseId,
-    root: &Path,
-    source: &str,
-    kind: ExecutableCapability,
-) -> Result<bool, PostImportError> {
-    cancellation::cancel(runtime, connection, case, root, source, kind)
-}
+#[cfg(feature = "test-fixtures")]
+pub use cancellation::cancel_capability;

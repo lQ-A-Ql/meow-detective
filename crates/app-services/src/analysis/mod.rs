@@ -25,7 +25,6 @@ pub use analysis_core::registry_browser_service::{
     read_value_range, resolve_key, search_hive, search_hive_with_cancel, task_input_for_session,
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
-pub use analysis_plugins::plugin_action_service::{list_plugin_actions, PluginActionError};
 pub use error::AnalysisError;
 pub use query::{
     get_file_classification_board, get_linux_evidence_events, get_linux_evidence_set_summary,
