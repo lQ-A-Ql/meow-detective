@@ -1020,6 +1020,7 @@ checksum = "4f4c707c6a209cbe82d10abd08e1ea8995e9ea937d2550646e02798948992be0"
 name = "ceph-reconstruction"
 version = "0.1.1"
 dependencies = [
+ "blake3",
  "ceph-wire",
  "chrono",
  "domain",
@@ -2556,6 +2557,7 @@ checksum = "9e2488a10218a17366ce6bd38b6d081b4387a9548d350029db9feddc9bb44d6d"
 name = "fs-btrfs"
 version = "0.1.1"
 dependencies = [
+ "blake3",
  "evidence-core",
  "flate2",
  "hex",
@@ -3548,6 +3550,7 @@ version = "0.1.1"
 dependencies = [
  "analysis-core",
  "artifact-storage",
+ "blake3",
  "ceph-reconstruction",
  "ceph-wire",
  "chrono",
@@ -6719,6 +6722,7 @@ name = "source-kernel"
 version = "0.1.1"
 dependencies = [
  "artifact-storage",
+ "blake3",
  "chrono",
  "domain",
  "evidence-core",

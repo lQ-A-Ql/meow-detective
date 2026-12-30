@@ -9,6 +9,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+blake3.workspace = true
 evidence-core.workspace = true
 btrfs-driver.workspace = true
 fs-core.workspace = true
