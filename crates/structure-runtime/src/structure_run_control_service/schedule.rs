@@ -66,6 +66,24 @@ pub fn owned(tasks: &TaskManager, mut request: OwnedRunSchedule<'_>) -> Result<R
             registered: false,
         });
     }
+    if crate::structure_run_service::storage_discovery(&run.submission) {
+        let revisions =
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&*request.connection);
+        let mut sources = std::collections::BTreeSet::new();
+        for input in &run.submission.inputs {
+            let domain::structure::StructureInputRef::Registered { capture } = input else {
+                return Err(StructureRunControlError::InvalidRequest);
+            };
+            for ancestor in revisions.dependency_revisions(&capture.source)? {
+                sources.insert(ancestor.source_id);
+            }
+        }
+        let scope = TaskScope::sources(&case.0, sources, &request.job.0);
+        match &mut request.dispatch {
+            RunTaskDispatch::Immediate { scope: target }
+            | RunTaskDispatch::Queued { scope: target, .. } => *target = scope,
+        }
+    }
     let scheduled = worker::ScheduledRun {
         database: request
             .connection

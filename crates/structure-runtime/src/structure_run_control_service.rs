@@ -13,6 +13,7 @@ mod retry_publication;
 mod schedule;
 mod source_retirement;
 mod start;
+mod storage;
 mod worker;
 
 use std::sync::Arc;

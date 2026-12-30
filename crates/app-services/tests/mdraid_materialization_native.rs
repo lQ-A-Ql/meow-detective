@@ -22,6 +22,162 @@ mod resource_admission_log;
 mod source_header;
 
 #[test]
+fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch() {
+    use app_services::import::{StructureRunCapabilityPort, StructureRunControlService};
+    use persistence_sqlite::repositories::{DataSourceRepo, StructureRunRepo};
+    use source_kernel::task_runtime::TaskManager;
+    use std::sync::Arc;
+
+    let root = tempfile::tempdir().unwrap();
+    let case = case_service::create_case(root.path(), "Storage discovery", None).unwrap();
+    let images = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/mdraid/raid0-ext4");
+    let inputs = (0..2)
+        .map(|index| {
+            let name = format!("member-{index}.raw");
+            let path = root.path().join(&name);
+            let compressed = File::open(images.join(format!("{name}.gz"))).unwrap();
+            std::io::copy(
+                &mut flate2::read::GzDecoder::new(compressed),
+                &mut File::create(&path).unwrap(),
+            )
+            .unwrap();
+            register_discovery_member(&case, &path)
+        })
+        .collect::<Vec<_>>();
+    let tasks = Arc::new(TaskManager::new());
+    let port = Arc::new(StructureRunCapabilityPort::ordinary());
+    let service = StructureRunControlService::new(tasks.clone(), port.clone());
+    let run = service
+        .discover_storage(
+            &case,
+            inputs.iter().rev().cloned().collect(),
+            "registered-md".into(),
+            port,
+        )
+        .unwrap();
+    let key = domain::structure::RunKey {
+        case_id: run.case_id,
+        run_id: run.run_id,
+    };
+    let job = StructureRunRepo::new(&*case.write_session().unwrap())
+        .get(&key)
+        .unwrap()
+        .unwrap()
+        .registration
+        .job_id
+        .unwrap();
+    tasks
+        .wait_task(&job, std::time::Duration::from_secs(90))
+        .unwrap()
+        .unwrap();
+    let conn = case.write_session().unwrap();
+    let runs = StructureRunRepo::new(&*conn);
+    assert_eq!(
+        runs.get(&key).unwrap().unwrap().state,
+        domain::structure::RunState::Succeeded
+    );
+    let sources = DataSourceRepo::new(&*conn)
+        .find_by_case(&case.meta.id)
+        .unwrap();
+    let derived = sources
+        .iter()
+        .find(|source| source.kind == DataSourceKind::MdRaid)
+        .unwrap();
+    let version = persistence_sqlite::repositories::StorageObjectRepo::new(&*conn)
+        .version_for_source(&case.meta.id.0, &derived.id.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(version.parent_source_revisions.len(), 2);
+    assert!(inputs
+        .iter()
+        .all(|r| version.parent_source_revisions.contains(&r.source)));
+    let page =
+        app_services::graph::list_storage_objects(&*conn, &case.meta.id, None, false).unwrap();
+    assert_eq!(page.objects.len(), 1);
+    let published = &page.objects[0];
+    assert_eq!(published.version_id, version.id.0);
+    assert_eq!(published.publication_sources, [derived.id.0.clone()]);
+    assert_eq!(published.inventory.members.len(), 2);
+    assert!(published.inventory.missing_slots().is_empty());
+    assert!(published.inventory.shared_roots().is_empty());
+    assert!(published.inventory.members.iter().all(|member| {
+        member.range.is_some() && member.slot.is_some() && member.root_ids.len() == 1
+    }));
+}
+
+fn register_discovery_member(
+    case: &source_kernel::source_db::ActiveCase,
+    path: &std::path::Path,
+) -> domain::structure::SourceCaptureRef {
+    use domain::structure::{
+        AcquisitionId, ReadPriority, StructureBootstrapResult, StructureBootstrapSourceKind,
+        StructureGoal, StructureInputRef, StructureIntakeRef, StructureResourcePolicy,
+        StructureSubmission, VersionSelection,
+    };
+    use structure_runtime::intake::{
+        execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
+        StructureIntakeExecution,
+    };
+    let mut connection = case.write_session().unwrap();
+    let input = StructureIntakeRef {
+        case_id: case.meta.id.0.clone(),
+        ticket_id: uuid::Uuid::new_v4().to_string(),
+        source_id: uuid::Uuid::new_v4().to_string(),
+        acquisition_id: AcquisitionId(uuid::Uuid::new_v4().to_string()),
+    };
+    let submission = StructureSubmission {
+        case_id: input.case_id.clone(),
+        inputs: vec![StructureInputRef::Intake {
+            intake: input.clone(),
+        }],
+        targets: Vec::new(),
+        version_selection: VersionSelection::Current,
+        goals: [StructureGoal::Inventory].into(),
+        analysis_profiles: Default::default(),
+        resource_policy: StructureResourcePolicy {
+            bytes: 512 << 20,
+            readers: 4,
+            handles: 32,
+            cpu: 2,
+            io_domains: 2,
+            priority: ReadPriority::Normal,
+            deadline_unix_ms: None,
+            active_work_items: 32,
+            page_rows: 128,
+            page_bytes: 1 << 20,
+        },
+        adapter_hints: Default::default(),
+        import_options: None,
+    };
+    let definition = prepare_structure_intake(PrepareStructureIntake {
+        connection: &mut *connection,
+        active_case_id: &case.meta.id,
+        submission: &submission,
+        input: &input,
+        source_kind: StructureBootstrapSourceKind::RawFile,
+        source_path: path,
+    })
+    .unwrap();
+    let result = execute_structure_intake(StructureIntakeExecution {
+        connection: &mut *connection,
+        case_root: &case.case_root,
+        active_case_id: &case.meta.id,
+        definition: &definition,
+        owner_id: "storage-discovery",
+        cancel: &AtomicBool::new(false),
+        deadline_unix_ms: None,
+        validate_publication: None,
+    })
+    .unwrap();
+    match result {
+        StructureBootstrapResult::Observed { receipt } => receipt.capture,
+        StructureBootstrapResult::Frozen { receipt } => receipt.capture,
+        StructureBootstrapResult::Failed { failure, .. } => panic!("{failure:?}"),
+    }
+}
+
+#[test]
 fn native_md_ext4_catalog_publishes_and_previews_through_file_identity() {
     exercise_native_catalog("mdraid/raid0-ext4", "member", 1);
 }

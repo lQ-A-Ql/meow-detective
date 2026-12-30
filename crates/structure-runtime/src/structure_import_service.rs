@@ -26,6 +26,7 @@ pub use outcome::publish_import_outcome;
 pub(crate) use outcome::publish_validated_import_outcome;
 pub(crate) use outcome_counts::collect as collect_outcome;
 pub(crate) use outcome_counts::OutcomeReport;
+pub(crate) use preparation::resource_policy;
 pub use processing::{
     submit_structure_processing, submit_structure_processing_in_transaction,
     StructureProcessingRequest,

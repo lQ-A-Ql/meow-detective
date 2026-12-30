@@ -23,6 +23,11 @@ pub(super) fn build(
     captures: &[SourceCaptureRef],
 ) -> Result<ExecutableRegistry, StructureRunServiceError> {
     let mut registry = registered_registry()?;
+    if super::storage_discovery(&run.submission) {
+        register_native_discovery(&mut registry)?;
+        register_native_ceph(&mut registry)?;
+        return Ok(registry);
+    }
     register_native_topology(&mut registry)?;
     let submission = &run.submission;
     let Some(options) = &submission.import_options else {

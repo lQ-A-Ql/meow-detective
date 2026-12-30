@@ -212,7 +212,7 @@ impl OutcomeReport {
         ) {
             add(&mut self.counts, 0, 0, 1)?;
         }
-        if let Some(capture) = definition.subject.source() {
+        for capture in definition.subject.captures() {
             if let Some(source) = self.sources.get_mut(&capture.source.source_id) {
                 if unavailable && definition.work.adapter_id == "native-catalog" {
                     source.catalog_unavailability = Some(failure.clone());

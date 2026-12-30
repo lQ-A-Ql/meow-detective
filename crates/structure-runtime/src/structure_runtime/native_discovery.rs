@@ -2,6 +2,7 @@ mod binding;
 mod catalog_input;
 mod collection;
 mod inputs;
+mod inventory;
 mod lvm_publications;
 mod materialization;
 mod materialization_capabilities;
@@ -12,6 +13,7 @@ mod source_seed;
 mod validation;
 
 pub use catalog_input::{catalog_input_bindings, load_catalog_probe, NativeCatalogProbeInput};
+pub(super) use inventory::record_inventory;
 pub(super) use materialization_capabilities::expected_capabilities as derived_capabilities;
 pub use payload::{
     DerivedPublicationResult, NativeCatalogPublication, NativeInputBinding, NativeObservationKind,

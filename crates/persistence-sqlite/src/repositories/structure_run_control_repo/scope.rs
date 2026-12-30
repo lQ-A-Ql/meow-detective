@@ -69,7 +69,7 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
                         AND activity.work_key=link.work_key
                 WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
                     AND activity.owner_id=?4 AND activity.target_id=?5
-                    AND (json_extract(definition.definition_json,'$.subject.kind') IN ('source','target')
+                    AND (json_extract(definition.definition_json,'$.subject.kind') IN ('source','target','input_set')
                         OR json_extract(definition.definition_json,'$.kind')='source_bootstrap')
             )",
             params![owner.key.case_id, owner.key.run_id, owner.attempt_id, owner.owner_id, id],

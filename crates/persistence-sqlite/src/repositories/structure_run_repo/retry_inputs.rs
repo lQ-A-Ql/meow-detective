@@ -27,6 +27,7 @@ WITH RECURSIVE required(target_id,work_key) AS (
         AND producer.attempt_id=?3 AND producer.capability_id=input.value
 ), activities AS MATERIALIZED (
     SELECT required.target_id,activity.output_receipt,
+        json_extract(definition.definition_json,'$.subject.revision.members') AS members,
         json_extract(definition.definition_json,'$.subject.capture.source.sourceId') AS capture,
         json_extract(definition.definition_json,'$.parameters.source.sourceId') AS parameter
     FROM required
@@ -45,6 +46,9 @@ WITH RECURSIVE required(target_id,work_key) AS (
     FROM activities AS work
     CROSS JOIN structure_receipt_runs AS receipt ON receipt.case_id=?1 AND receipt.run_id=?2
         AND receipt.attempt_id=?3 AND receipt.owner_id=?4 AND receipt.receipt_id=work.output_receipt
+    UNION
+    SELECT work.target_id,json_extract(member.value,'$.capture.source.sourceId')
+    FROM activities AS work CROSS JOIN json_each(work.members) AS member
     UNION
     SELECT work.target_id,json_extract(dependency.value,'$.sourceId')
     FROM activities AS work

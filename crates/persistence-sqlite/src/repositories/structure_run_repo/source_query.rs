@@ -20,7 +20,7 @@ WITH current_source AS (
     FROM structure_run_inputs AS input
     WHERE input.case_id=?1 AND input.result_kind IN ('frozen','observed')
     UNION ALL
-    SELECT run.case_id,run.run_id,json_extract(definition.definition_json,'$.subject.capture')
+    SELECT run.case_id,run.run_id,json_extract(member.value,'$.capture')
     FROM structure_runs AS run
     JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
         AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
@@ -33,7 +33,11 @@ WITH current_source AS (
         AND activity.attempt_id=attempt.attempt_id AND activity.owner_id=attempt.owner_id
     JOIN structure_run_activity_definitions AS definition ON definition.case_id=link.case_id
         AND definition.run_id=link.run_id AND definition.work_key=link.work_key
-    WHERE run.case_id=?1 AND json_extract(definition.definition_json,'$.subject.kind')='source'
+    CROSS JOIN json_each(CASE json_extract(definition.definition_json,'$.subject.kind')
+        WHEN 'source' THEN json_array(json_extract(definition.definition_json,'$.subject'))
+        WHEN 'input_set' THEN json_extract(definition.definition_json,'$.subject.revision.members')
+        ELSE '[]' END) AS member
+    WHERE run.case_id=?1
 ), related AS (
     SELECT capture.case_id,capture.run_id FROM captures AS capture
     WHERE json_extract(capture.capture,'$.source.caseId')=?1

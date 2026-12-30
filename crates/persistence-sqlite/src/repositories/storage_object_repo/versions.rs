@@ -84,8 +84,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 id, storage_object_id, native_object_id_json,
                 adapter_version, policy_version, mapping_digest,
                 acquisition_ids_json, parent_source_revisions_json,
-                native_versions_json, consistency, version_kind
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                native_versions_json, consistency, version_kind, case_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 version.id.0,
                 version.storage_object_id,
@@ -98,6 +98,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 native_json,
                 version.consistency.as_str(),
                 version.version_kind.as_str(),
+                case_id,
             ],
         )?;
         self.reconcile_identity(case_id, version, &native_json)

@@ -29,6 +29,7 @@ mod run_reference;
 mod selection;
 mod snapshot_receipt;
 mod stage;
+mod storage_inventory;
 mod submission;
 mod target;
 mod target_query;
@@ -133,6 +134,7 @@ pub use relation::{
     MAX_GRAPH_RECOVERY_RELATIONS,
 };
 pub use stage::StructureStage;
+pub use storage_inventory::{StorageInventory, StorageMember, StorageObjectPage, StorageObjectRow};
 pub use submission::{
     InputCaptureBinding, StructureInputRef, StructureIntakeRef, StructureSubmission,
     StructureSubmissionError,

@@ -1,5 +1,7 @@
 use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection, OptionalExtension};
+mod inventory;
+mod inventory_query;
 mod versions;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

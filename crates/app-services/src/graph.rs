@@ -11,3 +11,13 @@ pub use crate::graph_service::{
 pub use crate::infrastructure_graph_service::{
     get_infrastructure_graph, InfrastructureProjectionError,
 };
+
+pub fn list_storage_objects(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    case: &domain::CaseId,
+    before: Option<u64>,
+    history: bool,
+) -> persistence_sqlite::DbResult<domain::structure::StorageObjectPage> {
+    persistence_sqlite::repositories::StorageObjectRepo::new(connection)
+        .list_storage_objects(&case.0, before, history)
+}

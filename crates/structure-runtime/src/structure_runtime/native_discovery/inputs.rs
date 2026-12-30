@@ -15,7 +15,9 @@ pub(super) fn plan_contents(plan: &NativeStoragePlan) -> Vec<&CollectionInput> {
     }
 }
 
-fn distinct_inputs(plan: &NativeStoragePlan) -> Result<Vec<&CollectionInput>, RuntimeError> {
+pub(super) fn distinct_inputs(
+    plan: &NativeStoragePlan,
+) -> Result<Vec<&CollectionInput>, RuntimeError> {
     let mut seen = BTreeSet::new();
     let mut inputs = Vec::new();
     for content in plan_contents(plan) {

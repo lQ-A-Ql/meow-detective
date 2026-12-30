@@ -29,6 +29,15 @@ pub const STRUCTURE_SUBMISSION_SCHEMA: &str = "structure-submission-v1";
 pub const STRUCTURE_ENGINE_VERSION: &str = "structure-runtime/3";
 pub const STRUCTURE_RUN_POLICY: &str = "structure-production/1";
 
+pub(crate) fn storage_discovery(submission: &domain::structure::StructureSubmission) -> bool {
+    submission.import_options.is_none()
+        && submission.targets.is_empty()
+        && submission
+            .goals
+            .contains(&domain::structure::StructureGoal::Inventory)
+        && submission.adapter_hints.contains("native-collection")
+}
+
 pub struct StructureRunExecution<'a> {
     pub connection: &'a mut persistence_sqlite::CaseWriteSession,
     pub case_root: &'a Path,

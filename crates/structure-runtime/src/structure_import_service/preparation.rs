@@ -158,7 +158,7 @@ fn source_options(
     })
 }
 
-fn resource_policy() -> StructureResourcePolicy {
+pub(crate) fn resource_policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
         bytes: source_kernel::resources::process_resource_policy().root_bytes,
         readers: u32::MAX,

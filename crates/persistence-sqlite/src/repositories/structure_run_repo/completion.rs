@@ -148,7 +148,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                     AND json_extract(availability.checkpoint_json,'$.definitionBlake3')=activity.definition_blake3
                 WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
                     AND json_type(definition.definition_json,'$.kind') IS NULL
-                    AND json_extract(definition.definition_json,'$.subject.kind')='source'
+                    AND json_extract(definition.definition_json,'$.subject.kind') IN ('source','input_set')
                     AND (
                         NOT EXISTS(SELECT 1 FROM structure_run_attempt_selections
                             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3)
@@ -245,7 +245,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                                 AND json_extract(support.event_json,'$.goal')='analyze'
                         )
                         WHEN json_type(definition.definition_json,'$.kind') IS NULL
-                            AND json_extract(definition.definition_json,'$.subject.kind')='source'
+                            AND json_extract(definition.definition_json,'$.subject.kind') IN ('source','input_set')
                             THEN activity.state NOT IN ('succeeded','failed','blocked','cancelled')
                                 OR (activity.state='succeeded' AND NOT EXISTS(
                                     SELECT 1 FROM structure_receipts AS receipt

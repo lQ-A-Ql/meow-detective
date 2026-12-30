@@ -217,6 +217,9 @@ pub(super) fn expected_capabilities(
         witness_digest: canonical_blake3("native-source-observation-v1", result)?,
     };
     let mut roles = BTreeSet::from(["native-probed-source".into()]);
+    if result.probe["publishedInventory"].is_string() {
+        roles.insert(super::super::native_ceph::NATIVE_CEPH_PUBLISHED_ROLE.into());
+    }
     if !groups.is_empty() {
         roles.insert(super::STORAGE_MEMBER_ROLE.into());
     }

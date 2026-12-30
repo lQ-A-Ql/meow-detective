@@ -55,6 +55,10 @@ pub(super) fn commit_report(
                 revisions.require_current(scope.source())?;
             }
             let repository = StructureRunRepo::new(&transaction);
+            if !cancelled {
+                persistence_sqlite::repositories::StorageObjectRepo::new(transaction)
+                    .record_candidates(owner)?;
+            }
             for (work_key, failure) in &report.unavailable_activities {
                 repository
                     .record_activity_unavailability_in_transaction(owner, work_key, failure)?;

@@ -398,6 +398,14 @@ fn commit_success(
                 let checkpoint =
                     super::stored_output::with_target_results(checkpoint, &output.target_results)?;
                 persist_receipt(transaction, owner, &output.proof)?;
+                if let Some(native) = &output.native {
+                    super::native_discovery::record_inventory(
+                        transaction,
+                        owner,
+                        native,
+                        output.proof.id(),
+                    )?;
+                }
                 crate::postprocess_timing::measure("saveCheckpoint", || {
                     StructureRunRepo::new(transaction).save_checkpoint_in_transaction(
                         owner,

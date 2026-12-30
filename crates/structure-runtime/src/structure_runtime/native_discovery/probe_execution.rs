@@ -31,7 +31,22 @@ pub(super) fn execute(
     context.require_running_activity(connection, activity)?;
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
     let frozen = load_input(connection, &input, activity, context, &scope)?;
-    let (probe, observations, probed) = observe(&frozen, connection, context)?;
+    let (mut probe, observations, probed) = observe(&frozen, connection, context)?;
+    if probe["catalogContent"] == "bluestore_metadata"
+        && context.request.adapter_hints.contains("native-ceph-source")
+    {
+        let published = import_core::catalog::published_catalog_result(
+            connection,
+            context.case_root,
+            capture,
+            context.cancel,
+        )
+        .map_err(super::validation::native_error)?;
+        if published.content != import_core::catalog::CatalogContent::BlueStoreInventory {
+            return Err(super::validation::conflict());
+        }
+        probe["publishedInventory"] = published.publication.manifest.immutable_data_digest.into();
+    }
     let result = NativeObservationResult {
         kind: NativeObservationKind::Probe,
         capture: capture.clone(),

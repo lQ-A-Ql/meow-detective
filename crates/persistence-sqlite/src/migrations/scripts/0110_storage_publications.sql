@@ -43,6 +43,7 @@ BEGIN SELECT RAISE(ABORT, 'storage input history is immutable'); END;
 DROP TABLE storage_object_versions;
 CREATE TABLE storage_object_versions (
     id TEXT PRIMARY KEY NOT NULL,
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     storage_object_id TEXT NOT NULL REFERENCES storage_objects(id) ON DELETE NO ACTION,
     native_object_id_json TEXT NOT NULL CHECK (json_valid(native_object_id_json)),
     adapter_version TEXT NOT NULL,

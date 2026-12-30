@@ -8,6 +8,27 @@ const MAX_DEPTH: usize = 64;
 
 type Graph = BTreeMap<String, Vec<String>>;
 
+impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
+    pub fn root_captures(
+        &self,
+        reference: &SourceRevisionRef,
+    ) -> DbResult<Vec<domain::structure::SourceCaptureRef>> {
+        self.require_current_revision(reference)?;
+        let graph = validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
+        graph
+            .iter()
+            .filter(|(_, parents)| parents.is_empty())
+            .map(|(id, _)| {
+                let (source, content) = self.current(&reference.case_id, id)?;
+                Ok(domain::structure::SourceCaptureRef {
+                    source,
+                    acquisition_id: content.acquisition_id,
+                })
+            })
+            .collect()
+    }
+}
+
 pub(super) fn validate<M: crate::CaseAccessMode>(
     repo: &SourceRevisionRepo<'_, M>,
     case_id: &str,

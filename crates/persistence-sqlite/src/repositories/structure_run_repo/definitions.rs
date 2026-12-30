@@ -76,8 +76,8 @@ fn validate_standard_binding(
         .map_err(|_| RunRepoError::Invalid("activity subject digest"))?;
     if binding
         .subject
-        .source()
-        .is_some_and(|capture| capture.source.case_id != owner.key.case_id)
+        .captures()
+        .any(|capture| capture.source.case_id != owner.key.case_id)
     {
         return Err(RunRepoError::Invalid("activity subject case"));
     }

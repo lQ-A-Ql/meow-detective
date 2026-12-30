@@ -24,7 +24,7 @@ pub(super) fn prepare(
         if !selected.contains(&capture.source.source_id) {
             continue;
         }
-        if submission.import_options.is_some() {
+        if submission.import_options.is_some() || super::storage_discovery(submission) {
             add(
                 &mut seeds,
                 native_source_seed(execution.connection, capture, scope)?,
@@ -44,7 +44,7 @@ pub(super) fn prepare(
             )?;
         }
     }
-    if submission.import_options.is_some() {
+    if submission.import_options.is_some() || super::storage_discovery(submission) {
         return Ok(seeds.into_values().collect());
     }
     let captures = request
