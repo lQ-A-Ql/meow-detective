@@ -27,11 +27,11 @@ fn rejects_missing_wrong_version_and_wrong_case_manifests() {
     let path = root.path().join(STORAGE_MANIFEST_FILE);
     let mut value: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    value["formatVersion"] = serde_json::json!(1);
+    value["formatVersion"] = serde_json::json!(2);
     std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     assert!(matches!(
         validate_case(root.path(), "case-1"),
-        Err(StorageManifestError::Unsupported(1))
+        Err(StorageManifestError::Unsupported(2))
     ));
     initialize_case(root.path(), "case-1").unwrap();
     value["formatVersion"] = serde_json::json!(STORAGE_FORMAT_VERSION);

@@ -1,5 +1,4 @@
 ALTER TABLE mcp_task_bindings RENAME COLUMN arguments_sha256 TO arguments_blake3;
-ALTER TABLE structure_observations RENAME COLUMN detail_sha256 TO detail_blake3;
 ALTER TABLE structure_activities RENAME COLUMN definition_sha256 TO definition_blake3;
 ALTER TABLE structure_namespace_checkpoints RENAME COLUMN query_sha256 TO query_blake3;
 ALTER TABLE structure_namespace_checkpoints RENAME COLUMN last_page_sha256 TO last_page_blake3;
@@ -10,4 +9,3 @@ ALTER TABLE structure_run_attempt_outcomes RENAME COLUMN summary_sha256 TO summa
 ALTER TABLE structure_run_attempt_publications RENAME COLUMN summary_sha256 TO summary_blake3;
 ALTER TABLE structure_import_manifest_handoffs RENAME COLUMN manifest_sha256 TO manifest_blake3;
 ALTER TABLE structure_source_catalog_handoffs RENAME COLUMN handoff_sha256 TO handoff_blake3;
-ALTER TABLE storage_object_versions RENAME COLUMN mapping_sha256 TO mapping_digest;

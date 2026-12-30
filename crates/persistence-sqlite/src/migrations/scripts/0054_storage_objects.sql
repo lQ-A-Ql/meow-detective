@@ -2,7 +2,7 @@ CREATE TABLE storage_objects (
     id TEXT PRIMARY KEY NOT NULL,
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     object_kind TEXT NOT NULL CHECK (object_kind IN (
-        'partition', 'lvm_physical_volume', 'volume_group', 'logical_volume',
+        'partition', 'lvm_physical_volume', 'volume_group', 'logical_volume', 'md_raid',
         'virtual_disk', 'ceph_cluster', 'ceph_osd', 'ceph_rbd', 'ceph_fs', 'file_system'
     )),
     name TEXT NOT NULL,
@@ -29,3 +29,5 @@ CREATE INDEX idx_storage_relations_target ON storage_relations(target_object_id,
 
 ALTER TABLE ceph_rbd_derived_lineage ADD COLUMN parent_storage_object_id TEXT NOT NULL DEFAULT '' REFERENCES storage_objects(id) ON DELETE RESTRICT;
 ALTER TABLE ceph_fs_derived_lineage ADD COLUMN parent_storage_object_id TEXT NOT NULL DEFAULT '' REFERENCES storage_objects(id) ON DELETE RESTRICT;
+CREATE INDEX idx_ceph_rbd_lineage_storage_object ON ceph_rbd_derived_lineage(parent_storage_object_id);
+CREATE INDEX idx_ceph_fs_lineage_storage_object ON ceph_fs_derived_lineage(parent_storage_object_id);

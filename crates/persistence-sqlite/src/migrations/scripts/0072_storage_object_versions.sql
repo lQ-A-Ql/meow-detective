@@ -1,35 +1,35 @@
-CREATE TABLE storage_objects_new (
-    id TEXT PRIMARY KEY NOT NULL,
-    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    object_kind TEXT NOT NULL CHECK (object_kind IN (
-        'partition', 'lvm_physical_volume', 'volume_group', 'logical_volume', 'md_raid',
-        'virtual_disk', 'ceph_cluster', 'ceph_osd', 'ceph_rbd', 'ceph_fs', 'file_system'
-    )),
-    name TEXT NOT NULL,
-    identity_state TEXT NOT NULL DEFAULT 'unproven' CHECK (identity_state IN ('unproven', 'candidate', 'proven', 'conflicted')),
-    status TEXT NOT NULL DEFAULT 'discovered' CHECK (status IN ('discovered', 'partial', 'ready', 'failed')),
-    provenance_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-INSERT INTO storage_objects_new SELECT * FROM storage_objects;
-DROP TABLE storage_objects;
-ALTER TABLE storage_objects_new RENAME TO storage_objects;
-CREATE INDEX idx_storage_objects_case_kind ON storage_objects(case_id, object_kind, status);
-
 CREATE TABLE storage_object_versions (
     id TEXT PRIMARY KEY NOT NULL,
-    storage_object_id TEXT NOT NULL REFERENCES storage_objects(id) ON DELETE CASCADE,
-    derived_source_id TEXT NOT NULL UNIQUE REFERENCES data_sources(id) ON DELETE CASCADE,
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    storage_object_id TEXT NOT NULL REFERENCES storage_objects(id),
+    native_object_id_json TEXT NOT NULL CHECK (json_valid(native_object_id_json)),
     adapter_version TEXT NOT NULL,
-    mapping_sha256 TEXT NOT NULL CHECK (length(mapping_sha256) = 64),
+    policy_version TEXT NOT NULL,
+    mapping_digest TEXT NOT NULL CHECK (length(mapping_digest)=64 AND mapping_digest NOT GLOB '*[^0-9a-f]*'),
+    acquisition_ids_json TEXT NOT NULL CHECK (json_valid(acquisition_ids_json)),
+    parent_source_revisions_json TEXT NOT NULL CHECK (json_valid(parent_source_revisions_json)),
     native_versions_json TEXT NOT NULL CHECK (json_valid(native_versions_json)),
+    consistency TEXT NOT NULL CHECK (consistency IN ('coherent','historical','partial','conflicted','indeterminate')),
+    version_kind TEXT NOT NULL CHECK (version_kind IN ('derived_output','native_observation')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX idx_storage_object_versions_object ON storage_object_versions(storage_object_id,created_at);
 CREATE TRIGGER storage_object_versions_immutable BEFORE UPDATE ON storage_object_versions
 BEGIN SELECT RAISE(ABORT, 'storage object versions are immutable'); END;
-CREATE TRIGGER storage_object_version_retirement AFTER DELETE ON storage_object_versions
-BEGIN
-    DELETE FROM storage_objects WHERE id=OLD.storage_object_id
-      AND NOT EXISTS(SELECT 1 FROM storage_object_versions WHERE storage_object_id=OLD.storage_object_id);
-END;
+
+CREATE TABLE storage_version_publications (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    version_id TEXT NOT NULL REFERENCES storage_object_versions(id),
+    source_id TEXT NOT NULL REFERENCES data_sources(id) ON DELETE CASCADE,
+    UNIQUE(version_id,source_id)
+);
+CREATE INDEX idx_storage_publications_source ON storage_version_publications(source_id,sequence);
+CREATE TRIGGER storage_publications_immutable BEFORE UPDATE ON storage_version_publications
+BEGIN SELECT RAISE(ABORT, 'storage publications are immutable'); END;
+CREATE TRIGGER storage_publications_case BEFORE INSERT ON storage_version_publications
+WHEN NOT EXISTS (
+    SELECT 1 FROM storage_object_versions v JOIN storage_objects o ON o.id=v.storage_object_id AND o.case_id=v.case_id
+    JOIN data_sources s ON s.case_id=o.case_id
+    WHERE v.id=NEW.version_id AND s.id=NEW.source_id
+)
+BEGIN SELECT RAISE(ABORT, 'storage publication case mismatch'); END;

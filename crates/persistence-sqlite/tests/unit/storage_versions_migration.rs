@@ -45,80 +45,26 @@ fn migration_preserves_existing_storage_relations() {
 }
 
 #[test]
-fn structure_s01_migration_preserves_existing_object_versions() {
+fn case_schema_owns_source_revisions_and_keeps_publication_links_separate() {
     let conn = crate::connection::open_in_memory().unwrap();
-    let boundary = MIGRATIONS
-        .iter()
-        .position(|(name, _)| *name == "0073_structure_core_s01")
-        .unwrap();
-    run_migrations(&conn, &MIGRATIONS[..boundary]).unwrap();
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case','C');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path) VALUES
-             ('physical','case','P','raw','p.raw'),
-             ('derived','case','D','md_raid','array.json');
-         INSERT INTO storage_objects(id,case_id,object_kind,name)
-             VALUES('object','case','md_raid','Native MD');
-         INSERT INTO source_revisions(source_id,revision,content_json,observations_json)
-             VALUES('physical',1,'{}','[]');
-         INSERT INTO structure_view_inputs VALUES('derived','physical',1);
-         INSERT INTO storage_object_versions(
-             id,storage_object_id,derived_source_id,adapter_version,
-             mapping_sha256,native_versions_json
-         ) VALUES(
-             'version','object','derived','fs-lvm/mdraid-v2',
-             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-             '[{\"kind\":\"md\",\"metadata_version\":\"v1_2\",\"events\":2}]'
-         );",
-    )
-    .unwrap();
-    run_migrations(&conn, MIGRATIONS).unwrap();
-    let row: (String, String, String, String, String) = conn
-        .query_row(
-            "SELECT owner_source_id, acquisition_ids_json, native_object_id_json,
-                    policy_version, version_kind
-             FROM storage_version_history WHERE case_id='case' AND id='version'",
-            [],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )
-        .unwrap();
-    assert_eq!(row.0, "derived");
-    assert_eq!(row.1, "[\"derived\"]");
-    assert!(row.2.contains("\"adapter\":\"legacy\""));
-    assert_eq!(row.3, "legacy-v1");
-    assert_eq!(row.4, "derived_output");
-    let history: (String, String, i64) = conn
-        .query_row(
-            "SELECT state,reason,parent_revision FROM structure_view_inputs
-             WHERE derived_source_id='derived' AND parent_source_id='physical'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(history, ("HISTORY_ONLY".into(), "RANGE_UNKNOWN".into(), 1));
-    assert!(conn
-        .execute(
-            "UPDATE structure_view_inputs SET state='BOUND',reason=NULL",
-            []
-        )
-        .is_err());
-    assert_eq!(
-        conn.query_row(
-            "SELECT COUNT(*) FROM storage_version_publications",
-            [],
-            |row| { row.get::<_, u64>(0) }
-        )
-        .unwrap(),
-        0
-    );
+    crate::runner::run_new_case(&conn).unwrap();
+    for table in [
+        "source_revisions",
+        "structure_view_inputs",
+        "storage_object_versions",
+        "structure_observations",
+        "structure_view_attempts",
+    ] {
+        let references: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_list(?1)
+                 WHERE \"table\"='data_sources' AND on_delete='CASCADE')",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!references, "{table}");
+    }
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
             row.get::<_, u64>(0)

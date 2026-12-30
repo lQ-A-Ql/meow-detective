@@ -1,5 +1,6 @@
 CREATE TABLE structure_view_attempts (
-    derived_source_id TEXT NOT NULL REFERENCES data_sources(id) ON DELETE CASCADE,
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    derived_source_id TEXT NOT NULL,
     attempt_id TEXT NOT NULL,
     input_fingerprint TEXT NOT NULL CHECK (
         length(input_fingerprint) = 64

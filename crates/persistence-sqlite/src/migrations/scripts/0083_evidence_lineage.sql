@@ -314,16 +314,16 @@ WHEN NOT EXISTS (
     )
 ) OR (
     NEW.receipt_kind='observation_publication' AND NOT EXISTS (
-        SELECT 1 FROM structure_observations WHERE case_id=NEW.case_id AND source_id=NEW.source_id
+        SELECT 1 FROM published_observation_receipts WHERE case_id=NEW.case_id AND source_id=NEW.source_id
             AND source_revision=NEW.source_revision AND generation=NEW.generation
-            AND receipt=NEW.receipt_id AND state='published'
+            AND receipt=NEW.receipt_id
     )
 ) OR (
     NEW.receipt_kind='source_publication' AND NOT EXISTS (
         SELECT 1 FROM structure_view_attempts AS attempt
         JOIN data_source_catalog_publications AS publication ON publication.data_source_id=attempt.derived_source_id
             AND publication.attempt_id=attempt.attempt_id AND publication.input_fingerprint=attempt.input_fingerprint
-        WHERE attempt.derived_source_id=NEW.source_id AND attempt.generation=NEW.generation
+        WHERE attempt.case_id=NEW.case_id AND attempt.derived_source_id=NEW.source_id AND attempt.generation=NEW.generation
             AND attempt.receipt=NEW.receipt_id AND publication.catalog_digest=NEW.receipt_id AND publication.state='published'
     )
 )

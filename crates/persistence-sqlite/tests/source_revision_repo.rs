@@ -307,19 +307,15 @@ fn persisted_cycles_cross_case_and_missing_ancestors_are_rejected() {
     assert!(repo.require_current_inputs("case-a", "first").is_err());
     let foreign = repo.bind("case-b", "source-b", &content(), true).unwrap();
     source_revision(&conn, "foreign-middle");
-    source_revision(&conn, "foreign-root");
-    metadata::insert_unchecked_structure_view_input(
+    let error = metadata::insert_unchecked_structure_view_input(
         &conn,
         "foreign-middle",
         &foreign.source_id,
         foreign.revision,
     )
-    .unwrap();
-    metadata::insert_unchecked_structure_view_input(&conn, "foreign-root", "foreign-middle", 1)
-        .unwrap();
-    assert!(repo
-        .require_current_inputs("case-a", "foreign-root")
-        .is_err());
+    .unwrap_err();
+    assert!(metadata::is_constraint_failure(&error));
+    assert!(repo.inputs("case-a", "foreign-middle").unwrap().is_empty());
     let parent = repo.bind("case-a", "source-a", &content(), true).unwrap();
     let middle = source_revision(&conn, "missing-middle");
     source_revision(&conn, "missing-root");

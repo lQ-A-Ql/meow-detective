@@ -329,7 +329,7 @@ fn old_storage_format_is_rejected_before_the_case_database_is_changed() {
     let path = root.join("storage-manifest.json");
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    manifest["formatVersion"] = serde_json::json!(1);
+    manifest["formatVersion"] = serde_json::json!(2);
     std::fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let db = root.join("app.db");
     let before = std::fs::read(&db).unwrap();

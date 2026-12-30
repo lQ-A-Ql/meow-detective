@@ -179,16 +179,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0072_storage_object_versions.sql"),
     ),
     (
-        "0073_structure_core_s01",
-        include_str!("scripts/0073_structure_core_s01.sql"),
+        "0073_structure_observations",
+        include_str!("scripts/0073_structure_observations.sql"),
     ),
     (
         "0074_structure_view_attempts",
         include_str!("scripts/0074_structure_view_attempts.sql"),
-    ),
-    (
-        "0075_structure_object_retirement",
-        include_str!("scripts/0075_structure_object_retirement.sql"),
     ),
     (
         "0076_structure_activities",
@@ -201,10 +197,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0078_structure_namespace_checkpoints",
         include_str!("scripts/0078_structure_namespace_checkpoints.sql"),
-    ),
-    (
-        "0079_nested_derivation_inputs",
-        include_str!("scripts/0079_nested_derivation_inputs.sql"),
     ),
     (
         "0080_structure_runs",
@@ -331,14 +323,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0109_internal_blake3",
         include_str!("scripts/0109_internal_blake3.sql"),
-    ),
-    (
-        "0110_storage_publications",
-        include_str!("scripts/0110_storage_publications.sql"),
-    ),
-    (
-        "0111_observation_receipts",
-        include_str!("scripts/0111_observation_receipts.sql"),
     ),
     (
         "0112_storage_discovery",
