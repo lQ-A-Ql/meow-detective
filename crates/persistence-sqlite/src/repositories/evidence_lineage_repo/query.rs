@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use domain::evidence_lineage::{
     AssertionIdentity, AssertionSemanticVersion, EvidenceRef, LineageSnapshot, SupportGroup,
 };
-use domain::structure::canonical_identity_digest;
+use domain::structure::canonical_blake3;
 use rusqlite::{params, OptionalExtension};
 
 use super::{
@@ -155,7 +155,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<LineagePage<AssertionVersionRecord>> {
         self.require_query_case(case_id, snapshot)?;
         storage::text(logical_key)?;
-        let fingerprint = canonical_identity_digest(
+        let fingerprint = canonical_blake3(
             "lineage-version-history-query-v1",
             &(snapshot, logical_key, page.limit, page.max_bytes),
         )?;
@@ -206,7 +206,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<LineagePage<AssertionHeadChange>> {
         self.require_query_case(case_id, snapshot)?;
         storage::text(logical_key)?;
-        let fingerprint = canonical_identity_digest(
+        let fingerprint = canonical_blake3(
             "lineage-head-history-query-v1",
             &(snapshot, logical_key, page.limit, page.max_bytes),
         )?;

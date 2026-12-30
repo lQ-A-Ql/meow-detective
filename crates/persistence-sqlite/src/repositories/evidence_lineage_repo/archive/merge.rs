@@ -23,7 +23,7 @@ impl<T> Page<T> {
     fn finish(self, more: bool, high_water: u64, fingerprint: String) -> LineagePage<T> {
         let next = if more {
             self.rows.last().map(|(seq, id, _)| LineagePageCursor {
-                query_sha256: fingerprint,
+                query_blake3: fingerprint,
                 high_water,
                 after_sequence: *seq,
                 after_id: id.clone(),

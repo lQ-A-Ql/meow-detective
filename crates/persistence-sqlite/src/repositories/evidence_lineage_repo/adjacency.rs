@@ -1,5 +1,5 @@
 use domain::evidence_lineage::LineageDirection;
-use domain::structure::canonical_identity_digest;
+use domain::structure::canonical_blake3;
 use rusqlite::params;
 
 use super::{
@@ -32,7 +32,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         relations.sort();
         relations.dedup();
         let subject_id = query.subject.canonical_id()?;
-        let fingerprint = canonical_identity_digest(
+        let fingerprint = canonical_blake3(
             "lineage-direct-adjacency-query-v1",
             &(
                 query.subject,

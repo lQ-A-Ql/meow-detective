@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::structure::canonical_identity_digest;
+use crate::structure::canonical_blake3;
 
 use super::query_budget::MAX_LINEAGE_PAGES;
 use super::{
@@ -152,7 +152,7 @@ impl LineageCursor {
     }
 
     fn canonical_state(&self) -> Result<String, EvidenceLineageError> {
-        Ok(canonical_identity_digest(
+        Ok(canonical_blake3(
             "evidence-lineage-cursor-v1",
             &(
                 &self.query_fingerprint,

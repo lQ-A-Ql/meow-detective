@@ -1,7 +1,7 @@
 use domain::evidence_lineage::{
     AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageSnapshot,
 };
-use domain::structure::canonical_identity_digest;
+use domain::structure::canonical_blake3;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::{
@@ -213,7 +213,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         page: LineagePageRequest,
     ) -> LineageRepoResult<LineagePage<ExecutionEvidenceLink>> {
         self.require_query_case(subject.case_id(), snapshot)?;
-        let fingerprint = canonical_identity_digest(
+        let fingerprint = canonical_blake3(
             "lineage-execution-query-v1",
             &(subject, snapshot, page.limit, page.max_bytes),
         )?;

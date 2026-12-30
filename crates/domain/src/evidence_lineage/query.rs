@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::structure::canonical_identity_digest;
+use crate::structure::canonical_blake3;
 
 use super::{validation, EvidenceLineageError, EvidenceRef, LineageBudget, LineageCursor};
 
@@ -177,7 +177,7 @@ impl LineageQuery {
 
     pub fn fingerprint(&self) -> Result<String, EvidenceLineageError> {
         self.validate_fields()?;
-        Ok(canonical_identity_digest(
+        Ok(canonical_blake3(
             "evidence-lineage-query-v1",
             &(&self.subject, &self.options, &self.snapshot),
         )?)

@@ -1,5 +1,5 @@
 use domain::evidence_lineage::{LineageEntry, LineagePage, LineagePageSizing, LineageReadRequest};
-use domain::{evidence_lineage::EvidenceRef, structure::canonical_identity_digest};
+use domain::{evidence_lineage::EvidenceRef, structure::canonical_blake3};
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use source_kernel::source_db::ActiveCase;
 
@@ -55,7 +55,7 @@ fn binding(
 ) -> Result<String> {
     let mut relations = request.relations.clone();
     relations.sort();
-    canonical_identity_digest(
+    canonical_blake3(
         "evidence-lineage-service-query-v1",
         &(
             &active.meta.id.0,

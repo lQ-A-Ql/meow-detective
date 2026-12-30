@@ -1,6 +1,6 @@
 use domain::{
     evidence_lineage::LineageSnapshot,
-    structure::{canonical_identity_digest, RunKey},
+    structure::{canonical_blake3, RunKey},
 };
 use rusqlite::{params, OptionalExtension, Row};
 
@@ -74,7 +74,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 return Err(LineageRepoError::InvalidCursor);
             }
             storage::number(now_ms)?;
-            let query = canonical_identity_digest(
+            let query = canonical_blake3(
                 "native-lineage-run-recovery-v1",
                 &(
                     key,

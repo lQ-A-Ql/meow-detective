@@ -379,7 +379,7 @@ impl ArchiveWriter {
 }
 
 fn fresh_scope(manifest: &str) -> Result<String> {
-    Ok(domain::structure::canonical_identity_digest(
+    Ok(domain::structure::canonical_blake3(
         "lineage-archive-attempt-v1",
         &(manifest, uuid::Uuid::new_v4().to_string()),
     )?)
