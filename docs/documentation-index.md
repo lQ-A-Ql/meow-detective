@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 | Tauri commands | 145 |
 | app-services source modules | 33 |
 | SQLite repositories | 77 logical repositories |
-| SQLite migration scripts | 112 |
+| SQLite migration scripts | 113 |
 | frontend test files | 204 |
 
 | 路径 | 数量 |
@@ -89,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 | `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 204 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 145 |
 
-`crates/persistence-sqlite/src/migrations/scripts/` 包含 85 个案件和案件图谱迁移脚本，`crates/persistence-source/src/migrations/scripts/` 包含 27 个来源和暂存数据库迁移脚本。`persistence-source` 负责注册和执行来源迁移。
+`crates/persistence-sqlite/src/migrations/scripts/` 包含 86 个案件和案件图谱迁移脚本，`crates/persistence-source/src/migrations/scripts/` 包含 27 个来源和暂存数据库迁移脚本。`persistence-source` 负责注册和执行来源迁移。
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

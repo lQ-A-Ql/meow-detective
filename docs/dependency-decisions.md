@@ -283,7 +283,8 @@ archive proof commitments and image-format checksums remain unchanged.
 | Internal canonical IDs and fingerprints (nested source IDs, case projection inputs, queued evidence tasks, host I/O grouping and Registry preview) | BLAKE3-256 | When identifying an input, assigning an ID or deciding whether a result can be reused. |
 | LVM mappings and correlation snapshots | BLAKE3-256 | When deriving cache keys; do not confuse these keys with a digest of raw evidence. |
 | Analysis candidates, their log/database companions and extraction dependencies | BLAKE3-256 | On discovery or preparation. A candidate with no matching companion retains its existing fingerprint. Dependency byte changes still invalidate reuse; raw password material is not included in the fingerprint. |
-| Immutable catalog payload, private lineage pages and replay spool | BLAKE3-256 | At seal/write and when verifying untrusted bytes. Only the catalog uses 1 MiB parallel windows. |
+| Immutable catalog, generation manifest, batch receipts, parser summaries, private result manifests, import handoffs, private lineage pages and manifests, native trace records and replay spool | BLAKE3-256 | At seal/write and when verifying stored bytes. Only the catalog uses 1 MiB parallel windows. |
+| Storage plans, source metadata, work definitions, page checkpoints, scope identities and query bindings | BLAKE3-256 | A new mapping or input revision changes the associated version and dependent identity. |
 | Evidence digests, public proof/receipt fields (including archive Merkle commitments), report/export and declared SHA-256 request/receipt contracts | SHA-256 | At acquisition or explicit verification, publication, export or request registration, as defined by each contract. A field declared SHA-256 never stores a BLAKE3 value. |
 | User-selected content hashing | MD5, SHA-1, SHA-256, SM3 | When the user requests an algorithm for file/content hashing. |
 | On-disk format verification | EWF Adler-32, ext4 journal CRC32C, BlueStore XXH32/XXH64 and CRC32C variants | During parsing/validation according to the input format, not selected by the application. |
@@ -315,8 +316,12 @@ keys are generated using BLAKE3; regenerate those artifacts rather than
 falling back to legacy internal keys. Btrfs publication reuses the plan
 fingerprint from registration. Structure run query versions use
 BLAKE3, while the persisted request SHA-256 remains part of the binding.
-Fjall batch receipts and the recovery paths consuming them retain the
-existing SHA-256 contract.
+Fjall batch receipts use `batch/blake3-v1/` and the generation seal uses
+`source-generation-blake3-v2`. The immutable payload and outer manifest
+use BLAKE3. Storage format 2 requires a fresh case and import. Existing
+case manifests are checked before opening the case database. A private
+result manifest uses BLAKE3 while the output named by the public receipt
+continues to use SHA-256.
 
 ## Vendored source register — 2026-12-27
 
