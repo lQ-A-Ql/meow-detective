@@ -4,6 +4,8 @@ use domain::structure::{
 };
 use rusqlite::{params, Connection};
 
+mod archive;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObservationState {
     Pending,
@@ -46,27 +48,48 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         validate_index(case_id, index)?;
-        require_revision(self.conn, &index.source)?;
+        let tx = crate::atomic::AtomicWrite::new(self.conn)?;
+        super::SourceRevisionRepo::<M>::from_conn(&tx).require_current(&index.source)?;
+        self.insert_fact(case_id, index)?;
+        tx.execute(
+            "INSERT INTO structure_observation_receipts
+                (observation_id,attempt_id,generation,receipt,state)
+             VALUES (?1,?2,?3,?4,?5)
+             ON CONFLICT(observation_id,attempt_id) DO UPDATE SET
+                generation=excluded.generation,receipt=excluded.receipt,state=excluded.state
+             WHERE generation<>excluded.generation OR receipt<>excluded.receipt
+                OR (state='pending' AND excluded.state='published')",
+            params![
+                index.id.0,
+                index.attempt_id,
+                index.generation,
+                index.receipt,
+                state.as_str()
+            ],
+        )?;
+        if state == ObservationState::Published {
+            tx.execute(
+                "UPDATE structure_observations SET state='published'
+                 WHERE id=?1 AND case_id=?2 AND state='pending'",
+                params![index.id.0, case_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn insert_fact(&self, case_id: &str, index: &ObservationIndex) -> DbResult<()> {
         let (location_kind, byte_offset, byte_length, gap_reason) = location_columns(index);
         let native_version = serde_json::to_string(&index.version)
             .map_err(|error| DbError::System(error.to_string()))?;
-        if let Some(prior) = self.find(case_id, &index.id)? {
-            if prior != *index {
-                return Err(DbError::System("structure observation changed".into()));
-            }
-            if state == ObservationState::Published {
-                self.mark_published(case_id, &index.id)?;
-            }
-            return Ok(());
-        }
-        self.conn.execute(
+        let inserted = self.conn.execute(
             "INSERT INTO structure_observations (
                 id, case_id, source_id, source_revision, native_identity,
                 native_version_json, location_kind, byte_offset, byte_length,
                 gap_reason, parser_version, native_checksum_verified, detail_key,
-                detail_blake3, attempt_id, generation, receipt, state
+                detail_blake3
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                       ?13, ?14, ?15, ?16, ?17, ?18)",
+                       ?13, ?14) ON CONFLICT(id) DO NOTHING",
             params![
                 index.id.0,
                 case_id,
@@ -82,29 +105,23 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
                 index.native_checksum_verified,
                 index.detail_key,
                 index.detail_blake3,
-                index.attempt_id,
-                index.generation,
-                index.receipt,
-                state.as_str(),
             ],
         )?;
-        Ok(())
-    }
-
-    pub fn mark_published(&self, case_id: &str, id: &ObservationId) -> DbResult<()>
-    where
-        M: crate::CaseWriteMode,
-    {
-        let changed = self.conn.execute(
-            "UPDATE structure_observations
-             SET state='published'
-             WHERE id=?1 AND case_id=?2 AND state='pending'",
-            params![id.0, case_id],
-        )?;
-        if changed > 1 {
-            return Err(DbError::System(
-                "structure observation publication changed multiple rows".into(),
-            ));
+        if inserted == 0 {
+            let prior = self
+                .find(case_id, &index.id)?
+                .ok_or_else(|| DbError::System("missing observation binding".into()))?;
+            if prior.source != index.source
+                || prior.native_identity != index.native_identity
+                || prior.version != index.version
+                || prior.location != index.location
+                || prior.parser_version != index.parser_version
+                || prior.native_checksum_verified != index.native_checksum_verified
+                || prior.detail_key != index.detail_key
+                || prior.detail_blake3 != index.detail_blake3
+            {
+                return Err(DbError::System("structure observation changed".into()));
+            }
         }
         Ok(())
     }
@@ -120,7 +137,8 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
     pub fn list_published(&self, source: &SourceRevisionRef) -> DbResult<Vec<ObservationIndex>> {
         self.query(
             "WHERE observation.case_id=?1 AND observation.source_id=?2
-               AND observation.source_revision=?3 AND observation.state='published'",
+               AND observation.source_revision=?3 AND observation.state='published'
+             ORDER BY observation.id",
             params![source.case_id, source.source_id, source.revision],
         )
     }
@@ -149,11 +167,14 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
                     observation.byte_offset, observation.byte_length,
                     observation.gap_reason, observation.parser_version,
                     observation.native_checksum_verified, observation.detail_key,
-                        observation.detail_blake3, observation.attempt_id,
-                    observation.generation, observation.receipt
+                    observation.detail_blake3, binding.attempt_id,
+                    binding.generation, binding.receipt
              FROM structure_observations AS observation
-             {filter}
-             ORDER BY observation.id"
+             JOIN structure_observation_receipts binding ON binding.sequence=(
+                SELECT MAX(sequence) FROM structure_observation_receipts
+                WHERE observation_id=observation.id AND state=observation.state
+             )
+             {filter}"
         );
         let mut statement = self.conn.prepare(&sql)?;
         let rows = statement.query_map(params, parse_index)?;
@@ -185,23 +206,6 @@ fn validate_index(case_id: &str, index: &ObservationIndex) -> DbResult<()> {
                 "structure observation range is invalid".into(),
             ));
         }
-    }
-    Ok(())
-}
-
-fn require_revision(conn: &Connection, source: &SourceRevisionRef) -> DbResult<()> {
-    let exists: bool = conn.query_row(
-        "SELECT EXISTS(
-             SELECT 1 FROM source_revisions
-             WHERE source_id=?1 AND revision=?2
-         )",
-        params![source.source_id, source.revision],
-        |row| row.get(0),
-    )?;
-    if !exists {
-        return Err(DbError::System(
-            "structure observation source revision is missing".into(),
-        ));
     }
     Ok(())
 }

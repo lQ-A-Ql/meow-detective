@@ -32,6 +32,7 @@ pub fn delete_data_source_in(
     };
 
     validate_data_source_storage(&storage, data_source_id)?;
+    archive_observations(conn, case_root, &ds_id)?;
     crate::search_service::clear_source_file_search_cache(case_root, data_source_id)
         .map_err(|error| CaseServiceError::Io(std::io::Error::other(error)))?;
     let _source_store_guard =
@@ -89,6 +90,25 @@ pub fn delete_data_source_in(
             source,
         }
     })
+}
+
+fn archive_observations(conn: &CaseWriteSession, root: &Path, id: &DataSourceId) -> Result<()> {
+    let case = DataSourceRepo::new(conn).case_id(id)?;
+    let mut session = None;
+    persistence_sqlite::repositories::StructureObservationRepo::new(conn).archive_source(
+        &case.0,
+        &id.0,
+        |index| {
+            let reader = match session.as_ref() {
+                Some(reader) => reader,
+                None => session.insert(persistence_source::SourceReadSession::open_registered(
+                    conn, root, id,
+                )?),
+            };
+            persistence_source::repositories::read_observation_detail(reader, index)
+        },
+    )?;
+    Ok(())
 }
 
 fn load_deletion_storage<M: CaseAccessMode>(

@@ -56,9 +56,9 @@ pub(super) fn require_structure_reference(
 fn observation(conn: &Connection, reference: &ReceiptRef) -> LineageRepoResult<()> {
     let source = reference.generation().source_revision();
     let published: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM structure_observations
+        "SELECT EXISTS(SELECT 1 FROM published_observation_receipts
          WHERE case_id=?1 AND source_id=?2 AND source_revision=?3
-            AND generation=?4 AND receipt=?5 AND state='published')",
+            AND generation=?4 AND receipt=?5)",
         params![
             source.case_id,
             source.source_id,

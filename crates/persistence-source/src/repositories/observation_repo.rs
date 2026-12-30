@@ -101,6 +101,7 @@ fn observation_key(index: &ObservationIndex) -> DbResult<Vec<u8>> {
             KeyPart::Text(index.source.source_id.clone()),
             KeyPart::U64(index.source.revision),
             KeyPart::Text(index.id.0.clone()),
+            KeyPart::Text(index.detail_blake3.clone()),
         ],
     )
     .map_err(fjall_error)

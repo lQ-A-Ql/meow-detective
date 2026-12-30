@@ -336,6 +336,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         "0110_storage_publications",
         include_str!("scripts/0110_storage_publications.sql"),
     ),
+    (
+        "0111_observation_receipts",
+        include_str!("scripts/0111_observation_receipts.sql"),
+    ),
 ];
 
 pub(crate) use super::case_graph::run_all as run_case_graph_all;

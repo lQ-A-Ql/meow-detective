@@ -105,9 +105,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                             AND receipt_id=binding.receipt_id AND source_id=binding.source_id
                             AND source_revision=binding.source_revision
                     )) OR (binding.receipt_kind='observation_publication' AND EXISTS(
-                        SELECT 1 FROM structure_observations WHERE case_id=binding.case_id
+                        SELECT 1 FROM published_observation_receipts WHERE case_id=binding.case_id
                             AND source_id=binding.source_id AND source_revision=binding.source_revision
-                            AND generation=binding.generation AND receipt=binding.receipt_id AND state='published'
+                            AND generation=binding.generation AND receipt=binding.receipt_id
                     )) OR (binding.receipt_kind='source_publication' AND EXISTS(
                         SELECT 1 FROM data_source_catalog_publications WHERE data_source_id=binding.source_id
                             AND catalog_digest=binding.receipt_id AND state='published'

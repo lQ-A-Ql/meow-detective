@@ -1,6 +1,6 @@
 use domain::structure::{
-    AcquisitionId, NativeObservation, NativeVersion, ObservationIndex, ObservationLocation,
-    SourceRevisionContent, SourceRevisionRef,
+    AcquisitionId, NativeObservation, NativeVersion, ObservationDetail, ObservationIndex,
+    ObservationLocation, SourceRevisionContent, SourceRevisionRef,
 };
 use persistence_sqlite::{
     repositories::{ObservationState, SourceRevisionRepo, StructureObservationRepo},
@@ -17,11 +17,34 @@ fn observation_index_publication_is_immutable_and_revision_bound() {
     repo.insert("case-a", &index, ObservationState::Pending)
         .unwrap();
     assert!(repo.list_published(&revision).unwrap().is_empty());
-    repo.mark_published("case-a", &index.id).unwrap();
+    repo.insert("case-a", &index, ObservationState::Published)
+        .unwrap();
     assert_eq!(repo.list_published(&revision).unwrap(), vec![index.clone()]);
     repo.insert("case-a", &index, ObservationState::Published)
         .unwrap();
     assert_eq!(repo.count_published(&revision).unwrap(), 1);
+    let mut next = index.clone();
+    next.attempt_id = "attempt-2".into();
+    next.generation = "generation-2".into();
+    next.receipt = "b".repeat(64);
+    repo.insert("case-a", &next, ObservationState::Pending)
+        .unwrap();
+    assert_eq!(repo.list_published(&revision).unwrap(), vec![index]);
+    repo.insert("case-a", &next, ObservationState::Published)
+        .unwrap();
+    assert_eq!(repo.list_published(&revision).unwrap(), vec![next.clone()]);
+    let mut conflict = next.clone();
+    conflict.detail_blake3 = digest("different");
+    assert!(repo
+        .insert("case-a", &conflict, ObservationState::Published)
+        .is_err());
+    conflict = next.clone();
+    conflict.receipt = "c".repeat(64);
+    assert!(repo
+        .insert("case-a", &conflict, ObservationState::Published)
+        .is_err());
+    activity::delete_source_record(&conn, "source-a").unwrap();
+    assert_eq!(repo.list_published(&revision).unwrap(), vec![next]);
     activity::assert_observation_publication_is_immutable(&conn).unwrap();
 }
 
@@ -45,6 +68,36 @@ fn observation_index_rejects_cross_case_and_missing_revisions() {
     assert!(repo
         .insert("case-a", &invalid, ObservationState::Pending)
         .is_err());
+}
+
+#[test]
+fn archive_checks_content_before_source_retirement_and_preserves_case_scope() {
+    let conn = setup();
+    let revision = bind_revision(&conn, "source-a", "case-a");
+    let repo = StructureObservationRepo::new(&conn);
+    let detail = ObservationDetail {
+        details: serde_json::json!({"pvSize":4096}),
+    };
+    let mut index = observation_index(&revision, "detail");
+    index.detail_blake3 = blake3::hash(&serde_json::to_vec(&detail).unwrap())
+        .to_hex()
+        .to_string();
+    repo.insert("case-a", &index, ObservationState::Published)
+        .unwrap();
+    assert!(repo
+        .archive_source("case-a", "source-a", |_| Ok(ObservationDetail {
+            details: serde_json::json!({"pvSize":8192}),
+        }))
+        .is_err());
+    assert!(repo.archived_detail("case-a", &index.id).unwrap().is_none());
+    repo.archive_source("case-a", "source-a", |_| Ok(detail.clone()))
+        .unwrap();
+    activity::delete_source_record(&conn, "source-a").unwrap();
+    assert_eq!(
+        repo.archived_detail("case-a", &index.id).unwrap(),
+        Some(detail)
+    );
+    assert!(repo.archived_detail("case-b", &index.id).unwrap().is_none());
 }
 
 fn setup() -> CaseWriteSession {
@@ -101,6 +154,5 @@ fn observation_index(source: &SourceRevisionRef, digest_seed: &str) -> Observati
 }
 
 fn digest(seed: &str) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(seed.as_bytes()))
+    blake3::hash(seed.as_bytes()).to_hex().to_string()
 }
