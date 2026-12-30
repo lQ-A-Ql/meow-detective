@@ -143,7 +143,7 @@ fn assert_immutable_record(native: &NativeDerived) -> StorageObjectVersion {
             version.derived_source_id.clone(),
             String::new(),
             version.policy_version.clone(),
-            version.mapping_sha256.clone(),
+            version.mapping_digest.clone(),
             version.parent_source_revisions.clone(),
             version.native_versions.clone(),
             version.consistency,
@@ -268,7 +268,7 @@ pub fn assert_raw_source_execution() {
         assert_eq!(
             output.capabilities[0].capability.integrity,
             domain::structure::CapabilityIntegrity::ContentVerified {
-                manifest_sha256: binding.manifest_sha256,
+                manifest_blake3: binding.manifest_blake3,
                 content_sha256: hex::encode(Sha256::digest(bytes)),
             }
         );

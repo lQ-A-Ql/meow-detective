@@ -43,7 +43,7 @@ pub struct NativeTraceReader<'storage> {
     next: Option<NativeTraceCursor>,
     remaining_pages: u64,
     read_events: u64,
-    binding_sha256: String,
+    binding_blake3: String,
     selected: Option<VerifiedNativeTracePlan>,
     expanded: Option<(String, VerifiedNativeTracePlan)>,
     _reservation: ResourcePermit,
@@ -66,7 +66,7 @@ impl Deref for VerifiedNativeTracePage {
 pub struct VerifiedNativeTracePlan {
     plan: Arc<ReadOperationPlan>,
     pub expansion: Option<domain::structure::NativeReadPlanExpansion>,
-    record_sha256: String,
+    record_blake3: String,
     _reservation: Arc<ResourcePermit>,
 }
 
@@ -119,13 +119,13 @@ impl<'storage> NativeTraceReader<'storage> {
         )?;
         let manifest: NativeTraceManifest = serde_json::from_slice(&record.payload)?;
         let binding = receipt_binding(receipt, reference.selected_plan.clone());
-        if record.record_id != reference.manifest_sha256
+        if record.record_id != reference.manifest_blake3
             || record.payload.len() as u64 != reference.manifest_bytes
             || manifest.reference(record.record_id.clone())? != *reference
             || manifest.binding != binding
             || manifest.output_sha256 != receipt.output_sha256
             || storage::store_identity(&binding.source_revision, &binding.generation_identity)?
-                != reference.storage_identity_sha256
+                != reference.storage_identity_blake3
         {
             return Err(NativeTraceError::Binding);
         }
@@ -136,7 +136,7 @@ impl<'storage> NativeTraceReader<'storage> {
             receipt: receipt.clone(),
             manifest,
             read_events: 0,
-            binding_sha256: storage::binding_digest(&binding)?,
+            binding_blake3: storage::binding_digest(&binding)?,
             selected: None,
             expanded: None,
             _reservation: reservation,
@@ -163,10 +163,10 @@ impl<'storage> NativeTraceReader<'storage> {
             self.manifest.page_bytes,
         )?;
         let page: NativeTracePage = serde_json::from_slice(&record.payload)?;
-        if record.record_id != cursor.page_sha256
+        if record.record_id != cursor.page_blake3
             || page.index != cursor.index
             || page.trace_id != self.manifest.trace_id
-            || page.binding_sha256 != self.binding_sha256
+            || page.binding_blake3 != self.binding_blake3
             || page.records.is_empty()
             || page.records.len() > self.manifest.page_rows as usize
             || page.index.checked_add(1) != Some(self.remaining_pages)
@@ -206,7 +206,7 @@ impl<'storage> NativeTraceReader<'storage> {
     pub fn plan_for(&mut self, record: &NativeTraceRecord) -> Result<VerifiedNativeTracePlan> {
         self.read_plan(
             &record.attempt.plan_sha256,
-            Some(&record.plan_record_sha256),
+            Some(&record.plan_record_blake3),
         )
     }
 
@@ -224,7 +224,7 @@ impl<'storage> NativeTraceReader<'storage> {
                 .map(|(_, plan)| plan)
         };
         if let Some(plan) = cached {
-            if expected_record.is_some_and(|expected| expected != plan.record_sha256) {
+            if expected_record.is_some_and(|expected| expected != plan.record_blake3) {
                 return Err(NativeTraceError::Binding);
             }
             return Ok(plan.clone());
@@ -261,7 +261,7 @@ impl<'storage> NativeTraceReader<'storage> {
         let plan = VerifiedNativeTracePlan {
             plan: Arc::new(plan),
             expansion: stored.expansion,
-            record_sha256: record.record_id,
+            record_blake3: record.record_id,
             _reservation: Arc::new(reservation),
         };
         if digest == self.manifest.binding.selected_plan.sha256 {

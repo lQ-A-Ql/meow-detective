@@ -72,11 +72,11 @@ fn commit_reference(
     assert_eq!(pending.next_page, 0);
     assert_eq!(actual.next_page, 1);
     assert_eq!(pending.snapshot_id, actual.snapshot_id);
-    assert_eq!(pending.query_sha256, actual.query_sha256);
+    assert_eq!(pending.query_blake3, actual.query_blake3);
     let page = NamespacePageCommit {
         first_ordinal: 0,
         object_count: actual.next_ordinal,
-        page_sha256: actual.last_page_sha256.clone().unwrap(),
+        page_blake3: actual.last_page_blake3.clone().unwrap(),
         next_cursor: actual.next_cursor.clone(),
         eof: actual.eof,
         output_receipt: actual.output_receipt.clone().unwrap(),

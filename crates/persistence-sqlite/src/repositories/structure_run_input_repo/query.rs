@@ -10,7 +10,7 @@ use super::{
 
 pub(super) const INPUT_COLUMNS: &str =
     "SELECT sequence,case_id,run_id,attempt_id,owner_id,intake_owner_id,ticket_id,
-        work_key,input_subject_id,definition_sha256,result_sha256,definition_json,
+                        work_key,input_subject_id,definition_blake3,result_blake3,definition_json,
         activity_event_sequence,result_kind,result_json FROM structure_run_inputs";
 
 impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {

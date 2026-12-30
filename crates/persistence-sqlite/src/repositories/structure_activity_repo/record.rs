@@ -14,7 +14,7 @@ pub struct ActivityRecord {
     pub work_key: String,
     pub attempt_id: String,
     pub owner_id: String,
-    pub definition_sha256: String,
+    pub definition_blake3: String,
     pub input_capability_ids: BTreeSet<String>,
     pub target_id: String,
     pub state: ActivityState,
@@ -34,12 +34,7 @@ impl ActivityRecord {
         ] {
             require_text(value, field)?;
         }
-        if self.definition_sha256.len() != 64
-            || !self
-                .definition_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !domain::digest::is_digest_256(&self.definition_blake3) {
             return Err(invalid("activity definition digest is invalid"));
         }
         if self.input_capability_ids.is_empty() {
@@ -70,7 +65,7 @@ impl<'de> Deserialize<'de> for ActivityRecord {
             work_key: String,
             attempt_id: String,
             owner_id: String,
-            definition_sha256: String,
+            definition_blake3: String,
             input_capability_ids: BTreeSet<String>,
             target_id: String,
             state: ActivityState,

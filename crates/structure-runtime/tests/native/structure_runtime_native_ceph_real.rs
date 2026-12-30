@@ -92,7 +92,7 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
     );
     let final_plans = plans.iter().copied().filter(|plan| {
         !plans.iter().any(|candidate| {
-            candidate.descriptor_sha256 == plan.descriptor_sha256
+            candidate.descriptor_blake3 == plan.descriptor_blake3
                 && candidate.inputs.len() > plan.inputs.len()
                 && plan
                     .inputs

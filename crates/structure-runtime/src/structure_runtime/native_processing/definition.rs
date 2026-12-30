@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityKind, OrderingRequirement, WorkIdentity,
+    canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, WorkIdentity,
 };
 
 use super::{
@@ -26,10 +26,10 @@ pub(super) fn build(
             adapter_version: descriptor.adapter_version,
             goal_id: operation.kind.as_str().into(),
             input_capability_versions: BTreeSet::from([parameters.input.id.clone()]),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "native-processing-input-v1",
                 &(
                     &parameters.input,
@@ -37,7 +37,7 @@ pub(super) fn build(
                     &parameters.plugin_policy,
                 ),
             )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &scope_id)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: parameters
                 .plugin_policy

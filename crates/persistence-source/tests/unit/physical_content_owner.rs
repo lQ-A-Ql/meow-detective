@@ -18,7 +18,7 @@ fn physical_manifest_read_retains_its_store_until_the_read_owner_is_released() {
         source: source.clone(),
         logical_size: 21,
         metadata_identity: "physical-identity".into(),
-        manifest_sha256: hex::encode(Sha256::digest(manifest)),
+        manifest_blake3: blake3::hash(manifest).to_string(),
         backing_paths: vec![backing],
     };
     write_physical_content(&connection, &binding, manifest).unwrap();

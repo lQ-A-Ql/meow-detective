@@ -290,9 +290,9 @@ pub(super) fn validate_work(work: &WorkIdentity) -> Result<(), OperationModelErr
         require_text(reference, "input_capability_version")?;
     }
     for digest in [
-        &work.selector_sha256,
-        &work.version_witness_sha256,
-        &work.scope_witness_sha256,
+        &work.selector_blake3,
+        &work.version_witness_blake3,
+        &work.scope_witness_digest,
     ] {
         validate_digest(digest)?;
     }
@@ -321,15 +321,15 @@ fn validate_mapping(mapping: &NativeMappingRef) -> Result<(), OperationModelErro
     require_text(&mapping.adapter_id, "adapter_id")?;
     require_text(&mapping.adapter_version, "adapter_version")?;
     require_text(&mapping.object_version.0, "object_version")?;
-    validate_digest(&mapping.mapping_sha256)?;
-    validate_digest(&mapping.version_witness_sha256)
+    validate_digest(&mapping.mapping_digest)?;
+    validate_digest(&mapping.version_witness_blake3)
 }
 
 fn validate_algorithm(algorithm: &NativeAlgorithmRef) -> Result<(), OperationModelError> {
     require_text(&algorithm.id, "algorithm_id")?;
     require_text(&algorithm.version, "algorithm_version")?;
-    validate_digest(&algorithm.parameters_sha256)?;
-    validate_digest(&algorithm.version_witness_sha256)
+    validate_digest(&algorithm.parameters_blake3)?;
+    validate_digest(&algorithm.version_witness_blake3)
 }
 
 fn validate_input(input: &OperationInput) -> Result<(), OperationModelError> {
@@ -347,11 +347,7 @@ fn validate_range(range: ByteRange) -> Result<(), OperationModelError> {
 }
 
 fn validate_digest(value: &str) -> Result<(), OperationModelError> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest::is_digest_256(value) {
         return Err(OperationModelError::InvalidDigest);
     }
     Ok(())

@@ -62,8 +62,8 @@ fn validate_snapshot(result: &NativeNamespaceResult, root: &Path) -> Result<(), 
     )
     .map_err(super::namespace::snapshot_error)?;
     if namespace.snapshot_id() != result.checkpoint.snapshot_id
-        || namespace.query_sha256() != result.checkpoint.query_sha256
-        || result.coverage.query_sha256 != result.checkpoint.query_sha256
+        || namespace.query_blake3() != result.checkpoint.query_blake3
+        || result.coverage.query_blake3 != result.checkpoint.query_blake3
         || result.coverage.ordering_id != result.checkpoint.ordering_id
     {
         return Err(RuntimeError::InvalidOutput);

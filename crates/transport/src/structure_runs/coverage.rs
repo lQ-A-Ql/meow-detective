@@ -33,7 +33,7 @@ fn namespace_output(value: &model::NamespaceCoverage) -> namespace::NamespaceCov
     namespace::NamespaceCoverage {
         context: Some(spaces::context(&value.context)),
         root_id: value.root_id.clone(),
-        query_sha256: value.query_sha256.clone(),
+        query_blake3: value.query_blake3.clone(),
         ordering_id: value.ordering_id.clone(),
         pages: value
             .pages
@@ -60,10 +60,10 @@ fn namespace_output(value: &model::NamespaceCoverage) -> namespace::NamespaceCov
             .map(|value| namespace::NamespaceManifest {
                 page_count: value.page_count,
                 verified_objects: value.verified_objects,
-                last_page_sha256: value.last_page_sha256.clone(),
+                last_page_blake3: value.last_page_blake3.clone(),
                 last_receipt_id: value.last_receipt_id.clone(),
-                eof_witness_sha256: value.eof_witness_sha256.clone(),
-                manifest_sha256: value.manifest_sha256.clone(),
+                eof_witness_blake3: value.eof_witness_blake3.clone(),
+                manifest_blake3: value.manifest_blake3.clone(),
             }),
     }
 }

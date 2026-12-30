@@ -3,12 +3,13 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    canonical_identity, canonical_identity_digest, CanonicalIdentityError, OperationModelError,
-    OrderingRequirement, StructureBootstrapDefinition, StructureBootstrapError, StructureInputRef,
-    StructureStage, StructureSubmissionError, WorkIdentity,
+    canonical_blake3, canonical_identity, canonical_identity_digest, CanonicalIdentityError,
+    OperationModelError, OrderingRequirement, StructureBootstrapDefinition,
+    StructureBootstrapError, StructureInputRef, StructureStage, StructureSubmissionError,
+    WorkIdentity,
 };
 
-pub const BOOTSTRAP_ACTIVITY_SCHEMA_VERSION: u32 = 1;
+pub const BOOTSTRAP_ACTIVITY_SCHEMA_VERSION: u32 = 2;
 pub const BOOTSTRAP_ACTIVITY_OPERATION: &str = "source-freeze";
 pub const BOOTSTRAP_ACTIVITY_ADAPTER: &str = "structure-bootstrap";
 pub const BOOTSTRAP_ACTIVITY_GOAL: &str = "freeze-authorized-input";
@@ -54,12 +55,9 @@ impl BootstrapActivityDefinition {
                 goal_id: BOOTSTRAP_ACTIVITY_GOAL.into(),
                 // The authorized ticket is an input identity, with no registered capability.
                 input_capability_versions: BTreeSet::from([input_subject_id.clone()]),
-                selector_sha256: canonical_identity_digest(
-                    "structure-bootstrap-input-selector-v1",
-                    &input,
-                )?,
-                version_witness_sha256: bootstrap.identity()?,
-                scope_witness_sha256: scope_digest(&bootstrap)?,
+                selector_blake3: canonical_blake3("structure-bootstrap-input-selector-v1", &input)?,
+                version_witness_blake3: bootstrap.identity()?,
+                scope_witness_digest: scope_digest(&bootstrap)?,
                 ordering: OrderingRequirement::Unordered,
                 policy_version: policy_version.into(),
             },
@@ -79,10 +77,7 @@ impl BootstrapActivityDefinition {
 
     pub fn definition_digest(&self) -> Result<String, BootstrapActivityError> {
         self.validate()?;
-        Ok(canonical_identity_digest(
-            "structure-activity-definition-v1",
-            self,
-        )?)
+        Ok(canonical_blake3("structure-activity-definition-v1", self)?)
     }
 
     pub fn validate(&self) -> Result<(), BootstrapActivityError> {
@@ -100,10 +95,10 @@ impl BootstrapActivityDefinition {
             || self.input_subject_id != input.identity()?
             || self.work.input_capability_versions
                 != BTreeSet::from([self.input_subject_id.clone()])
-            || self.work.selector_sha256
-                != canonical_identity_digest("structure-bootstrap-input-selector-v1", &input)?
-            || self.work.version_witness_sha256 != self.bootstrap.identity()?
-            || self.work.scope_witness_sha256 != scope_digest(&self.bootstrap)?
+            || self.work.selector_blake3
+                != canonical_blake3("structure-bootstrap-input-selector-v1", &input)?
+            || self.work.version_witness_blake3 != self.bootstrap.identity()?
+            || self.work.scope_witness_digest != scope_digest(&self.bootstrap)?
         {
             return Err(BootstrapActivityError::Binding);
         }

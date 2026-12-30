@@ -25,7 +25,7 @@ pub(super) fn output(value: &model::StructureBootstrapResult) -> wire::Bootstrap
                     }),
                     physical: Some(wire::PhysicalIdentity {
                         metadata_identity: receipt.physical.metadata_identity.clone(),
-                        content_manifest_sha256: receipt.physical.content_manifest_sha256.clone(),
+                        content_manifest_blake3: receipt.physical.content_manifest_blake3.clone(),
                         members: receipt
                             .physical
                             .members

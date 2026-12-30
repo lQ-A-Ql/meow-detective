@@ -405,11 +405,11 @@ fn captured_raw_content(
     path: &Path,
     acquisition: &str,
 ) -> domain::structure::SourceRevisionContent {
-    use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevisionContent};
+    use domain::structure::{canonical_blake3, AcquisitionId, SourceRevisionContent};
     use sha2::{Digest, Sha256};
 
     let bytes = std::fs::read(path).unwrap();
-    let metadata = canonical_identity_digest(
+    let metadata = canonical_blake3(
         "physical-source-metadata-v2",
         &(
             path.canonicalize().unwrap(),
@@ -421,7 +421,7 @@ fn captured_raw_content(
     SourceRevisionContent::captured(
         AcquisitionId::new(acquisition).unwrap(),
         bytes.len() as u64,
-        Some(format!("metadata-v2:{metadata}")),
+        Some(format!("metadata-blake3-v3:{metadata}")),
         hex::encode(Sha256::digest(&bytes)),
     )
 }

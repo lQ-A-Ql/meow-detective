@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
+    canonical_blake3, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
     StructureStage,
 };
 use evidence_access::datasource_service::ImageCollectionPlan;
@@ -72,8 +72,8 @@ impl StructureOperation for CollectionOperation {
                 })
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
             )?;
-            definition.work.version_witness_sha256 =
-                canonical_identity_digest("native-collection-inputs-v1", &(&group, &bindings))?;
+            definition.work.version_witness_blake3 =
+                canonical_blake3("native-collection-inputs-v1", &(&group, &bindings))?;
             definitions.push(definition);
         }
         Ok(BindingDecision::Bound(definitions))
@@ -236,10 +236,7 @@ pub(super) fn expected_capabilities(
             result.capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "native-collection".into(),
-                witness_sha256: canonical_identity_digest(
-                    "native-storage-plan-reference-v1",
-                    plan,
-                )?,
+                witness_digest: canonical_blake3("native-storage-plan-reference-v1", plan)?,
             },
             result.inputs[0].capability.coverage.clone(),
         )

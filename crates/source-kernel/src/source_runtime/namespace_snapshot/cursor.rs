@@ -25,7 +25,7 @@ pub(super) enum Position {
 pub(super) struct CursorState {
     pub position: Position,
     pub ordinal: u64,
-    pub previous_page_sha256: String,
+    pub previous_page_blake3: String,
 }
 
 impl Default for CursorState {
@@ -33,7 +33,7 @@ impl Default for CursorState {
         Self {
             position: Position::Start,
             ordinal: 0,
-            previous_page_sha256: "0".repeat(64),
+            previous_page_blake3: "0".repeat(64),
         }
     }
 }
@@ -55,7 +55,7 @@ impl CursorBook {
         source: &SourceRevisionRef,
         manifest: &SourceGenerationManifest,
         snapshot_id: &str,
-        query_sha256: &str,
+        query_blake3: &str,
         ordering: &NamespaceOrdering,
         ttl: Option<Duration>,
         byte_limit: u64,
@@ -86,7 +86,7 @@ impl CursorBook {
                 source,
                 manifest,
                 snapshot_id,
-                query_sha256,
+                query_blake3,
                 ordering,
                 uuid::Uuid::new_v4().to_string(),
                 expires_unix_ms,

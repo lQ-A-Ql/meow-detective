@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use chrono::Utc;
 use domain::{
     structure::{
-        canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject,
-        OrderingRequirement, RunOwner, RunRequestEnvelope, SourceCaptureRef, SourceRevisionContent,
-        StructureInputRef, StructureSubmission, WorkIdentity,
+        canonical_blake3, AcquisitionId, ActivityState, ActivitySubject, OrderingRequirement,
+        RunOwner, RunRequestEnvelope, SourceCaptureRef, SourceRevisionContent, StructureInputRef,
+        StructureSubmission, WorkIdentity,
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
@@ -132,7 +132,7 @@ pub fn derived_source(
             &SourceRevisionContent::derived(
                 acquisition.clone(),
                 4,
-                canonical_identity_digest("structure-source-inputs-v1", &parent_refs).unwrap(),
+                canonical_blake3("structure-source-inputs-v1", &parent_refs).unwrap(),
             ),
             false,
         )
@@ -152,15 +152,12 @@ pub fn source_activity(fixture: &Fixture, owner: &RunOwner, capture: &SourceCapt
         adapter_id: "registered-source-metadata".into(),
         adapter_version: "1".into(),
         goal_id: "inventory".into(),
-        input_capability_versions: BTreeSet::from([canonical_identity_digest(
-            "source-capture-v1",
-            capture,
-        )
-        .unwrap()]),
-        selector_sha256: subject.selector_digest().unwrap(),
-        version_witness_sha256: canonical_identity_digest("source-capture-v1", capture).unwrap(),
-        scope_witness_sha256: canonical_identity_digest("source-read-scope-v1", &dependencies)
-            .unwrap(),
+        input_capability_versions: BTreeSet::from([
+            canonical_blake3("source-capture-v1", capture).unwrap()
+        ]),
+        selector_blake3: subject.selector_digest().unwrap(),
+        version_witness_blake3: canonical_blake3("source-capture-v1", capture).unwrap(),
+        scope_witness_digest: canonical_blake3("source-read-scope-v1", &dependencies).unwrap(),
         ordering: OrderingRequirement::Unordered,
         policy_version: "1".into(),
     };
@@ -176,11 +173,8 @@ pub fn source_activity(fixture: &Fixture, owner: &RunOwner, capture: &SourceCapt
         work_key: work.key().unwrap(),
         attempt_id: owner.attempt_id.clone(),
         owner_id: owner.owner_id.clone(),
-        definition_sha256: canonical_identity_digest(
-            "structure-activity-definition-v1",
-            &definition,
-        )
-        .unwrap(),
+        definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+            .unwrap(),
         input_capability_ids: work.input_capability_versions,
         target_id: subject.identity().unwrap(),
         state: ActivityState::Pending,

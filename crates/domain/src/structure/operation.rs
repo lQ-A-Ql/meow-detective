@@ -11,8 +11,8 @@ pub struct NativeMappingRef {
     pub view_id: String,
     pub adapter_id: String,
     pub adapter_version: String,
-    pub mapping_sha256: String,
-    pub version_witness_sha256: String,
+    pub mapping_digest: String,
+    pub version_witness_blake3: String,
     pub object_version: super::ObjectVersionId,
     pub native_versions: Vec<super::NativeVersion>,
 }
@@ -30,8 +30,8 @@ pub struct OperationInput {
 pub struct NativeAlgorithmRef {
     pub id: String,
     pub version: String,
-    pub parameters_sha256: String,
-    pub version_witness_sha256: String,
+    pub parameters_blake3: String,
+    pub version_witness_blake3: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,9 +287,9 @@ pub struct WorkIdentity {
     pub adapter_version: String,
     pub goal_id: String,
     pub input_capability_versions: BTreeSet<String>,
-    pub selector_sha256: String,
-    pub version_witness_sha256: String,
-    pub scope_witness_sha256: String,
+    pub selector_blake3: String,
+    pub version_witness_blake3: String,
+    pub scope_witness_digest: String,
     pub ordering: OrderingRequirement,
     pub policy_version: String,
 }
@@ -315,9 +315,9 @@ impl<'de> Deserialize<'de> for WorkIdentity {
             adapter_version: String,
             goal_id: String,
             input_capability_versions: BTreeSet<String>,
-            selector_sha256: String,
-            version_witness_sha256: String,
-            scope_witness_sha256: String,
+            selector_blake3: String,
+            version_witness_blake3: String,
+            scope_witness_digest: String,
             ordering: OrderingRequirement,
             policy_version: String,
         }

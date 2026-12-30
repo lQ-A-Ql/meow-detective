@@ -60,7 +60,7 @@ pub struct VersionBoundary {
     pub adapter_id: String,
     pub native_kind: String,
     pub native_value: String,
-    pub witness_sha256: String,
+    pub witness_digest: String,
 }
 
 impl VersionBoundary {
@@ -68,13 +68,13 @@ impl VersionBoundary {
         adapter_id: String,
         native_kind: String,
         native_value: String,
-        witness_sha256: String,
+        witness_digest: String,
     ) -> Result<Self, VersionSelectionError> {
         let boundary = Self {
             adapter_id,
             native_kind,
             native_value,
-            witness_sha256,
+            witness_digest,
         };
         boundary.validate()?;
         Ok(boundary)
@@ -84,7 +84,7 @@ impl VersionBoundary {
         require_value(&self.adapter_id, "adapter_id")?;
         require_value(&self.native_kind, "native_kind")?;
         require_value(&self.native_value, "native_value")?;
-        if !crate::digest::is_valid_sha256(&self.witness_sha256) {
+        if !crate::digest::is_digest_256(&self.witness_digest) {
             return Err(VersionSelectionError::InvalidWitness);
         }
         Ok(())
@@ -99,14 +99,14 @@ impl<'de> Deserialize<'de> for VersionBoundary {
             adapter_id: String,
             native_kind: String,
             native_value: String,
-            witness_sha256: String,
+            witness_digest: String,
         }
         let record = Record::deserialize(deserializer)?;
         Self::new(
             record.adapter_id,
             record.native_kind,
             record.native_value,
-            record.witness_sha256,
+            record.witness_digest,
         )
         .map_err(serde::de::Error::custom)
     }
@@ -116,7 +116,7 @@ impl<'de> Deserialize<'de> for VersionBoundary {
 pub enum VersionSelectionError {
     #[error("version selection field '{field}' is empty")]
     EmptyField { field: &'static str },
-    #[error("version selection witness must be lowercase SHA-256")]
+    #[error("version selection witness must contain 64 lowercase hexadecimal characters")]
     InvalidWitness,
     #[error(transparent)]
     Identity(#[from] CanonicalIdentityError),

@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use domain::{
     structure::{
-        canonical_identity, canonical_identity_digest, ByteCoverage, ByteRange,
-        CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage,
-        SourceCaptureRef, SourceRevisionContent, TargetCoverage, VersionBoundary,
+        canonical_blake3, canonical_identity, ByteCoverage, ByteRange, CapabilityIntegrity,
+        CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef,
+        SourceRevisionContent, TargetCoverage, VersionBoundary,
     },
     DataSourceId, DataSourceKind,
 };
@@ -110,14 +110,11 @@ fn published_coverage(
                         .metadata_identity
                         .clone()
                         .ok_or(RuntimeError::InvalidDefinition)?,
-                    witness_sha256: canonical_identity_digest(
-                        "registered-source-revision-v1",
-                        &content,
-                    )?,
+                    witness_digest: canonical_blake3("registered-source-revision-v1", &content)?,
                 },
             },
             root_id: capture.source.source_id.clone(),
-            query_sha256: canonical_identity_digest("published-catalog-candidate-v1", capture)?,
+            query_blake3: canonical_blake3("published-catalog-candidate-v1", capture)?,
             ordering_id: "published-catalog-candidate-v1".into(),
             pages: vec![],
         })

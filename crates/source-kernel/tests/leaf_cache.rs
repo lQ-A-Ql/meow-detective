@@ -77,7 +77,7 @@ impl Fixture {
             space: AddressSpace::PhysicalByte,
             transform_identity: "native-raw".into(),
             verification_unit: "sha256-unit-4096".into(),
-            version_witness_sha256: digest,
+            version_witness_blake3: digest,
             policy_version: "leaf-verification-v1".into(),
         })
         .unwrap()
@@ -396,7 +396,7 @@ fn changed_manifest_policy_and_native_unit_coordinates_never_share_entries() {
     let reads = AtomicUsize::new(0);
     let original = fixture.fetch(&cache, &key, range(0), &reads).unwrap();
     let mut manifest = key.identity().clone();
-    manifest.backing.content_manifest_sha256 =
+    manifest.backing.content_manifest_blake3 =
         Some(hex::encode(Sha256::digest(b"another-actual-manifest")));
     let manifest = LeafReadKey::new(manifest).unwrap();
     let second = fixture.fetch(&cache, &manifest, range(0), &reads).unwrap();

@@ -112,7 +112,7 @@ impl StructureOperation for DerivedRangeOperation {
         }
         let integrity = CapabilityIntegrity::NativeVerified {
             verifier_id: "registered-derived-range/1".into(),
-            witness_sha256: canonical_identity_digest(
+            witness_digest: canonical_identity_digest(
                 "registered-derived-read-witness-v1",
                 &(
                     &view_id,

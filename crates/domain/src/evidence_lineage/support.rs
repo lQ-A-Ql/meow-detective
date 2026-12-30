@@ -65,7 +65,7 @@ pub enum SupportSemantics {
     AllRequired,
     SelectedReplica {
         selected: EvidenceRef,
-        selection_witness_sha256: String,
+        selection_witness_blake3: String,
     },
     NativeRecovery {
         algorithm: NativeAlgorithmRef,
@@ -79,13 +79,13 @@ impl SupportSemantics {
             Self::AllRequired => Self::AllRequired,
             Self::SelectedReplica {
                 selected,
-                selection_witness_sha256,
+                selection_witness_blake3,
             } => {
                 selected.validate_semantic()?;
-                validation::digest(&selection_witness_sha256, "selection_witness_sha256")?;
+                validation::digest(&selection_witness_blake3, "selection_witness_blake3")?;
                 Self::SelectedReplica {
                     selected,
-                    selection_witness_sha256,
+                    selection_witness_blake3,
                 }
             }
             Self::NativeRecovery {
@@ -94,8 +94,8 @@ impl SupportSemantics {
             } => {
                 validation::text(&algorithm.id, "algorithm_id")?;
                 validation::text(&algorithm.version, "algorithm_version")?;
-                validation::digest(&algorithm.parameters_sha256, "parameters_sha256")?;
-                validation::digest(&algorithm.version_witness_sha256, "version_witness_sha256")?;
+                validation::digest(&algorithm.parameters_blake3, "parameters_blake3")?;
+                validation::digest(&algorithm.version_witness_blake3, "version_witness_blake3")?;
                 for version in &version_conditions {
                     validation::text(&version.0, "object_version_id")?;
                 }
@@ -302,7 +302,7 @@ impl<'de> Deserialize<'de> for SupportSemantics {
             AllRequired {},
             SelectedReplica {
                 selected: EvidenceRef,
-                selection_witness_sha256: String,
+                selection_witness_blake3: String,
             },
             NativeRecovery {
                 algorithm: NativeAlgorithmRef,
@@ -313,10 +313,10 @@ impl<'de> Deserialize<'de> for SupportSemantics {
             Record::AllRequired {} => Self::AllRequired,
             Record::SelectedReplica {
                 selected,
-                selection_witness_sha256,
+                selection_witness_blake3,
             } => Self::SelectedReplica {
                 selected,
-                selection_witness_sha256,
+                selection_witness_blake3,
             },
             Record::NativeRecovery {
                 algorithm,

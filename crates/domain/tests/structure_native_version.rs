@@ -6,7 +6,7 @@ fn btrfs_native_version_preserves_pool_generation_and_mapping() {
         fsid: "a72d877f5bdc4223b2724973bed9591f".into(),
         generation: 11,
         device_count: 4,
-        mapping_sha256: "c".repeat(64),
+        mapping_blake3: "c".repeat(64),
     };
     let serialized = serde_json::to_string(&version).unwrap();
     assert_eq!(

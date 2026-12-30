@@ -91,8 +91,8 @@ export const lineageEntries: EvidenceLineageEntry[] = [
                   value: {
                     algorithmId: 'native-recovery',
                     algorithmVersion: '1',
-                    parametersSha256: 'b'.repeat(64),
-                    versionWitnessSha256: 'c'.repeat(64),
+                    parametersBlake3: 'b'.repeat(64),
+                    versionWitnessBlake3: 'c'.repeat(64),
                     versionConditions: ['original-object-version'],
                   },
                 },

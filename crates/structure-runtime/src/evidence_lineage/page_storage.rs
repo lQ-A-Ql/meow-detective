@@ -12,7 +12,6 @@ use persistence_source::store::WriteDurability;
 use persistence_sqlite::repositories::VerifiedLineagePage;
 use serde::Serialize;
 use serde_json::value::RawValue;
-use sha2::{Digest, Sha256};
 
 use super::{
     pages::{LineageBinding, LineageManifest, LineagePageCursor},
@@ -20,7 +19,7 @@ use super::{
 };
 
 const PAGE_KIND: &str = "native-lineage-page-blake3-v2";
-const MANIFEST_KIND: &str = "native-lineage-manifest-v1";
+const MANIFEST_KIND: &str = "native-lineage-manifest-blake3-v2";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,7 +149,7 @@ pub(super) fn write_pages(
         .collect::<Vec<_>>();
     let (digest, durability) = if let Some(manifest) = manifest {
         let bytes = serde_json::to_vec(manifest)?;
-        let digest = hex::encode(Sha256::digest(&bytes));
+        let digest = blake3::hash(&bytes).to_hex().to_string();
         let seal = record(&manifest.binding, MANIFEST_KIND, &digest, bytes);
         entries.push(entry(MANIFEST_KIND, 0, seal));
         (Some(digest), WriteDurability::SyncAll)
@@ -166,7 +165,9 @@ pub(super) fn write_pages(
 }
 
 pub(super) fn manifest_digest(manifest: &LineageManifest) -> LineagePublicationResult<String> {
-    Ok(hex::encode(Sha256::digest(serde_json::to_vec(manifest)?)))
+    Ok(blake3::hash(&serde_json::to_vec(manifest)?)
+        .to_hex()
+        .to_string())
 }
 
 pub(super) fn read_manifest<Mode>(
@@ -198,7 +199,7 @@ pub(super) fn read_manifest<Mode>(
                 .source_revision()
                 .revision
         || record.record_id != digest
-        || hex::encode(Sha256::digest(&record.payload)) != digest
+        || blake3::hash(&record.payload).to_hex().as_str() != digest
         || serde_json::from_slice::<LineageManifest>(&record.payload)? != *expected
     {
         return Err(LineagePublicationError::Binding);

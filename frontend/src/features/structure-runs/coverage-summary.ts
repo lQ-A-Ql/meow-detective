@@ -34,7 +34,7 @@ function contextFields(value: CoverageContext | undefined, translate: TFunction)
     ['adapterId', value.version.adapterId],
     ['nativeKind', value.version.nativeKind],
     ['nativeVersion', value.version.nativeValue],
-    ['versionWitness', value.version.witnessSha256],
+    ['versionWitness', value.version.witnessDigest],
   ].map(([name, text]) => ({ label: translate(`structureRun.coverage.${name}`), text }));
 }
 
@@ -157,7 +157,7 @@ export function coverageSummaryModel(
       model.fields = [
         ...contextFields(data.context, translate),
         field('rootId', data.rootId),
-        field('querySha256', data.querySha256),
+        field('queryBlake3', data.queryBlake3),
         field('orderingId', data.orderingId),
         field(
           'verifiedObjects',
@@ -177,7 +177,7 @@ export function coverageSummaryModel(
         ...contextFields(data.context, translate),
         field('comparatorId', data.ordering.comparatorId),
         field('sortKeyEncodingId', data.ordering.sortKeyEncodingId),
-        field('orderingWitness', data.ordering.witnessSha256),
+        field('orderingWitness', data.ordering.witnessDigest),
       ];
       model.groups = groups(
         [

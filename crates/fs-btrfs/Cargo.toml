@@ -15,9 +15,9 @@ btrfs-driver.workspace = true
 fs-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-sha2.workspace = true
 hex.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
 tempfile.workspace = true
 flate2.workspace = true

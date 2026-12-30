@@ -70,8 +70,8 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                     AND checkpoint.checkpoint_id='lineage:'||intent.intent_id
                     AND intent.projection=?6
                     AND json_extract(checkpoint.checkpoint_json,'$.caseId')=?1
-                    AND json_extract(assertion.version_json,'$.definition.payload.manifestSha256')
-                        =json_extract(checkpoint.checkpoint_json,'$.manifestSha256')
+                    AND json_extract(assertion.version_json,'$.definition.payload.manifestBlake3')
+                        =json_extract(checkpoint.checkpoint_json,'$.manifestBlake3')
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.caseId')=?1
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.runId')=?2
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=?3

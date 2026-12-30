@@ -170,14 +170,14 @@ pub struct ReportSource {
     pub analysis_receipt: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
     #[prost(string, tag = "6")]
     pub result_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "7")]
-    pub result_manifest_sha256: ::prost::alloc::string::String,
     #[prost(string, tag = "8")]
     pub hash_status: ::prost::alloc::string::String,
     #[prost(bool, tag = "9")]
     pub summary_available: bool,
     #[prost(message, optional, tag = "10")]
     pub summary: ::core::option::Option<ReportSourceSummary>,
+    #[prost(string, tag = "11")]
+    pub result_manifest_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReportDocument {

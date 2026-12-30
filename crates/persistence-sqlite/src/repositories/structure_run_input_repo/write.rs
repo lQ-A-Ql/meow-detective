@@ -51,7 +51,7 @@ impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
         self.connection.execute(
             "INSERT INTO structure_run_inputs (
                 case_id,run_id,attempt_id,owner_id,intake_owner_id,ticket_id,work_key,
-                input_subject_id,definition_sha256,result_sha256,definition_json,
+                input_subject_id,definition_blake3,result_blake3,definition_json,
                 activity_event_sequence,result_kind,result_json
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![

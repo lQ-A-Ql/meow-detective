@@ -150,7 +150,7 @@ impl BudgetHarness {
                 adapter_id: "kubernetes-metadata".into(),
                 native_kind: "published-generation".into(),
                 native_value: digest.clone(),
-                witness_sha256: "3".repeat(64),
+                witness_digest: "3".repeat(64),
             },
         };
         let target = TargetSelector::Namespace {
@@ -167,11 +167,10 @@ impl BudgetHarness {
                 cursor: None,
             },
         };
-        let query_sha256 =
-            domain::structure::canonical_identity_digest("analysis-result-query-v1", &target)
-                .unwrap();
-        let selector_sha256 =
-            domain::structure::canonical_identity_digest("target-selector-v1", &target).unwrap();
+        let query_blake3 =
+            domain::structure::canonical_blake3("analysis-result-query-v1", &target).unwrap();
+        let selector_blake3 =
+            domain::structure::canonical_blake3("target-selector-v1", &target).unwrap();
         let inputs = BTreeSet::from([String::from("cap:k8s")]);
         let definition = ActivityDefinition {
             work: WorkIdentity {
@@ -180,9 +179,9 @@ impl BudgetHarness {
                 adapter_version: "kubernetes-metadata-v2".into(),
                 goal_id: "kubernetes-metadata".into(),
                 input_capability_versions: inputs.clone(),
-                selector_sha256,
-                version_witness_sha256: "1".repeat(64),
-                scope_witness_sha256: "2".repeat(64),
+                selector_blake3,
+                version_witness_blake3: "1".repeat(64),
+                scope_witness_digest: "2".repeat(64),
                 ordering: OrderingRequirement::Unordered,
                 policy_version: "kubernetes-metadata-v2".into(),
             },
@@ -196,7 +195,7 @@ impl BudgetHarness {
                 domain::structure::NamespaceCoverage {
                     context: coverage_context,
                     root_id: "control-plane".into(),
-                    query_sha256,
+                    query_blake3,
                     ordering_id: "analysis-summary-v1".into(),
                     pages: vec![],
                     manifest: None,

@@ -106,8 +106,8 @@ impl<M: crate::CaseAccessMode> StructureIntakeRepo<'_, M> {
                 AND run.owner_id=?4 AND run.state='running'
                 AND attempt.owner_id=?4 AND attempt.state='running' AND link.work_key=?5
                 AND activity.attempt_id=?3 AND activity.owner_id=?4 AND activity.state='running'
-                AND activity.definition_sha256=definition.definition_sha256
-                AND activity.definition_sha256=?6 AND activity.target_id=?7",
+             AND activity.definition_blake3=definition.definition_blake3
+             AND activity.definition_blake3=?6 AND activity.target_id=?7",
             params![
                 owner.key.case_id, owner.key.run_id, owner.attempt_id, owner.owner_id, work_key,
                 definition.definition_digest().map_err(|_| StructureIntakeError::InvalidAuthorization)?,
@@ -159,7 +159,7 @@ impl<M: crate::CaseAccessMode> StructureIntakeRepo<'_, M> {
                     AND link.work_key=?5 AND activity.attempt_id=attempt.attempt_id
                     AND activity.owner_id=?3
                     AND activity.state IN ('pending','ready','admitted','running')
-                    AND activity.definition_sha256=?6 AND activity.target_id=?7
+             AND activity.definition_blake3=?6 AND activity.target_id=?7
              )",
                 params![
                     owner.key.case_id,

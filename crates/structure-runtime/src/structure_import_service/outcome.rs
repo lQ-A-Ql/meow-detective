@@ -45,7 +45,7 @@ pub fn publish_import_outcome(
         &record,
         &submission,
         &prepared.report,
-        &prepared.summary_sha256,
+        &prepared.summary_blake3,
     )
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn publish_validated_import_outcome(
     state: RunState,
     submission: &domain::structure::StructureSubmission,
     report: &outcome_counts::OutcomeReport,
-    summary_sha256: &str,
+    summary_blake3: &str,
 ) -> Result<(), StructureImportError> {
     let record = StructureRunRepo::new(connection)
         .get(&owner.key)?
@@ -67,7 +67,7 @@ pub(crate) fn publish_validated_import_outcome(
         &record,
         submission,
         report,
-        summary_sha256,
+        summary_blake3,
     )
 }
 
@@ -78,7 +78,7 @@ fn publish_record(
     record: &RunRecord,
     submission: &StructureSubmission,
     report: &outcome_counts::OutcomeReport,
-    summary_sha256: &str,
+    summary_blake3: &str,
 ) -> Result<(), StructureImportError> {
     if record.registration.owner != *owner
         || record.state != state
@@ -117,7 +117,7 @@ fn publish_record(
         crate::structure_run_control_service::publication::mark_published(
             transaction,
             owner,
-            summary_sha256,
+            summary_blake3,
         )
         .map_err(|error| match error {
             crate::structure_run_control_service::StructureRunControlError::Database(error) => {

@@ -36,7 +36,7 @@ pub struct NativeProcessingManifest {
     pub covered_categories: BTreeSet<String>,
     pub baseline: Option<persistence_source::analysis_results::AnalysisResultRef>,
     pub plugin_policy: Option<String>,
-    pub summary_sha256: String,
+    pub summary_blake3: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

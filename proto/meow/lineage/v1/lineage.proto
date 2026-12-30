@@ -71,15 +71,17 @@ message FactSummary {
 
 message SelectedReplica {
   meow.evidence.v1.EvidenceRef selected = 1;
-  string selection_witness_sha256 = 2;
+  reserved 2;
+  string selection_witness_blake3 = 3;
 }
 
 message NativeRecovery {
   string algorithm_id = 1;
   string algorithm_version = 2;
-  string parameters_sha256 = 3;
-  string version_witness_sha256 = 4;
+  reserved 3, 4;
   repeated string version_conditions = 5;
+  string parameters_blake3 = 6;
+  string version_witness_blake3 = 7;
 }
 
 message SupportSemantics {

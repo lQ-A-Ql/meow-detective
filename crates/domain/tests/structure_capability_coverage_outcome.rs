@@ -26,7 +26,7 @@ fn range(start: u64, length: u64) -> ByteRange {
 
 fn content_verified() -> CapabilityIntegrity {
     CapabilityIntegrity::ContentVerified {
-        manifest_sha256: hex::encode(Sha256::digest(b"target-content-manifest-v1")),
+        manifest_blake3: blake3::hash(b"target-content-manifest-v1").to_string(),
         content_sha256: hex::encode(Sha256::digest([0x5a; 16])),
     }
 }
@@ -39,7 +39,7 @@ fn context() -> CoverageContext {
             adapter_id: "native-adapter".into(),
             native_kind: "commit-boundary".into(),
             native_value: "epoch=17;term=3;index=9007199254740993".into(),
-            witness_sha256: "a".repeat(64),
+            witness_digest: "a".repeat(64),
         },
     }
 }
@@ -60,7 +60,7 @@ fn namespace() -> NamespaceCoverage {
         manifest: None,
         context: context(),
         root_id: "root-7".into(),
-        query_sha256: "b".repeat(64),
+        query_blake3: "b".repeat(64),
         ordering_id: "native-directory-order-v1".into(),
         pages: vec![
             NamespacePage {
@@ -111,7 +111,7 @@ fn keys() -> KeyCoverage {
         ordering: KeyOrdering {
             comparator_id: "bytewise".into(),
             sort_key_encoding_id: "identity-bytes-v1".into(),
-            witness_sha256: "f".repeat(64),
+            witness_digest: "f".repeat(64),
         },
         requested: vec![key_range(
             KeyBoundary::UnboundedStart,
@@ -473,7 +473,7 @@ fn key_coverage_uses_adapter_sort_keys_and_refuses_inconsistent_key_bindings() {
         ordering: KeyOrdering {
             comparator_id: "native-reverse-bytewise".into(),
             sort_key_encoding_id: "reverse-order-sort-keys".into(),
-            witness_sha256: "f".repeat(64),
+            witness_digest: "f".repeat(64),
         },
         requested: vec![selected.clone()],
         verified: vec![selected],
@@ -504,7 +504,7 @@ fn key_coverage_rejects_gaps_overlaps_invalid_bounds_and_unwitnessed_order() {
     value.verified[0] = key_range(after(b"z"), before(b"a"));
     assert_eq!(value.validate(), Err(CoverageError::InvalidRange));
     let mut value = keys();
-    value.ordering.witness_sha256.clear();
+    value.ordering.witness_digest.clear();
     assert!(matches!(
         value.validate(),
         Err(CoverageError::InvalidDigest { .. })
@@ -1130,7 +1130,7 @@ fn serialized_records_reject_unknown_fields_and_missing_required_native_metadata
     }))
     .is_err());
     let mut encoded = serde_json::to_value(context()).unwrap();
-    encoded["version"]["witnessSha256"] = json!("invalid");
+    encoded["version"]["witnessDigest"] = json!("invalid");
     assert!(serde_json::from_value::<CoverageContext>(encoded).is_err());
 }
 

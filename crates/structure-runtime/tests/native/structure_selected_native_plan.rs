@@ -62,7 +62,7 @@ fn selected_large_native_plan_stays_bounded_and_actual_pages_retain_its_root_ide
         assert_eq!(capture, &native.capture());
         assert_eq!(*range, selection);
         assert_eq!(*page_bytes, NATIVE_OPERATION_PAGE_BYTES);
-        assert!(!mapping.mapping_sha256.is_empty());
+        assert!(!mapping.mapping_digest.is_empty());
         let queried = plan_registered_read_operations(
             &native.case.connection,
             native.case.root.path(),
@@ -260,8 +260,9 @@ fn modified_native_mapping_or_page_parameters_cannot_select_the_previous_proof()
         };
         match parameter {
             "mapping" => {
-                mapping.mapping_sha256 =
-                    canonical_identity_digest("changed-mapping", &native.capture()).unwrap()
+                mapping.mapping_digest =
+                    domain::structure::canonical_blake3("changed-mapping", &native.capture())
+                        .unwrap()
             }
             "page_bytes" => *page_bytes /= 2,
             _ => unreachable!(),

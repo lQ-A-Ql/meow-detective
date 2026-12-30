@@ -33,7 +33,7 @@ fn record() -> ActivityRecord {
         work_key: "stable-work".into(),
         attempt_id: "attempt-a".into(),
         owner_id: "owner-a".into(),
-        definition_sha256: "a".repeat(64),
+        definition_blake3: "a".repeat(64),
         input_capability_ids: BTreeSet::from(["capability-a@1".into(), "capability-b@2".into()]),
         target_id: "target-a".into(),
         state: ActivityState::Pending,
@@ -150,7 +150,7 @@ fn same_run_conflicting_definitions_never_overwrite_the_registered_work() {
     let original = record();
     repo.insert_pending(&original).unwrap();
     let mut alternatives = vec![original.clone(); 3];
-    alternatives[0].definition_sha256 = "b".repeat(64);
+    alternatives[0].definition_blake3 = "b".repeat(64);
     alternatives[1].input_capability_ids = BTreeSet::from(["other-capability@1".into()]);
     alternatives[2].target_id = "target-b".into();
     for alternative in alternatives {
@@ -666,7 +666,7 @@ fn serialized_records_validate_identity_outcomes_and_unknown_fields() {
         "attemptId",
         "ownerId",
         "targetId",
-        "definitionSha256",
+        "definitionBlake3",
     ] {
         let mut value = serde_json::to_value(&original).unwrap();
         value[field] = serde_json::json!("");

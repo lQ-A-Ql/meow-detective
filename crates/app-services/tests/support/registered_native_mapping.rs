@@ -24,7 +24,7 @@ pub fn assert_lvm_mapping(
     let full = ByteRange::new(0, plan.logical_size).unwrap();
     let mapping = plan_registered_lvm_mapping(connection, source, full, &cancel).unwrap();
     let view_id = mapping.view_id.clone();
-    assert_eq!(mapping.mapping_sha256, version.mapping_sha256);
+    assert_eq!(mapping.mapping_digest, version.mapping_digest);
     assert_eq!(mapping.spans.len(), 2);
     assert_eq!(
         mapped_sources(&mapping.spans),
@@ -105,7 +105,7 @@ pub fn assert_md_mapping(
         if let Some(previous) = view_id.replace(mapping.view_id.clone()) {
             assert_eq!(previous, mapping.view_id);
         }
-        assert_eq!(mapping.mapping_sha256, version.mapping_sha256);
+        assert_eq!(mapping.mapping_digest, version.mapping_digest);
         assert_eq!(mapping.native.logical_size, size);
         all_sources.extend(
             mapping

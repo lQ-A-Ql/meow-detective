@@ -190,7 +190,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         .metadata_identity
         .as_deref()
         .expect("metadata-only physical import retains its snapshot identity");
-    assert!(metadata_identity.starts_with("metadata-v2:"));
+    assert!(metadata_identity.starts_with("metadata-blake3-v3:"));
     let (stored_content, _permit) = evidence_access::source_runtime::load_registered_content(
         &fixture.connection,
         fixture.root.path(),

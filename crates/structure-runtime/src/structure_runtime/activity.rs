@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::structure::canonical_identity_digest as identity_digest;
+use domain::structure::canonical_blake3;
 use domain::structure::{
     canonical_identity, ActivitySubject, CancellationScope, CanonicalIdentityError, CapabilityKind,
     ConflictReason, EvidenceRequirement, MetadataFailure, ResourceKind, StructureRequest,
@@ -35,7 +35,7 @@ impl ActivityDefinition {
         if self.scope_id.trim().is_empty()
             || self.required_capabilities.is_empty()
             || self.dependencies.iter().any(|id| id.trim().is_empty())
-            || self.work.selector_sha256
+            || self.work.selector_blake3
                 != self
                     .subject
                     .selector_digest()
@@ -75,7 +75,7 @@ impl ActivityDefinition {
     }
 
     pub fn definition_digest(&self) -> Result<String, RuntimeError> {
-        Ok(identity_digest("structure-activity-definition-v1", self)?)
+        Ok(canonical_blake3("structure-activity-definition-v1", self)?)
     }
 }
 
@@ -83,7 +83,7 @@ pub fn source_scope_id(request: &StructureRequest) -> Result<String, RuntimeErro
     let captures = request
         .source_scope
         .iter()
-        .map(|source| identity_digest("source-capture-v1", source))
+        .map(|source| canonical_blake3("source-capture-v1", source))
         .collect::<Result<BTreeSet<_>, _>>()?;
     Ok(canonical_identity("structure-source-scope-v1", &captures)?)
 }

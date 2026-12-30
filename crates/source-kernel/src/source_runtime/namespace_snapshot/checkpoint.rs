@@ -12,7 +12,7 @@ use super::{
 pub struct NamespaceCheckpoint {
     pub receipt_sha256: String,
     pub cursor: String,
-    pub last_page_sha256: String,
+    pub last_page_blake3: String,
     pub next_ordinal: u64,
 }
 
@@ -76,7 +76,7 @@ pub(super) fn persist(
             .next_cursor
             .clone()
             .ok_or(NamespaceSnapshotError::InvalidCheckpoint)?,
-        last_page_sha256: page.page_sha256.clone(),
+        last_page_blake3: page.page_blake3.clone(),
         next_ordinal: next.ordinal,
     })
 }
@@ -179,18 +179,18 @@ fn validate(
         || receipt.source != *owner.scope.source()
         || receipt.manifest != owner.manifest
         || receipt.page.snapshot_id != owner.snapshot_id
-        || receipt.page.query_sha256 != owner.query_sha256
+        || receipt.page.query_blake3 != owner.query_blake3
         || receipt.page.first_ordinal != receipt.input.ordinal
         || receipt.page.entries.is_empty()
         || receipt.page.entries.len() > owner.page_rows
         || receipt.page.eof_witness.is_some()
         || next.ordinal != ordinal
-        || next.previous_page_sha256 != receipt.page.page_sha256
+        || next.previous_page_blake3 != receipt.page.page_blake3
         || checkpoint.next_ordinal != ordinal
-        || checkpoint.last_page_sha256 != receipt.page.page_sha256
+        || checkpoint.last_page_blake3 != receipt.page.page_blake3
         || receipt.page.next_cursor.as_deref() != Some(checkpoint.cursor.as_str())
         || super::paging::page_digest(owner, &receipt.input, &receipt.page.entries, false)?
-            != receipt.page.page_sha256
+            != receipt.page.page_blake3
     {
         return Err(NamespaceSnapshotError::InvalidCheckpoint);
     }

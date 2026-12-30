@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ByteRange, NativeMappingRef, OperationInput,
-    ReadOperation,
+    canonical_blake3, canonical_identity, canonical_identity_digest, ByteRange, NativeMappingRef,
+    OperationInput, ReadOperation,
 };
 use fs_lvm::read_plan::{NativeLvPathStep, NativeThinReadWitness};
 
@@ -13,7 +13,7 @@ pub(super) struct LvLayers<'a> {
     mapping: &'a NativeMappingRef,
     published_view: &'a str,
     root_uuid: Option<&'a str>,
-    parents_sha256: String,
+    parents_blake3: String,
 }
 
 impl<'a> LvLayers<'a> {
@@ -36,7 +36,7 @@ impl<'a> LvLayers<'a> {
             mapping,
             published_view: node.mapping.view_id(),
             root_uuid,
-            parents_sha256: canonical_identity_digest(
+            parents_blake3: canonical_blake3(
                 "native-lv-layer-parents-v1",
                 &(&node.source, &mapping.object_version),
             )?,
@@ -54,12 +54,12 @@ impl<'a> LvLayers<'a> {
         } else {
             canonical_identity(
                 "registered-lv-layer-view-v1",
-                &(&step.lv_uuid, self.published_view, &self.parents_sha256),
+                &(&step.lv_uuid, self.published_view, &self.parents_blake3),
             )?
         };
         Ok(NativeMappingRef {
             view_id,
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "native-lv-path-step-v1",
                 &(self.mapping, span, index),
             )?,
@@ -77,7 +77,7 @@ pub(super) fn project(
         node,
         &mapping.view_id,
         ("fs-lvm", "native-lv-range/1"),
-        &mapping.mapping_sha256,
+        &mapping.mapping_digest,
         mapping,
     )?;
     let layers = LvLayers::new(node, &witness, &mapping.spans)?;

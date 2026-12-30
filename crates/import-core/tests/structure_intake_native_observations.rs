@@ -391,7 +391,7 @@ fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_met
         .content
         .metadata_identity
         .unwrap()
-        .starts_with("metadata-v2:"));
+        .starts_with("metadata-blake3-v3:"));
     assert!(catalog.counts.files > 0);
     assert_sparse_digest_capture_is_invalidated(&mut fixture, &path, &logical, &receipt.capture);
 }

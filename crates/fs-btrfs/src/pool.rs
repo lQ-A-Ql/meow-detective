@@ -7,7 +7,6 @@ use btrfs_driver::{chunk::ChunkProfile, superblock::Superblock};
 use evidence_core::EvidenceReader;
 use fs_core::BlockRead;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{reader::EvidenceBlockDevice, BtrfsReader};
 
@@ -18,7 +17,7 @@ pub struct BtrfsDeviceIdentity {
     pub generation: u64,
     pub root: u64,
     pub chunk_root: u64,
-    pub geometry_sha256: String,
+    pub geometry_blake3: String,
     pub device_count: u64,
     pub devid: u64,
     pub device_uuid: String,
@@ -30,7 +29,7 @@ pub struct BtrfsDeviceIdentity {
 pub struct BtrfsPoolIdentity {
     pub devices: Vec<BtrfsDeviceIdentity>,
     pub profiles: Vec<String>,
-    pub mapping_sha256: String,
+    pub mapping_blake3: String,
     pub total_bytes: u64,
 }
 
@@ -69,13 +68,13 @@ fn device(
 }
 
 fn identity(superblock: &Superblock) -> BtrfsDeviceIdentity {
-    let mut geometry = Sha256::new();
+    let mut geometry = blake3::Hasher::new();
     for value in [
         superblock.sectorsize,
         superblock.nodesize,
         superblock.stripesize,
     ] {
-        geometry.update(value.to_le_bytes());
+        geometry.update(&value.to_le_bytes());
     }
     for value in [
         superblock.compat_flags,
@@ -84,17 +83,17 @@ fn identity(superblock: &Superblock) -> BtrfsDeviceIdentity {
         superblock.chunk_root_generation,
         superblock.total_bytes,
     ] {
-        geometry.update(value.to_le_bytes());
+        geometry.update(&value.to_le_bytes());
     }
-    geometry.update(superblock.metadata_uuid);
+    geometry.update(&superblock.metadata_uuid);
     geometry.update(&superblock.sys_chunk_array);
-    geometry.update(superblock.csum_type.to_raw().to_le_bytes());
+    geometry.update(&superblock.csum_type.to_raw().to_le_bytes());
     BtrfsDeviceIdentity {
         fsid: hex::encode(superblock.fsid),
         generation: superblock.generation,
         root: superblock.root,
         chunk_root: superblock.chunk_root,
-        geometry_sha256: hex::encode(geometry.finalize()),
+        geometry_blake3: geometry.finalize().to_hex().to_string(),
         device_count: superblock.num_devices,
         devid: superblock.dev_item.devid,
         device_uuid: hex::encode(superblock.dev_item.uuid),
@@ -139,11 +138,11 @@ impl BtrfsReader {
         let filesystem = btrfs_driver::Filesystem::mount_pool(devices)?;
         let profiles = validate_mapping(&filesystem, &identities)?;
         identities.sort_by_key(|identity| identity.devid);
-        let mapping_sha256 = mapping_digest(&filesystem);
+        let mapping_blake3 = mapping_digest(&filesystem);
         let identity = BtrfsPoolIdentity {
             devices: identities,
             profiles,
-            mapping_sha256,
+            mapping_blake3,
             total_bytes: filesystem.superblock().total_bytes,
         };
         Ok((
@@ -156,8 +155,8 @@ impl BtrfsReader {
 }
 
 fn mapping_digest(filesystem: &btrfs_driver::Filesystem) -> String {
-    let mut digest = Sha256::new();
-    digest.update(b"btrfs-chunk-map-v1");
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"btrfs-chunk-map-v2");
     for chunk in filesystem.chunk_map().chunks() {
         for value in [
             chunk.logical,
@@ -166,20 +165,20 @@ fn mapping_digest(filesystem: &btrfs_driver::Filesystem) -> String {
             chunk.stripe_len,
             chunk.chunk_type,
         ] {
-            digest.update(value.to_le_bytes());
+            digest.update(&value.to_le_bytes());
         }
         for value in [chunk.io_align, chunk.io_width, chunk.sector_size] {
-            digest.update(value.to_le_bytes());
+            digest.update(&value.to_le_bytes());
         }
-        digest.update(chunk.num_stripes.to_le_bytes());
-        digest.update(chunk.sub_stripes.to_le_bytes());
+        digest.update(&chunk.num_stripes.to_le_bytes());
+        digest.update(&chunk.sub_stripes.to_le_bytes());
         for stripe in &chunk.stripes {
-            digest.update(stripe.devid.to_le_bytes());
-            digest.update(stripe.offset.to_le_bytes());
-            digest.update(stripe.dev_uuid);
+            digest.update(&stripe.devid.to_le_bytes());
+            digest.update(&stripe.offset.to_le_bytes());
+            digest.update(&stripe.dev_uuid);
         }
     }
-    hex::encode(digest.finalize())
+    digest.finalize().to_hex().to_string()
 }
 
 fn validate_members(identities: &[BtrfsDeviceIdentity]) -> Result<(), BtrfsPoolError> {
@@ -197,7 +196,7 @@ fn validate_members(identities: &[BtrfsDeviceIdentity]) -> Result<(), BtrfsPoolE
             || member.generation != first.generation
             || member.root != first.root
             || member.chunk_root != first.chunk_root
-            || member.geometry_sha256 != first.geometry_sha256
+            || member.geometry_blake3 != first.geometry_blake3
             || member.device_count != first.device_count
         {
             return Err(BtrfsPoolError::Conflict);

@@ -39,8 +39,8 @@ fn mapping() -> NativeMappingRef {
         view_id: "view".into(),
         adapter_id: "adapter".into(),
         adapter_version: "1".into(),
-        mapping_sha256: "a".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        mapping_digest: "a".repeat(64),
+        version_witness_blake3: "b".repeat(64),
         object_version: domain::structure::ObjectVersionId("mapping-version".into()),
         native_versions: vec![domain::structure::NativeVersion::LvmLabel],
     }
@@ -50,8 +50,8 @@ fn algorithm() -> NativeAlgorithmRef {
     NativeAlgorithmRef {
         id: "native-algorithm".into(),
         version: "1".into(),
-        parameters_sha256: "a".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        parameters_blake3: "a".repeat(64),
+        version_witness_blake3: "b".repeat(64),
     }
 }
 
@@ -259,7 +259,7 @@ fn backing_operation_uses_the_full_backing_version_validation() {
     cases[0].capture.source.revision = 0;
     cases[1].change_token = " ".into();
     cases[2].instance_id = " ".into();
-    cases[3].content_manifest_sha256 = Some("A".repeat(64));
+    cases[3].content_manifest_blake3 = Some("A".repeat(64));
     for backing in cases {
         let operation = ReadOperation::ReadBackingRange {
             backing,

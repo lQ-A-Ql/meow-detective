@@ -25,13 +25,13 @@ fn metadata_coverage() -> TargetCoverage {
 fn native_integrity() -> CapabilityIntegrity {
     CapabilityIntegrity::NativeVerified {
         verifier_id: "member-metadata-checksum-v1".into(),
-        witness_sha256: "b".repeat(64),
+        witness_digest: "b".repeat(64),
     }
 }
 
 fn content_integrity() -> CapabilityIntegrity {
     CapabilityIntegrity::ContentVerified {
-        manifest_sha256: digest(b"metadata-range-manifest-v1"),
+        manifest_blake3: blake3::hash(b"metadata-range-manifest-v1").to_string(),
         content_sha256: digest(&[0x5a; 512]),
     }
 }
@@ -74,14 +74,14 @@ fn integrity_levels_roundtrip_with_explicit_and_distinct_proof_fields() {
         json!({
             "kind": "native_verified",
             "verifierId": "member-metadata-checksum-v1",
-            "witnessSha256": "b".repeat(64)
+            "witnessDigest": "b".repeat(64)
         })
     );
     assert_eq!(
         serde_json::to_value(content_integrity()).unwrap(),
         json!({
             "kind": "content_verified",
-            "manifestSha256": digest(b"metadata-range-manifest-v1"),
+            "manifestBlake3": blake3::hash(b"metadata-range-manifest-v1").to_string(),
             "contentSha256": digest(&[0x5a; 512])
         })
     );
@@ -99,7 +99,7 @@ fn metadata_native_verification_requires_no_whole_image_content_manifest() {
     assert_eq!(coverage.target_size, 1024 * 1024);
     let encoded = serde_json::to_value(&value).unwrap();
     assert_eq!(encoded["integrity"]["kind"], "native_verified");
-    assert!(encoded["integrity"].get("manifestSha256").is_none());
+    assert!(encoded["integrity"].get("manifestBlake3").is_none());
     assert!(encoded["integrity"].get("contentSha256").is_none());
     assert_eq!(
         serde_json::from_value::<CapabilityRef>(encoded).unwrap(),
@@ -118,11 +118,11 @@ fn native_verified_empty_namespace_needs_eof_proof_and_no_content_manifest() {
                 adapter_id: "native-tree-adapter".into(),
                 native_kind: "committed-tree-version".into(),
                 native_value: "17".into(),
-                witness_sha256: "d".repeat(64),
+                witness_digest: "d".repeat(64),
             },
         },
         root_id: "root-7".into(),
-        query_sha256: "e".repeat(64),
+        query_blake3: "e".repeat(64),
         ordering_id: "native-tree-order-v1".into(),
         pages: vec![NamespacePage {
             input_cursor: None,
@@ -204,11 +204,11 @@ fn observed_integrity_allows_only_unproven_classified_metadata() {
 }
 
 #[test]
-fn native_proofs_require_a_named_verifier_and_a_lowercase_sha256_witness() {
+fn native_proofs_require_a_named_verifier_and_a_lowercase_digest() {
     for verifier_id in ["", " \t\n"] {
         let integrity = CapabilityIntegrity::NativeVerified {
             verifier_id: verifier_id.into(),
-            witness_sha256: "a".repeat(64),
+            witness_digest: "a".repeat(64),
         };
         assert!(matches!(
             integrity.validate(),
@@ -222,15 +222,15 @@ fn native_proofs_require_a_named_verifier_and_a_lowercase_sha256_witness() {
         )
         .is_err());
     }
-    for witness_sha256 in ["".into(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
+    for witness_digest in ["".into(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
         let integrity = CapabilityIntegrity::NativeVerified {
             verifier_id: "native-checksum-v1".into(),
-            witness_sha256,
+            witness_digest,
         };
         assert!(matches!(
             integrity.validate(),
             Err(CapabilityError::Coverage(CoverageError::InvalidDigest {
-                field: "native_witness_sha256"
+                field: "native_witness_digest"
             }))
         ));
         assert!(capability(integrity.clone()).is_err());
@@ -242,16 +242,16 @@ fn native_proofs_require_a_named_verifier_and_a_lowercase_sha256_witness() {
 }
 
 #[test]
-fn content_proofs_require_lowercase_sha256_manifest_and_content_digests() {
-    for manifest_sha256 in ["".into(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
+fn content_proofs_require_lowercase_blake3_manifest_and_sha256_content() {
+    for manifest_blake3 in ["".into(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
         let integrity = CapabilityIntegrity::ContentVerified {
-            manifest_sha256,
+            manifest_blake3,
             content_sha256: digest(&[0x5a; 512]),
         };
         assert!(matches!(
             integrity.validate(),
             Err(CapabilityError::Coverage(CoverageError::InvalidDigest {
-                field: "content_manifest_sha256"
+                field: "content_manifest_blake3"
             }))
         ));
         assert!(capability(integrity.clone()).is_err());
@@ -262,7 +262,7 @@ fn content_proofs_require_lowercase_sha256_manifest_and_content_digests() {
     }
     for content_sha256 in ["".into(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
         let integrity = CapabilityIntegrity::ContentVerified {
-            manifest_sha256: digest(b"metadata-range-manifest-v1"),
+            manifest_blake3: blake3::hash(b"metadata-range-manifest-v1").to_string(),
             content_sha256,
         };
         assert!(matches!(
@@ -285,11 +285,11 @@ fn capability_identity_binds_each_native_and_content_proof_field() {
     for integrity in [
         CapabilityIntegrity::NativeVerified {
             verifier_id: "different-native-verifier-v1".into(),
-            witness_sha256: "b".repeat(64),
+            witness_digest: "b".repeat(64),
         },
         CapabilityIntegrity::NativeVerified {
             verifier_id: "member-metadata-checksum-v1".into(),
-            witness_sha256: "d".repeat(64),
+            witness_digest: "d".repeat(64),
         },
         content_integrity(),
     ] {
@@ -311,11 +311,11 @@ fn capability_identity_binds_each_native_and_content_proof_field() {
     let original = capability(content_integrity()).unwrap();
     for integrity in [
         CapabilityIntegrity::ContentVerified {
-            manifest_sha256: digest(b"metadata-range-manifest-v2"),
+            manifest_blake3: blake3::hash(b"metadata-range-manifest-v2").to_string(),
             content_sha256: digest(&[0x5a; 512]),
         },
         CapabilityIntegrity::ContentVerified {
-            manifest_sha256: digest(b"metadata-range-manifest-v1"),
+            manifest_blake3: blake3::hash(b"metadata-range-manifest-v1").to_string(),
             content_sha256: digest(&[0x5b; 512]),
         },
     ] {
@@ -326,18 +326,18 @@ fn capability_identity_binds_each_native_and_content_proof_field() {
 #[test]
 fn integrity_deserialization_requires_all_proof_fields_and_rejects_unknown_fields() {
     for value in [
-        json!({"kind": "observed", "witnessSha256": "a".repeat(64)}),
+        json!({"kind": "observed", "witnessDigest": "a".repeat(64)}),
         json!({"kind": "native_verified", "verifierId": "native-checksum-v1"}),
-        json!({"kind": "native_verified", "witnessSha256": "a".repeat(64)}),
+        json!({"kind": "native_verified", "witnessDigest": "a".repeat(64)}),
         json!({
             "kind": "native_verified",
             "verifierId": "native-checksum-v1",
-            "witnessSha256": "a".repeat(64),
-            "manifestSha256": "b".repeat(64)
+            "witnessDigest": "a".repeat(64),
+            "manifestBlake3": "b".repeat(64)
         }),
         json!({
             "kind": "content_verified",
-            "manifestSha256": digest(b"metadata-range-manifest-v1")
+            "manifestBlake3": blake3::hash(b"metadata-range-manifest-v1").to_string()
         }),
         json!({
             "kind": "content_verified",
@@ -345,7 +345,7 @@ fn integrity_deserialization_requires_all_proof_fields_and_rejects_unknown_field
         }),
         json!({
             "kind": "content_verified",
-            "manifestSha256": digest(b"metadata-range-manifest-v1"),
+            "manifestBlake3": blake3::hash(b"metadata-range-manifest-v1").to_string(),
             "contentSha256": digest(&[0x5a; 512]),
             "verifierId": "native-checksum-v1"
         }),
@@ -361,7 +361,7 @@ fn content_capability_identity_uses_only_immutable_digest_fields() {
     let integrity = encoded["integrity"].as_object().unwrap();
     assert_eq!(integrity.len(), 3);
     assert!(integrity.contains_key("kind"));
-    assert!(integrity.contains_key("manifestSha256"));
+    assert!(integrity.contains_key("manifestBlake3"));
     assert!(integrity.contains_key("contentSha256"));
     let decoded_integrity =
         serde_json::from_value::<CapabilityIntegrity>(encoded["integrity"].clone()).unwrap();
@@ -392,7 +392,7 @@ fn content_capability_rejects_receipt_and_execution_identity_fields() {
     }
     assert!(serde_json::from_value::<CapabilityIntegrity>(json!({
         "kind": "content_verified",
-        "manifestSha256": digest(b"metadata-range-manifest-v1"),
+        "manifestBlake3": blake3::hash(b"metadata-range-manifest-v1").to_string(),
         "receiptId": "receipt-for-attempt-1"
     }))
     .is_err());

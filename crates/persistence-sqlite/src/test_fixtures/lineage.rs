@@ -309,7 +309,7 @@ pub fn try_replace_object_mapping(
     mapping: &str,
 ) -> DbResult<usize> {
     Ok(write_conn(session).execute(
-        "UPDATE storage_object_versions SET mapping_sha256=?2 WHERE id=?1",
+        "UPDATE storage_object_versions SET mapping_digest=?2 WHERE id=?1",
         params![object_version_id, mapping],
     )?)
 }

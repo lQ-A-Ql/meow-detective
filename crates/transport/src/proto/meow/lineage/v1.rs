@@ -98,8 +98,8 @@ pub struct FactSummary {
 pub struct SelectedReplica {
     #[prost(message, optional, tag = "1")]
     pub selected: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
-    #[prost(string, tag = "2")]
-    pub selection_witness_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub selection_witness_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NativeRecovery {
@@ -107,12 +107,12 @@ pub struct NativeRecovery {
     pub algorithm_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub algorithm_version: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub parameters_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub version_witness_sha256: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "5")]
     pub version_conditions: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag = "6")]
+    pub parameters_blake3: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub version_witness_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SupportSemantics {

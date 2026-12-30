@@ -79,7 +79,7 @@ impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
         let registered: Option<(String, String)> = self
             .connection
             .query_row(
-                "SELECT definition.definition_json,definition.definition_sha256
+                "SELECT definition.definition_json,definition.definition_blake3
              FROM structure_run_activity_definitions AS definition
              JOIN structure_run_activity_links AS link ON link.case_id=definition.case_id
                 AND link.run_id=definition.run_id AND link.work_key=definition.work_key
@@ -101,7 +101,7 @@ impl<M: crate::CaseAccessMode> StructureRunInputRepo<'_, M> {
             .ok_or(StructureRunInputError::Authorization)?;
         if stored != *definition
             || digest != definition.definition_digest()?
-            || activity.definition_sha256 != digest
+            || activity.definition_blake3 != digest
             || activity.attempt_id != owner.attempt_id
             || activity.owner_id != owner.owner_id
             || activity.target_id != definition.input_subject_id

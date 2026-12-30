@@ -123,11 +123,11 @@ pub fn verify_registered_lvm_on_md(
         match &operation.operation {
             ReadOperation::MapExtents { mapping, .. } => match mapping.adapter_id.as_str() {
                 "fs-lvm" => {
-                    assert_eq!(mapping.mapping_sha256, lvm_mapping.mapping_sha256);
+                    assert_eq!(mapping.mapping_digest, lvm_mapping.mapping_digest);
                     assert_eq!(mapping.view_id, lvm_mapping.view_id);
                 }
                 "fs-lvm/member" => {
-                    assert_eq!(mapping.mapping_sha256, md_mapping.mapping_sha256);
+                    assert_eq!(mapping.mapping_digest, md_mapping.mapping_digest);
                     assert!(md_mapping
                         .members
                         .iter()
@@ -136,7 +136,7 @@ pub fn verify_registered_lvm_on_md(
                 adapter => panic!("unexpected extent mapping adapter {adapter}"),
             },
             ReadOperation::Interleave { mapping, .. } => {
-                assert_eq!(mapping.mapping_sha256, md_mapping.mapping_sha256);
+                assert_eq!(mapping.mapping_digest, md_mapping.mapping_digest);
                 assert_eq!(mapping.view_id, md_mapping.view_id);
             }
             _ => {}

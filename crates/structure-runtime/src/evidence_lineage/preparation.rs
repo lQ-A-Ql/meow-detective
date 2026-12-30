@@ -186,7 +186,7 @@ fn binding(
         work_key: activity
             .key()
             .map_err(|_| LineagePublicationError::Binding)?,
-        definition_sha256: activity
+        definition_blake3: activity
             .definition_digest()
             .map_err(|_| LineagePublicationError::Binding)?,
         receipt,

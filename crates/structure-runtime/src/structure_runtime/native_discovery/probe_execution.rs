@@ -75,7 +75,7 @@ fn observe(
         "decodedChunks": metrics.decoded_chunks, "decodedBytes": metrics.decoded_bytes,
     });
     probe["collectionInputIdentitySha256"] = frozen
-        .identity_sha256()
+        .identity_blake3()
         .map_err(super::validation::collection_error)?
         .into();
     probe["collectionInput"] = serde_json::to_value(frozen.identity())?;
@@ -169,7 +169,7 @@ pub(super) fn validate_input_result(
     if result.probe["collectionInputIdentitySha256"].as_str()
         != Some(
             identity
-                .identity_sha256()
+                .identity_blake3()
                 .map_err(|_| RuntimeError::InvalidOutput)?
                 .as_str(),
         )
@@ -181,7 +181,7 @@ pub(super) fn validate_input_result(
             serde_json::from_value(result.probe["mappedReadReceipt"].clone())?;
         let scope = super::probe::observation_scope(connection, root, &result.capture)?;
         if receipt.source_revision != result.capture.source
-            || receipt.target_fingerprint != input.version.mapping_sha256
+            || receipt.target_fingerprint != input.version.mapping_digest
             || receipt.dependency_revisions != input.dependency_revisions
             || receipt.scope_fingerprint != scope.fingerprint()
             || receipt.generation_identity != scope.generation_identity()

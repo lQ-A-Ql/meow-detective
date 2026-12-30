@@ -1,5 +1,5 @@
 use domain::structure::{
-    canonical_identity_digest, BootstrapActivityDefinition, RunOwner, StructureBootstrapResult,
+    canonical_blake3, BootstrapActivityDefinition, RunOwner, StructureBootstrapResult,
 };
 use serde::Serialize;
 
@@ -47,10 +47,7 @@ pub(super) fn validate_binding(
 }
 
 pub(super) fn result_digest(result: &StructureBootstrapResult) -> StructureRunInputResult<String> {
-    Ok(canonical_identity_digest(
-        "structure-run-input-result-v1",
-        result,
-    )?)
+    Ok(canonical_blake3("structure-run-input-result-v1", result)?)
 }
 
 pub(super) fn label(value: &str, max_bytes: usize) -> StructureRunInputResult<()> {

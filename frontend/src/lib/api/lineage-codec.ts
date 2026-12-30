@@ -106,7 +106,7 @@ export function group(value: SupportGroup) {
       : semantics.case === 'selectedReplica'
         ? {
             kind: 'selected_replica' as const,
-            selectionWitnessSha256: semantics.value.selectionWitnessSha256,
+            selectionWitnessBlake3: semantics.value.selectionWitnessBlake3,
             selected: reference(semantics.value.selected),
           }
         : { kind: 'native_recovery' as const, ...semantics.value };

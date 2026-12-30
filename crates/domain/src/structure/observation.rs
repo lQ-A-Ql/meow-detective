@@ -40,7 +40,7 @@ pub struct ObservationIndex {
     pub parser_version: String,
     pub native_checksum_verified: bool,
     pub detail_key: String,
-    pub detail_sha256: String,
+    pub detail_blake3: String,
     pub attempt_id: String,
     pub generation: String,
     pub receipt: String,
@@ -51,7 +51,7 @@ impl ObservationIndex {
     pub fn new(
         source: SourceRevisionRef,
         observation: &NativeObservation,
-        detail_sha256: String,
+        detail_blake3: String,
         attempt_id: String,
         generation: String,
         receipt: String,
@@ -60,8 +60,8 @@ impl ObservationIndex {
             || observation.parser_version.is_empty()
             || attempt_id.is_empty()
             || generation.is_empty()
-            || !valid_digest(&detail_sha256)
-            || !valid_digest(&receipt)
+            || !crate::digest::is_digest_256(&detail_blake3)
+            || !crate::digest::is_digest_256(&receipt)
         {
             return Err(ObservationIndexError::InvalidIdentity);
         }
@@ -75,7 +75,7 @@ impl ObservationIndex {
             location: observation.location.clone(),
             parser_version: observation.parser_version.clone(),
             native_checksum_verified: observation.native_checksum_verified,
-            detail_sha256,
+            detail_blake3,
             attempt_id,
             generation,
             receipt,
@@ -121,11 +121,4 @@ fn observation_id(
     )
     .map(ObservationId)
     .map_err(|error| ObservationIndexError::Serialization(error.to_string()))
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

@@ -54,7 +54,7 @@ fn namespace() -> TargetCoverage {
         manifest: None,
         context: context(),
         root_id: "root".into(),
-        query_sha256: "b".repeat(64),
+        query_blake3: "b".repeat(64),
         ordering_id: "native-order".into(),
         pages: vec![NamespacePage {
             input_cursor: None,
@@ -87,7 +87,7 @@ fn keys() -> TargetCoverage {
         ordering: KeyOrdering {
             comparator_id: "native-comparator".into(),
             sort_key_encoding_id: "order-preserving-key".into(),
-            witness_sha256: "e".repeat(64),
+            witness_digest: "e".repeat(64),
         },
         requested: vec![NativeKeyRange {
             lower: KeyBoundary::UnboundedStart,

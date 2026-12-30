@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::{
     structure::{
-        canonical_identity, canonical_identity_digest, ByteRange, CapabilityIntegrity,
-        CapabilityKind, CapabilityRef, SourceCaptureRef, TargetSelector,
+        canonical_blake3, canonical_identity, ByteRange, CapabilityIntegrity, CapabilityKind,
+        CapabilityRef, SourceCaptureRef, TargetSelector,
     },
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
@@ -133,7 +133,7 @@ pub(super) fn validate_stored(
         &result.plan.policy,
     )
     .map_err(super::errors::derived)?;
-    if fingerprint != result.version.mapping_sha256 {
+    if fingerprint != result.version.mapping_digest {
         return Err(RuntimeError::InvalidOutput);
     }
     let plan = super::planning::plan(
@@ -220,7 +220,7 @@ pub(super) fn capabilities(
             result.capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "registered-storage-object-version/1".into(),
-                witness_sha256: canonical_identity_digest(
+                witness_digest: canonical_blake3(
                     "fixed-storage-object-version-v1",
                     &result.version,
                 )?,

@@ -1,6 +1,6 @@
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
-    ReadOperation, ReadOperationNode, ReadOperationPlan, TargetSelector,
+    canonical_blake3, canonical_identity, AddressSpace, ByteRange, NativeMappingRef, ReadOperation,
+    ReadOperationNode, ReadOperationPlan, TargetSelector,
 };
 
 use crate::{
@@ -28,7 +28,7 @@ pub(super) fn validate_page(
         || actual.view_id != expected.view_id
         || actual.adapter_id != expected.adapter_id
         || actual.adapter_version != expected.adapter_version
-        || actual.mapping_sha256 != expected.mapping_sha256
+        || actual.mapping_digest != expected.mapping_digest
         || actual.object_version != expected.object_version
         || actual.native_versions != expected.native_versions
     {
@@ -53,8 +53,8 @@ pub(super) fn entry(
             view_id: view_id.clone(),
             adapter_id: adapter_id.into(),
             adapter_version: adapter_version.into(),
-            mapping_sha256: input.version.mapping_sha256.clone(),
-            version_witness_sha256: canonical_identity_digest(
+            mapping_digest: input.version.mapping_digest.clone(),
+            version_witness_blake3: canonical_blake3(
                 "registered-native-plan-version-v1",
                 &(&input.capture, &input.version),
             )?,

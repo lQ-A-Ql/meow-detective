@@ -398,7 +398,7 @@ fn publish_prepared(
             state,
             submission,
             &prepared.report,
-            &prepared.summary_sha256,
+            &prepared.summary_blake3,
         )?;
         return Ok(());
     }
@@ -407,7 +407,7 @@ fn publish_prepared(
         let failed = StructureRunRepo::new(transaction).failed_target_count(owner)?;
         let jobs = JobRepo::new(transaction);
         jobs.publish_run_outcome(job, state, job_detail(state), 0, 0, failed)?;
-        super::publication::mark_published(transaction, owner, &prepared.summary_sha256)?;
+        super::publication::mark_published(transaction, owner, &prepared.summary_blake3)?;
         Ok(())
     })
 }

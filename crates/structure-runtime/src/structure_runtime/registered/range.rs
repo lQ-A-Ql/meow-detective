@@ -123,19 +123,19 @@ impl StructureOperation for RegisteredRangeOperation {
             VERSION,
             Some(prepared),
         )?;
-        let manifest_sha256 = plan
+        let manifest_blake3 = plan
             .operations
             .iter()
             .find(|node| node.id == plan.root_operation_id)
             .and_then(|node| match &node.operation {
                 ReadOperation::ReadBackingRange { backing, .. } => {
-                    backing.content_manifest_sha256.clone()
+                    backing.content_manifest_blake3.clone()
                 }
                 _ => None,
             })
             .ok_or(RuntimeError::InvalidDefinition)?;
         let integrity = CapabilityIntegrity::ContentVerified {
-            manifest_sha256,
+            manifest_blake3,
             content_sha256: proof.receipt().output_sha256.clone(),
         };
         let mut output = range_output(activity, parameters, range, proof, integrity)?;

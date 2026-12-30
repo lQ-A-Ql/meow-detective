@@ -115,7 +115,7 @@ pub struct LeafReadIdentity {
     pub space: AddressSpace,
     pub transform_identity: String,
     pub verification_unit: String,
-    pub version_witness_sha256: String,
+    pub version_witness_blake3: String,
     pub policy_version: String,
 }
 
@@ -144,13 +144,8 @@ impl LeafReadKey {
         if let Some(version) = &identity.file_version {
             require_text(version, "file_version")?;
         }
-        if identity.version_witness_sha256.len() != 64
-            || !identity
-                .version_witness_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err(LeafScheduleError::InvalidIdentity("version_witness_sha256"));
+        if !domain::digest::is_digest_256(&identity.version_witness_blake3) {
+            return Err(LeafScheduleError::InvalidIdentity("version_witness_blake3"));
         }
         let id = canonical_identity(
             "leaf-read-key-v1",
@@ -162,7 +157,7 @@ impl LeafReadKey {
                 identity.space,
                 &identity.transform_identity,
                 &identity.verification_unit,
-                &identity.version_witness_sha256,
+                &identity.version_witness_blake3,
                 &identity.policy_version,
             ),
         )?;

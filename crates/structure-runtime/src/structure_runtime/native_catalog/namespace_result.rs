@@ -48,7 +48,7 @@ impl NativeNamespaceResult {
         if activity.subject.target() != Some(&self.target)
             || requested.context != self.coverage.context
             || requested.root_id != self.coverage.root_id
-            || requested.query_sha256 != self.coverage.query_sha256
+            || requested.query_blake3 != self.coverage.query_blake3
             || requested.ordering_id != self.coverage.ordering_id
             || self.page_bytes == 0
             || self.verify_content
@@ -64,9 +64,9 @@ impl NativeNamespaceResult {
                     .coverage
                     .verified_objects()
                     .map_err(|_| RuntimeError::InvalidOutput)?
-            || self.checkpoint.eof != manifest.eof_witness_sha256.is_some()
+            || self.checkpoint.eof != manifest.eof_witness_blake3.is_some()
             || self.checkpoint.output_receipt.as_ref() != Some(&manifest.last_receipt_id)
-            || self.checkpoint.last_page_sha256.as_ref() != Some(&manifest.last_page_sha256)
+            || self.checkpoint.last_page_blake3.as_ref() != Some(&manifest.last_page_blake3)
         {
             return Err(RuntimeError::InvalidOutput);
         }
@@ -144,7 +144,7 @@ impl NativeNamespaceResult {
                 self.capture.source.revision,
                 CapabilityIntegrity::NativeVerified {
                     verifier_id: proof.receipt().verifier_id.clone(),
-                    witness_sha256: proof.receipt().output_sha256.clone(),
+                    witness_digest: proof.receipt().output_sha256.clone(),
                 },
                 TargetCoverage::Namespace(self.coverage.clone()),
             )

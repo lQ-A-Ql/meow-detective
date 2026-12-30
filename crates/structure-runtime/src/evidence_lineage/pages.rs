@@ -14,7 +14,7 @@ pub(super) use persistence_sqlite::repositories::SealedLineageFact as PreparedFa
 pub struct LineageBinding {
     pub owner: RunOwner,
     pub work_key: String,
-    pub definition_sha256: String,
+    pub definition_blake3: String,
     pub receipt: ReceiptRef,
     pub parser_id: String,
     pub parser_version: String,
@@ -26,7 +26,7 @@ impl LineageBinding {
         ExecutionBinding::new(
             self.owner.clone(),
             self.work_key.clone(),
-            self.definition_sha256.clone(),
+            self.definition_blake3.clone(),
             self.receipt.clone(),
         )
     }

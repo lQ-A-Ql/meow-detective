@@ -35,7 +35,7 @@ pub(super) fn validate<M: crate::CaseWriteMode>(
         return Err(LineageRepoError::Binding("report source binding"));
     }
     super::super::storage::digest(&binding.output_sha256)?;
-    super::super::storage::digest(&binding.manifest_sha256)?;
+    super::super::storage::digest(&binding.manifest_blake3)?;
     super::super::storage::text(&binding.artifact_generation)?;
     super::super::reference_validation::require_current(repository.conn, source)?;
     if let Some(proof) = &binding.archive {

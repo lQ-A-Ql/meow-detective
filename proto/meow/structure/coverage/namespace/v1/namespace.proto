@@ -19,17 +19,19 @@ message NamespacePage {
 message NamespaceManifest {
   uint64 page_count = 1;
   uint64 verified_objects = 2;
-  string last_page_sha256 = 3;
+  reserved 3, 5, 6;
   string last_receipt_id = 4;
-  optional string eof_witness_sha256 = 5;
-  string manifest_sha256 = 6;
+  string last_page_blake3 = 7;
+  optional string eof_witness_blake3 = 8;
+  string manifest_blake3 = 9;
 }
 
 message NamespaceCoverage {
   meow.structure.coverage.context.v1.CoverageContext context = 1;
   string root_id = 2;
-  string query_sha256 = 3;
+  reserved 3;
   string ordering_id = 4;
   repeated NamespacePage pages = 5;
   NamespaceManifest manifest = 6;
+  string query_blake3 = 7;
 }

@@ -52,7 +52,7 @@ pub(super) fn keys(value: &model::KeyCoverage) -> keys::KeyCoverage {
         ordering: Some(keys::KeyOrdering {
             comparator_id: value.ordering.comparator_id.clone(),
             sort_key_encoding_id: value.ordering.sort_key_encoding_id.clone(),
-            witness_sha256: value.ordering.witness_sha256.clone(),
+            witness_digest: value.ordering.witness_digest.clone(),
         }),
         requested: value.requested.iter().map(key_range).collect(),
         verified: value.verified.iter().map(key_range).collect(),

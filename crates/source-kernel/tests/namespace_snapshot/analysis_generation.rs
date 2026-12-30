@@ -64,8 +64,8 @@ fn immutable_catalog_snapshot_and_checkpoint_survive_analysis_generation_rebindi
     assert_ne!(first_manifest.attempt_id, "catalog-import");
     let mut reopened = open(&fixture);
     assert_eq!(reopened.snapshot_id(), snapshot_id);
-    assert_eq!(reopened.query_sha256(), original.query_sha256());
-    assert_eq!(reopened.page(None).unwrap().page_sha256, first.page_sha256);
+    assert_eq!(reopened.query_blake3(), original.query_blake3());
+    assert_eq!(reopened.page(None).unwrap().page_blake3, first.page_blake3);
     let mut resumed = FileNamespaceSnapshot::resume_from_checkpoint(
         fixture.root.path(),
         fixture.source.clone(),

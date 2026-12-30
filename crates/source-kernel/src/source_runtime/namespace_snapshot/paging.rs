@@ -1,4 +1,4 @@
-use domain::structure::canonical_identity_digest as digest;
+use domain::structure::canonical_blake3;
 use domain::FileEntry;
 use persistence_source::{runtime::StorageRuntimeError, store::ScanDirection};
 
@@ -80,10 +80,10 @@ fn serialized_page_bytes(
     let empty = NamespaceSnapshotPage {
         entries: vec![],
         next_cursor: (!eof).then(|| "0".repeat(CURSOR_TOKEN_LENGTH)),
-        page_sha256: "0".repeat(64),
+        page_blake3: "0".repeat(64),
         eof_witness: eof.then(|| "0".repeat(64)),
         snapshot_id: owner.snapshot_id.clone(),
-        query_sha256: owner.query_sha256.clone(),
+        query_blake3: owner.query_blake3.clone(),
         first_ordinal,
     };
     Ok((serde_json::to_vec(&empty)?.len() + entries_bytes + count.saturating_sub(1)) as u64)
@@ -223,13 +223,13 @@ pub(super) fn page_digest(
     entries: &[FileEntry],
     eof: bool,
 ) -> Result<String, NamespaceSnapshotError> {
-    Ok(digest(
+    Ok(canonical_blake3(
         "file-namespace-page-v1",
         &(
             &owner.snapshot_id,
-            &owner.query_sha256,
+            &owner.query_blake3,
             state.ordinal,
-            &state.previous_page_sha256,
+            &state.previous_page_blake3,
             entries,
             eof,
         ),
@@ -246,24 +246,24 @@ fn finish(
         .ordinal
         .checked_add(entries.len() as u64)
         .ok_or(NamespaceSnapshotError::Overflow)?;
-    let page_sha256 = page_digest(owner, state, &entries, next_position.is_none())?;
+    let page_blake3 = page_digest(owner, state, &entries, next_position.is_none())?;
     let next = next_position.map(|position| CursorState {
         position,
         ordinal,
-        previous_page_sha256: page_sha256.clone(),
+        previous_page_blake3: page_blake3.clone(),
     });
     let next_cursor = next
         .as_ref()
         .map(|next| owner.cursors.token(next))
         .transpose()?;
     let eof_witness = if next.is_none() {
-        Some(digest(
+        Some(canonical_blake3(
             "file-namespace-eof-v1",
             &(
                 &owner.snapshot_id,
-                &owner.query_sha256,
+                &owner.query_blake3,
                 ordinal,
-                &page_sha256,
+                &page_blake3,
             ),
         )?)
     } else {
@@ -272,10 +272,10 @@ fn finish(
     let page = NamespaceSnapshotPage {
         entries,
         next_cursor,
-        page_sha256,
+        page_blake3,
         eof_witness,
         snapshot_id: owner.snapshot_id.clone(),
-        query_sha256: owner.query_sha256.clone(),
+        query_blake3: owner.query_blake3.clone(),
         first_ordinal: state.ordinal,
     };
     let required = serde_json::to_vec(&page)?.len() as u64;

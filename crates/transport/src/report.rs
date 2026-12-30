@@ -211,7 +211,7 @@ pub fn document(value: ReportDocument) -> wire::ReportDocument {
                     &source.analysis_receipt,
                 )),
                 result_sha256: source.result_sha256,
-                result_manifest_sha256: source.result_manifest_sha256,
+                result_manifest_blake3: source.result_manifest_blake3,
                 hash_status: source.hash_status,
                 summary_available: source.summary_available,
                 summary: Some(summary(source.summary)),

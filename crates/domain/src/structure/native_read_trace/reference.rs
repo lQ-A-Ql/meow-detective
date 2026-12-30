@@ -5,9 +5,9 @@ use super::{digest, text, NativeReadPlanRef, NativeReadTraceError};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeReadTraceRef {
-    pub storage_identity_sha256: String,
+    pub storage_identity_blake3: String,
     pub trace_id: String,
-    pub manifest_sha256: String,
+    pub manifest_blake3: String,
     pub manifest_bytes: u64,
     pub selected_plan: NativeReadPlanRef,
     pub event_count: u64,
@@ -17,8 +17,8 @@ pub struct NativeReadTraceRef {
 
 impl NativeReadTraceRef {
     pub fn validate(&self) -> Result<(), NativeReadTraceError> {
-        digest(&self.storage_identity_sha256)?;
-        digest(&self.manifest_sha256)?;
+        digest(&self.storage_identity_blake3)?;
+        digest(&self.manifest_blake3)?;
         text(&self.trace_id)?;
         self.selected_plan.validate()?;
         if self.trace_id.len() > 512

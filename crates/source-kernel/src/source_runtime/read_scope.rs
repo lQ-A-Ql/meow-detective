@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevisionRef};
+use domain::structure::{canonical_blake3, AcquisitionId, SourceRevisionRef};
 use persistence_source::{
     runtime::ReadOnlySourceStorageHandle, SourceReadAccess, SourceReadSession,
 };
@@ -130,7 +130,7 @@ impl SourceReadScope {
         let physical = physical::PhysicalScope::acquire(paths)?;
         let scope = Arc::get_mut(&mut self.0)
             .ok_or_else(|| io::Error::other("physical scope must be bound before sharing"))?;
-        scope.fingerprint = canonical_identity_digest(
+        scope.fingerprint = canonical_blake3(
             "source-backed-read-scope-v1",
             &(&scope.fingerprint, physical.fingerprint()?),
         )

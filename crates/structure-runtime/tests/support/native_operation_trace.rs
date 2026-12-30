@@ -143,7 +143,7 @@ pub fn access(
     let ranges = ByteRangeSet::new(native.size, ranges.iter().copied()).unwrap();
     let demand = ReadDemand::new(
         capture.source.clone(),
-        version.mapping_sha256,
+        version.mapping_digest,
         ReadIntent::ContentRead,
         ranges.clone(),
         ReadPriority::Normal,

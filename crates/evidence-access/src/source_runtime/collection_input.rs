@@ -117,14 +117,14 @@ impl CollectionInput {
         }
     }
 
-    pub fn identity_sha256(&self) -> Result<String, ContentError> {
+    pub fn identity_blake3(&self) -> Result<String, ContentError> {
         self.validate()?;
         match self {
             Self::PhysicalManifest(content) => {
-                super::content::physical_manifest_sha256(content).map_err(ContentError::from)
+                super::content::physical_manifest_blake3(content).map_err(ContentError::from)
             }
             Self::MappedVersion(_) => {
-                domain::structure::canonical_identity_digest("collection-input-v2", self)
+                domain::structure::canonical_blake3("collection-input-v2", self)
                     .map_err(|error| ContentError::Io(io::Error::other(error)))
             }
         }

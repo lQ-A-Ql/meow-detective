@@ -37,7 +37,7 @@ pub(crate) fn validate(
         .version_for_source(&case_id.0, &source_id.0)?
         .ok_or(super::MdRaidPlanError::InvalidPublication)?;
     let plan = super::read_mdraid_descriptor(&descriptor)?;
-    if version.mapping_sha256 != super::mdraid_array_fingerprint(&plan)?
+    if version.mapping_digest != super::mdraid_array_fingerprint(&plan)?
         || version.adapter_version != "fs-lvm/mdraid-v3"
         || output_revision.metadata_identity.as_deref() != Some(version.id.0.as_str())
     {

@@ -43,16 +43,16 @@ pub struct WorkIdentity {
     pub goal_id: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "5")]
     pub input_capability_versions: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, tag = "6")]
-    pub selector_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "7")]
-    pub version_witness_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "8")]
-    pub scope_witness_sha256: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
     pub ordering: ::core::option::Option<OrderingRequirement>,
     #[prost(string, tag = "10")]
     pub policy_version: ::prost::alloc::string::String,
+    #[prost(string, tag = "11")]
+    pub selector_blake3: ::prost::alloc::string::String,
+    #[prost(string, tag = "12")]
+    pub version_witness_blake3: ::prost::alloc::string::String,
+    #[prost(string, tag = "13")]
+    pub scope_witness_digest: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActivitySubject {

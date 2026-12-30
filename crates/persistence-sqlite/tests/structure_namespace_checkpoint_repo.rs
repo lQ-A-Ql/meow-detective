@@ -11,7 +11,6 @@ use persistence_sqlite::{
     CaseAccessMode, CaseWriteAccess, CaseWriteSession, DbError,
 };
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 fn setup() -> CaseWriteSession {
     let connection = CaseWriteSession::open_in_memory().unwrap();
@@ -31,7 +30,7 @@ fn initial() -> NamespaceCheckpointRecord {
         run_id: "namespace-run".into(),
         target_id: "namespace-target".into(),
         snapshot_id: "immutable-snapshot-a".into(),
-        query_sha256: digest(b"all children of fixed root"),
+        query_blake3: digest(b"all children of fixed root"),
         ordering_id: "native-order-a".into(),
         attempt_id: "attempt-a".into(),
         owner_id: "owner-a".into(),
@@ -40,7 +39,7 @@ fn initial() -> NamespaceCheckpointRecord {
         verified_objects: 0,
         next_cursor: None,
         eof: false,
-        last_page_sha256: None,
+        last_page_blake3: None,
         output_receipt: None,
     }
 }
@@ -49,7 +48,7 @@ fn page(first: u64, count: u64, cursor: Option<&str>) -> NamespacePageCommit {
     NamespacePageCommit {
         first_ordinal: first,
         object_count: count,
-        page_sha256: digest(&serde_json::to_vec(&(first, count, cursor)).unwrap()),
+        page_blake3: digest(&serde_json::to_vec(&(first, count, cursor)).unwrap()),
         next_cursor: cursor.map(str::to_owned),
         eof: cursor.is_none(),
         output_receipt: format!("sealed-page:{first}:{count}:{}", cursor.unwrap_or("eof")),
@@ -105,7 +104,7 @@ fn checkpoint_creation_rejects_noninitial_counters_pages_results_and_eof() {
     alternatives[2].verified_objects = 1;
     alternatives[3].next_cursor = Some("unexpected-cursor".into());
     alternatives[4].eof = true;
-    alternatives[5].last_page_sha256 = Some(digest(b"unexpected-page"));
+    alternatives[5].last_page_blake3 = Some(digest(b"unexpected-page"));
     alternatives[6].output_receipt = Some("unexpected-receipt".into());
     for invalid in alternatives {
         assert!(repo.insert_pending(&invalid).is_err());
@@ -128,7 +127,7 @@ fn pages_advance_independent_page_and_object_ordinals_with_no_member_payloads() 
     assert_eq!(current.next_ordinal, 512);
     assert_eq!(current.verified_objects, 512);
     assert_eq!(current.next_cursor.as_deref(), Some("after-first-page"));
-    assert_eq!(current.last_page_sha256.as_ref(), Some(&first.page_sha256));
+    assert_eq!(current.last_page_blake3.as_ref(), Some(&first.page_blake3));
     assert_eq!(current.output_receipt.as_ref(), Some(&first.output_receipt));
     assert!(!current.eof);
     let second = page(512, 1, Some("after-second-page"));
@@ -137,7 +136,7 @@ fn pages_advance_independent_page_and_object_ordinals_with_no_member_payloads() 
     assert_eq!(current.next_page, 2);
     assert_eq!(current.next_ordinal, 513);
     assert_eq!(current.verified_objects, 513);
-    assert_eq!(current.last_page_sha256.as_ref(), Some(&second.page_sha256));
+    assert_eq!(current.last_page_blake3.as_ref(), Some(&second.page_blake3));
     assert_eq!(
         current.output_receipt.as_ref(),
         Some(&second.output_receipt)
@@ -170,7 +169,7 @@ fn replaying_the_same_page_number_with_different_parameters_is_rejected() {
     assert_eq!(get(&repo), committed);
     let mut alternatives = vec![first.clone(); 5];
     alternatives[0].object_count = 8;
-    alternatives[1].page_sha256 = digest(b"different page bytes");
+    alternatives[1].page_blake3 = digest(b"different page bytes");
     alternatives[2].next_cursor = Some("different-cursor".into());
     alternatives[3].output_receipt = "different-output-receipt".into();
     alternatives[4].eof = true;
@@ -308,7 +307,7 @@ fn snapshot_query_and_order_are_immutable_in_insertion_and_page_commits() {
     repo.insert_pending(&original).unwrap();
     let mut alternatives = vec![original.clone(); 3];
     alternatives[0].snapshot_id = "another-snapshot".into();
-    alternatives[1].query_sha256 = digest(b"another query");
+    alternatives[1].query_blake3 = digest(b"another query");
     alternatives[2].ordering_id = "another-order".into();
     for changed in alternatives {
         assert!(repo.insert_pending(&changed).is_err());
@@ -428,7 +427,7 @@ fn overflowing_page_number_is_rejected_without_mutating_the_current_row() {
         next_ordinal: u64::MAX,
         verified_objects: u64::MAX,
         next_cursor: Some("boundary-cursor".into()),
-        last_page_sha256: Some(digest(b"boundary page")),
+        last_page_blake3: Some(digest(b"boundary page")),
         output_receipt: Some("boundary-receipt".into()),
         ..initial()
     };
@@ -657,7 +656,7 @@ fn concurrent_different_page_payloads_have_one_committed_winner() {
     let current = get(&StructureNamespaceCheckpointRepo::new(&connection));
     assert_eq!(committed.as_ref().unwrap().as_ref().unwrap(), &current);
     assert_eq!(current.verified_objects, winner.object_count);
-    assert_eq!(current.last_page_sha256.as_ref(), Some(&winner.page_sha256));
+    assert_eq!(current.last_page_blake3.as_ref(), Some(&winner.page_blake3));
     assert_eq!(
         current.output_receipt.as_ref(),
         Some(&winner.output_receipt)
@@ -741,7 +740,7 @@ fn checkpoint_records_and_page_requests_validate_on_deserialization() {
         }
     }
     for (field, value) in [
-        ("querySha256", json!("A".repeat(64))),
+        ("queryBlake3", json!("A".repeat(64))),
         ("nextOrdinal", json!(1)),
         ("ownerId", json!("")),
         ("eof", json!(true)),
@@ -765,5 +764,5 @@ fn unregistered_case_checkpoint_cannot_be_created() {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
+    blake3::hash(bytes).to_string()
 }

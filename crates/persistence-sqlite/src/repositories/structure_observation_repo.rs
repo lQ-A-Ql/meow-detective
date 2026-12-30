@@ -64,7 +64,7 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
                 id, case_id, source_id, source_revision, native_identity,
                 native_version_json, location_kind, byte_offset, byte_length,
                 gap_reason, parser_version, native_checksum_verified, detail_key,
-                detail_sha256, attempt_id, generation, receipt, state
+                detail_blake3, attempt_id, generation, receipt, state
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
                        ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
@@ -81,7 +81,7 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
                 index.parser_version,
                 index.native_checksum_verified,
                 index.detail_key,
-                index.detail_sha256,
+                index.detail_blake3,
                 index.attempt_id,
                 index.generation,
                 index.receipt,
@@ -149,7 +149,7 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
                     observation.byte_offset, observation.byte_length,
                     observation.gap_reason, observation.parser_version,
                     observation.native_checksum_verified, observation.detail_key,
-                    observation.detail_sha256, observation.attempt_id,
+                        observation.detail_blake3, observation.attempt_id,
                     observation.generation, observation.receipt
              FROM structure_observations AS observation
              {filter}
@@ -168,8 +168,8 @@ fn validate_index(case_id: &str, index: &ObservationIndex) -> DbResult<()> {
         || index.detail_key.is_empty()
         || index.attempt_id.is_empty()
         || index.generation.is_empty()
-        || !valid_digest(&index.detail_sha256)
-        || !valid_digest(&index.receipt)
+        || !domain::digest::is_digest_256(&index.detail_blake3)
+        || !domain::digest::is_digest_256(&index.receipt)
     {
         return Err(DbError::System(
             "structure observation identity is invalid".into(),
@@ -255,7 +255,7 @@ fn parse_index(row: &rusqlite::Row<'_>) -> rusqlite::Result<ObservationIndex> {
         parser_version: row.get(10)?,
         native_checksum_verified: row.get(11)?,
         detail_key: row.get(12)?,
-        detail_sha256: row.get(13)?,
+        detail_blake3: row.get(13)?,
         attempt_id: row.get(14)?,
         generation: row.get(15)?,
         receipt: row.get(16)?,
@@ -278,11 +278,4 @@ fn conversion_error(column: usize, message: &str) -> rusqlite::Error {
             message.to_owned(),
         )),
     )
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

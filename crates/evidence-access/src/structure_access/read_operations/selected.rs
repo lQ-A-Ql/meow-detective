@@ -104,7 +104,7 @@ pub(in crate::structure_access) fn prepare(
         let version =
             source_kernel::source_runtime::object_version_for_revision(connection, source)?
                 .ok_or(RegisteredMappingError::MissingVersion)?;
-        return observed(connection, scope, source, range, &version.mapping_sha256);
+        return observed(connection, scope, source, range, &version.mapping_digest);
     }
     if matches!(
         kind,

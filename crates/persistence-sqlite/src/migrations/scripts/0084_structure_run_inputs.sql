@@ -18,7 +18,7 @@ CREATE TABLE structure_run_inputs (
         length(CAST(definition_json AS BLOB)) BETWEEN 2 AND 262144
         AND json_valid(definition_json) AND json_type(definition_json) = 'object'
         AND COALESCE(json_extract(definition_json,'$.kind') = 'source_bootstrap', 0)
-        AND COALESCE(json_extract(definition_json,'$.schemaVersion') = 1, 0)
+        AND COALESCE(json_extract(definition_json,'$.schemaVersion') = 2, 0)
         AND COALESCE(json_extract(definition_json,'$.stage') = 'source_freeze', 0)
         AND COALESCE(json_extract(definition_json,'$.inputSubjectId') = input_subject_id, 0)
         AND COALESCE(json_extract(definition_json,'$.bootstrap.input.caseId') = case_id, 0)

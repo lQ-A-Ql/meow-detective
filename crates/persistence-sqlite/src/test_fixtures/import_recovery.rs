@@ -118,7 +118,7 @@ pub fn corrupt_run_outcome(
 ) -> DbResult<SavedRunOutcome> {
     let connection = write_conn(session);
     let saved = connection.query_row(
-        "SELECT summary_schema,summary_json,summary_sha256 FROM structure_run_attempt_outcomes
+        "SELECT summary_schema,summary_json,summary_blake3 FROM structure_run_attempt_outcomes
          WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4",
         params![
             owner.key.case_id,
@@ -140,10 +140,7 @@ pub fn corrupt_run_outcome(
         RunOutcomeFault::Json => "{\"counts\":\"invalid-counts-shape\"}".into(),
         RunOutcomeFault::Schema => saved.json.clone(),
     };
-    let json_digest = {
-        use sha2::{Digest, Sha256};
-        hex::encode(Sha256::digest(changed_json.as_bytes()))
-    };
+    let json_digest = { blake3::hash(changed_json.as_bytes()).to_hex().to_string() };
     let schema = if matches!(fault, RunOutcomeFault::Schema) {
         "unknown-schema"
     } else {
@@ -156,7 +153,7 @@ pub fn corrupt_run_outcome(
     };
     let json = &changed_json;
     connection.execute(
-        "UPDATE structure_run_attempt_outcomes SET summary_schema=?5,summary_json=?6,summary_sha256=?7
+        "UPDATE structure_run_attempt_outcomes SET summary_schema=?5,summary_json=?6,summary_blake3=?7
          WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4",
         params![owner.key.case_id,owner.key.run_id,owner.attempt_id,owner.owner_id,schema,json,digest],
     )?;
@@ -166,7 +163,7 @@ pub fn corrupt_run_outcome(
 impl SavedRunOutcome {
     pub fn restore(self, session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
         write_conn(session).execute(
-            "UPDATE structure_run_attempt_outcomes SET summary_schema=?5,summary_json=?6,summary_sha256=?7
+            "UPDATE structure_run_attempt_outcomes SET summary_schema=?5,summary_json=?6,summary_blake3=?7
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND owner_id=?4",
             params![self.owner.key.case_id,self.owner.key.run_id,self.owner.attempt_id,
                 self.owner.owner_id,self.schema,self.json,self.digest],

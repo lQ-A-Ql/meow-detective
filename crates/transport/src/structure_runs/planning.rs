@@ -23,9 +23,9 @@ fn work(value: &model::WorkIdentity) -> wire::WorkIdentity {
         adapter_version: value.adapter_version.clone(),
         goal_id: value.goal_id.clone(),
         input_capability_versions: value.input_capability_versions.iter().cloned().collect(),
-        selector_sha256: value.selector_sha256.clone(),
-        version_witness_sha256: value.version_witness_sha256.clone(),
-        scope_witness_sha256: value.scope_witness_sha256.clone(),
+        selector_blake3: value.selector_blake3.clone(),
+        version_witness_blake3: value.version_witness_blake3.clone(),
+        scope_witness_digest: value.scope_witness_digest.clone(),
         policy_version: value.policy_version.clone(),
         ordering: Some(wire::OrderingRequirement {
             ordering: Some(match &value.ordering {

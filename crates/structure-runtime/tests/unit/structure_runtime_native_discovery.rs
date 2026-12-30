@@ -316,7 +316,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
                 .is_err()
         );
         let mut malformed = identity_json;
-        malformed["version"]["mappingSha256"] = "a".repeat(64).into();
+        malformed["version"]["mappingDigest"] = "a".repeat(64).into();
         assert!(
             serde_json::from_value::<evidence_access::source_runtime::CollectionInput>(malformed)
                 .is_err()
@@ -324,7 +324,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         let receipt: domain::structure::VerificationReceipt =
             serde_json::from_value(observation.probe["mappedReadReceipt"].clone()).unwrap();
         assert_eq!(receipt.source_revision, result.capture.source);
-        assert_eq!(receipt.target_fingerprint, result.version.mapping_sha256);
+        assert_eq!(receipt.target_fingerprint, result.version.mapping_digest);
         assert_eq!(receipt.dependency_revisions, mapped.dependency_revisions);
         assert_eq!(receipt.ranges.target_size(), result.logical_size);
         assert!(receipt.bytes_verified > 0 && receipt.bytes_verified < result.logical_size);
@@ -344,7 +344,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
                 &fixture.connection,
                 fixture.root.path(),
                 &result.capture,
-                &input.identity_sha256().unwrap(),
+                &input.identity_blake3().unwrap(),
                 &fixture.cancel,
             )
             .unwrap();
@@ -1246,7 +1246,7 @@ fn mapped_inputs_reject_a_new_physical_parent_revision() {
     ] {
         let (fixture, mapped) = mapped_fixture(profile, prefix, name);
         let identity = CollectionInput::MappedVersion(Box::new(mapped.clone()));
-        let digest = identity.identity_sha256().unwrap();
+        let digest = identity.identity_blake3().unwrap();
         let parent = mapped.version.parent_source_revisions[0].clone();
         let replacement = replace_physical_parent(&fixture, &parent);
         assert!(matches!(
@@ -1333,7 +1333,7 @@ fn mapped_inputs_reject_changed_native_descriptors() {
     ] {
         let (fixture, mapped) = mapped_fixture(profile, prefix, name);
         let digest = CollectionInput::MappedVersion(Box::new(mapped.clone()))
-            .identity_sha256()
+            .identity_blake3()
             .unwrap();
         let mut incomplete = mapped.clone();
         incomplete

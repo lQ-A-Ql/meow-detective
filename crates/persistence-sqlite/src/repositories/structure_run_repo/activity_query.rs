@@ -10,7 +10,7 @@ use super::{
 // The first eleven columns are shared with the activity repository's decoder.
 // Both historical lookups use the cursor's event ceiling, including on later pages.
 const ACTIVITY_AT: &str = "SELECT a.case_id,a.run_id,a.work_key,a.attempt_id,a.owner_id,
-    a.definition_sha256,a.input_capability_ids_json,a.target_id,a.state,a.output_receipt,a.failure_json,
+    a.definition_blake3,a.input_capability_ids_json,a.target_id,a.state,a.output_receipt,a.failure_json,
     link.event_sequence,definition.definition_json,cp.checkpoint_id,cp.checkpoint_json,
     (SELECT event_json FROM structure_run_events e
      WHERE e.case_id=?1 AND e.run_id=?2 AND e.attempt_id=?3 AND e.work_key=link.work_key

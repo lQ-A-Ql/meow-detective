@@ -53,7 +53,8 @@ message VersionBoundary {
   string adapter_id = 1;
   string native_kind = 2;
   string native_value = 3;
-  string witness_sha256 = 4;
+  reserved 4;
+  string witness_digest = 5;
 }
 
 message VersionSelection {

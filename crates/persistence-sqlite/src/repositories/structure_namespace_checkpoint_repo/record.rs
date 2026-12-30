@@ -10,7 +10,7 @@ pub struct NamespaceCheckpointRecord {
     pub run_id: String,
     pub target_id: String,
     pub snapshot_id: String,
-    pub query_sha256: String,
+    pub query_blake3: String,
     pub ordering_id: String,
     pub attempt_id: String,
     pub owner_id: String,
@@ -21,7 +21,7 @@ pub struct NamespaceCheckpointRecord {
     pub next_cursor: Option<String>,
     pub eof: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_page_sha256: Option<String>,
+    pub last_page_blake3: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_receipt: Option<String>,
 }
@@ -39,7 +39,7 @@ impl NamespaceCheckpointRecord {
         ] {
             require_text(value, field)?;
         }
-        require_digest(&self.query_sha256)?;
+        require_digest(&self.query_blake3)?;
         if self.verified_objects != self.next_ordinal {
             return Err(invalid("checkpoint object counts disagree"));
         }
@@ -47,7 +47,7 @@ impl NamespaceCheckpointRecord {
             if self.next_ordinal != 0
                 || self.next_cursor.is_some()
                 || self.eof
-                || self.last_page_sha256.is_some()
+                || self.last_page_blake3.is_some()
                 || self.output_receipt.is_some()
             {
                 return Err(invalid("new checkpoint contains committed page state"));
@@ -55,7 +55,7 @@ impl NamespaceCheckpointRecord {
             return Ok(());
         }
         require_digest(
-            self.last_page_sha256
+            self.last_page_blake3
                 .as_deref()
                 .ok_or_else(|| invalid("checkpoint last page digest is missing"))?,
         )?;
@@ -88,7 +88,7 @@ impl<'de> Deserialize<'de> for NamespaceCheckpointRecord {
             run_id: String,
             target_id: String,
             snapshot_id: String,
-            query_sha256: String,
+            query_blake3: String,
             ordering_id: String,
             attempt_id: String,
             owner_id: String,
@@ -97,7 +97,7 @@ impl<'de> Deserialize<'de> for NamespaceCheckpointRecord {
             verified_objects: u64,
             next_cursor: Option<String>,
             eof: bool,
-            last_page_sha256: Option<String>,
+            last_page_blake3: Option<String>,
             output_receipt: Option<String>,
         }
         let record = Record::deserialize(deserializer)?;
@@ -111,7 +111,7 @@ impl<'de> Deserialize<'de> for NamespaceCheckpointRecord {
 pub struct NamespacePageCommit {
     pub first_ordinal: u64,
     pub object_count: u64,
-    pub page_sha256: String,
+    pub page_blake3: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     pub eof: bool,
@@ -120,7 +120,7 @@ pub struct NamespacePageCommit {
 
 impl NamespacePageCommit {
     pub fn validate(&self) -> DbResult<()> {
-        require_digest(&self.page_sha256)?;
+        require_digest(&self.page_blake3)?;
         require_text(&self.output_receipt, "output_receipt")?;
         validate_cursor(self.eof, self.next_cursor.as_deref())?;
         self.first_ordinal
@@ -151,7 +151,7 @@ impl<'de> Deserialize<'de> for NamespacePageCommit {
         struct Record {
             first_ordinal: u64,
             object_count: u64,
-            page_sha256: String,
+            page_blake3: String,
             next_cursor: Option<String>,
             eof: bool,
             output_receipt: String,
@@ -170,12 +170,8 @@ pub(super) fn require_text(value: &str, field: &str) -> DbResult<()> {
 }
 
 fn require_digest(value: &str) -> DbResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err(invalid("checkpoint digest must be lowercase SHA-256"));
+    if !domain::digest::is_digest_256(value) {
+        return Err(invalid("checkpoint digest must be lowercase BLAKE3-256"));
     }
     Ok(())
 }

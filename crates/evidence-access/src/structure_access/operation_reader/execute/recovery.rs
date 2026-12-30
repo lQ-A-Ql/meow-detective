@@ -1,7 +1,7 @@
 use std::{io, sync::Arc};
 
 use domain::structure::{
-    canonical_identity_digest, ByteRange, NativeAlgorithmRef, OperationInput, ReadOperationNode,
+    canonical_blake3, ByteRange, NativeAlgorithmRef, OperationInput, ReadOperationNode,
 };
 use fs_lvm::mdraid::MdReadOperation;
 
@@ -27,8 +27,8 @@ impl Executor<'_> {
             .flat_map(|mapping| &mapping.native.steps)
             .find_map(|step| match &step.operation {
                 MdReadOperation::Parity { recovery, .. }
-                    if canonical_identity_digest("native-md-algorithm-v1", recovery)
-                        .is_ok_and(|digest| digest == algorithm.parameters_sha256) =>
+                    if canonical_blake3("native-md-algorithm-v1", recovery)
+                        .is_ok_and(|digest| digest == algorithm.parameters_blake3) =>
                 {
                     Some(recovery.clone())
                 }

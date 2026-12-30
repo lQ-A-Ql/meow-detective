@@ -31,7 +31,7 @@ impl Fixture {
                         work_key: key.clone(),
                         attempt_id: owner.attempt_id.clone(),
                         owner_id: owner.owner_id.clone(),
-                        definition_sha256: activity.definition_digest().unwrap(),
+                        definition_blake3: activity.definition_digest().unwrap(),
                         input_capability_ids: activity.work.input_capability_versions.clone(),
                         target_id: activity.subject.identity().unwrap(),
                         state: ActivityState::Pending,

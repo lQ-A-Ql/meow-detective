@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use domain::{DataSourceKind, DataSourcePlatform};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use evidence_access::datasource_service;
 use evidence_access::datasource_service::prepare_import_source_config_with_kind;
@@ -265,7 +264,7 @@ pub fn render_linux_evidence_set_manifest(
         .map(manifest_member)
         .collect::<Result<Vec<_>>>()?;
     let mut manifest = LinuxEvidenceSetManifest {
-        schema_version: 2,
+        schema_version: 3,
         import_set_id: plan.import_set_id.clone(),
         import_set_name: plan.import_set_name.clone(),
         root_path: plan.root_path.clone(),
@@ -328,7 +327,7 @@ fn validate_manifest_payload(
     import_set_id: &str,
 ) -> Result<LinuxEvidenceSetManifest> {
     let manifest: LinuxEvidenceSetManifest = serde_json::from_slice(payload)?;
-    if manifest.schema_version != 2
+    if manifest.schema_version != 3
         || manifest.import_set_id != import_set_id
         || manifest.member_count != manifest.members.len() as u32
         || manifest.scan_policy != "recursive-root-relative-v1"
@@ -351,7 +350,9 @@ fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
         members: &manifest.members,
         skipped_entries: &manifest.skipped_entries,
     };
-    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&unsigned)?)))
+    Ok(blake3::hash(&serde_json::to_vec(&unsigned)?)
+        .to_hex()
+        .to_string())
 }
 
 fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {

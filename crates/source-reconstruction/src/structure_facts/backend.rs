@@ -79,7 +79,7 @@ pub(super) fn project(
             "nativeVersions": version.native_versions,
             "acquisitionIds": version.acquisition_ids,
             "parentRevisions": version.parent_source_revisions,
-            "mappingSha256": version.mapping_sha256,
+            "mappingDigest": version.mapping_digest,
             "status": if published.is_some() { "published" } else { "needs_evidence" },
             "publicationReceipt": published.as_ref().map(|publication| &publication.catalog_digest),
             "contentCapability": "metadata_only",
@@ -101,7 +101,7 @@ pub(super) fn project(
                 .find_by_data_source(&source.id.0)?
                 .ok_or_else(|| StructureFactError::Graph("CephFS lineage is missing".into()))?;
             if lineage.lineage.parent_storage_object_id != version.storage_object_id
-                || lineage.lineage.lineage_fingerprint != version.mapping_sha256
+                || lineage.lineage.lineage_fingerprint != version.mapping_digest
             {
                 return Err(StructureFactError::Graph(
                     "CephFS public object binding differs from lineage".into(),

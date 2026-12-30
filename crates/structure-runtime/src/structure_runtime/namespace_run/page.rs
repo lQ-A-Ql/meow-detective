@@ -47,10 +47,10 @@ pub(super) fn advance(
         .checked_add(page.entries.len() as u64)
         .ok_or(NamespaceRunError::InvalidCheckpoint)?;
     let output = serde_json::json!({
-        "snapshotId": page.snapshot_id, "querySha256": page.query_sha256,
+        "snapshotId": page.snapshot_id, "queryBlake3": page.query_blake3,
         "nextOrdinal": next_ordinal, "page": page, "resume": resume, "fileReceipts": receipts,
         "previousReceipt": run.last_output.as_ref().map(|reference| reference.receipt_id.as_str()),
-        "previousPageSha256": run.checkpoint.last_page_sha256.as_deref().unwrap_or(
+        "previousPageBlake3": run.checkpoint.last_page_blake3.as_deref().unwrap_or(
             "0000000000000000000000000000000000000000000000000000000000000000"),
         "inputCursor": run.checkpoint.next_cursor,
     });
@@ -68,7 +68,7 @@ pub(super) fn advance(
     let commit = NamespacePageCommit {
         first_ordinal: page.first_ordinal,
         object_count: page.entries.len() as u64,
-        page_sha256: page.page_sha256,
+        page_blake3: page.page_blake3,
         next_cursor: page.next_cursor,
         eof: page.eof_witness.is_some(),
         output_receipt: proof.receipt().id.clone(),

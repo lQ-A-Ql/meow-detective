@@ -37,7 +37,9 @@ fn serialized_snapshot_preserves_native_identity_and_rejects_same_metadata_rewri
     let path = root.path().join("source.raw");
     std::fs::write(&path, b"original bytes!!").unwrap();
     let snapshot = SourceSnapshot::capture(std::slice::from_ref(&path)).unwrap();
-    assert!(snapshot.metadata_identity().starts_with("metadata-v2:"));
+    assert!(snapshot
+        .metadata_identity()
+        .starts_with("metadata-blake3-v3:"));
     let json = serde_json::to_vec(&snapshot).unwrap();
     let restored: SourceSnapshot = serde_json::from_slice(&json).unwrap();
     assert_eq!(restored, snapshot);

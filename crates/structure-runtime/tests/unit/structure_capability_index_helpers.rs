@@ -25,7 +25,7 @@ fn recovered_metadata_is_published_once_with_its_original_capability_at_capacity
             1,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "native-reader".into(),
-                witness_sha256: "a".repeat(64),
+                witness_digest: "a".repeat(64),
             },
             TargetCoverage::Bytes(ByteCoverage {
                 target_size: 8,

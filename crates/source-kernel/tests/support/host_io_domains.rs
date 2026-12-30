@@ -15,7 +15,6 @@ use domain::{
     CaseId,
 };
 use evidence_core::EvidenceReader;
-use sha2::{Digest, Sha256};
 use source_kernel::{
     resources::{ResourcePool, Resources},
     source_runtime::{
@@ -65,7 +64,7 @@ impl Source {
             space: AddressSpace::LogicalBlock,
             transform_identity: if e01 { "native-e01" } else { "native-raw" }.into(),
             verification_unit: "host-domain-test-window-1024".into(),
-            version_witness_sha256: hex::encode(Sha256::digest(&expected)),
+            version_witness_blake3: blake3::hash(&expected).to_string(),
             policy_version: "host-domain-test/1".into(),
         })
         .unwrap();

@@ -99,7 +99,7 @@ fn read_source(
         generation: analysis.processing.manifest.generation.clone(),
         analysis_receipt: domain::evidence_lineage::ReceiptRef::from_snapshot(&analysis.receipt)?,
         result_sha256: analysis.reference.output_sha256,
-        result_manifest_sha256: analysis.reference.manifest_sha256,
+        result_manifest_blake3: analysis.reference.manifest_blake3,
         hash_status: serde_json::to_value(&source.provenance.hash_status)
             .map_err(|error| ReportError::Other(error.to_string()))?
             .as_str()

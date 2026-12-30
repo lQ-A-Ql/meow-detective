@@ -113,7 +113,7 @@ pub fn assert_sealed(
         for record in &page.records {
             counts.events += 1;
             let actual = reader.plan_for(record).unwrap();
-            if verified_plans.insert(record.plan_record_sha256.clone()) {
+            if verified_plans.insert(record.plan_record_blake3.clone()) {
                 assert_eq!(
                     NativeReadPlanRef::from_plan(&actual).unwrap().sha256,
                     record.attempt.plan_sha256

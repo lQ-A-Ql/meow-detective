@@ -87,10 +87,10 @@ impl StructureBootstrapObservationReceipt {
             | StructureBootstrapSourceKind::E01File
             | StructureBootstrapSourceKind::FlatVmdk
             | StructureBootstrapSourceKind::VirtualDiskFile => {
-                metadata.and_then(|value| value.strip_prefix("metadata-v2:"))
+                metadata.and_then(|value| value.strip_prefix("metadata-blake3-v3:"))
             }
             StructureBootstrapSourceKind::AndroidSparse if self.content.logical_size > 0 => {
-                metadata.and_then(|value| value.strip_prefix("metadata-v2:"))
+                metadata.and_then(|value| value.strip_prefix("metadata-blake3-v3:"))
             }
             StructureBootstrapSourceKind::NestedRange if self.content.logical_size > 0 => metadata,
             _ => None,

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ByteRange, CapabilityIntegrity, CapabilityKind,
+    canonical_blake3, canonical_identity, ByteRange, CapabilityIntegrity, CapabilityKind,
     CapabilityRef,
 };
 
@@ -29,7 +29,7 @@ pub(in crate::structure_runtime) fn expected_capabilities(
             adapter_id: "fs-btrfs".into(),
             native_kind: "published-btrfs-pool".into(),
             native_value: locator.snapshot_id.clone(),
-            witness_sha256: result.manifest.immutable_data_digest.clone(),
+            witness_digest: result.manifest.immutable_data_digest.clone(),
         };
         domain::structure::TargetCoverage::Namespace(domain::structure::NamespaceCoverage {
             manifest: None,
@@ -42,7 +42,7 @@ pub(in crate::structure_runtime) fn expected_capabilities(
                 "native-catalog-namespace-root-v1",
                 &(&result.capture, &locator.snapshot_id),
             )?,
-            query_sha256: locator.query_sha256.clone(),
+            query_blake3: locator.query_blake3.clone(),
             ordering_id: locator.ordering_id.clone(),
             pages: vec![],
         })
@@ -64,7 +64,7 @@ pub(in crate::structure_runtime) fn expected_capabilities(
             result.capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "native-materialize".into(),
-                witness_sha256: canonical_identity_digest("native-derived-publication-v1", result)?,
+                witness_digest: canonical_blake3("native-derived-publication-v1", result)?,
             },
             coverage,
         )
@@ -117,7 +117,7 @@ fn version_block_capability(
             result.capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "registered-storage-object-version/1".into(),
-                witness_sha256: canonical_identity_digest(
+                witness_digest: canonical_blake3(
                     "fixed-storage-object-version-v1",
                     &result.version,
                 )?,

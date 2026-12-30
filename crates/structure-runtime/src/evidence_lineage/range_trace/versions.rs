@@ -53,7 +53,7 @@ impl NativeVersionResolver {
             .versions
             .get(&mapping.object_version.0)
             .ok_or(LineagePublicationError::Binding)?;
-        if version.mapping_sha256 != mapping.mapping_sha256
+        if version.mapping_digest != mapping.mapping_digest
             || version
                 .native_versions
                 .iter()

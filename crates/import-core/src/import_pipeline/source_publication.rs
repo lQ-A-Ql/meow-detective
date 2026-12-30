@@ -38,7 +38,7 @@ pub(crate) fn publish_catalog_projection(
 ) -> Result<(), CatalogBuildError> {
     let acquisition = AcquisitionId(handoff.acquisition_id.clone());
     let handoff_json = serde_json::to_string(handoff).map_err(CatalogBuildError::ResultEncoding)?;
-    let handoff_sha256 = infrastructure::hashing::sha256_bytes(handoff_json.as_bytes());
+    let handoff_blake3 = blake3::hash(handoff_json.as_bytes()).to_hex();
     let prepared = PreparedImportPublication {
         case_id: ctx.case_id.clone(),
         source_id: source.id.clone(),
@@ -67,7 +67,7 @@ pub(crate) fn publish_catalog_projection(
             validate_observation,
             handoff,
             handoff_json: &handoff_json,
-            handoff_sha256: &handoff_sha256,
+            handoff_blake3: &handoff_blake3,
         },
     )
 }
@@ -79,7 +79,7 @@ struct CatalogPublication<'a> {
     validate_observation: &'a dyn Fn(&CaseWriteTx<'_>) -> Result<(), CatalogBuildError>,
     handoff: &'a crate::native_catalog_service::CatalogHandoff,
     handoff_json: &'a str,
-    handoff_sha256: &'a str,
+    handoff_blake3: &'a str,
 }
 
 impl PreparedImportPublication {
@@ -125,7 +125,7 @@ impl PreparedImportPublication {
                         &publication.handoff.operation_id,
                         &publication.handoff.attempt_id,
                         publication.handoff_json,
-                        publication.handoff_sha256,
+                        publication.handoff_blake3,
                     )
                     .map_err(|error| database_error("prepare_catalog_handoff", error))?;
                 persistence_sqlite::repositories::DataSourceRepo::new(&*transaction)

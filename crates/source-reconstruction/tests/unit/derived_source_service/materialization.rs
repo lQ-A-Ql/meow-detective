@@ -421,7 +421,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         .unwrap();
     assert_eq!(version.parent_source_revisions.len(), 3);
     assert_eq!(version.acquisition_ids.len(), 3);
-    assert_eq!(version.mapping_sha256, fingerprint);
+    assert_eq!(version.mapping_digest, fingerprint);
     assert_eq!(
         version.native_versions,
         vec![domain::structure::NativeVersion::CephRbd {

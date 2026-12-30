@@ -584,7 +584,7 @@ impl ImportedSet {
         loop {
             let page = namespace.page(cursor.as_deref()).unwrap();
             assert_eq!(page.snapshot_id, locator.snapshot_id);
-            assert_eq!(page.query_sha256, locator.query_sha256);
+            assert_eq!(page.query_blake3, locator.query_blake3);
             assert_eq!(page.first_ordinal, entries.len() as u64);
             for entry in &page.entries {
                 assert_eq!(entry.data_source_id.0, locator.source.source_id);

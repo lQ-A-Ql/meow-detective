@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityRef, OrderingRequirement,
-    SourceCaptureRef, WorkIdentity,
+    canonical_blake3, ActivitySubject, CapabilityRef, OrderingRequirement, SourceCaptureRef,
+    WorkIdentity,
 };
 use serde::{Deserialize, Serialize};
 
@@ -35,16 +35,16 @@ pub(super) fn build(
             operation_id: descriptor.operation_id,
             adapter_id: descriptor.adapter_id,
             adapter_version: descriptor.adapter_version,
-            goal_id: canonical_identity_digest("layer-analysis-input-profiles-v1", profiles)?,
+            goal_id: canonical_blake3("layer-analysis-input-profiles-v1", profiles)?,
             input_capability_versions: BTreeSet::from([entry.capability.id.clone()]),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "layer-analysis-input-v1",
                 &(&entry.capability, &previous, &guest_page),
             )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &entry.scope_id)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: "layer-analysis-inputs/4".into(),
         },

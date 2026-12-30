@@ -183,7 +183,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         .unwrap()
         .unwrap();
     assert_eq!(
-        version.mapping_sha256,
+        version.mapping_digest,
         evidence_access::storage_pools::mdraid_array_fingerprint(&plans[0]).unwrap()
     );
     assert_eq!(
@@ -209,7 +209,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             .find(&case.meta.id.0, &source.id.0)
             .unwrap()
             .unwrap();
-    assert_eq!(view_attempt.input_fingerprint, version.mapping_sha256);
+    assert_eq!(view_attempt.input_fingerprint, version.mapping_digest);
     assert_eq!(view_attempt.generation, "source.fjall");
     assert!(!view_attempt.attempt_id.is_empty());
     assert!(!view_attempt.owner_id.is_empty());

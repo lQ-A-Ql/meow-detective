@@ -150,7 +150,7 @@ fn bare_physical_md_and_lvm_descriptors_keep_complete_reader_oracles_and_stored_
             }
             _ => panic!("native MD/LVM fixture"),
         };
-        assert_eq!(mapping, version.mapping_sha256);
+        assert_eq!(mapping, version.mapping_digest);
         let factory = evidence_access::source_runtime::open_factory_with_cancel(
             &native.source.source_path,
             &native.source.kind,
@@ -198,7 +198,7 @@ fn bare_physical_btrfs_descriptor_keeps_complete_file_oracle_and_stored_identity
             &json["members"][index]["content"],
         );
     }
-    assert_eq!(plan.fingerprint().unwrap(), version.mapping_sha256);
+    assert_eq!(plan.fingerprint().unwrap(), version.mapping_digest);
     assert_eq!(serde_json::to_vec_pretty(&plan).unwrap(), original);
     let filesystem =
         evidence_access::storage_pools::open_btrfs_pool_filesystem(&plan, &AtomicBool::new(false))

@@ -81,7 +81,7 @@ fn manifest_recovery_crosses_a_failed_first_page_and_keeps_each_runs_outcome() {
         assert_eq!(handoff.status, "failed");
         assert_eq!(handoff.run_id, run.key().run_id);
         assert_eq!(handoff.manifest_payload, blocked.manifest_payload);
-        assert_eq!(handoff.manifest_sha256, blocked.manifest_sha256);
+        assert_eq!(handoff.manifest_blake3, blocked.manifest_blake3);
         assert_eq!(handoff.import_set_id, blocked.import_set_id);
         assert_eq!(
             persistence_sqlite::test_fixtures::manifest_handoff_error(
@@ -115,7 +115,7 @@ fn manifest_recovery_crosses_a_failed_first_page_and_keeps_each_runs_outcome() {
         let after = fixture.handoff(&run.registration.owner);
         assert_eq!(after.status, "written");
         assert_eq!(after.import_set_id, before.import_set_id);
-        assert_eq!(after.manifest_sha256, before.manifest_sha256);
+        assert_eq!(after.manifest_blake3, before.manifest_blake3);
         assert_eq!(after.manifest_payload, before.manifest_payload);
         assert_eq!(
             std::fs::read(fixture.manifest_path(&before.import_set_id)).unwrap(),
@@ -169,9 +169,9 @@ fn clone_handoff(
                 &registration.owner.key.case_id,
                 run_id,
                 &handoff.import_set_id,
-                "linux-evidence-set-manifest-v2",
+                "linux-evidence-set-manifest-v3",
                 &handoff.manifest_payload,
-                &handoff.manifest_sha256,
+                &handoff.manifest_blake3,
             )?;
             Ok::<_, persistence_sqlite::repositories::RunRepoError>(created.run)
         })

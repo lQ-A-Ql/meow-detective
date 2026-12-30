@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ActivitySubject, CapabilityKind,
-    OrderingRequirement, TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus,
-    WorkIdentity,
+    canonical_blake3, canonical_identity, ActivitySubject, CapabilityKind, OrderingRequirement,
+    TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
 };
 use persistence_sqlite::repositories::StructureRunRepo;
 
@@ -85,7 +84,7 @@ fn bind_page(
     query.cursor = Some(page.ordinal.to_string());
     let mut output = coverage.clone();
     output.context.native_namespace = "analysis-results:guest-linux-artifacts".into();
-    output.query_sha256 = canonical_identity_digest("analysis-result-query-v1", &target)?;
+    output.query_blake3 = canonical_blake3("analysis-result-query-v1", &target)?;
     output.pages.clear();
     let required = payload
         .entries
@@ -103,12 +102,9 @@ fn bind_page(
                 .iter()
                 .map(|entry| entry.capability.id.clone())
                 .collect(),
-            selector_sha256: canonical_identity_digest("target-selector-v1", &target)?,
-            version_witness_sha256: canonical_identity_digest(
-                "analysis-capability-v1",
-                &entry.capability,
-            )?,
-            scope_witness_sha256: canonical_identity_digest("analysis-scope-v1", &entry.scope_id)?,
+            selector_blake3: canonical_blake3("target-selector-v1", &target)?,
+            version_witness_blake3: canonical_blake3("analysis-capability-v1", &entry.capability)?,
+            scope_witness_digest: canonical_blake3("analysis-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: super::LayerAnalysisProfile::GuestLinuxArtifacts
                 .version()

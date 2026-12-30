@@ -109,7 +109,7 @@ fn real_raid5_and_raid6_recoveries_publish_the_exact_joint_helpers_and_fixed_ver
             unreachable!()
         };
         assert_eq!(version_conditions, &[object.id]);
-        assert!(!algorithm.parameters_sha256.is_empty());
+        assert!(!algorithm.parameters_blake3.is_empty());
         assert_eq!(
             group
                 .members()

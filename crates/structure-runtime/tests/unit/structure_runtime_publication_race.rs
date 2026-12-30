@@ -199,7 +199,7 @@ fn running_record(
         work_key: definition.key().unwrap(),
         attempt_id: ATTEMPT.into(),
         owner_id: OWNER.into(),
-        definition_sha256: definition.definition_digest().unwrap(),
+        definition_blake3: definition.definition_digest().unwrap(),
         input_capability_ids: definition.work.input_capability_versions.clone(),
         target_id: definition.subject.identity().unwrap(),
         state: ActivityState::Pending,

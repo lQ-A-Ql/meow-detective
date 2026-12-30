@@ -310,7 +310,7 @@ fn all_required_and_selected_replica_groups_have_different_dependencies() {
         EvidenceScope::subject(),
         SupportSemantics::SelectedReplica {
             selected: selected.clone(),
-            selection_witness_sha256: digest("replica-comparison"),
+            selection_witness_blake3: blake3::hash(b"replica-comparison").to_string(),
         },
         copies,
     )
@@ -328,7 +328,7 @@ fn all_required_and_selected_replica_groups_have_different_dependencies() {
         EvidenceScope::subject(),
         SupportSemantics::SelectedReplica {
             selected: source("unlisted-copy", 1),
-            selection_witness_sha256: digest("replica-comparison"),
+            selection_witness_blake3: blake3::hash(b"replica-comparison").to_string(),
         },
         members(),
     )
@@ -497,7 +497,7 @@ fn storage_object_identity_rejects_mapping_and_native_version_substitution() {
     let original = storage_object_version();
     original.validate().unwrap();
     let mut mapping = original.clone();
-    mapping.mapping_sha256 = "e".repeat(64);
+    mapping.mapping_digest = "e".repeat(64);
     assert!(mapping.validate().is_err());
     let mut native = original.clone();
     native.native_versions = vec![NativeVersion::Md {
@@ -650,7 +650,7 @@ fn namespace_verification_binds_native_namespace_and_exact_query_selector() {
             .unwrap(),
         },
         root_id: "root-a".into(),
-        query_sha256: digest("namespace-query"),
+        query_blake3: blake3::hash(b"namespace-query").to_string(),
         ordering_id: "native-directory-order".into(),
         pages: vec![NamespacePage {
             input_cursor: None,
@@ -956,8 +956,8 @@ fn recovery_group() -> SupportGroup {
             algorithm: NativeAlgorithmRef {
                 id: "native-md-xor".into(),
                 version: "1".into(),
-                parameters_sha256: digest("parameters"),
-                version_witness_sha256: digest("versions"),
+                parameters_blake3: blake3::hash(b"parameters").to_string(),
+                version_witness_blake3: blake3::hash(b"versions").to_string(),
             },
             version_conditions: vec![ObjectVersionId("object-version-existing".into())],
         },

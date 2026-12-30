@@ -24,9 +24,9 @@ fn definition(name: &str) -> ActivityDefinition {
             adapter_version: "1".into(),
             goal_id: "range-read".into(),
             input_capability_versions: BTreeSet::from(["input-v1".into()]),
-            selector_sha256: selector,
-            version_witness_sha256: "a".repeat(64),
-            scope_witness_sha256: "b".repeat(64),
+            selector_blake3: selector,
+            version_witness_blake3: "a".repeat(64),
+            scope_witness_digest: "b".repeat(64),
             ordering: OrderingRequirement::Unordered,
             policy_version: "1".into(),
         },
@@ -61,7 +61,7 @@ fn source_activity_has_no_target_coverage_or_target_failure_result() {
     let mut source = definition("source-activity");
     source.subject = ActivitySubject::Source { capture };
     source.requested_coverage = None;
-    source.work.selector_sha256 = source.subject.selector_digest().unwrap();
+    source.work.selector_blake3 = source.subject.selector_digest().unwrap();
     source.validate().unwrap();
     assert_eq!(
         source

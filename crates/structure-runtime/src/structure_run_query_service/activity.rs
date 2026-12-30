@@ -35,7 +35,7 @@ fn standard(value: RunActivity) -> Result<StructureActivity> {
         .identity()
         .map_err(|_| Error::InvalidStoredRecord)?;
     if work_key != record.work_key
-        || digest != record.definition_sha256
+        || digest != record.definition_blake3
         || target_id != record.target_id
         || definition.work.input_capability_versions != record.input_capability_ids
         || definition.dependencies != value.registration.dependencies

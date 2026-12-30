@@ -41,7 +41,7 @@ fn structured_export_escapes_html_and_preserves_json_data() {
             )
             .unwrap(),
             result_sha256: "a".repeat(64),
-            result_manifest_sha256: "b".repeat(64),
+            result_manifest_blake3: "b".repeat(64),
             hash_status: "unavailable".into(),
             summary_available: true,
             summary,

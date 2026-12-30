@@ -32,7 +32,7 @@ pub struct MdMemberMapping {
 pub struct RegisteredMdMapping {
     pub view_id: String,
     pub source: SourceRevisionRef,
-    pub mapping_sha256: String,
+    pub mapping_digest: String,
     pub native: MdReadPlan,
     pub members: Vec<MdMemberMapping>,
 }
@@ -70,7 +70,7 @@ pub(super) fn plan_registered_md_mapping_cached(
         .version_for_source(&source.case_id, &source.source_id)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
     let plan = crate::mdraid::read_mdraid_descriptor(&PathBuf::from(sources.source_path(&id)?))?;
-    if crate::mdraid::mdraid_array_fingerprint(&plan)? != version.mapping_sha256 {
+    if crate::mdraid::mdraid_array_fingerprint(&plan)? != version.mapping_digest {
         return Err(RegisteredMappingError::Changed);
     }
     let native = crate::mdraid::read_plan::plan_range(&plan, requested, cancel, cache)?;
@@ -116,7 +116,7 @@ pub(super) fn plan_registered_md_mapping_cached(
     Ok(RegisteredMdMapping {
         view_id: super::registered_block_view_id(connection, source)?,
         source: source.clone(),
-        mapping_sha256: version.mapping_sha256,
+        mapping_digest: version.mapping_digest,
         native,
         members,
     })

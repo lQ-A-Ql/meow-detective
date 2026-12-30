@@ -46,10 +46,10 @@ fn catalogs_of_1_512_4096_and_4097_nonempty_entries_have_complete_keyset_pages()
             assert!(persistence_source::instrumentation::snapshot().scan_calls <= 8);
             assert_eq!(page.first_ordinal, ordinal);
             assert_eq!(page.snapshot_id, namespace.snapshot_id());
-            assert_eq!(page.query_sha256, namespace.query_sha256());
+            assert_eq!(page.query_blake3, namespace.query_blake3());
             assert!(page.entries.len() <= rows as usize);
             assert!(serde_json::to_vec(&page).unwrap().len() as u64 <= PAGE_BYTES);
-            assert_eq!(page.page_sha256.len(), 64);
+            assert_eq!(page.page_blake3.len(), 64);
             for entry in &page.entries {
                 assert_eq!(entry.size, Some(64));
                 assert_eq!(entry.data_source_id.0, fixture.source.source_id);
@@ -87,7 +87,7 @@ fn first_and_continuation_page_replays_have_identical_contents_cursors_and_proof
     let token = first.next_cursor.as_deref().unwrap();
     let second = namespace.page(Some(token)).unwrap();
     assert_eq!(second.first_ordinal, 7);
-    assert_ne!(first.page_sha256, second.page_sha256);
+    assert_ne!(first.page_blake3, second.page_blake3);
     assert_eq!(
         serde_json::to_value(&second).unwrap(),
         serde_json::to_value(namespace.page(Some(token)).unwrap()).unwrap(),
@@ -539,7 +539,7 @@ fn persisted_checkpoint_resumes_after_the_original_snapshot_is_released() {
     assert!(receipt["expiresUnixMs"].is_null());
     drop(native);
     assert_eq!(checkpoint.next_ordinal, 512);
-    assert_eq!(checkpoint.last_page_sha256, first.page_sha256);
+    assert_eq!(checkpoint.last_page_blake3, first.page_blake3);
     let second = original.page(first.next_cursor.as_deref()).unwrap();
     drop(original);
     let serialized = serde_json::to_vec(&checkpoint).unwrap();
@@ -586,7 +586,7 @@ fn checkpoint_receipt_rejects_changed_ordinals_hashes_cursors_and_unissued_pages
         let mut checkpoint = saved.clone();
         match index {
             0 => checkpoint.next_ordinal += 1,
-            1 => checkpoint.last_page_sha256 = "b".repeat(64),
+            1 => checkpoint.last_page_blake3 = "b".repeat(64),
             _ => checkpoint.cursor.push('0'),
         }
         assert!(matches!(
@@ -745,15 +745,15 @@ fn newly_addressed_receipt_cannot_forge_a_different_native_ordinal() {
     let address = artifact_storage::ObjectAddress::parse(&checkpoint.receipt_sha256).unwrap();
     let mut receipt: serde_json::Value =
         serde_json::from_slice(&native.artifacts().read(&address).unwrap()).unwrap();
-    let previous = receipt["input"]["previousPageSha256"]
+    let previous = receipt["input"]["previousPageBlake3"]
         .as_str()
         .unwrap()
         .to_owned();
-    let identity = domain::structure::canonical_identity(
+    let hash = domain::structure::canonical_blake3(
         "file-namespace-page-v1",
         &(
             &page.snapshot_id,
-            &page.query_sha256,
+            &page.query_blake3,
             1000u64,
             previous,
             &page.entries,
@@ -761,15 +761,11 @@ fn newly_addressed_receipt_cannot_forge_a_different_native_ordinal() {
         ),
     )
     .unwrap();
-    let hash = identity
-        .strip_prefix("file-namespace-page-v1-")
-        .unwrap()
-        .to_owned();
     receipt["input"]["ordinal"] = serde_json::json!(1000);
     receipt["page"]["firstOrdinal"] = serde_json::json!(1000);
-    receipt["page"]["pageSha256"] = serde_json::json!(hash);
+    receipt["page"]["pageBlake3"] = serde_json::json!(hash);
     receipt["next"]["ordinal"] = serde_json::json!(1001);
-    receipt["next"]["previousPageSha256"] = receipt["page"]["pageSha256"].clone();
+    receipt["next"]["previousPageBlake3"] = receipt["page"]["pageBlake3"].clone();
     let binding = receipt["cursorBinding"].as_str().unwrap();
     let cursor = domain::structure::canonical_identity(
         "file-namespace-cursor-v1",
@@ -790,7 +786,7 @@ fn newly_addressed_receipt_cannot_forge_a_different_native_ordinal() {
     let forged = source_kernel::source_runtime::NamespaceCheckpoint {
         receipt_sha256: stored.address.as_str().into(),
         cursor: receipt["page"]["nextCursor"].as_str().unwrap().into(),
-        last_page_sha256: receipt["page"]["pageSha256"].as_str().unwrap().into(),
+        last_page_blake3: receipt["page"]["pageBlake3"].as_str().unwrap().into(),
         next_ordinal: 1001,
     };
     assert!(matches!(

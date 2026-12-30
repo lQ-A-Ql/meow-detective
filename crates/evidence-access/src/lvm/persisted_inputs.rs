@@ -36,7 +36,7 @@ pub(crate) fn validate(
         .ok_or(LvmPlanError::InvalidPublication)?;
     let plan = super::descriptor::read_lvm_descriptor(&descriptor)?;
     let fingerprint = super::plan::lvm_volume_fingerprint(&plan)?;
-    if version.mapping_sha256 != fingerprint
+    if version.mapping_digest != fingerprint
         || version.adapter_version != super::plan::LVM_ADAPTER_VERSION
         || output_revision.metadata_identity.as_deref() != Some(version.id.0.as_str())
     {

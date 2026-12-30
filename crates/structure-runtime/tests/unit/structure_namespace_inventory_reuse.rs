@@ -85,7 +85,7 @@ fn interrupted_inventory_reuses_confirmed_activity_before_the_run_report_is_comm
             .has_published_inventory(
                 &next,
                 key,
-                &activity.registration.activity.definition_sha256,
+                &activity.registration.activity.definition_blake3,
                 &target_id,
                 &input.capture.source,
             )

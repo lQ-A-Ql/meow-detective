@@ -53,7 +53,7 @@ fn key() -> LeafReadKey {
         space: AddressSpace::PhysicalByte,
         transform_identity: "identity".into(),
         verification_unit: "unit-v1".into(),
-        version_witness_sha256: "b".repeat(64),
+        version_witness_blake3: "b".repeat(64),
         policy_version: "policy-v1".into(),
     })
     .unwrap()
@@ -149,7 +149,7 @@ fn leaf_identity_separates_every_immutable_dimension() {
             4 => changed.space = AddressSpace::File,
             5 => changed.transform_identity = "decompress-v1".into(),
             6 => changed.verification_unit = "unit-v2".into(),
-            7 => changed.version_witness_sha256 = "c".repeat(64),
+            7 => changed.version_witness_blake3 = "c".repeat(64),
             8 => changed.policy_version = "policy-v2".into(),
             _ => changed.backing.change_token = "changed-file".into(),
         }

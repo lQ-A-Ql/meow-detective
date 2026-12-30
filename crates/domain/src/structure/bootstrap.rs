@@ -1,8 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    canonical_identity_digest, ByteRangeSet, CanonicalIdentityError, SourceCaptureRef,
-    StructureIntakeRef, TargetFailure,
+    canonical_blake3, canonical_identity_digest, ByteRangeSet, CanonicalIdentityError,
+    SourceCaptureRef, StructureIntakeRef, TargetFailure,
 };
 
 mod observation;
@@ -74,10 +74,7 @@ impl StructureBootstrapDefinition {
 
     pub fn identity(&self) -> Result<String, StructureBootstrapError> {
         self.validate()?;
-        Ok(canonical_identity_digest(
-            "structure-bootstrap-definition-v1",
-            self,
-        )?)
+        Ok(canonical_blake3("structure-bootstrap-definition-v1", self)?)
     }
 }
 
@@ -121,7 +118,7 @@ pub struct BootstrapPhysicalMember {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapPhysicalIdentity {
     pub metadata_identity: String,
-    pub content_manifest_sha256: String,
+    pub content_manifest_blake3: String,
     pub members: Vec<BootstrapPhysicalMember>,
 }
 
@@ -394,10 +391,10 @@ fn validate_logical(value: &BootstrapLogicalIdentity) -> Result<(), StructureBoo
 fn validate_physical(value: &BootstrapPhysicalIdentity) -> Result<(), StructureBootstrapError> {
     let snapshot_digest = value
         .metadata_identity
-        .strip_prefix("metadata-v2:")
+        .strip_prefix("metadata-blake3-v3:")
         .ok_or(StructureBootstrapError::PhysicalIdentity)?;
     digest(snapshot_digest)?;
-    digest(&value.content_manifest_sha256)?;
+    digest(&value.content_manifest_blake3)?;
     if value.members.is_empty() || value.members.len() > MAX_BOOTSTRAP_PHYSICAL_MEMBERS {
         return Err(StructureBootstrapError::PhysicalIdentity);
     }

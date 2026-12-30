@@ -55,7 +55,7 @@ pub struct BackingVersionRef {
     pub capture: SourceCaptureRef,
     pub instance_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub content_manifest_sha256: Option<String>,
+    pub content_manifest_blake3: Option<String>,
     pub change_token: String,
 }
 
@@ -63,13 +63,13 @@ impl BackingVersionRef {
     pub fn new(
         capture: SourceCaptureRef,
         instance_id: String,
-        content_manifest_sha256: Option<String>,
+        content_manifest_blake3: Option<String>,
         change_token: String,
     ) -> Result<Self, ViewModelError> {
         let backing = Self {
             capture,
             instance_id,
-            content_manifest_sha256,
+            content_manifest_blake3,
             change_token,
         };
         backing.validate()?;
@@ -80,8 +80,8 @@ impl BackingVersionRef {
         self.capture.validate()?;
         require_identity(&self.instance_id, "instance_id")?;
         require_identity(&self.change_token, "change_token")?;
-        if let Some(digest) = &self.content_manifest_sha256 {
-            require_digest(digest, "content_manifest_sha256")?;
+        if let Some(digest) = &self.content_manifest_blake3 {
+            require_digest(digest, "content_manifest_blake3")?;
         }
         Ok(())
     }
@@ -99,14 +99,14 @@ impl<'de> Deserialize<'de> for BackingVersionRef {
         struct Record {
             capture: SourceCaptureRef,
             instance_id: String,
-            content_manifest_sha256: Option<String>,
+            content_manifest_blake3: Option<String>,
             change_token: String,
         }
         let record = Record::deserialize(deserializer)?;
         Self::new(
             record.capture,
             record.instance_id,
-            record.content_manifest_sha256,
+            record.content_manifest_blake3,
             record.change_token,
         )
         .map_err(serde::de::Error::custom)
@@ -123,7 +123,7 @@ pub struct NativeViewVersionRef {
     pub parents: Vec<SourceCaptureRef>,
     pub parent_view_ids: Vec<String>,
     pub selection_sha256: String,
-    pub mapping_sha256: String,
+    pub mapping_digest: String,
     pub policy_version: String,
 }
 
@@ -136,7 +136,7 @@ impl NativeViewVersionRef {
         mut parents: Vec<SourceCaptureRef>,
         mut parent_view_ids: Vec<String>,
         selection_sha256: String,
-        mapping_sha256: String,
+        mapping_digest: String,
         policy_version: String,
     ) -> Result<Self, ViewModelError> {
         parents.sort_by(|left, right| capture_key(left).cmp(&capture_key(right)));
@@ -151,7 +151,7 @@ impl NativeViewVersionRef {
             parents,
             parent_view_ids,
             selection_sha256,
-            mapping_sha256,
+            mapping_digest,
             policy_version,
         };
         view.validate_inputs()?;
@@ -189,7 +189,7 @@ impl NativeViewVersionRef {
             return Err(ViewModelError::AdapterMismatch);
         }
         require_digest(&self.selection_sha256, "selection_sha256")?;
-        require_digest(&self.mapping_sha256, "mapping_sha256")?;
+        require_digest(&self.mapping_digest, "mapping_digest")?;
         if self.parents.is_empty() && self.parent_view_ids.is_empty() {
             return Err(ViewModelError::MissingParents);
         }
@@ -224,7 +224,7 @@ impl NativeViewVersionRef {
             parents: &self.parents,
             parent_view_ids: &self.parent_view_ids,
             selection_sha256: &self.selection_sha256,
-            mapping_sha256: &self.mapping_sha256,
+            mapping_digest: &self.mapping_digest,
             policy_version: &self.policy_version,
         };
         Ok(canonical_identity("native-view-v1", &identity)?)
@@ -243,7 +243,7 @@ impl<'de> Deserialize<'de> for NativeViewVersionRef {
             parents: Vec<SourceCaptureRef>,
             parent_view_ids: Vec<String>,
             selection_sha256: String,
-            mapping_sha256: String,
+            mapping_digest: String,
             policy_version: String,
         }
         let record = Record::deserialize(deserializer)?;
@@ -255,7 +255,7 @@ impl<'de> Deserialize<'de> for NativeViewVersionRef {
             parents: record.parents,
             parent_view_ids: record.parent_view_ids,
             selection_sha256: record.selection_sha256,
-            mapping_sha256: record.mapping_sha256,
+            mapping_digest: record.mapping_digest,
             policy_version: record.policy_version,
         };
         view.validate().map_err(serde::de::Error::custom)?;
@@ -272,7 +272,7 @@ struct ViewIdentity<'a> {
     parents: &'a [SourceCaptureRef],
     parent_view_ids: &'a [String],
     selection_sha256: &'a str,
-    mapping_sha256: &'a str,
+    mapping_digest: &'a str,
     policy_version: &'a str,
 }
 
@@ -355,7 +355,7 @@ pub enum ViewModelError {
     EmptyField { field: &'static str },
     #[error("source revision must refer to a registered revision")]
     UnregisteredRevision,
-    #[error("view digest '{field}' must be lowercase SHA-256")]
+    #[error("view digest '{field}' must contain 64 lowercase hexadecimal characters")]
     InvalidDigest { field: &'static str },
     #[error("native view adapter differs from its object adapter")]
     AdapterMismatch,
@@ -394,7 +394,7 @@ fn require_identity(value: &str, field: &'static str) -> Result<(), ViewModelErr
 }
 
 fn require_digest(value: &str, field: &'static str) -> Result<(), ViewModelError> {
-    if !crate::digest::is_valid_sha256(value) {
+    if !crate::digest::is_digest_256(value) {
         return Err(ViewModelError::InvalidDigest { field });
     }
     Ok(())

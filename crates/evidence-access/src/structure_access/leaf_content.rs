@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, AddressSpace, BackingVersionRef, ByteRange, NativeReadService,
+    canonical_blake3, AddressSpace, BackingVersionRef, ByteRange, NativeReadService,
     NativeReadServiceKind, ReadDemand, ReadOperationPlan, StructureAttemptRef,
 };
 use evidence_core::{EvidenceReader, ReaderInfo};
@@ -85,11 +85,11 @@ impl LeafContentReader {
             space: AddressSpace::LogicalBlock,
             transform_identity: format!("decoded-source/{}/1", self.content.source_kind),
             verification_unit: format!("source-read-window/{READ_UNIT_BYTES}"),
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "registered-leaf-unit-witness-v1",
                 &(
                     self.scope.fingerprint(),
-                    self.backing.content_manifest_sha256.as_deref(),
+                    self.backing.content_manifest_blake3.as_deref(),
                     range,
                 ),
             )

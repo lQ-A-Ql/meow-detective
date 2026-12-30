@@ -41,7 +41,8 @@ message BtrfsVersion {
   string fsid = 1;
   uint64 generation = 2;
   uint64 device_count = 3;
-  string mapping_sha256 = 4;
+  reserved 4;
+  string mapping_blake3 = 5;
 }
 
 message LvmCommittedVersion {
@@ -84,17 +85,19 @@ message NativeMapping {
   string view_id = 1;
   string adapter_id = 2;
   string adapter_version = 3;
-  string mapping_sha256 = 4;
-  string version_witness_sha256 = 5;
+  reserved 4, 5;
   string object_version = 6;
   repeated NativeVersion native_versions = 7;
+  string mapping_digest = 8;
+  string version_witness_blake3 = 9;
 }
 
 message NativeAlgorithm {
   string id = 1;
   string version = 2;
-  string parameters_sha256 = 3;
-  string version_witness_sha256 = 4;
+  reserved 3, 4;
+  string parameters_blake3 = 5;
+  string version_witness_blake3 = 6;
 }
 
 message OperationInput {
@@ -106,8 +109,9 @@ message OperationInput {
 message BackingVersion {
   meow.common.v1.SourceCaptureRef capture = 1;
   string instance_id = 2;
-  optional string content_manifest_sha256 = 3;
+  reserved 3;
   string change_token = 4;
+  optional string content_manifest_blake3 = 5;
 }
 
 message ReadBackingRange {

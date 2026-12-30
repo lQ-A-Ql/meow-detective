@@ -6,7 +6,7 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityKind, SourceCaptureRef, StructureStage,
+    canonical_blake3, ActivitySubject, CapabilityKind, SourceCaptureRef, StructureStage,
 };
 use persistence_sqlite::repositories::CatalogPublicationRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -100,8 +100,8 @@ impl StructureOperation for MaterializeOperation {
             .work
             .input_capability_versions
             .insert(context.changed.capability.id.clone());
-        definition.work.version_witness_sha256 =
-            canonical_identity_digest("native-materialization-plan-v1", plan)?;
+        definition.work.version_witness_blake3 =
+            canonical_blake3("native-materialization-plan-v1", plan)?;
         Ok(BindingDecision::Bound(vec![definition]))
     }
 
@@ -335,7 +335,7 @@ pub(super) fn validate_publication(
         || expected != registered
         || expected != version_parents
         || result.version.derived_source_id != source.source_id
-        || result.version.mapping_sha256 != result.plan.fingerprint
+        || result.version.mapping_digest != result.plan.fingerprint
         || result.plan.fingerprint != result.plan.plan.fingerprint()?
     {
         return Err(RuntimeError::InvalidOutput);

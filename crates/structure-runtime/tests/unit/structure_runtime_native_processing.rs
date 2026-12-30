@@ -167,7 +167,7 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
         search_capability.capability.revision,
         CapabilityIntegrity::NativeVerified {
             verifier_id: "native-processing".into(),
-            witness_sha256: "a".repeat(64),
+            witness_digest: "a".repeat(64),
         },
         search_capability.capability.coverage.clone(),
     )

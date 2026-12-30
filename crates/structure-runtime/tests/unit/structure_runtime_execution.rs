@@ -313,7 +313,7 @@ fn unmatched_exact_and_historical_versions_return_each_selected_target_failure()
         "registered-source".into(),
         "source-revision".into(),
         first.source.revision.to_string(),
-        domain::structure::canonical_identity_digest("source-capture-v1", &first).unwrap(),
+        domain::structure::canonical_blake3("source-capture-v1", &first).unwrap(),
     )
     .unwrap();
     for (run_id, version) in [

@@ -74,7 +74,7 @@ pub(super) fn validate(
     let version = StorageObjectRepo::new(conn)
         .version_for_source(case_id, source_id)?
         .ok_or(LvmPlanError::InvalidPublication)?;
-    if version.mapping_sha256 != fingerprint
+    if version.mapping_digest != fingerprint
         || version.adapter_version != LVM_ADAPTER_VERSION
         || version.policy_version != LVM_POLICY_VERSION
         || version.version_kind != StorageObjectVersionKind::DerivedOutput

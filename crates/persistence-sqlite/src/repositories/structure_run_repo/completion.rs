@@ -145,7 +145,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                     AND availability.work_key=link.work_key
                     AND json_extract(availability.checkpoint_json,'$.kind')='activity_unavailable'
                     AND json_extract(availability.checkpoint_json,'$.outputReceipt')=activity.output_receipt
-                    AND json_extract(availability.checkpoint_json,'$.definitionSha256')=activity.definition_sha256
+                    AND json_extract(availability.checkpoint_json,'$.definitionBlake3')=activity.definition_blake3
                 WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
                     AND json_type(definition.definition_json,'$.kind') IS NULL
                     AND json_extract(definition.definition_json,'$.subject.kind')='source'
@@ -263,7 +263,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                                 AND input.attempt_id=link.attempt_id AND input.owner_id=?4
                                 AND input.work_key=link.work_key
                                 AND input.input_subject_id=activity.target_id
-                                AND input.definition_sha256=activity.definition_sha256
+                    AND input.definition_blake3=activity.definition_blake3
                                 AND input.ticket_id=json_extract(definition.definition_json,'$.bootstrap.input.ticketId')
                         )
                         ELSE 1

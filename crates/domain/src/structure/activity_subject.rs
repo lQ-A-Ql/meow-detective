@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    canonical_identity, canonical_identity_digest, CanonicalIdentityError, CoverageError,
-    SourceCaptureRef, TargetCoverage, TargetSelector, TargetSelectorError, ViewModelError,
+    canonical_blake3, canonical_identity, CanonicalIdentityError, CoverageError, SourceCaptureRef,
+    TargetCoverage, TargetSelector, TargetSelectorError, ViewModelError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,8 +24,8 @@ impl ActivitySubject {
     pub fn selector_digest(&self) -> Result<String, ActivitySubjectError> {
         self.validate()?;
         Ok(match self {
-            Self::Target { selector } => canonical_identity_digest("target-selector-v1", selector)?,
-            Self::Source { capture } => canonical_identity_digest("source-capture-v1", capture)?,
+            Self::Target { selector } => canonical_blake3("target-selector-v1", selector)?,
+            Self::Source { capture } => canonical_blake3("source-capture-v1", capture)?,
         })
     }
 

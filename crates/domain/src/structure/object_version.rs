@@ -20,7 +20,7 @@ pub struct StorageObjectVersion {
     pub derived_source_id: String,
     pub adapter_version: String,
     pub policy_version: String,
-    pub mapping_sha256: String,
+    pub mapping_digest: String,
     pub parent_source_revisions: Vec<SourceRevisionRef>,
     pub native_versions: Vec<NativeVersion>,
     pub consistency: RevisionConsistency,
@@ -36,7 +36,7 @@ impl StorageObjectVersion {
         derived_source_id: String,
         adapter_version: String,
         policy_version: String,
-        mapping_sha256: String,
+        mapping_digest: String,
         parent_source_revisions: Vec<SourceRevisionRef>,
         native_versions: Vec<NativeVersion>,
         consistency: RevisionConsistency,
@@ -48,7 +48,7 @@ impl StorageObjectVersion {
             || policy_version.is_empty()
             || acquisition_ids.is_empty()
             || native_versions.is_empty()
-            || !crate::digest::is_valid_sha256(&mapping_sha256)
+            || !crate::digest::is_digest_256(&mapping_digest)
         {
             return Err(StructureIdentityError::EmptyField {
                 field: "storage_object_version",
@@ -61,7 +61,7 @@ impl StorageObjectVersion {
             &derived_source_id,
             &adapter_version,
             &policy_version,
-            &mapping_sha256,
+            &mapping_digest,
             &parent_source_revisions,
             &native_versions,
             version_kind,
@@ -76,7 +76,7 @@ impl StorageObjectVersion {
             derived_source_id,
             adapter_version,
             policy_version,
-            mapping_sha256,
+            mapping_digest,
             parent_source_revisions,
             native_versions,
             consistency,
@@ -93,7 +93,7 @@ impl StorageObjectVersion {
                 &self.derived_source_id,
                 &self.adapter_version,
                 &self.policy_version,
-                &self.mapping_sha256,
+                &self.mapping_digest,
                 &self.parent_source_revisions,
                 &self.native_versions,
                 self.version_kind,
@@ -108,7 +108,7 @@ impl StorageObjectVersion {
             || self.policy_version.is_empty()
             || self.acquisition_ids.is_empty()
             || self.native_versions.is_empty()
-            || !crate::digest::is_valid_sha256(&self.mapping_sha256)
+            || !crate::digest::is_digest_256(&self.mapping_digest)
         {
             return Err(StructureIdentityError::EmptyField {
                 field: "storage_object_version",
@@ -161,7 +161,7 @@ fn object_version_id(
     derived_source_id: &str,
     adapter_version: &str,
     policy_version: &str,
-    mapping_sha256: &str,
+    mapping_digest: &str,
     parent_source_revisions: &[SourceRevisionRef],
     native_versions: &[NativeVersion],
     version_kind: StorageObjectVersionKind,
@@ -190,7 +190,7 @@ fn object_version_id(
         derived_source_id: &'a str,
         adapter_version: &'a str,
         policy_version: &'a str,
-        mapping_sha256: &'a str,
+        mapping_digest: &'a str,
         parents: Vec<&'a SourceRevisionRef>,
         native_versions: &'a [NativeVersion],
         version_kind: StorageObjectVersionKind,
@@ -204,7 +204,7 @@ fn object_version_id(
             derived_source_id,
             adapter_version,
             policy_version,
-            mapping_sha256,
+            mapping_digest,
             parents: parent_source_revisions,
             native_versions,
             version_kind,

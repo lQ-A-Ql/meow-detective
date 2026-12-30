@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    canonical_identity_digest, CanonicalIdentityError, SourceRevisionRef, StructureAttemptRef,
+    canonical_blake3, canonical_identity_digest, CanonicalIdentityError, SourceRevisionRef,
+    StructureAttemptRef,
 };
 
 const RECEIPT_PREFIX: &str = "snapshot-analysis-receipt-v2-";
@@ -11,7 +12,7 @@ const RECEIPT_PREFIX: &str = "snapshot-analysis-receipt-v2-";
 impl StructureAttemptRef {
     /// Store locator shared by all output and proof pages owned by this attempt.
     pub fn publication_store_id(&self) -> Result<String, CanonicalIdentityError> {
-        canonical_identity_digest("structure-publication-store-v1", self)
+        canonical_blake3("structure-publication-store-v1", self)
     }
 }
 
@@ -116,7 +117,7 @@ impl SnapshotAnalysisReceipt {
     /// The locator is authenticated by validation of the complete stored receipt.
     pub fn publication_store_from_id(id: &str) -> Option<&str> {
         let (store, body) = id.strip_prefix(RECEIPT_PREFIX)?.split_once('-')?;
-        (valid_digest(store) && valid_digest(body)).then_some(store)
+        (crate::digest::is_digest_256(store) && crate::digest::is_digest_256(body)).then_some(store)
     }
 
     fn canonical_id(&self) -> Result<String, SnapshotAnalysisReceiptError> {
@@ -227,7 +228,7 @@ pub enum SnapshotAnalysisReceiptError {
     EmptyField { field: &'static str },
     #[error("snapshot analysis source revision must be registered")]
     UnregisteredRevision,
-    #[error("snapshot analysis receipt digest '{field}' must be lowercase SHA-256")]
+    #[error("snapshot analysis receipt digest '{field}' must contain 64 lowercase hexadecimal characters")]
     InvalidDigest { field: &'static str },
     #[error("snapshot analysis receipt requires input capability references")]
     MissingCapabilities,
@@ -265,15 +266,8 @@ fn require_text(value: &str, field: &'static str) -> Result<(), SnapshotAnalysis
     Ok(())
 }
 
-fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn require_digest(value: &str, field: &'static str) -> Result<(), SnapshotAnalysisReceiptError> {
-    if !valid_digest(value) {
+    if !crate::digest::is_digest_256(value) {
         return Err(SnapshotAnalysisReceiptError::InvalidDigest { field });
     }
     Ok(())

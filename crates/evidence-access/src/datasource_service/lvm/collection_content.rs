@@ -57,13 +57,11 @@ impl CollectionContent {
     }
 
     pub(super) fn fingerprint(&self) -> String {
-        use sha2::{Digest, Sha256};
-
         let physical = self
             .identities
             .iter()
             .all(|identity| matches!(identity.as_ref(), CollectionInput::PhysicalManifest(_)));
-        let mut digest = Sha256::new();
+        let mut digest = blake3::Hasher::new();
         digest.update(if physical {
             &b"collection-logical-content-v1"[..]
         } else {
@@ -76,21 +74,21 @@ impl CollectionContent {
                 let content = identity
                     .physical_manifest()
                     .expect("physical collection input");
-                digest.update((content.source_path.len() as u64).to_le_bytes());
+                digest.update(&(content.source_path.len() as u64).to_le_bytes());
                 digest.update(content.source_path.as_bytes());
                 digest.update(content.source_kind.to_string().as_bytes());
-                digest.update(content.logical_size.to_le_bytes());
+                digest.update(&content.logical_size.to_le_bytes());
                 digest.update(content.metadata_identity().as_bytes());
             } else {
                 digest.update(
                     identity
-                        .identity_sha256()
+                        .identity_blake3()
                         .expect("validated collection input")
                         .as_bytes(),
                 );
             }
         }
-        hex::encode(digest.finalize())
+        digest.finalize().to_hex().to_string()
     }
 
     pub(super) fn capture(

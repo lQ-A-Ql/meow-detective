@@ -26,7 +26,7 @@ pub fn for_revision(
     }
     let versions = objects.versions_for_source(&source.case_id, &source.source_id)?;
     let mut matching = versions.into_iter().filter(|version| {
-        let identity = crate::derived_source_catalog::catalog_fingerprint(&version.mapping_sha256);
+        let identity = crate::derived_source_catalog::catalog_fingerprint(&version.mapping_digest);
         version.version_kind == StorageObjectVersionKind::DerivedOutput
             && version.native_object_id.adapter == "ceph-rbd"
             && revision.metadata_identity.as_deref() == Some(identity.as_str())

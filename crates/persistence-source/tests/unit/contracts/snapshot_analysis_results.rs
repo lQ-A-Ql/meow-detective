@@ -201,14 +201,16 @@ fn result_round_trip_uses_source_owned_immutable_records() {
         format!("analysis-results/{}", receipt.id)
     );
     assert_eq!(
-        reference.manifest_sha256,
-        sha256(
+        reference.manifest_blake3,
+        blake3::hash(
             &stored_manifest(
                 &writable_result_store(&fixture.directory(&receipt)),
                 &receipt
             )
             .payload
         )
+        .to_hex()
+        .as_str()
     );
     let saved = read_analysis_result(fixture.root.path(), &source, &receipt.id).unwrap();
     assert_eq!(saved.reference, reference);
@@ -241,7 +243,10 @@ fn manifest_digest_binds_actual_envelope_payload_bytes() {
         serde_json::to_value(&source).unwrap()
     );
     assert_eq!(manifest["receiptId"], receipt.id);
-    assert_eq!(manifest["payloadSha256"], sha256(&envelope.payload));
+    assert_eq!(
+        manifest["payloadBlake3"],
+        blake3::hash(&envelope.payload).to_string()
+    );
     let payload: Value = serde_json::from_slice(&envelope.payload).unwrap();
     assert_eq!(payload["receipt"], serde_json::to_value(&receipt).unwrap());
     assert_eq!(payload["output"], output);
@@ -811,7 +816,7 @@ fn envelope_owner_and_identity_are_verified_separately_from_payload() {
             match field {
                 "source" => envelope.source_id = "different-source".into(),
                 "record" => envelope.record_id = "different-record".into(),
-                "schema" => envelope.schema_version = 2,
+                "schema" => envelope.schema_version = 1,
                 "revision" => envelope.revision += 1,
                 "kind" => envelope.record_kind = "different-kind".into(),
                 _ => unreachable!(),

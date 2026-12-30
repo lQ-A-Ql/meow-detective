@@ -121,7 +121,7 @@ impl Fixture {
             catalog.namespace.as_ref().unwrap().snapshot_id
         );
         assert_eq!(
-            coverage.context.version.witness_sha256,
+            coverage.context.version.witness_digest,
             catalog.publication.manifest.immutable_data_digest
         );
         let target = catalog_namespace_target(&catalog).unwrap().unwrap();
@@ -277,7 +277,7 @@ fn historical_namespace_rejects_tampered_boundaries_and_keeps_unsupported_goals(
             "kind" => boundary.native_kind.push_str("-changed"),
             "value" => boundary.native_value.push_str("-changed"),
             "witness" => {
-                boundary.witness_sha256 = if boundary.witness_sha256.starts_with('0') {
+                boundary.witness_digest = if boundary.witness_digest.starts_with('0') {
                     "1"
                 } else {
                     "0"

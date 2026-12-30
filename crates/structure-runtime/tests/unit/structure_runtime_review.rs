@@ -140,7 +140,7 @@ fn batch_owner_conflict_preserves_existing_activity_and_removes_all_new_batch_ro
         work_key: later_key.clone(),
         attempt_id: ATTEMPT.into(),
         owner_id: "other-owner".into(),
-        definition_sha256: definitions[1].definition_digest().unwrap(),
+        definition_blake3: definitions[1].definition_digest().unwrap(),
         input_capability_ids: definitions[1].work.input_capability_versions.clone(),
         target_id: definitions[1].subject.identity().unwrap(),
         state: ActivityState::Pending,

@@ -8,11 +8,12 @@ use persistence_fjall::{
 };
 
 use super::{
-    sha256, verify_output, AnalysisResult, AnalysisResultError, AnalysisResultRef, StoredPayload,
+    verify_output, AnalysisResult, AnalysisResultError, AnalysisResultRef, StoredPayload,
     DIRECTORY_NAME, RECORD_KIND,
 };
 
 const MANIFEST_KIND: &str = "snapshot_analysis_result_manifest";
+const SCHEMA_VERSION: u16 = 2;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,7 +21,7 @@ struct ResultManifest {
     receipt_id: String,
     source_revision: SourceRevisionRef,
     output_sha256: String,
-    payload_sha256: String,
+    payload_blake3: String,
 }
 
 pub(super) fn write(
@@ -33,9 +34,9 @@ pub(super) fn write(
         receipt_id: receipt.id.clone(),
         source_revision: receipt.source_revision.clone(),
         output_sha256: receipt.output_sha256.clone(),
-        payload_sha256: sha256(&payload),
+        payload_blake3: blake3::hash(&payload).to_hex().to_string(),
     })?;
-    let digest = sha256(&manifest);
+    let digest = blake3::hash(&manifest);
     let entries = [(RECORD_KIND, payload), (MANIFEST_KIND, manifest)]
         .into_iter()
         .map(|(kind, bytes)| {
@@ -43,7 +44,7 @@ pub(super) fn write(
                 key(kind, &receipt.id)?,
                 VersionedEnvelope::new(
                     kind,
-                    1,
+                    SCHEMA_VERSION,
                     &receipt.id,
                     &receipt.source_revision.source_id,
                     receipt.source_revision.revision,
@@ -84,7 +85,7 @@ pub(super) fn read(
         .ok_or(AnalysisResultError::ManifestMismatch)?;
     for (record, kind) in [(&result, RECORD_KIND), (&manifest, MANIFEST_KIND)] {
         if record.record_kind != kind
-            || record.schema_version != 1
+            || record.schema_version != SCHEMA_VERSION
             || record.record_id != receipt_id
             || record.source_id != source.source_id
             || record.revision != source.revision
@@ -102,23 +103,23 @@ pub(super) fn read(
     if metadata.receipt_id != receipt.id
         || metadata.source_revision != *source
         || metadata.output_sha256 != receipt.output_sha256
-        || metadata.payload_sha256 != sha256(&result.payload)
+        || metadata.payload_blake3 != blake3::hash(&result.payload).to_hex().as_str()
     {
         return Err(AnalysisResultError::ManifestMismatch);
     }
     Ok(AnalysisResult {
-        reference: reference(&receipt, sha256(&manifest.payload)),
+        reference: reference(&receipt, blake3::hash(&manifest.payload)),
         receipt,
         output,
     })
 }
 
-fn reference(receipt: &SnapshotAnalysisReceipt, manifest_sha256: String) -> AnalysisResultRef {
+fn reference(receipt: &SnapshotAnalysisReceipt, manifest: blake3::Hash) -> AnalysisResultRef {
     AnalysisResultRef {
         source_id: receipt.source_revision.source_id.clone(),
         receipt_id: receipt.id.clone(),
         output_sha256: receipt.output_sha256.clone(),
-        manifest_sha256,
+        manifest_blake3: manifest.to_hex().to_string(),
         generation_name: format!("{DIRECTORY_NAME}/{}", receipt.id),
     }
 }

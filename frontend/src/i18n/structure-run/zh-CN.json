@@ -322,7 +322,7 @@
     "versionWitness": "版本验证摘要",
     "snapshotId": "快照身份",
     "rootId": "根目录身份",
-    "querySha256": "查询摘要",
+    "queryBlake3": "查询摘要",
     "query": "请求查询",
     "orderingId": "原生顺序",
     "comparatorId": "键值比较器",

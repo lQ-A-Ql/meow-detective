@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject, ByteCoverage,
-    ByteRange, CapabilityKind, OrderingRequirement, ReadPriority, RunKey, RunOwner,
+    canonical_blake3, canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject,
+    ByteCoverage, ByteRange, CapabilityKind, OrderingRequirement, ReadPriority, RunKey, RunOwner,
     RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent,
     StructureAttemptRef, StructureGoal, StructureRequest, StructureResourcePolicy,
     StructureSubmission, TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus,
@@ -119,9 +119,9 @@ fn failed_activity(connection: &CaseWriteSession, owner: &RunOwner, selector: &T
         adapter_version: "1".into(),
         goal_id: "inventory".into(),
         input_capability_versions: BTreeSet::from(["capture@1".into()]),
-        selector_sha256: canonical_identity_digest("target-selector-v1", selector).unwrap(),
-        version_witness_sha256: "a".repeat(64),
-        scope_witness_sha256: "b".repeat(64),
+        selector_blake3: canonical_blake3("target-selector-v1", selector).unwrap(),
+        version_witness_blake3: "a".repeat(64),
+        scope_witness_digest: "b".repeat(64),
         ordering: OrderingRequirement::Unordered,
         policy_version: "1".into(),
     };
@@ -142,11 +142,8 @@ fn failed_activity(connection: &CaseWriteSession, owner: &RunOwner, selector: &T
             work_key: work.key().unwrap(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: canonical_identity_digest(
-                "structure-activity-definition-v1",
-                &definition,
-            )
-            .unwrap(),
+            definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+                .unwrap(),
             input_capability_ids: work.input_capability_versions,
             target_id: selector.identity().unwrap(),
             state: ActivityState::Pending,
@@ -192,9 +189,9 @@ fn failed_source_activity(connection: &CaseWriteSession, owner: &RunOwner) {
         adapter_version: "1".into(),
         goal_id: "inventory".into(),
         input_capability_versions: BTreeSet::from(["registered-input".into()]),
-        selector_sha256: subject.selector_digest().unwrap(),
-        version_witness_sha256: "a".repeat(64),
-        scope_witness_sha256: "b".repeat(64),
+        selector_blake3: subject.selector_digest().unwrap(),
+        version_witness_blake3: "a".repeat(64),
+        scope_witness_digest: "b".repeat(64),
         ordering: OrderingRequirement::Unordered,
         policy_version: "1".into(),
     };
@@ -210,11 +207,8 @@ fn failed_source_activity(connection: &CaseWriteSession, owner: &RunOwner) {
             work_key: work.key().unwrap(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: canonical_identity_digest(
-                "structure-activity-definition-v1",
-                &definition,
-            )
-            .unwrap(),
+            definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+                .unwrap(),
             input_capability_ids: work.input_capability_versions,
             target_id: subject.identity().unwrap(),
             state: ActivityState::Pending,
@@ -271,9 +265,9 @@ fn succeeded_source_output(
         adapter_version: "1".into(),
         goal_id: "inventory".into(),
         input_capability_versions: BTreeSet::from(["registered-catalog-input".into()]),
-        selector_sha256: subject.selector_digest().unwrap(),
-        version_witness_sha256: "a".repeat(64),
-        scope_witness_sha256: "b".repeat(64),
+        selector_blake3: subject.selector_digest().unwrap(),
+        version_witness_blake3: "a".repeat(64),
+        scope_witness_digest: "b".repeat(64),
         ordering: OrderingRequirement::Unordered,
         policy_version: "1".into(),
     };
@@ -292,11 +286,8 @@ fn succeeded_source_output(
             work_key: work_key.clone(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: canonical_identity_digest(
-                "structure-activity-definition-v1",
-                &definition,
-            )
-            .unwrap(),
+            definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+                .unwrap(),
             input_capability_ids: work.input_capability_versions.clone(),
             target_id: subject.identity().unwrap(),
             state: ActivityState::Pending,
@@ -338,7 +329,7 @@ fn succeeded_source_output(
         subject.identity().unwrap(),
         work.input_capability_versions,
         "catalog-generation".into(),
-        canonical_identity_digest("source-read-scope-v1", &source).unwrap(),
+        canonical_blake3("source-read-scope-v1", &source).unwrap(),
         canonical_identity_digest("catalog-completion-checkpoint", &payload).unwrap(),
         StructureAttemptRef {
             attempt_id: owner.attempt_id.clone(),

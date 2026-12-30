@@ -163,7 +163,7 @@ fn build_runtime(
         .ok_or_else(|| {
             DerivedRbdReaderError::Provider("RBD public object version is missing".into())
         })?;
-    if version.mapping_sha256 != lineage_fingerprint(&aggregate) {
+    if version.mapping_digest != lineage_fingerprint(&aggregate) {
         return Err(DerivedRbdReaderError::Provider(
             "RBD public object version differs from lineage".into(),
         ));

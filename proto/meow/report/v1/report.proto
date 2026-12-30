@@ -120,10 +120,11 @@ message ReportSource {
   string generation = 4;
   meow.evidence.v1.ReceiptRef analysis_receipt = 5;
   string result_sha256 = 6;
-  string result_manifest_sha256 = 7;
+  reserved 7;
   string hash_status = 8;
   bool summary_available = 9;
   ReportSourceSummary summary = 10;
+  string result_manifest_blake3 = 11;
 }
 
 message ReportDocument {

@@ -33,7 +33,7 @@ pub struct NamespacePage {
 pub struct NamespaceCoverage {
     pub context: CoverageContext,
     pub root_id: String,
-    pub query_sha256: String,
+    pub query_blake3: String,
     pub ordering_id: String,
     pub pages: Vec<NamespacePage>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,11 +45,11 @@ pub struct NamespaceCoverage {
 pub struct NamespaceCoverageManifest {
     pub page_count: u64,
     pub verified_objects: u64,
-    pub last_page_sha256: String,
+    pub last_page_blake3: String,
     pub last_receipt_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub eof_witness_sha256: Option<String>,
-    pub manifest_sha256: String,
+    pub eof_witness_blake3: Option<String>,
+    pub manifest_blake3: String,
 }
 
 impl NamespaceCoverageManifest {
@@ -57,11 +57,11 @@ impl NamespaceCoverageManifest {
         if self.page_count == 0 {
             return Err(CoverageError::InvalidPageCount);
         }
-        require_digest(&self.last_page_sha256, "last_page_sha256")?;
+        require_digest(&self.last_page_blake3, "last_page_blake3")?;
         require_text(&self.last_receipt_id, "last_receipt_id")?;
-        require_digest(&self.manifest_sha256, "manifest_sha256")?;
-        if let Some(eof) = &self.eof_witness_sha256 {
-            require_digest(eof, "eof_witness_sha256")?;
+        require_digest(&self.manifest_blake3, "manifest_blake3")?;
+        if let Some(eof) = &self.eof_witness_blake3 {
+            require_digest(eof, "eof_witness_blake3")?;
         }
         Ok(())
     }
@@ -71,7 +71,7 @@ impl NamespaceCoverage {
     pub fn validate(&self) -> Result<(), CoverageError> {
         self.context.validate()?;
         require_text(&self.root_id, "root_id")?;
-        require_digest(&self.query_sha256, "query_sha256")?;
+        require_digest(&self.query_blake3, "query_blake3")?;
         require_text(&self.ordering_id, "ordering_id")?;
         if let Some(manifest) = &self.manifest {
             if !self.pages.is_empty() {
@@ -131,7 +131,7 @@ impl NamespaceCoverage {
 
     pub(super) fn has_verified_eof(&self) -> bool {
         if let Some(manifest) = &self.manifest {
-            return manifest.eof_witness_sha256.is_some();
+            return manifest.eof_witness_blake3.is_some();
         }
         self.pages
             .last()
@@ -146,7 +146,7 @@ impl<'de> Deserialize<'de> for NamespaceCoverage {
         struct Record {
             context: CoverageContext,
             root_id: String,
-            query_sha256: String,
+            query_blake3: String,
             ordering_id: String,
             pages: Vec<NamespacePage>,
             manifest: Option<NamespaceCoverageManifest>,
@@ -155,7 +155,7 @@ impl<'de> Deserialize<'de> for NamespaceCoverage {
         let value = Self {
             context: record.context,
             root_id: record.root_id,
-            query_sha256: record.query_sha256,
+            query_blake3: record.query_blake3,
             ordering_id: record.ordering_id,
             pages: record.pages,
             manifest: record.manifest,

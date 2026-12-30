@@ -50,7 +50,7 @@ fn backing(value: model::BackingVersionRef) -> wire::BackingVersion {
     wire::BackingVersion {
         capture: Some(capture(value.capture)),
         instance_id: value.instance_id,
-        content_manifest_sha256: value.content_manifest_sha256,
+        content_manifest_blake3: value.content_manifest_blake3,
         change_token: value.change_token,
     }
 }

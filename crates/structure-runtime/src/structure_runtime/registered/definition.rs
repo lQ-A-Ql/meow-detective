@@ -1,4 +1,4 @@
-use domain::structure::canonical_identity_digest as identity_digest;
+use domain::structure::canonical_blake3;
 use std::collections::BTreeSet;
 
 use domain::structure::{
@@ -25,9 +25,9 @@ pub(super) fn definition(
             adapter_version: descriptor.adapter_version,
             goal_id: canonical_identity("structure-goals-v1", goals)?,
             input_capability_versions: BTreeSet::from([entry.capability.id.clone()]),
-            selector_sha256: identity_digest("target-selector-v1", &target)?,
-            version_witness_sha256: identity_digest("capability-version-v1", &entry.capability)?,
-            scope_witness_sha256: identity_digest("binding-scope-v1", &entry.scope_id)?,
+            selector_blake3: canonical_blake3("target-selector-v1", &target)?,
+            version_witness_blake3: canonical_blake3("capability-version-v1", &entry.capability)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: "structure-runtime-v1".into(),
         },

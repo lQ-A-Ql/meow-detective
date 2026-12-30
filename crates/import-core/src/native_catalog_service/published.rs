@@ -318,8 +318,10 @@ fn decode_catalog_handoff(
     if stored.case_id != case_id {
         return Err(NativeCatalogError::SourceIdentity);
     }
-    if infrastructure::hashing::sha256_bytes(stored.handoff_json.as_bytes())
-        != stored.handoff_sha256
+    if blake3::hash(stored.handoff_json.as_bytes())
+        .to_hex()
+        .as_str()
+        != stored.handoff_blake3
     {
         return Err(NativeCatalogError::CatalogResultChanged);
     }

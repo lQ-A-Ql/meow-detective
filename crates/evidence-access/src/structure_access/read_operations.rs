@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
 use crate::source_runtime::content::{prepare_registered_content, PreparedContent};
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
+    canonical_blake3, canonical_identity, AddressSpace, ByteRange, NativeMappingRef,
     OperationInput, ReadOperation, ReadOperationNode, ReadOperationPlan, SourceRevisionRef,
 };
 use serde::Serialize;
@@ -159,15 +159,15 @@ impl Projection<'_> {
         let object = persistence_sqlite::repositories::StorageObjectRepo::new(&self.connection)
             .version_for_source(&node.source.case_id, &node.source.source_id)?
             .ok_or(RegisteredMappingError::MissingVersion)?;
-        if object.mapping_sha256 != digest {
+        if object.mapping_digest != digest {
             return Err(RegisteredMappingError::Changed);
         }
         Ok(NativeMappingRef {
             view_id: view.into(),
             adapter_id: adapter.0.into(),
             adapter_version: adapter.1.into(),
-            mapping_sha256: digest.into(),
-            version_witness_sha256: canonical_identity_digest("native-mapping-witness-v1", value)?,
+            mapping_digest: digest.into(),
+            version_witness_blake3: canonical_blake3("native-mapping-witness-v1", value)?,
             object_version: object.id,
             native_versions: object.native_versions,
         })
@@ -222,7 +222,7 @@ impl Projection<'_> {
         {
             return Err(RegisteredMappingError::Changed);
         }
-        let backing = super::source_binding::backing_version(source, &binding.manifest_sha256)?;
+        let backing = super::source_binding::backing_version(source, &binding.manifest_blake3)?;
         self.insert(
             view,
             node.requested,

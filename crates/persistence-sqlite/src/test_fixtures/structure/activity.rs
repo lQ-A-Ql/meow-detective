@@ -18,7 +18,7 @@ pub fn assert_activity_control_schema(session: &(impl CaseWriteAccess + ?Sized))
             "work_key",
             "attempt_id",
             "owner_id",
-            "definition_sha256",
+            "definition_blake3",
             "input_capability_ids_json",
             "target_id",
             "state",
@@ -55,7 +55,7 @@ pub fn assert_namespace_checkpoint_control_schema(
             "run_id",
             "target_id",
             "snapshot_id",
-            "query_sha256",
+            "query_blake3",
             "ordering_id",
             "attempt_id",
             "owner_id",
@@ -64,7 +64,7 @@ pub fn assert_namespace_checkpoint_control_schema(
             "verified_objects",
             "next_cursor",
             "eof",
-            "last_page_sha256",
+            "last_page_blake3",
             "output_receipt",
             "last_page_identity",
         ]
@@ -90,7 +90,7 @@ pub fn assert_activity_identity_and_transition_triggers(
     for statement in [
         "UPDATE structure_activities SET owner_id='other-owner'",
         "UPDATE structure_activities SET attempt_id='other-attempt'",
-        "UPDATE structure_activities SET definition_sha256=printf('%064d',0)",
+        "UPDATE structure_activities SET definition_blake3=printf('%064d',0)",
         "UPDATE structure_activities SET input_capability_ids_json='[\"different\"]'",
         "UPDATE structure_activities SET target_id='different-target'",
         "UPDATE structure_activities SET state='running'",
@@ -111,7 +111,7 @@ pub fn assert_activity_rejects_input_references(
     assert!(crate::session::write_conn(session)
         .execute(
             "INSERT INTO structure_activities (
-                case_id,run_id,work_key,attempt_id,owner_id,definition_sha256,
+                case_id,run_id,work_key,attempt_id,owner_id,definition_blake3,
                 input_capability_ids_json,target_id,state
              ) VALUES('case-a','run-a','stable-work','attempt-a','owner-a',?1,?2,'target-a','pending')",
             rusqlite::params!["a".repeat(64), inputs],
@@ -154,7 +154,7 @@ pub fn assert_namespace_checkpoint_identity_triggers(
     for statement in [
         "UPDATE structure_namespace_checkpoints SET snapshot_id='changed'",
         "UPDATE structure_namespace_checkpoints SET ordering_id='changed'",
-        "UPDATE structure_namespace_checkpoints SET query_sha256=printf('%064d',0)",
+        "UPDATE structure_namespace_checkpoints SET query_blake3=printf('%064d',0)",
         "UPDATE structure_namespace_checkpoints SET owner_id='changed'",
         "UPDATE structure_namespace_checkpoints SET attempt_id='changed'",
         "UPDATE structure_namespace_checkpoints SET next_page=1",

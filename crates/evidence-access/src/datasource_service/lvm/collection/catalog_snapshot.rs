@@ -35,7 +35,7 @@ impl ImageCollectionPlan {
             .iter()
             .map(|source| {
                 let content = self.source_input(&source.source_path, &source.source_kind)?;
-                content.identity_sha256().map_err(CollectionPlanError::from)
+                content.identity_blake3().map_err(CollectionPlanError::from)
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ImageCollectionCatalogSnapshot {
@@ -68,7 +68,7 @@ impl ImageCollectionPlan {
             return Err(CollectionPlanError::MemberMismatch);
         }
         for (index, input) in inputs.iter().enumerate() {
-            let manifest = input.identity_sha256()?;
+            let manifest = input.identity_blake3()?;
             if input.source() != &snapshot.sources[index]
                 || manifest != snapshot.content_manifests[index]
             {

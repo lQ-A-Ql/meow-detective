@@ -139,7 +139,7 @@ fn materials(context: &ReportReadContext<'_>, id: &str) -> Materials {
             receipt,
             source_id: selected.reference.source_id,
             output_sha256: selected.reference.output_sha256,
-            manifest_sha256: selected.reference.manifest_sha256,
+            manifest_blake3: selected.reference.manifest_blake3,
             generation_name: selected.reference.generation_name,
             artifact_generation: selected.processing.manifest.generation,
             object: None,

@@ -1,4 +1,4 @@
-use domain::structure::{canonical_identity_digest, RunKey, RunOwner, RunState};
+use domain::structure::{canonical_blake3, RunKey, RunOwner, RunState};
 use rusqlite::params;
 use serde_json::Value;
 
@@ -33,7 +33,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         let checkpoint = RunCheckpoint {
             checkpoint_id: format!(
                 "window:{}",
-                canonical_identity_digest("runtime-window-output-v1", output)
+                canonical_blake3("runtime-window-output-v1", output)
                     .map_err(|_| RunRepoError::Invalid("window output identity"))?
             ),
             payload: output.clone(),

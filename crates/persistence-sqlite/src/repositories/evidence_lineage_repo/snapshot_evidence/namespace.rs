@@ -55,7 +55,7 @@ impl NamespaceEvidence {
             &(
                 &output.capture.source,
                 &output.checkpoint.snapshot_id,
-                &output.checkpoint.query_sha256,
+                &output.checkpoint.query_blake3,
                 &mode,
             ),
         )?;
@@ -74,9 +74,9 @@ impl NamespaceEvidence {
                     || output.checkpoint.verified_objects != manifest.verified_objects
                     || output.checkpoint.output_receipt.as_deref()
                         != Some(manifest.last_receipt_id.as_str())
-                    || output.checkpoint.last_page_sha256.as_deref()
-                        != Some(manifest.last_page_sha256.as_str())
-                    || output.checkpoint.eof != manifest.eof_witness_sha256.is_some()
+                    || output.checkpoint.last_page_blake3.as_deref()
+                        != Some(manifest.last_page_blake3.as_str())
+                    || output.checkpoint.eof != manifest.eof_witness_blake3.is_some()
             })
         {
             return Err(LineageRepoError::Binding("namespace lineage output"));

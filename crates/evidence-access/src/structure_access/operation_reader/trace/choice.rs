@@ -34,7 +34,7 @@ pub(in crate::structure_access::operation_reader) fn native_branch(
             NativeBlockMapping::Md(native) if native.view_id == witness.view_id => Some(native),
             _ => None,
         })
-        .find(|native| native.mapping_sha256 == witness.mapping_sha256)
+        .find(|native| native.mapping_digest == witness.mapping_digest)
         .ok_or_else(|| invalid("native trace MD mapping witness is missing"))?;
     let step = native
         .native

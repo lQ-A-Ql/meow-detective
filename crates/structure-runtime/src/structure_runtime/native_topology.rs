@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityKind, OrderingRequirement,
-    SourceCaptureRef, StructureStage, WorkIdentity,
+    canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, SourceCaptureRef,
+    StructureStage, WorkIdentity,
 };
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
@@ -173,11 +173,11 @@ fn definition(
             operation_id: descriptor.operation_id,
             goal_id: "topology".into(),
             input_capability_versions: BTreeSet::from([input.capability.id.clone()]),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest("topology-input-v1", &input)?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &scope)?,
+            version_witness_blake3: canonical_blake3("topology-input-v1", &input)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &scope)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: NATIVE_TOPOLOGY_VERSION.into(),
         },

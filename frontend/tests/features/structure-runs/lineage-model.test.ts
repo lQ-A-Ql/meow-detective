@@ -100,7 +100,7 @@ describe('source relation display projection', () => {
               semantics: {
                 kind: 'selected_replica',
                 selected: sourceReference,
-                selectionWitnessSha256: 'e'.repeat(64),
+                selectionWitnessBlake3: 'e'.repeat(64),
               },
             },
           },

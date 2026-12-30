@@ -83,8 +83,8 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     assert_eq!(target.result, stored);
     assert!(target.result.coverage.is_complete().unwrap());
     let manifest = coverage.manifest.as_ref().unwrap();
-    let witness_sha256 = manifest.eof_witness_sha256.as_ref().unwrap();
-    assert!(!witness_sha256.is_empty());
+    let witness = manifest.eof_witness_blake3.as_ref().unwrap();
+    assert!(!witness.is_empty());
     assert!(manifest.page_count > 0);
     assert_eq!(
         manifest.verified_objects,

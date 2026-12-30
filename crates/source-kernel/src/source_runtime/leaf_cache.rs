@@ -369,7 +369,7 @@ impl LeafCache {
             &identity.backing.instance_id,
             identity
                 .backing
-                .content_manifest_sha256
+                .content_manifest_blake3
                 .as_deref()
                 .unwrap_or(""),
             &identity.backing.change_token,
@@ -378,7 +378,7 @@ impl LeafCache {
             identity.file_version.as_deref().unwrap_or(""),
             &identity.transform_identity,
             &identity.verification_unit,
-            &identity.version_witness_sha256,
+            &identity.version_witness_blake3,
             &identity.policy_version,
         ];
         let required = fields

@@ -5,7 +5,6 @@ use persistence_fjall::{
     encode_key, KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
 };
 use persistence_sqlite::{DbError, DbResult};
-use sha2::{Digest, Sha256};
 
 const RECORD_KIND: &str = "structure_observation";
 const KEY_FAMILY: &str = "structure.observation";
@@ -13,7 +12,7 @@ const KEY_FAMILY: &str = "structure.observation";
 pub fn observation_detail_digest(detail: &ObservationDetail) -> DbResult<String> {
     let bytes = serde_json::to_vec(detail)
         .map_err(|error| DbError::System(format!("observation detail encoding failed: {error}")))?;
-    Ok(hex::encode(Sha256::digest(bytes)))
+    Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
 pub fn write_observation_detail(
@@ -30,7 +29,7 @@ pub fn write_observation_detail(
     let store = crate::runtime::open_store_for_write_raw(conn)?
         .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
     let digest = observation_detail_digest(detail)?;
-    if digest != index.detail_sha256 {
+    if digest != index.detail_blake3 {
         return Err(DbError::System(
             "observation detail digest does not match its index".into(),
         ));
@@ -77,7 +76,7 @@ pub fn read_observation_detail(
     }
     let detail = serde_json::from_slice(&envelope.payload)
         .map_err(|error| DbError::System(format!("observation detail decoding failed: {error}")))?;
-    if observation_detail_digest(&detail)? != index.detail_sha256 {
+    if observation_detail_digest(&detail)? != index.detail_blake3 {
         return Err(DbError::System("observation detail digest mismatch".into()));
     }
     Ok(detail)

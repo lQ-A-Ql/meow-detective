@@ -359,7 +359,7 @@ fn published_generation_scope_remains_bound_after_the_source_revision_changes() 
             &SourceRevisionContent::observed(
                 AcquisitionId("published-read-revision".into()),
                 128,
-                Some("metadata-v2:published-read-revision".into()),
+                Some("metadata-blake3-v3:published-read-revision".into()),
             ),
             true,
         )

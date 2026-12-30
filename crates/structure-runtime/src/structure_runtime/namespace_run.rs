@@ -76,7 +76,7 @@ impl NamespaceRun {
             &(
                 &request.source,
                 namespace.snapshot_id(),
-                namespace.query_sha256(),
+                namespace.query_blake3(),
                 &request.mode,
             ),
         )?;
@@ -85,7 +85,7 @@ impl NamespaceRun {
             run_id: request.run_id.clone(),
             target_id,
             snapshot_id: namespace.snapshot_id().into(),
-            query_sha256: namespace.query_sha256().into(),
+            query_blake3: namespace.query_blake3().into(),
             ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
             attempt_id: request.attempt.attempt_id.clone(),
             owner_id: request.attempt.owner.clone(),
@@ -94,7 +94,7 @@ impl NamespaceRun {
             verified_objects: 0,
             next_cursor: None,
             eof: false,
-            last_page_sha256: None,
+            last_page_blake3: None,
             output_receipt: None,
         };
         let repository = StructureNamespaceCheckpointRepo::new(connection);
@@ -135,7 +135,7 @@ impl NamespaceRun {
             || stored.receipt.input_capability_ids
                 != std::collections::BTreeSet::from([self.checkpoint.snapshot_id.clone()])
             || stored.output["snapshotId"] != self.checkpoint.snapshot_id
-            || stored.output["querySha256"] != self.checkpoint.query_sha256
+            || stored.output["queryBlake3"] != self.checkpoint.query_blake3
             || stored.output["nextOrdinal"].as_u64() != Some(self.checkpoint.next_ordinal)
         {
             return Err(NamespaceRunError::InvalidCheckpoint);
@@ -144,12 +144,12 @@ impl NamespaceRun {
         let page: source_kernel::source_runtime::NamespaceSnapshotPage =
             serde_json::from_value(stored.output["page"].clone())?;
         if page.next_cursor != self.checkpoint.next_cursor
-            || Some(&page.page_sha256) != self.checkpoint.last_page_sha256.as_ref()
+            || Some(&page.page_blake3) != self.checkpoint.last_page_blake3.as_ref()
             || page.first_ordinal.checked_add(page.entries.len() as u64)
                 != Some(self.checkpoint.next_ordinal)
             || page.eof_witness.is_some() != self.checkpoint.eof
             || page.snapshot_id != self.checkpoint.snapshot_id
-            || page.query_sha256 != self.checkpoint.query_sha256
+            || page.query_blake3 != self.checkpoint.query_blake3
         {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }
@@ -158,7 +158,7 @@ impl NamespaceRun {
         }
         let resume: NamespaceCheckpoint = serde_json::from_value(stored.output["resume"].clone())?;
         if Some(&resume.cursor) != self.checkpoint.next_cursor.as_ref()
-            || Some(&resume.last_page_sha256) != self.checkpoint.last_page_sha256.as_ref()
+            || Some(&resume.last_page_blake3) != self.checkpoint.last_page_blake3.as_ref()
         {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }

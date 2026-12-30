@@ -27,7 +27,8 @@ message NativeKeyRange {
 message KeyOrdering {
   string comparator_id = 1;
   string sort_key_encoding_id = 2;
-  string witness_sha256 = 3;
+  reserved 3;
+  string witness_digest = 4;
 }
 
 message KeyCoverage {

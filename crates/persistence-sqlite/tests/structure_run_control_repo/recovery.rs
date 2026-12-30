@@ -70,9 +70,15 @@ fn failed_publication_can_only_prepare_its_exact_original_owner_state_and_hash()
     let f = Fixture::new();
     let owner = &f.run.registration.owner;
     let repo = StructureLifecycleRepo::new(&f.connection);
-    let digest = "a".repeat(64);
-    repo.insert_outcome(owner, RunState::Succeeded, "run-outcome-v1", "{}", &digest)
-        .unwrap();
+    let digest = blake3::hash(b"{}").to_string();
+    repo.insert_outcome(
+        owner,
+        RunState::Succeeded,
+        "run-outcome-blake3-v2",
+        "{}",
+        &digest,
+    )
+    .unwrap();
     repo.prepare_publication(owner, RunState::Succeeded, &digest)
         .unwrap();
     repo.mark_publication_failed(owner, "result_missing", "missing")

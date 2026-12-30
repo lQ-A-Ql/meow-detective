@@ -140,8 +140,8 @@ impl NativeReadTraceAttempt {
         if let Some(algorithm) = &self.algorithm {
             text(&algorithm.id)?;
             text(&algorithm.version)?;
-            digest(&algorithm.parameters_sha256)?;
-            digest(&algorithm.version_witness_sha256)?;
+            digest(&algorithm.parameters_blake3)?;
+            digest(&algorithm.version_witness_blake3)?;
         }
         Ok(())
     }

@@ -110,7 +110,7 @@ fn own_failed_handoff_recovers_exact_original_payload_after_matching_crash_retry
     let after = fixture.handoff(&owner);
     assert_eq!(after.status, "written");
     assert_eq!(after.manifest_payload, before.manifest_payload);
-    assert_eq!(after.manifest_sha256, before.manifest_sha256);
+    assert_eq!(after.manifest_blake3, before.manifest_blake3);
     assert_eq!(after.import_set_id, before.import_set_id);
     assert_eq!(
         std::fs::read(fixture.manifest_path(&after.import_set_id)).unwrap(),
@@ -139,9 +139,9 @@ fn bulk_manifest_recovery_reports_each_failure_and_still_recovers_later_handoffs
             &other.key.case_id,
             &other.key.run_id,
             &blocked.import_set_id,
-            "linux-evidence-set-manifest-v2",
+            "linux-evidence-set-manifest-v3",
             &blocked.manifest_payload,
-            &blocked.manifest_sha256,
+            &blocked.manifest_blake3,
         )
         .unwrap();
     let later = fixture.failed_collection_named("recoverable-c", true);

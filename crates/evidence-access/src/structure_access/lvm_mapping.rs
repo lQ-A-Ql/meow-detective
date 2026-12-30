@@ -40,7 +40,7 @@ pub struct RegisteredLvmMapping {
     pub view_id: String,
     pub source: SourceRevisionRef,
     pub requested: ByteRange,
-    pub mapping_sha256: String,
+    pub mapping_digest: String,
     pub spans: Vec<LvmMappedSpan>,
     pub thin_witness: Option<fs_lvm::read_plan::NativeThinReadWitness>,
     pub metadata_spans: Vec<LvmMappedSpan>,
@@ -62,7 +62,7 @@ pub fn plan_registered_lvm_mapping(
         .version_for_source(&source.case_id, &source.source_id)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
     let plan = crate::lvm::read_lvm_descriptor(&PathBuf::from(sources.source_path(&id)?))?;
-    if crate::lvm::lvm_volume_fingerprint(&plan)? != version.mapping_sha256 {
+    if crate::lvm::lvm_volume_fingerprint(&plan)? != version.mapping_digest {
         return Err(RegisteredMappingError::Changed);
     }
     let native = crate::lvm::plan_lvm_range(&plan, requested, cancel)?;
@@ -88,7 +88,7 @@ pub fn plan_registered_lvm_mapping(
         view_id: super::registered_block_view_id(connection, source)?,
         source: source.clone(),
         requested,
-        mapping_sha256: version.mapping_sha256,
+        mapping_digest: version.mapping_digest,
         spans,
         thin_witness,
         metadata_spans,

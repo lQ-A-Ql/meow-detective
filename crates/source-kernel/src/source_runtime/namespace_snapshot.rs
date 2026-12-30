@@ -33,11 +33,11 @@ pub struct NamespaceSnapshotPage {
     pub entries: Vec<FileEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
-    pub page_sha256: String,
+    pub page_blake3: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eof_witness: Option<String>,
     pub snapshot_id: String,
-    pub query_sha256: String,
+    pub query_blake3: String,
     pub first_ordinal: u64,
 }
 
@@ -49,7 +49,7 @@ pub struct FileNamespaceSnapshot {
     catalog_revision: u64,
     indexed: IndexedQuery,
     snapshot_id: String,
-    query_sha256: String,
+    query_blake3: String,
     page_rows: usize,
     page_bytes: u64,
     cursors: CursorBook,
@@ -123,7 +123,7 @@ impl FileNamespaceSnapshot {
                 catalog_revision,
             ),
         )?;
-        let query_sha256 = domain::structure::canonical_identity_digest(
+        let query_blake3 = domain::structure::canonical_blake3(
             "file-namespace-query-v1",
             &(&query, root_id, page_bytes),
         )?;
@@ -131,7 +131,7 @@ impl FileNamespaceSnapshot {
             &source,
             &manifest,
             &snapshot_id,
-            &query_sha256,
+            &query_blake3,
             &query.ordering,
             cursor_ttl,
             page_bytes,
@@ -144,7 +144,7 @@ impl FileNamespaceSnapshot {
             catalog_revision,
             indexed,
             snapshot_id,
-            query_sha256,
+            query_blake3,
             page_rows: query.page_size as usize,
             page_bytes,
             cursors,
@@ -159,8 +159,8 @@ impl FileNamespaceSnapshot {
         &self.snapshot_id
     }
 
-    pub fn query_sha256(&self) -> &str {
-        &self.query_sha256
+    pub fn query_blake3(&self) -> &str {
+        &self.query_blake3
     }
 
     pub fn validate_current(&self) -> Result<(), NamespaceSnapshotError> {

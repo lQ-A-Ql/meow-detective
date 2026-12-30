@@ -28,7 +28,7 @@ fn entry(
             revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "native-metadata-verifier-v1".into(),
-                witness_sha256: "a".repeat(64),
+                witness_digest: "a".repeat(64),
             },
             TargetCoverage::Bytes(ByteCoverage {
                 target_size: 65536,

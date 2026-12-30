@@ -2,7 +2,6 @@ use std::{collections::BTreeMap, path::Path};
 
 use domain::structure::{RunKey, StructureSubmission};
 use persistence_sqlite::repositories::{ManifestHandoff, StructureLifecycleRepo, StructureRunRepo};
-use sha2::{Digest, Sha256};
 
 use super::StructureImportError;
 
@@ -160,7 +159,7 @@ fn recover_handoff(
         return Err(ManifestRecoveryFailure::InvalidMembership);
     }
     let payload = handoff.manifest_payload.as_bytes();
-    if hex::encode(Sha256::digest(payload)) != handoff.manifest_sha256 {
+    if blake3::hash(payload).to_hex().as_str() != handoff.manifest_blake3 {
         return Err(ManifestRecoveryFailure::InvalidPayload);
     }
     let path = case_root

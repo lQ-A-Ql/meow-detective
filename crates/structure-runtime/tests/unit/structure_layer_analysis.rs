@@ -167,7 +167,7 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
         work_key: definition.key().unwrap(),
         attempt_id: owner.attempt_id.clone(),
         owner_id: owner.owner_id.clone(),
-        definition_sha256: definition.definition_digest().unwrap(),
+        definition_blake3: definition.definition_digest().unwrap(),
         input_capability_ids: definition.work.input_capability_versions.clone(),
         target_id: definition.subject.identity().unwrap(),
         state: ActivityState::Pending,

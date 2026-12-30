@@ -207,9 +207,17 @@ pub fn corrupt_manifest_handoff(
     }
     let (sql, value) = match fault {
         ManifestHandoffFault::InvalidDigest => (
-            "UPDATE structure_import_manifest_handoffs SET manifest_sha256=?3 WHERE case_id=?1 AND run_id=?2", "0000000000000000000000000000000000000000000000000000000000000000"),
-        ManifestHandoffFault::InvalidPayload => (
-            "UPDATE structure_import_manifest_handoffs SET manifest_payload=?3,manifest_sha256='9e1ff4275ee1300de350456bdb3d63d7a66e565f65181e8f94f329a782503d26' WHERE case_id=?1 AND run_id=?2", "invalid json"),
+            "UPDATE structure_import_manifest_handoffs SET manifest_blake3=?3 WHERE case_id=?1 AND run_id=?2", "0000000000000000000000000000000000000000000000000000000000000000"),
+        ManifestHandoffFault::InvalidPayload => {
+            let payload = "invalid json";
+            let digest = blake3::hash(payload.as_bytes()).to_string();
+            write_conn(session).execute(
+                "UPDATE structure_import_manifest_handoffs SET manifest_payload=?3,manifest_blake3=?4
+                 WHERE case_id=?1 AND run_id=?2",
+                params![key.case_id, key.run_id, payload, digest],
+            )?;
+            return Ok(());
+        }
         ManifestHandoffFault::ForeignSet => (
             "UPDATE structure_import_manifest_handoffs SET import_set_id=?3 WHERE case_id=?1 AND run_id=?2", "00000000-0000-4000-8000-000000000001"),
         ManifestHandoffFault::Missing => (

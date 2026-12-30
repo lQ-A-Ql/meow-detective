@@ -9,9 +9,9 @@ fn work() -> WorkIdentity {
         adapter_version: "1".into(),
         goal_id: "goal".into(),
         input_capability_versions: BTreeSet::from(["a".into(), "b".into()]),
-        selector_sha256: "a".repeat(64),
-        version_witness_sha256: "b".repeat(64),
-        scope_witness_sha256: "c".repeat(64),
+        selector_blake3: "a".repeat(64),
+        version_witness_blake3: "b".repeat(64),
+        scope_witness_digest: "c".repeat(64),
         ordering: OrderingRequirement::Unordered,
         policy_version: "1".into(),
     }
@@ -46,9 +46,9 @@ fn work_deserialization_rejects_unknown_and_required_missing_fields() {
         "adapterVersion",
         "goalId",
         "inputCapabilityVersions",
-        "selectorSha256",
-        "versionWitnessSha256",
-        "scopeWitnessSha256",
+        "selectorBlake3",
+        "versionWitnessBlake3",
+        "scopeWitnessDigest",
         "ordering",
         "policyVersion",
     ] {
@@ -89,9 +89,9 @@ fn work_deserialization_actively_rejects_empty_identity_fields_and_input_sets() 
 #[test]
 fn work_deserialization_actively_rejects_invalid_digests_and_ordering() {
     for field in [
-        "selectorSha256",
-        "versionWitnessSha256",
-        "scopeWitnessSha256",
+        "selectorBlake3",
+        "versionWitnessBlake3",
+        "scopeWitnessDigest",
     ] {
         let mut serialized = serde_json::to_value(work()).unwrap();
         serialized[field] = serde_json::json!("A".repeat(64));

@@ -9,7 +9,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         &self,
         owner: &RunOwner,
         work_key: &str,
-        definition_sha256: &str,
+        definition_blake3: &str,
         target_id: &str,
         source: &SourceRevisionRef,
     ) -> RunRepoResult<bool> {
@@ -43,7 +43,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             .registration
             .activity;
         if activity.state != ActivityState::Succeeded
-            || activity.definition_sha256 != definition_sha256
+            || activity.definition_blake3 != definition_blake3
             || activity.target_id != target_id
             || self
                 .activity_unavailability(&owner.key, &attempt, work_key)?
@@ -80,15 +80,15 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
                 WHERE checkpoint.case_id=?1 AND checkpoint.run_id=?2 AND checkpoint.attempt_id=?3
                     AND checkpoint.work_key=?4 AND checkpoint.checkpoint_id='lineage:' || intent.intent_id
                     AND intent.state='completed' AND intent.projection=?5
-                    AND json_extract(assertion.version_json,'$.definition.payload.manifestSha256')
-                        =json_extract(checkpoint.checkpoint_json,'$.manifestSha256')
+                    AND json_extract(assertion.version_json,'$.definition.payload.manifestBlake3')
+                        =json_extract(checkpoint.checkpoint_json,'$.manifestBlake3')
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=?4
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=?3
-                    AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.definitionSha256')=?7
+                AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.definitionBlake3')=?7
                     AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.receipt.id')=?6
              )",
             params![owner.key.case_id, owner.key.run_id, attempt, work_key,
-                crate::repositories::evidence_lineage_repo::NATIVE_EXECUTION_PROJECTION, receipt, definition_sha256],
+                    crate::repositories::evidence_lineage_repo::NATIVE_EXECUTION_PROJECTION, receipt, definition_blake3],
             |row| row.get(0),
         )?)
     }

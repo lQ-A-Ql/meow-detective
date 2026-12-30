@@ -30,7 +30,7 @@ fn binding_is_unique_and_scoped_to_the_case_and_entry_point() {
         principal_id: "http".into(),
         operation: "start_content_index".into(),
         idempotency_key: "request-1".into(),
-        arguments_sha256: "hash-1".into(),
+        arguments_blake3: "hash-1".into(),
         task_id: "job-1".into(),
     };
 

@@ -21,8 +21,8 @@ fn mapping() -> NativeMappingRef {
         view_id: "view".into(),
         adapter_id: "native-md".into(),
         adapter_version: "1".into(),
-        mapping_sha256: "a".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        mapping_digest: "a".repeat(64),
+        version_witness_blake3: "b".repeat(64),
         object_version: domain::structure::ObjectVersionId("mapping-version".into()),
         native_versions: vec![domain::structure::NativeVersion::LvmLabel],
     }
@@ -32,8 +32,8 @@ fn algorithm() -> NativeAlgorithmRef {
     NativeAlgorithmRef {
         id: "native-md-algorithm".into(),
         version: "1".into(),
-        parameters_sha256: "c".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        parameters_blake3: "c".repeat(64),
+        version_witness_blake3: "b".repeat(64),
     }
 }
 
@@ -433,7 +433,7 @@ fn native_algorithm_and_mapping_digests_are_validated() {
         match &mut operation {
             ReadOperation::NativeReplicaComparison { algorithm, .. }
             | ReadOperation::NativeRecovery { algorithm, .. } => {
-                algorithm.parameters_sha256 = "A".repeat(64);
+                algorithm.parameters_blake3 = "A".repeat(64);
             }
             _ => unreachable!(),
         }
@@ -445,7 +445,7 @@ fn native_algorithm_and_mapping_digests_are_validated() {
     }
     let mut invalid = zero_plan();
     if let ReadOperation::NativeZero { mapping, .. } = &mut invalid.operations[0].operation {
-        mapping.version_witness_sha256.clear();
+        mapping.version_witness_blake3.clear();
     }
     assert_rejected(&invalid);
 }

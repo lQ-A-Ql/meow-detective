@@ -152,7 +152,7 @@ impl ReportLineage {
                     receipt: source.receipt.clone(),
                     source_id: source.result.source_id.clone(),
                     output_sha256: source.result.output_sha256.clone(),
-                    manifest_sha256: source.result.manifest_sha256.clone(),
+                    manifest_blake3: source.result.manifest_blake3.clone(),
                     generation_name: source.result.generation_name.clone(),
                     artifact_generation: source.artifact_generation.clone(),
                     object: source.object.clone(),

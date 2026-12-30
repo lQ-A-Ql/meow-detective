@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
+    canonical_blake3, canonical_identity, AddressSpace, ByteRange, NativeMappingRef,
     NativeReadTraceAttempt, NativeReadTraceKind, NativeReadTraceSuccess, ReadOperation,
     ReadOperationNode, ReadOperationPlan, SourceCaptureRef, StorageObjectVersion,
     NATIVE_READ_PAGE_BYTES,
@@ -69,8 +69,8 @@ pub fn plan(
             view_id: view_id.clone(),
             adapter_id: adapter.into(),
             adapter_version: adapter_version.into(),
-            mapping_sha256: version.mapping_sha256.clone(),
-            version_witness_sha256: canonical_identity_digest(
+            mapping_digest: version.mapping_digest.clone(),
+            version_witness_blake3: canonical_blake3(
                 "native-observed-version-v1",
                 &(&capture, version),
             )

@@ -86,7 +86,7 @@ fn fact() -> AssertionSemanticVersion {
             fsid: "filesystem".into(),
             generation: u64::MAX,
             device_count: 9_007_199_254_740_993,
-            mapping_sha256: "b".repeat(64),
+            mapping_blake3: "b".repeat(64),
         }],
         fixed_inputs: vec![source],
         support_groups: vec![group],
@@ -167,7 +167,7 @@ fn selected_replica_and_execution_links_keep_their_exact_references_and_receipts
             scope: group.scope().clone(),
             semantics: SupportSemantics::SelectedReplica {
                 selected: source.clone(),
-                selection_witness_sha256: "c".repeat(64),
+                selection_witness_blake3: "c".repeat(64),
             },
             member_count: 1,
         }),

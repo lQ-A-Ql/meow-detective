@@ -4,7 +4,10 @@ use ceph_reconstruction::ceph_reconstruction::{
     assess_cephfs_presence, assess_inventory_coverage, validate_inventory_membership,
     InventoryEvidence, LoadedClusterPolicyEvidence, RbdImageDescriptor,
 };
-use domain::{structure::canonical_identity_digest, CaseId, DataSourceId};
+use domain::{
+    structure::{canonical_blake3, canonical_identity_digest},
+    CaseId, DataSourceId,
+};
 
 use source_reconstruction::derived_source_service::load_rbd_inputs;
 use source_reconstruction::derived_source_service::AuthorizedRbdInputs;
@@ -227,7 +230,7 @@ fn plan_with_policy(
         image_id: descriptor.metadata.id.clone(),
         logical_size: descriptor.metadata.image_size,
         data_pool_id: descriptor.metadata.data_pool_id,
-        descriptor_sha256: descriptor_digest(descriptor)?,
+        descriptor_blake3: descriptor_digest(descriptor)?,
         policy: resolution.policy,
         coverage,
     })
@@ -236,7 +239,7 @@ fn plan_with_policy(
 pub(super) fn descriptor_digest(descriptor: &RbdImageDescriptor) -> Result<String, RuntimeError> {
     let metadata = &descriptor.metadata;
     let context = &descriptor.context;
-    Ok(canonical_identity_digest(
+    Ok(canonical_blake3(
         "native-ceph-rbd-descriptor-v1",
         &(
             &metadata.name,

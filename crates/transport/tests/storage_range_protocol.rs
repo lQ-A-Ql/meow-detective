@@ -114,7 +114,7 @@ fn binary_plan_preserves_complete_backing_identity_and_precise_ranges() {
     let backing = read.backing.as_ref().unwrap();
     assert_eq!(backing.instance_id, "instance");
     assert_eq!(backing.change_token, "change-token");
-    assert_eq!(backing.content_manifest_sha256, Some("a".repeat(64)));
+    assert_eq!(backing.content_manifest_blake3, Some("a".repeat(64)));
     let capture = backing.capture.as_ref().unwrap();
     assert_eq!(capture.acquisition_id, "capture");
     assert_eq!(capture.source.as_ref().unwrap().revision, u64::MAX);

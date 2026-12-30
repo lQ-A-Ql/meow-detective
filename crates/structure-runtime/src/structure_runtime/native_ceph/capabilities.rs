@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef, TargetCoverage,
-    VersionBoundary,
+    canonical_blake3, canonical_identity, canonical_identity_digest, CapabilityIntegrity,
+    CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef,
+    TargetCoverage, VersionBoundary,
 };
 use import_core::catalog::CatalogBuildResult;
 use import_core::catalog::CatalogContent;
@@ -56,8 +56,8 @@ pub(super) fn plan_entry(
         scope,
         super::NATIVE_CEPH_RBD_PLAN_ROLE,
         "native-ceph-collection",
-        &canonical_identity_digest("native-ceph-rbd-plan-v1", plan)?,
-        &plan.descriptor_sha256,
+        &canonical_blake3("native-ceph-rbd-plan-v1", plan)?,
+        &plan.descriptor_blake3,
     )
 }
 
@@ -95,8 +95,8 @@ pub(in crate::structure_runtime) fn expected(
                     scope,
                     super::NATIVE_CEPHFS_PRESENCE_ROLE,
                     "native-ceph-collection",
-                    &canonical_identity_digest("native-cephfs-presence-v1", &result.presence)?,
-                    &canonical_identity_digest("native-cephfs-presence-inputs-v1", &result.inputs)?,
+                    &canonical_blake3("native-cephfs-presence-v1", &result.presence)?,
+                    &canonical_blake3("native-cephfs-presence-inputs-v1", &result.inputs)?,
                 )?);
             }
             Ok(entries)
@@ -139,7 +139,7 @@ fn metadata_entry(
             capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: verifier.into(),
-                witness_sha256: witness.into(),
+                witness_digest: witness.into(),
             },
             TargetCoverage::Namespace(NamespaceCoverage {
                 manifest: None,
@@ -150,14 +150,14 @@ fn metadata_entry(
                         adapter_id: "native-ceph".into(),
                         native_kind: "published-generation".into(),
                         native_value: generation_digest.into(),
-                        witness_sha256: witness.into(),
+                        witness_digest: witness.into(),
                     },
                 },
                 root_id: canonical_identity(
                     "native-ceph-evidence-root-v1",
                     &(capture, role, witness),
                 )?,
-                query_sha256: canonical_identity_digest("native-ceph-evidence-query-v1", &role)?,
+                query_blake3: canonical_blake3("native-ceph-evidence-query-v1", &role)?,
                 ordering_id: "native-ceph-evidence-identity-v1".into(),
                 pages: vec![],
             }),

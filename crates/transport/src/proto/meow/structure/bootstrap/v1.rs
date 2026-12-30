@@ -22,10 +22,10 @@ pub struct PhysicalMember {
 pub struct PhysicalIdentity {
     #[prost(string, tag = "1")]
     pub metadata_identity: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub content_manifest_sha256: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "3")]
     pub members: ::prost::alloc::vec::Vec<PhysicalMember>,
+    #[prost(string, tag = "4")]
+    pub content_manifest_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FrozenReceipt {

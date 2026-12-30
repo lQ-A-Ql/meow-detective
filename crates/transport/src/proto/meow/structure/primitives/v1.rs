@@ -17,8 +17,8 @@ pub struct VersionBoundary {
     pub native_kind: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub native_value: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub witness_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub witness_digest: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct VersionSelection {

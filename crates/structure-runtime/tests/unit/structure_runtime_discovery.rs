@@ -433,7 +433,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         guest.source.revision,
         domain::structure::CapabilityIntegrity::NativeVerified {
             verifier_id: proof.receipt().verifier_id.clone(),
-            witness_sha256: proof.receipt().output_sha256.clone(),
+            witness_digest: proof.receipt().output_sha256.clone(),
         },
         namespace.capability.coverage.clone(),
     )

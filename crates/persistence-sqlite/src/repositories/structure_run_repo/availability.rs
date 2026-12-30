@@ -20,7 +20,7 @@ use super::{storage, RunCheckpoint, RunRepoError, RunRepoResult, StructureRunRep
 enum ActivityAvailability {
     ActivityUnavailable {
         output_receipt: String,
-        definition_sha256: String,
+        definition_blake3: String,
         failure: TargetFailure,
     },
 }
@@ -56,7 +56,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             checkpoint_id: availability_id(&activity)?,
             payload: serde_json::to_value(ActivityAvailability::ActivityUnavailable {
                 output_receipt: output_receipt.into(),
-                definition_sha256: activity.definition_sha256.clone(),
+                definition_blake3: activity.definition_blake3.clone(),
                 failure: failure.clone(),
             })?,
         };
@@ -97,11 +97,11 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         };
         let ActivityAvailability::ActivityUnavailable {
             output_receipt,
-            definition_sha256,
+            definition_blake3,
             failure,
         } = serde_json::from_value(checkpoint.payload)?;
         if activity.output_receipt.as_deref() != Some(output_receipt.as_str())
-            || activity.definition_sha256 != definition_sha256
+            || activity.definition_blake3 != definition_blake3
         {
             return Err(RunRepoError::Invalid("activity availability binding"));
         }
@@ -138,7 +138,7 @@ fn availability_id(activity: &ActivityRecord) -> RunRepoResult<String> {
         &(
             &activity.run_id,
             &activity.work_key,
-            &activity.definition_sha256,
+            &activity.definition_blake3,
             &activity.output_receipt,
         ),
     )

@@ -189,7 +189,7 @@ fn sqlite_query_projects_every_incomplete_space_without_creating_success_or_evid
     assert!(namespace
         .manifest
         .as_ref()
-        .is_none_or(|manifest| manifest.eof_witness_sha256.is_none()));
+        .is_none_or(|manifest| manifest.eof_witness_blake3.is_none()));
     let TargetCoverage::Runtime(runtime) = &page.entries[4].result.coverage else {
         unreachable!()
     };

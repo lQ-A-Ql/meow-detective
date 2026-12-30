@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file meow/structure/coverage/namespace/v1/namespace.proto.
  */
 export const file_meow_structure_coverage_namespace_v1_namespace: GenFile = /*@__PURE__*/
-  fileDesc("CjRtZW93L3N0cnVjdHVyZS9jb3ZlcmFnZS9uYW1lc3BhY2UvdjEvbmFtZXNwYWNlLnByb3RvEiRtZW93LnN0cnVjdHVyZS5jb3ZlcmFnZS5uYW1lc3BhY2UudjEiywEKDU5hbWVzcGFjZVBhZ2USGQoMaW5wdXRfY3Vyc29yGAEgASgJSAGIAQESFQoNZmlyc3Rfb3JkaW5hbBgCIAEoBBIUCgxvYmplY3RfY291bnQYAyABKAQSEwoLcGFnZV9zaGEyNTYYBCABKAkSEAoIdmVyaWZpZWQYBSABKAgSFQoLbW9yZV9jdXJzb3IYBiABKAlIABIcChJlb2Zfd2l0bmVzc19zaGEyNTYYByABKAlIAEIFCgNlbmRCDwoNX2lucHV0X2N1cnNvciLFAQoRTmFtZXNwYWNlTWFuaWZlc3QSEgoKcGFnZV9jb3VudBgBIAEoBBIYChB2ZXJpZmllZF9vYmplY3RzGAIgASgEEhgKEGxhc3RfcGFnZV9zaGEyNTYYAyABKAkSFwoPbGFzdF9yZWNlaXB0X2lkGAQgASgJEh8KEmVvZl93aXRuZXNzX3NoYTI1NhgFIAEoCUgAiAEBEhcKD21hbmlmZXN0X3NoYTI1NhgGIAEoCUIVChNfZW9mX3dpdG5lc3Nfc2hhMjU2IqQCChFOYW1lc3BhY2VDb3ZlcmFnZRJECgdjb250ZXh0GAEgASgLMjMubWVvdy5zdHJ1Y3R1cmUuY292ZXJhZ2UuY29udGV4dC52MS5Db3ZlcmFnZUNvbnRleHQSDwoHcm9vdF9pZBgCIAEoCRIUCgxxdWVyeV9zaGEyNTYYAyABKAkSEwoLb3JkZXJpbmdfaWQYBCABKAkSQgoFcGFnZXMYBSADKAsyMy5tZW93LnN0cnVjdHVyZS5jb3ZlcmFnZS5uYW1lc3BhY2UudjEuTmFtZXNwYWNlUGFnZRJJCghtYW5pZmVzdBgGIAEoCzI3Lm1lb3cuc3RydWN0dXJlLmNvdmVyYWdlLm5hbWVzcGFjZS52MS5OYW1lc3BhY2VNYW5pZmVzdGIGcHJvdG8z", [file_meow_structure_coverage_context_v1_context]);
+  fileDesc("CjRtZW93L3N0cnVjdHVyZS9jb3ZlcmFnZS9uYW1lc3BhY2UvdjEvbmFtZXNwYWNlLnByb3RvEiRtZW93LnN0cnVjdHVyZS5jb3ZlcmFnZS5uYW1lc3BhY2UudjEiywEKDU5hbWVzcGFjZVBhZ2USGQoMaW5wdXRfY3Vyc29yGAEgASgJSAGIAQESFQoNZmlyc3Rfb3JkaW5hbBgCIAEoBBIUCgxvYmplY3RfY291bnQYAyABKAQSEwoLcGFnZV9zaGEyNTYYBCABKAkSEAoIdmVyaWZpZWQYBSABKAgSFQoLbW9yZV9jdXJzb3IYBiABKAlIABIcChJlb2Zfd2l0bmVzc19zaGEyNTYYByABKAlIAEIFCgNlbmRCDwoNX2lucHV0X2N1cnNvciLXAQoRTmFtZXNwYWNlTWFuaWZlc3QSEgoKcGFnZV9jb3VudBgBIAEoBBIYChB2ZXJpZmllZF9vYmplY3RzGAIgASgEEhcKD2xhc3RfcmVjZWlwdF9pZBgEIAEoCRIYChBsYXN0X3BhZ2VfYmxha2UzGAcgASgJEh8KEmVvZl93aXRuZXNzX2JsYWtlMxgIIAEoCUgAiAEBEhcKD21hbmlmZXN0X2JsYWtlMxgJIAEoCUIVChNfZW9mX3dpdG5lc3NfYmxha2UzSgQIAxAESgQIBRAGSgQIBhAHIqoCChFOYW1lc3BhY2VDb3ZlcmFnZRJECgdjb250ZXh0GAEgASgLMjMubWVvdy5zdHJ1Y3R1cmUuY292ZXJhZ2UuY29udGV4dC52MS5Db3ZlcmFnZUNvbnRleHQSDwoHcm9vdF9pZBgCIAEoCRITCgtvcmRlcmluZ19pZBgEIAEoCRJCCgVwYWdlcxgFIAMoCzIzLm1lb3cuc3RydWN0dXJlLmNvdmVyYWdlLm5hbWVzcGFjZS52MS5OYW1lc3BhY2VQYWdlEkkKCG1hbmlmZXN0GAYgASgLMjcubWVvdy5zdHJ1Y3R1cmUuY292ZXJhZ2UubmFtZXNwYWNlLnYxLk5hbWVzcGFjZU1hbmlmZXN0EhQKDHF1ZXJ5X2JsYWtlMxgHIAEoCUoECAMQBGIGcHJvdG8z", [file_meow_structure_coverage_context_v1_context]);
 
 /**
  * @generated from message meow.structure.coverage.namespace.v1.NamespacePage
@@ -83,24 +83,24 @@ export type NamespaceManifest = Message<"meow.structure.coverage.namespace.v1.Na
   verifiedObjects: bigint;
 
   /**
-   * @generated from field: string last_page_sha256 = 3;
-   */
-  lastPageSha256: string;
-
-  /**
    * @generated from field: string last_receipt_id = 4;
    */
   lastReceiptId: string;
 
   /**
-   * @generated from field: optional string eof_witness_sha256 = 5;
+   * @generated from field: string last_page_blake3 = 7;
    */
-  eofWitnessSha256?: string | undefined;
+  lastPageBlake3: string;
 
   /**
-   * @generated from field: string manifest_sha256 = 6;
+   * @generated from field: optional string eof_witness_blake3 = 8;
    */
-  manifestSha256: string;
+  eofWitnessBlake3?: string | undefined;
+
+  /**
+   * @generated from field: string manifest_blake3 = 9;
+   */
+  manifestBlake3: string;
 };
 
 /**
@@ -125,11 +125,6 @@ export type NamespaceCoverage = Message<"meow.structure.coverage.namespace.v1.Na
   rootId: string;
 
   /**
-   * @generated from field: string query_sha256 = 3;
-   */
-  querySha256: string;
-
-  /**
    * @generated from field: string ordering_id = 4;
    */
   orderingId: string;
@@ -143,6 +138,11 @@ export type NamespaceCoverage = Message<"meow.structure.coverage.namespace.v1.Na
    * @generated from field: meow.structure.coverage.namespace.v1.NamespaceManifest manifest = 6;
    */
   manifest?: NamespaceManifest | undefined;
+
+  /**
+   * @generated from field: string query_blake3 = 7;
+   */
+  queryBlake3: string;
 };
 
 /**

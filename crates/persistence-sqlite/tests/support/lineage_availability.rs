@@ -52,7 +52,7 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
             fsid: "actual-fsid".into(),
             generation: 3,
             device_count: 2,
-            mapping_sha256: "c".repeat(64),
+            mapping_blake3: "c".repeat(64),
         },
         NativeVersion::CephRbd {
             image_id: "actual-image".into(),
@@ -74,7 +74,7 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
             "source-a".into(),
             original.adapter_version.clone(),
             original.policy_version.clone(),
-            original.mapping_sha256.clone(),
+            original.mapping_digest.clone(),
             vec![fixture.facts.parent.clone()],
             original.native_versions.clone(),
             original.consistency,
@@ -92,7 +92,7 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
             original.derived_source_id.clone(),
             original.adapter_version.clone(),
             original.policy_version.clone(),
-            original.mapping_sha256.clone(),
+            original.mapping_digest.clone(),
             original.parent_source_revisions.clone(),
             vec![native],
             original.consistency,
@@ -134,11 +134,11 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
                 .unwrap(),
             Some(original)
         );
-        next.mapping_sha256 = "e".repeat(64);
+        next.mapping_digest = "e".repeat(64);
         lineage_fixtures::try_replace_object_mapping(
             &fixture.connection,
             &next.id.0,
-            &next.mapping_sha256,
+            &next.mapping_digest,
         )
         .unwrap_err();
     }

@@ -13,10 +13,10 @@ fn semantics(value: &SupportSemantics) -> Result<wire::SupportSemantics, Command
             SupportSemantics::AllRequired => Semantics::AllRequired(true),
             SupportSemantics::SelectedReplica {
                 selected,
-                selection_witness_sha256,
+                selection_witness_blake3,
             } => Semantics::SelectedReplica(wire::SelectedReplica {
                 selected: Some(reference(selected)?),
-                selection_witness_sha256: selection_witness_sha256.clone(),
+                selection_witness_blake3: selection_witness_blake3.clone(),
             }),
             SupportSemantics::NativeRecovery {
                 algorithm,
@@ -24,8 +24,8 @@ fn semantics(value: &SupportSemantics) -> Result<wire::SupportSemantics, Command
             } => Semantics::NativeRecovery(wire::NativeRecovery {
                 algorithm_id: algorithm.id.clone(),
                 algorithm_version: algorithm.version.clone(),
-                parameters_sha256: algorithm.parameters_sha256.clone(),
-                version_witness_sha256: algorithm.version_witness_sha256.clone(),
+                parameters_blake3: algorithm.parameters_blake3.clone(),
+                version_witness_blake3: algorithm.version_witness_blake3.clone(),
                 version_conditions: version_conditions
                     .iter()
                     .map(|value| value.0.clone())

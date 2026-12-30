@@ -131,7 +131,7 @@ fn assert_terminal(
     assert_eq!(activity.work_key, definition.key().unwrap());
     assert_eq!(activity.target_id, definition.subject.identity().unwrap());
     assert_eq!(
-        activity.definition_sha256,
+        activity.definition_blake3,
         definition.definition_digest().unwrap()
     );
     assert_eq!(

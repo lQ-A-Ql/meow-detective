@@ -16,13 +16,13 @@ pub struct LineageCheckpoint {
     pub case_id: String,
     pub intent_id: String,
     pub assertion_version_id: String,
-    pub manifest_sha256: String,
+    pub manifest_blake3: String,
 }
 
 pub(super) struct ManifestIdentity {
     pub version: AssertionSemanticVersion,
     pub publication_sha256: String,
-    manifest_sha256: String,
+    manifest_blake3: String,
 }
 
 impl ManifestIdentity {
@@ -32,9 +32,9 @@ impl ManifestIdentity {
 
     pub(super) fn from_digest(
         manifest: &LineageManifest,
-        manifest_sha256: String,
+        manifest_blake3: String,
     ) -> LineagePublicationResult<Self> {
-        let version = assertion(manifest, &manifest_sha256)?;
+        let version = assertion(manifest, &manifest_blake3)?;
         let publication_sha256 = domain::structure::canonical_identity_digest(
             "evidence-lineage-publication-manifest-v1",
             &(&version, LineageRelationKind::Observation),
@@ -42,7 +42,7 @@ impl ManifestIdentity {
         Ok(Self {
             version,
             publication_sha256,
-            manifest_sha256,
+            manifest_blake3,
         })
     }
 
@@ -58,7 +58,7 @@ impl ManifestIdentity {
                 ),
             )?,
             assertion_version_id: self.version.identity().version_id().into(),
-            manifest_sha256: self.manifest_sha256.clone(),
+            manifest_blake3: self.manifest_blake3.clone(),
         })
     }
 
@@ -81,7 +81,7 @@ impl ManifestIdentity {
 
 fn assertion(
     manifest: &LineageManifest,
-    manifest_sha256: &str,
+    manifest_blake3: &str,
 ) -> LineagePublicationResult<AssertionSemanticVersion> {
     let binding = &manifest.binding;
     let source = binding.receipt.generation().source_revision();
@@ -102,7 +102,7 @@ fn assertion(
         policy_version: binding.policy_version.clone(),
         payload: serde_json::json!({
             "manifest":manifest,
-            "manifestSha256":manifest_sha256,
+            "manifestBlake3":manifest_blake3,
         }),
     })?)
 }

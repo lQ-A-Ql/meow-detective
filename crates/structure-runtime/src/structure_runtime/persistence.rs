@@ -115,7 +115,7 @@ pub(super) fn register(
                     work_key: key.clone(),
                     attempt_id: start.owner.attempt_id.clone(),
                     owner_id: start.owner.owner_id.clone(),
-                    definition_sha256: definition.definition_digest()?,
+                    definition_blake3: definition.definition_digest()?,
                     input_capability_ids: definition.work.input_capability_versions.clone(),
                     target_id: definition
                         .subject

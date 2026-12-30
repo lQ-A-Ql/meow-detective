@@ -11,9 +11,9 @@ fn attempt(value: &model::StructureAttemptRef) -> wire::AttemptReference {
 
 fn trace(value: &model::NativeReadTraceRef) -> wire::NativeReadTraceReference {
     wire::NativeReadTraceReference {
-        storage_identity_sha256: value.storage_identity_sha256.clone(),
+        storage_identity_blake3: value.storage_identity_blake3.clone(),
         trace_id: value.trace_id.clone(),
-        manifest_sha256: value.manifest_sha256.clone(),
+        manifest_blake3: value.manifest_blake3.clone(),
         manifest_bytes: value.manifest_bytes,
         selected_plan: Some(wire::NativeReadPlanReference {
             sha256: value.selected_plan.sha256.clone(),

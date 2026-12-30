@@ -31,14 +31,14 @@ pub struct NamespaceManifest {
     pub page_count: u64,
     #[prost(uint64, tag = "2")]
     pub verified_objects: u64,
-    #[prost(string, tag = "3")]
-    pub last_page_sha256: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub last_receipt_id: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "5")]
-    pub eof_witness_sha256: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, tag = "6")]
-    pub manifest_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub last_page_blake3: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "8")]
+    pub eof_witness_blake3: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "9")]
+    pub manifest_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NamespaceCoverage {
@@ -46,13 +46,13 @@ pub struct NamespaceCoverage {
     pub context: ::core::option::Option<super::super::context::v1::CoverageContext>,
     #[prost(string, tag = "2")]
     pub root_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub query_sha256: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub ordering_id: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "5")]
     pub pages: ::prost::alloc::vec::Vec<NamespacePage>,
     #[prost(message, optional, tag = "6")]
     pub manifest: ::core::option::Option<NamespaceManifest>,
+    #[prost(string, tag = "7")]
+    pub query_blake3: ::prost::alloc::string::String,
 }
 // @@protoc_insertion_point(module)

@@ -43,7 +43,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
         let transaction = self.begin_write()?;
         let inserted = self.conn.execute(
             "INSERT INTO structure_namespace_checkpoints (
-                case_id,run_id,target_id,snapshot_id,query_sha256,ordering_id,attempt_id,
+                case_id,run_id,target_id,snapshot_id,query_blake3,ordering_id,attempt_id,
                 owner_id,next_page,next_ordinal,verified_objects,eof
              ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?9,0)
              ON CONFLICT(case_id,run_id,target_id) DO NOTHING",
@@ -52,7 +52,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
                 record.run_id,
                 record.target_id,
                 record.snapshot_id,
-                record.query_sha256,
+                record.query_blake3,
                 record.ordering_id,
                 record.attempt_id,
                 record.owner_id,
@@ -129,7 +129,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
                 && stored.record.verified_objects == verified
                 && stored.record.next_cursor == page.next_cursor
                 && stored.record.eof == page.eof
-                && stored.record.last_page_sha256.as_deref() == Some(page.page_sha256.as_str())
+                && stored.record.last_page_blake3.as_deref() == Some(page.page_blake3.as_str())
                 && stored.record.output_receipt.as_deref() == Some(page.output_receipt.as_str())
             {
                 return Ok(None);
@@ -157,7 +157,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
             verified_objects: verified,
             next_cursor: page.next_cursor.clone(),
             eof: page.eof,
-            last_page_sha256: Some(page.page_sha256.clone()),
+            last_page_blake3: Some(page.page_blake3.clone()),
             output_receipt: Some(page.output_receipt.clone()),
             ..expected.clone()
         }))
@@ -186,9 +186,9 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
         let stored = self
             .conn
             .query_row(
-                "SELECT case_id,run_id,target_id,snapshot_id,query_sha256,ordering_id,attempt_id,
+                "SELECT case_id,run_id,target_id,snapshot_id,query_blake3,ordering_id,attempt_id,
                 owner_id,next_page,next_ordinal,verified_objects,next_cursor,eof,
-                last_page_sha256,output_receipt,last_page_identity
+                        last_page_blake3,output_receipt,last_page_identity
              FROM structure_namespace_checkpoints WHERE case_id=?1 AND run_id=?2 AND target_id=?3",
                 params![case, run, target],
                 read_record,
@@ -220,7 +220,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
     {
         Ok(self.conn.execute(
             "UPDATE structure_namespace_checkpoints SET next_page=?9,next_ordinal=?10,
-                verified_objects=?11,next_cursor=?12,eof=?13,last_page_sha256=?14,
+                 verified_objects=?11,next_cursor=?12,eof=?13,last_page_blake3=?14,
                 output_receipt=?15,last_page_identity=?16
              WHERE case_id=?1 AND run_id=?2 AND target_id=?3 AND attempt_id=?4 AND owner_id=?5
                 AND next_page=?6 AND next_ordinal=?7 AND verified_objects=?8 AND eof=0",
@@ -238,7 +238,7 @@ impl<'a, M: crate::CaseAccessMode> StructureNamespaceCheckpointRepo<'a, M> {
                 verified.to_be_bytes().as_slice(),
                 page.next_cursor,
                 page.eof,
-                page.page_sha256,
+                page.page_blake3,
                 page.output_receipt,
                 identity,
             ],
@@ -251,7 +251,7 @@ fn require_definition(
     expected: &NamespaceCheckpointRecord,
 ) -> DbResult<()> {
     if actual.snapshot_id != expected.snapshot_id
-        || actual.query_sha256 != expected.query_sha256
+        || actual.query_blake3 != expected.query_blake3
         || actual.ordering_id != expected.ordering_id
     {
         return Err(invalid(
@@ -268,7 +268,7 @@ fn read_record(row: &Row<'_>) -> rusqlite::Result<StoredCheckpoint> {
             run_id: row.get(1)?,
             target_id: row.get(2)?,
             snapshot_id: row.get(3)?,
-            query_sha256: row.get(4)?,
+            query_blake3: row.get(4)?,
             ordering_id: row.get(5)?,
             attempt_id: row.get(6)?,
             owner_id: row.get(7)?,
@@ -277,7 +277,7 @@ fn read_record(row: &Row<'_>) -> rusqlite::Result<StoredCheckpoint> {
             verified_objects: read_u64(row, 10)?,
             next_cursor: row.get(11)?,
             eof: row.get(12)?,
-            last_page_sha256: row.get(13)?,
+            last_page_blake3: row.get(13)?,
             output_receipt: row.get(14)?,
         },
         last_page_identity: row.get(15)?,

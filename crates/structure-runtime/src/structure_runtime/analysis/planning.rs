@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::structure::canonical_identity_digest as identity_digest;
+use domain::structure::canonical_blake3;
 use domain::structure::{
     canonical_identity, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
     CoverageContext, KeyBoundary, KeyCoverage, KeyOrdering, NamespaceCoverage, NamespaceOrdering,
@@ -113,7 +113,7 @@ pub fn analysis_source_seeds(
             adapter_id: profile.id().into(),
             native_kind: "published-generation".into(),
             native_value: generation,
-            witness_sha256: identity_digest("analysis-source-version-v1", capture)?,
+            witness_digest: canonical_blake3("analysis-source-version-v1", capture)?,
         },
     };
     let target = selector(&context, native_id);
@@ -162,7 +162,7 @@ fn seed_coverage(
             ordering: KeyOrdering {
                 comparator_id: "published-native-kv-inventory".into(),
                 sort_key_encoding_id: "native-sort-key-witness".into(),
-                witness_sha256: context.version.witness_sha256.clone(),
+                witness_digest: context.version.witness_digest.clone(),
             },
             requested: vec![range.clone()],
             verified: vec![],
@@ -175,7 +175,7 @@ fn seed_coverage(
         manifest: None,
         context: context.clone(),
         root_id: native_id.into(),
-        query_sha256: identity_digest("analysis-query-v1", profile.id())?,
+        query_blake3: canonical_blake3("analysis-query-v1", profile.id())?,
         ordering_id: "analysis-summary-v1".into(),
         pages: vec![],
     }))
@@ -250,7 +250,7 @@ pub(super) fn bind(
     }
     let mut output_coverage = coverage.clone();
     output_coverage.context.native_namespace = format!("analysis-results:{}", profile.id());
-    output_coverage.query_sha256 = identity_digest("analysis-result-query-v1", &target)?;
+    output_coverage.query_blake3 = canonical_blake3("analysis-result-query-v1", &target)?;
     output_coverage.pages.clear();
     let definition = ActivityDefinition {
         work: WorkIdentity {
@@ -259,9 +259,9 @@ pub(super) fn bind(
             adapter_version: descriptor.adapter_version,
             goal_id: profile.id().into(),
             input_capability_versions: inputs.capability_ids,
-            selector_sha256: identity_digest("target-selector-v1", &target)?,
-            version_witness_sha256: identity_digest("analysis-capability-v1", &entry.capability)?,
-            scope_witness_sha256: identity_digest("analysis-scope-v1", &entry.scope_id)?,
+            selector_blake3: canonical_blake3("target-selector-v1", &target)?,
+            version_witness_blake3: canonical_blake3("analysis-capability-v1", &entry.capability)?,
+            scope_witness_digest: canonical_blake3("analysis-scope-v1", &entry.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: profile.version().into(),
         },

@@ -4,8 +4,8 @@ mod fixture;
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, ActivityState, BootstrapActivityDefinition, ByteRange,
-    CancellationScope, RunState, TargetFailure,
+    canonical_blake3, canonical_identity_digest, ActivityState, BootstrapActivityDefinition,
+    ByteRange, CancellationScope, RunState, TargetFailure,
 };
 use persistence_sqlite::repositories::{
     RunActivityRegistration, RunActivityUpdate, RunEvent, RunPageRequest, RunRepoError,
@@ -91,7 +91,7 @@ fn typed_bootstrap_registration_uses_common_activity_identity_dependencies_and_e
             definition.input_subject_id
         );
         assert_eq!(
-            record.registration.activity.definition_sha256,
+            record.registration.activity.definition_blake3,
             definition.definition_digest().unwrap()
         );
         assert_eq!(
@@ -144,9 +144,8 @@ fn unknown_kind_is_rejected_even_when_a_standard_definition_would_parse() {
     ] {
         let mut standard = fixture.standard(BTreeSet::new(), fixture.full_range());
         standard.definition["kind"] = kind;
-        standard.activity.definition_sha256 =
-            canonical_identity_digest("structure-activity-definition-v1", &standard.definition)
-                .unwrap();
+        standard.activity.definition_blake3 =
+            canonical_blake3("structure-activity-definition-v1", &standard.definition).unwrap();
         assert!(matches!(
             repo.register_activities(&fixture.owner, &[standard]),
             Err(RunRepoError::Invalid("unknown activity definition kind"))
@@ -166,9 +165,8 @@ fn bootstrap_kind_never_tries_the_standard_definition_schema() {
     let fixture = Fixture::new(0, false);
     let mut standard = fixture.standard(BTreeSet::new(), fixture.full_range());
     standard.definition["kind"] = serde_json::json!("source_bootstrap");
-    standard.activity.definition_sha256 =
-        canonical_identity_digest("structure-activity-definition-v1", &standard.definition)
-            .unwrap();
+    standard.activity.definition_blake3 =
+        canonical_blake3("structure-activity-definition-v1", &standard.definition).unwrap();
     assert!(StructureRunRepo::new(&fixture.connection)
         .register_activities(&fixture.owner, &[standard])
         .is_err());

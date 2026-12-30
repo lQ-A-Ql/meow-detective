@@ -61,7 +61,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         self.conn.execute(
             "INSERT INTO storage_object_versions (
                 id, storage_object_id, native_object_id_json, owner_source_id,
-                derived_source_id, adapter_version, policy_version, mapping_sha256,
+                derived_source_id, adapter_version, policy_version, mapping_digest,
                 acquisition_ids_json, parent_source_revisions_json,
                 native_versions_json, consistency, version_kind
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -73,7 +73,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 version.derived_source_id,
                 version.adapter_version,
                 version.policy_version,
-                version.mapping_sha256,
+                version.mapping_digest,
                 acquisition_json,
                 parent_json,
                 native_json,
@@ -143,7 +143,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
             "SELECT version.id, version.storage_object_id, version.native_object_id_json,
                     version.owner_source_id, version.derived_source_id,
                     version.adapter_version, version.policy_version,
-                    version.mapping_sha256, version.acquisition_ids_json,
+                    version.mapping_digest, version.acquisition_ids_json,
                     version.parent_source_revisions_json, version.native_versions_json,
                     version.consistency, version.version_kind
              FROM storage_object_versions AS version
@@ -170,12 +170,12 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                  SELECT 1 FROM storage_object_versions
                  WHERE storage_object_id=?1
                    AND native_versions_json=?2
-                   AND mapping_sha256<>?3
+                   AND mapping_digest<>?3
              )",
             params![
                 version.storage_object_id,
                 native_json,
-                version.mapping_sha256
+                version.mapping_digest
             ],
             |row| row.get(0),
         )?;
@@ -213,7 +213,7 @@ fn parse_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<StorageObjectVersi
         derived_source_id: row.get(4)?,
         adapter_version: row.get(5)?,
         policy_version: row.get(6)?,
-        mapping_sha256: row.get(7)?,
+        mapping_digest: row.get(7)?,
         acquisition_ids: parse_json::<Vec<AcquisitionId>>(&acquisition_json, "acquisition IDs")?,
         parent_source_revisions: parse_json::<Vec<SourceRevisionRef>>(
             &parent_json,

@@ -3,14 +3,14 @@ use std::{collections::BTreeSet, io::Read, path::PathBuf, time::SystemTime};
 use chrono::Utc;
 use domain::{
     structure::{
-        canonical_identity_digest, AcquisitionId, ActivityState, BootstrapActivityDefinition,
-        BootstrapLogicalIdentity, BootstrapPhysicalIdentity, BootstrapPhysicalMember, ByteRangeSet,
-        CancellationScope, DigestVerification, ReadPriority, RunKey, RunOwner, RunRequestEnvelope,
-        RunState, SourceCaptureRef, SourceRevisionContent, StructureBootstrapDefinition,
-        StructureBootstrapReceipt, StructureBootstrapResult, StructureBootstrapSourceKind,
-        StructureGoal, StructureInputRef, StructureIntakeRef, StructureResourcePolicy,
-        StructureStage, StructureSubmission, TargetFailure, VersionSelection,
-        STRUCTURE_BOOTSTRAP_SCHEMA,
+        canonical_blake3, canonical_identity_digest, AcquisitionId, ActivityState,
+        BootstrapActivityDefinition, BootstrapLogicalIdentity, BootstrapPhysicalIdentity,
+        BootstrapPhysicalMember, ByteRangeSet, CancellationScope, DigestVerification, ReadPriority,
+        RunKey, RunOwner, RunRequestEnvelope, RunState, SourceCaptureRef, SourceRevisionContent,
+        StructureBootstrapDefinition, StructureBootstrapReceipt, StructureBootstrapResult,
+        StructureBootstrapSourceKind, StructureGoal, StructureInputRef, StructureIntakeRef,
+        StructureResourcePolicy, StructureStage, StructureSubmission, TargetFailure,
+        VersionSelection, STRUCTURE_BOOTSTRAP_SCHEMA,
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
@@ -188,9 +188,8 @@ impl Fixture {
             },
             BootstrapPhysicalIdentity {
                 metadata_identity,
-                content_manifest_sha256: hex::encode(Sha256::digest(
-                    serde_json::to_vec(&manifest).unwrap(),
-                )),
+                content_manifest_blake3: blake3::hash(&serde_json::to_vec(&manifest).unwrap())
+                    .to_string(),
                 members: vec![BootstrapPhysicalMember {
                     member_index: 0,
                     byte_length: metadata.len(),
@@ -406,28 +405,28 @@ struct RawManifest<'a> {
 }
 
 fn metadata_identity(path: &std::path::Path, metadata: &std::fs::Metadata) -> String {
-    let mut digest = Sha256::new();
+    let mut digest = blake3::Hasher::new();
     let path = path.as_os_str().as_encoded_bytes();
-    digest.update((path.len() as u64).to_le_bytes());
+    digest.update(&(path.len() as u64).to_le_bytes());
     digest.update(path);
-    digest.update(metadata.len().to_le_bytes());
+    digest.update(&metadata.len().to_le_bytes());
     hash_time(&mut digest, metadata.modified().unwrap());
     let created = metadata.created().ok();
-    digest.update([u8::from(created.is_some())]);
+    digest.update(&[u8::from(created.is_some())]);
     if let Some(created) = created {
         hash_time(&mut digest, created);
     }
-    format!("metadata-v2:{}", hex::encode(digest.finalize()))
+    format!("metadata-blake3-v3:{}", digest.finalize())
 }
 
-fn hash_time(digest: &mut Sha256, value: SystemTime) {
+fn hash_time(digest: &mut blake3::Hasher, value: SystemTime) {
     let (before, duration) = match value.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(duration) => (false, duration),
         Err(error) => (true, error.duration()),
     };
-    digest.update([u8::from(before)]);
-    digest.update(duration.as_secs().to_le_bytes());
-    digest.update(duration.subsec_nanos().to_le_bytes());
+    digest.update(&[u8::from(before)]);
+    digest.update(&duration.as_secs().to_le_bytes());
+    digest.update(&duration.subsec_nanos().to_le_bytes());
 }
 
 #[test]
@@ -465,7 +464,7 @@ fn bootstrap_activity_has_an_explicit_schema_and_an_authorization_subject() {
     assert_eq!(definition.key().unwrap(), definition.work.key().unwrap());
     assert_eq!(
         definition.definition_digest().unwrap(),
-        canonical_identity_digest("structure-activity-definition-v1", definition,).unwrap()
+        canonical_blake3("structure-activity-definition-v1", definition).unwrap()
     );
 }
 
@@ -475,7 +474,7 @@ fn bootstrap_activity_rejects_other_schema_paths_subjects_and_stages() {
     let original = serde_json::to_value(&fixture.definitions[0]).unwrap();
     for (field, value) in [
         ("kind", serde_json::json!("read_verification")),
-        ("schemaVersion", serde_json::json!(2)),
+        ("schemaVersion", serde_json::json!(1)),
         ("stage", serde_json::json!("read_verification")),
         ("inputSubjectId", serde_json::json!("unrelated-input")),
         ("sourcePath", serde_json::json!("C:/evidence/input.raw")),
@@ -567,8 +566,8 @@ fn identical_result_is_idempotent_and_changed_receipt_conflicts() {
             .unwrap());
         let mut changed = result.clone();
         if let StructureBootstrapResult::Frozen { receipt } = &mut changed {
-            receipt.physical.content_manifest_sha256 =
-                canonical_identity_digest("different-body", &"changed").unwrap();
+            receipt.physical.content_manifest_blake3 =
+                canonical_blake3("different-body", &"changed").unwrap();
             receipt.id = receipt.canonical_id().unwrap();
         }
         assert!(matches!(
@@ -790,8 +789,8 @@ fn replaced_current_revision_preserves_the_exact_frozen_history() {
         .unwrap();
     let mut changed = content;
     changed.metadata_identity = Some(format!(
-        "metadata-v2:{}",
-        canonical_identity_digest("changed", &"revision").unwrap()
+        "metadata-blake3-v3:{}",
+        canonical_blake3("changed", &"revision").unwrap()
     ));
     SourceRevisionRepo::new(&fixture.connection)
         .bind(&input.case_id, &input.source_id, &changed, true)
@@ -842,8 +841,8 @@ fn a_changed_receipt_cannot_substitute_for_the_exact_historical_metadata() {
         .current(&input.case_id, &input.source_id)
         .unwrap();
     replacement.metadata_identity = Some(format!(
-        "metadata-v2:{}",
-        canonical_identity_digest("replacement", &"different-source-metadata").unwrap()
+        "metadata-blake3-v3:{}",
+        canonical_blake3("replacement", &"different-source-metadata").unwrap()
     ));
     SourceRevisionRepo::new(&fixture.connection)
         .bind(&input.case_id, &input.source_id, &replacement, true)
@@ -877,8 +876,8 @@ fn a_recomputed_receipt_must_match_the_actual_persisted_bootstrap_body() {
     let mut fixture = Fixture::new(1);
     let mut result = fixture.freeze(0);
     if let StructureBootstrapResult::Frozen { receipt } = &mut result {
-        receipt.physical.content_manifest_sha256 =
-            canonical_identity_digest("different-manifest", &"changed").unwrap();
+        receipt.physical.content_manifest_blake3 =
+            canonical_blake3("different-manifest", &"changed").unwrap();
         receipt.id = receipt.canonical_id().unwrap();
     }
     let definition = &fixture.definitions[0];

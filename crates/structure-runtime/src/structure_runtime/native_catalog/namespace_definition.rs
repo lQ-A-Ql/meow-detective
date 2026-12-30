@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ActivitySubject, CapabilityKind, CapabilityRef,
+    canonical_blake3, canonical_identity, ActivitySubject, CapabilityKind, CapabilityRef,
     NamespaceCoverage, NamespaceOrdering, NamespaceQuery, OrderingRequirement, SourceCaptureRef,
     StructureGoal, StructureRequest, TargetCoverage, TargetSelector, WorkIdentity,
 };
@@ -40,7 +40,7 @@ pub(super) fn definition(
                 capture,
                 &seed.context.version.native_value,
             )?),
-        query_sha256: canonical_identity_digest(
+        query_blake3: canonical_blake3(
             "file-namespace-query-v1",
             &(&query, root.as_deref(), request.resource_policy.page_bytes),
         )?,
@@ -55,14 +55,14 @@ pub(super) fn definition(
             operation_id: "traverse-native-namespace".into(),
             goal_id: canonical_identity("structure-goals-v1", &request.goals)?,
             input_capability_versions: BTreeSet::from([input.capability.id.clone()]),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "native-namespace-input-v1",
                 &input.capability,
             )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &input.scope_id)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &input.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: NATIVE_CATALOG_VERSION.into(),
         },

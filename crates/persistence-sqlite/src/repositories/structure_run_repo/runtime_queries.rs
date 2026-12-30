@@ -30,7 +30,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         &self,
         owner: &RunOwner,
         work_key: &str,
-        definition_sha256: &str,
+        definition_blake3: &str,
     ) -> DbResult<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS (
@@ -45,14 +45,14 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
              AND link.work_key=?5 AND run.state='running' AND attempt.state='running'
              AND attempt.owner_id=?4 AND activity.state='running'
              AND activity.attempt_id=?3 AND activity.owner_id=?4
-             AND activity.definition_sha256=?6)",
+                AND activity.definition_blake3=?6)",
             params![
                 owner.key.case_id,
                 owner.key.run_id,
                 owner.attempt_id,
                 owner.owner_id,
                 work_key,
-                definition_sha256,
+                definition_blake3,
             ],
             |row| row.get(0),
         )?)
@@ -83,7 +83,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         receipt: &str,
     ) -> DbResult<Option<(String, String, String)>> {
         Ok(self.conn.query_row(
-            "SELECT activity.work_key,activity.definition_sha256,definition.definition_json
+            "SELECT activity.work_key,activity.definition_blake3,definition.definition_json
              FROM structure_run_activity_links AS link
              JOIN structure_activities AS activity ON activity.case_id=link.case_id
                 AND activity.run_id=link.activity_run_id AND activity.work_key=link.work_key

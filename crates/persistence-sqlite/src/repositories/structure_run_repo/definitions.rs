@@ -1,6 +1,6 @@
 use domain::structure::{
-    canonical_identity_digest, ActivityState, ActivitySubject, BootstrapActivityDefinition,
-    RunOwner, TargetCoverage, WorkIdentity,
+    canonical_blake3, ActivityState, ActivitySubject, BootstrapActivityDefinition, RunOwner,
+    TargetCoverage, WorkIdentity,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -45,9 +45,8 @@ pub(super) fn validate(
         }
     }
     let json = storage::object(&registration.definition)?;
-    let digest =
-        canonical_identity_digest("structure-activity-definition-v1", &registration.definition)
-            .map_err(|_| RunRepoError::Invalid("activity definition digest"))?;
+    let digest = canonical_blake3("structure-activity-definition-v1", &registration.definition)
+        .map_err(|_| RunRepoError::Invalid("activity definition digest"))?;
     match registration.definition.get("kind") {
         None => validate_standard_binding(owner, registration)?,
         Some(Value::String(kind)) if kind == "source_bootstrap" => {
@@ -55,7 +54,7 @@ pub(super) fn validate(
         }
         Some(_) => return Err(RunRepoError::Invalid("unknown activity definition kind")),
     }
-    if digest != activity.definition_sha256 {
+    if digest != activity.definition_blake3 {
         return Err(RunRepoError::Invalid("activity definition digest binding"));
     }
     Ok(json)
@@ -88,7 +87,7 @@ fn validate_standard_binding(
         .map_err(|_| RunRepoError::Invalid("work identity"))?
         != activity.work_key
         || binding.work.input_capability_versions != activity.input_capability_ids
-        || binding.work.selector_sha256 != selector_digest
+        || binding.work.selector_blake3 != selector_digest
         || binding
             .subject
             .identity()
@@ -138,7 +137,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         let prior: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT definition_sha256,definition_json FROM structure_run_activity_definitions
+                "SELECT definition_blake3,definition_json FROM structure_run_activity_definitions
              WHERE case_id=?1 AND run_id=?2 AND work_key=?3",
                 params![owner.key.case_id, owner.key.run_id, activity.work_key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -146,7 +145,7 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
             .optional()?;
         if let Some((digest, stored)) = prior {
             let payload: Value = serde_json::from_str(&stored)?;
-            if digest != activity.definition_sha256
+            if digest != activity.definition_blake3
                 || payload != registration.definition
                 || self.dependencies(&owner.key, &activity.work_key)? != registration.dependencies
             {
@@ -156,13 +155,13 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         }
         self.conn.execute(
             "INSERT INTO structure_run_activity_definitions(
-                case_id,run_id,work_key,definition_sha256,definition_json
+                case_id,run_id,work_key,definition_blake3,definition_json
              ) VALUES (?1,?2,?3,?4,?5)",
             params![
                 owner.key.case_id,
                 owner.key.run_id,
                 activity.work_key,
-                activity.definition_sha256,
+                activity.definition_blake3,
                 json,
             ],
         )?;

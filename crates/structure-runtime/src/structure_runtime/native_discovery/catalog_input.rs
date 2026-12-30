@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
+    canonical_blake3, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
 };
 use evidence_access::datasource_service::{
     FrozenCollectionSource, ImageCollectionCatalogSnapshot, ImageCollectionPlan,
@@ -212,7 +212,7 @@ pub(super) fn collection_candidates(
     let snapshot: ImageCollectionCatalogSnapshot =
         serde_json::from_value(result.probe["nativeCollection"].clone())
             .map_err(|_| RuntimeError::InvalidOutput)?;
-    let witness_sha256 = canonical_identity_digest("native-collection-catalog-probe-v1", result)?;
+    let witness_blake3 = canonical_blake3("native-collection-catalog-probe-v1", result)?;
     let mut entries = Vec::new();
     for (index, (source, probe)) in snapshot.sources.iter().zip(&snapshot.probes).enumerate() {
         let physical = matches!(
@@ -254,7 +254,7 @@ pub(super) fn collection_candidates(
                 input.capture.source.revision,
                 CapabilityIntegrity::NativeVerified {
                     verifier_id: "native-collection".into(),
-                    witness_sha256: witness_sha256.clone(),
+                    witness_digest: witness_blake3.clone(),
                 },
                 input.capability.coverage.clone(),
             )

@@ -322,7 +322,7 @@
     "versionWitness": "Version witness",
     "snapshotId": "Snapshot identity",
     "rootId": "Root identity",
-    "querySha256": "Query digest",
+    "queryBlake3": "Query digest",
     "query": "Requested query",
     "orderingId": "Native ordering",
     "comparatorId": "Key comparator",

@@ -51,7 +51,7 @@ pub struct CatalogPublication {
 pub struct CatalogNamespaceLocator {
     pub source: SourceRevisionRef,
     pub snapshot_id: String,
-    pub query_sha256: String,
+    pub query_blake3: String,
     pub ordering_id: String,
     pub projection: String,
     pub page_rows: u32,
@@ -97,7 +97,7 @@ impl CatalogNamespaceLocator {
     ) -> Result<FileNamespaceSnapshot, NativeCatalogError> {
         let snapshot = open_namespace(case_root, &self.source, self.page_rows, self.page_bytes)?;
         if snapshot.snapshot_id() != self.snapshot_id
-            || snapshot.query_sha256() != self.query_sha256
+            || snapshot.query_blake3() != self.query_blake3
             || self.ordering_id != FILE_NAMESPACE_ORDERING_ID
             || self.projection != FILE_NAMESPACE_PROJECTION
         {
@@ -215,7 +215,7 @@ pub fn published_namespace_locator(
     Ok(CatalogNamespaceLocator {
         source: source.clone(),
         snapshot_id: snapshot.snapshot_id().into(),
-        query_sha256: snapshot.query_sha256().into(),
+        query_blake3: snapshot.query_blake3().into(),
         ordering_id: FILE_NAMESPACE_ORDERING_ID.into(),
         projection: FILE_NAMESPACE_PROJECTION.into(),
         page_rows,

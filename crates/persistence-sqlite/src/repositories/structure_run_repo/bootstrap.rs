@@ -110,7 +110,7 @@ fn registration(
                 .map_err(|_| RunRepoError::Invalid("bootstrap work identity"))?,
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: definition
+            definition_blake3: definition
                 .definition_digest()
                 .map_err(|_| RunRepoError::Invalid("bootstrap definition digest"))?,
             input_capability_ids: definition.work.input_capability_versions.clone(),

@@ -21,7 +21,7 @@ pub struct ManifestHandoff {
     pub run_id: String,
     pub import_set_id: String,
     pub manifest_payload: String,
-    pub manifest_sha256: String,
+    pub manifest_blake3: String,
     pub status: String,
 }
 
@@ -30,13 +30,13 @@ pub struct AttemptOutcome {
     pub state: RunState,
     pub summary_schema: String,
     pub summary_json: String,
-    pub summary_sha256: String,
+    pub summary_blake3: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttemptPublication {
     pub state: RunState,
-    pub summary_sha256: String,
+    pub summary_blake3: String,
     pub status: String,
 }
 
@@ -52,7 +52,7 @@ pub struct SourceCatalogHandoff {
     pub operation_id: String,
     pub attempt_id: String,
     pub handoff_json: String,
-    pub handoff_sha256: String,
+    pub handoff_blake3: String,
     pub status: String,
 }
 
@@ -159,19 +159,19 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
         operation_id: &str,
         attempt_id: &str,
         handoff_json: &str,
-        handoff_sha256: &str,
+        handoff_blake3: &str,
     ) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
             "INSERT INTO structure_source_catalog_handoffs(
-                data_source_id,case_id,operation_id,attempt_id,handoff_json,handoff_sha256,status
+                data_source_id,case_id,operation_id,attempt_id,handoff_json,handoff_blake3,status
              ) VALUES(?1,?2,?3,?4,?5,?6,'prepared')
              ON CONFLICT(data_source_id) DO UPDATE SET
                 case_id=excluded.case_id,operation_id=excluded.operation_id,
                 attempt_id=excluded.attempt_id,handoff_json=excluded.handoff_json,
-                handoff_sha256=excluded.handoff_sha256,status='prepared',
+                handoff_blake3=excluded.handoff_blake3,status='prepared',
                 error_message=NULL,updated_at=datetime('now')",
             params![
                 data_source_id,
@@ -179,7 +179,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
                 operation_id,
                 attempt_id,
                 handoff_json,
-                handoff_sha256
+                handoff_blake3
             ],
         )?;
         Ok(())
@@ -217,7 +217,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
         self.conn
             .query_row(
                 "SELECT data_source_id,case_id,operation_id,attempt_id,
-                        handoff_json,handoff_sha256,status
+                        handoff_json,handoff_blake3,status
                  FROM structure_source_catalog_handoffs
                  WHERE case_id=?1 AND data_source_id=?2",
                 params![case_id, data_source_id],
@@ -234,7 +234,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
     ) -> DbResult<Vec<SourceCatalogHandoff>> {
         let mut statement = self.conn.prepare(
             "SELECT data_source_id,case_id,operation_id,attempt_id,
-                    handoff_json,handoff_sha256,status
+                    handoff_json,handoff_blake3,status
              FROM structure_source_catalog_handoffs
              WHERE case_id=?1 AND status='prepared'
              ORDER BY updated_at,data_source_id LIMIT ?2",
@@ -246,7 +246,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
     pub fn get_outcome(&self, owner: &RunOwner) -> DbResult<Option<AttemptOutcome>> {
         self.conn
             .query_row(
-                "SELECT state,summary_schema,summary_json,summary_sha256
+                "SELECT state,summary_schema,summary_json,summary_blake3
                  FROM structure_run_attempt_outcomes
                  WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
                 params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
@@ -255,7 +255,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
                         state: decode_state(row.get::<_, String>(0)?)?,
                         summary_schema: row.get(1)?,
                         summary_json: row.get(2)?,
-                        summary_sha256: row.get(3)?,
+                        summary_blake3: row.get(3)?,
                     })
                 },
             )
@@ -269,14 +269,14 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
         state: RunState,
         summary_schema: &str,
         summary_json: &str,
-        summary_sha256: &str,
+        summary_blake3: &str,
     ) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
             "INSERT INTO structure_run_attempt_outcomes(
-                case_id,run_id,attempt_id,owner_id,state,summary_schema,summary_json,summary_sha256
+                case_id,run_id,attempt_id,owner_id,state,summary_schema,summary_json,summary_blake3
              ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![
                 owner.key.case_id,
@@ -286,7 +286,7 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
                 state.as_str(),
                 summary_schema,
                 summary_json,
-                summary_sha256
+                summary_blake3
             ],
         )?;
         Ok(())
@@ -295,14 +295,14 @@ impl<'a, M: crate::CaseAccessMode> StructureLifecycleRepo<'a, M> {
     pub fn get_publication(&self, owner: &RunOwner) -> DbResult<Option<AttemptPublication>> {
         self.conn
             .query_row(
-                "SELECT state,summary_sha256,status
+                "SELECT state,summary_blake3,status
                  FROM structure_run_attempt_publications
                  WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3",
                 params![owner.key.case_id, owner.key.run_id, owner.attempt_id],
                 |row| {
                     Ok(AttemptPublication {
                         state: decode_state(row.get::<_, String>(0)?)?,
-                        summary_sha256: row.get(1)?,
+                        summary_blake3: row.get(1)?,
                         status: row.get(2)?,
                     })
                 },
@@ -402,7 +402,7 @@ fn read_source_catalog_handoff(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sour
         operation_id: row.get(2)?,
         attempt_id: row.get(3)?,
         handoff_json: row.get(4)?,
-        handoff_sha256: row.get(5)?,
+        handoff_blake3: row.get(5)?,
         status: row.get(6)?,
     })
 }

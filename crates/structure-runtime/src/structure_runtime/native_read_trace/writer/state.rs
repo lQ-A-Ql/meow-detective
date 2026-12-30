@@ -17,7 +17,7 @@ use super::NativeTraceWriter;
 pub(super) struct RecordedPlan {
     pub digest: String,
     pub stored: StoredPlan,
-    pub record_sha256: String,
+    pub record_blake3: String,
     pub _reservation: source_kernel::resources::ResourcePermit,
 }
 
@@ -40,7 +40,7 @@ impl WriterState {
         Ok(Self {
             native: None,
             page: NativeTracePage {
-                binding_sha256: storage::binding_digest(binding)?,
+                binding_blake3: storage::binding_digest(binding)?,
                 trace_id: trace_id.into(),
                 index: 0,
                 previous: None,
@@ -129,14 +129,14 @@ impl WriterState {
             self.expanded = None;
         }
         let reservation = super::super::reader::reserve(envelope.payload.len() as u64)?;
-        let record_sha256 = envelope.record_id.clone();
+        let record_blake3 = envelope.record_id.clone();
         if self.write_envelope(writer, storage::PLAN, digest, envelope)? {
             self.plans = self.plans.checked_add(1).ok_or(NativeTraceError::Binding)?;
         }
         let cached = RecordedPlan {
             digest: digest.into(),
             stored: record,
-            record_sha256,
+            record_blake3,
             _reservation: reservation,
         };
         if expansion.is_none() {
@@ -162,7 +162,7 @@ impl WriterState {
         if self.sealed || self.has_event(writer, record.attempt.sequence)? {
             return Err(NativeTraceError::Binding);
         }
-        record.plan_record_sha256 = self.validate_operation(writer, &record)?;
+        record.plan_record_blake3 = self.validate_operation(writer, &record)?;
         record.validate()?;
         self.pending_parents.remove(&record.attempt.sequence);
         if let Some(parent) = record.attempt.parent_sequence {
@@ -222,7 +222,7 @@ impl WriterState {
         self.flush(writer)?;
         let manifest = NativeTraceManifest {
             binding: writer.binding.clone(),
-            storage_identity_sha256: writer.storage_identity.clone(),
+            storage_identity_blake3: writer.storage_identity.clone(),
             trace_id: writer.trace_id.clone(),
             event_count: self.events,
             plan_count: self.plans,

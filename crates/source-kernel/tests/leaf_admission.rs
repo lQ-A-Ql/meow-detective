@@ -67,7 +67,7 @@ impl Fixture {
             space: AddressSpace::PhysicalByte,
             transform_identity: "identity".into(),
             verification_unit: "raw-range-v1".into(),
-            version_witness_sha256: "b".repeat(64),
+            version_witness_blake3: "b".repeat(64),
             policy_version: "leaf-admission-v1".into(),
         })
         .unwrap();

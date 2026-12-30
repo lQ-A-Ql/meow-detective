@@ -6,7 +6,7 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
+    canonical_blake3, ActivitySubject, CapabilityIntegrity, CapabilityKind, CapabilityRef,
     NativeVersion, SourceCaptureRef, StructureStage,
 };
 use evidence_access::datasource_service::{
@@ -140,7 +140,7 @@ impl StructureOperation for ProbeOperation {
         }
         .map_err(super::validation::collection_error)?;
         if frozen
-            .identity_sha256()
+            .identity_blake3()
             .map_err(super::validation::collection_error)?
             != manifest
             || serde_json::to_value(frozen.identity()).map_err(|_| RuntimeError::InvalidOutput)?
@@ -221,7 +221,7 @@ pub(super) fn expected_capabilities(
     };
     let integrity = CapabilityIntegrity::NativeVerified {
         verifier_id: verifier.into(),
-        witness_sha256: canonical_identity_digest("native-source-observation-v1", result)?,
+        witness_digest: canonical_blake3("native-source-observation-v1", result)?,
     };
     let mut roles = BTreeSet::from(["native-probed-source".into()]);
     roles.insert(super::collection_scope::role(

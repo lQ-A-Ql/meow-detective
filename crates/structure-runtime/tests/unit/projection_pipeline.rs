@@ -13,10 +13,10 @@ use domain::{
         SupportMember, SupportSemantics, VerificationKind,
     },
     structure::{
-        canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject,
-        OrderingRequirement, ReadPriority, RunKey, RunOwner, RunRequestEnvelope, RunState,
-        SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent, SourceRevisionRef,
-        StructureAttemptRef, StructureResourcePolicy, WorkIdentity,
+        canonical_blake3, AcquisitionId, ActivityState, ActivitySubject, OrderingRequirement,
+        ReadPriority, RunKey, RunOwner, RunRequestEnvelope, RunState, SnapshotAnalysisReceipt,
+        SourceCaptureRef, SourceRevisionContent, SourceRevisionRef, StructureAttemptRef,
+        StructureResourcePolicy, WorkIdentity,
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
@@ -219,9 +219,9 @@ fn build_scenario_with_snapshot(
         adapter_version: "1".into(),
         goal_id: "metadata-analysis".into(),
         input_capability_versions: BTreeSet::from(["source-a-metadata@1".into()]),
-        selector_sha256: subject.selector_digest().unwrap(),
-        version_witness_sha256: canonical_identity_digest("metadata-version", &source).unwrap(),
-        scope_witness_sha256: canonical_identity_digest("metadata-scope", &source).unwrap(),
+        selector_blake3: subject.selector_digest().unwrap(),
+        version_witness_blake3: canonical_blake3("metadata-version", &source).unwrap(),
+        scope_witness_digest: canonical_blake3("metadata-scope", &source).unwrap(),
         ordering: OrderingRequirement::Unordered,
         policy_version: "metadata-analysis/1".into(),
     };
@@ -233,8 +233,8 @@ fn build_scenario_with_snapshot(
         "requestedCoverage": null,
         "parameters": null,
     });
-    let definition_sha256 =
-        canonical_identity_digest("structure-activity-definition-v1", &definition).unwrap();
+    let definition_blake3 =
+        canonical_blake3("structure-activity-definition-v1", &definition).unwrap();
     let activity = RunActivityRegistration {
         activity: ActivityRecord {
             case_id: "case-a".into(),
@@ -242,7 +242,7 @@ fn build_scenario_with_snapshot(
             work_key: work_key.clone(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: definition_sha256.clone(),
+            definition_blake3: definition_blake3.clone(),
             input_capability_ids: work.input_capability_versions.clone(),
             target_id: subject.identity().unwrap(),
             state: ActivityState::Pending,
@@ -286,7 +286,7 @@ fn build_scenario_with_snapshot(
         subject.identity().unwrap(),
         work.input_capability_versions,
         format!("pipeline-gen-{}", owner.attempt_id),
-        canonical_identity_digest("source-read-scope-v1", &dependencies).unwrap(),
+        canonical_blake3("source-read-scope-v1", &dependencies).unwrap(),
         snapshot_sha256,
         attempt,
         "source-revision-metadata".into(),
@@ -318,7 +318,7 @@ fn build_scenario_with_snapshot(
     let binding = LineageBinding {
         owner: owner.clone(),
         work_key: work_key.clone(),
-        definition_sha256,
+        definition_blake3,
         receipt: receipt_ref.clone(),
         parser_id: "source-revision-metadata".into(),
         parser_version: "1".into(),

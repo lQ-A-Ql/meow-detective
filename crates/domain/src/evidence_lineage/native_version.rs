@@ -9,11 +9,11 @@ pub(super) fn validate(version: &NativeVersion) -> Result<(), EvidenceLineageErr
         NativeVersion::Btrfs {
             fsid,
             device_count,
-            mapping_sha256,
+            mapping_blake3,
             ..
         } => {
             validation::text(fsid, "fsid")?;
-            validation::digest(mapping_sha256, "mapping_sha256")?;
+            validation::digest(mapping_blake3, "mapping_blake3")?;
             if *device_count == 0 {
                 return Err(EvidenceLineageError::InvalidNativeVersion);
             }
@@ -76,7 +76,7 @@ enum VersionRecord {
         fsid: String,
         generation: u64,
         device_count: u64,
-        mapping_sha256: String,
+        mapping_blake3: String,
     },
     LvmLabel {},
     LvmCommitted {
@@ -109,12 +109,12 @@ impl From<VersionRecord> for NativeVersion {
                 fsid,
                 generation,
                 device_count,
-                mapping_sha256,
+                mapping_blake3,
             } => Self::Btrfs {
                 fsid,
                 generation,
                 device_count,
-                mapping_sha256,
+                mapping_blake3,
             },
             VersionRecord::LvmLabel {} => Self::LvmLabel,
             VersionRecord::LvmCommitted { vg_uuid, seqno } => Self::LvmCommitted { vg_uuid, seqno },

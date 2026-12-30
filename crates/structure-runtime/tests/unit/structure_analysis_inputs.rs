@@ -26,10 +26,10 @@ fn integrity(level: MinimumIntegrity) -> CapabilityIntegrity {
         MinimumIntegrity::Observed => CapabilityIntegrity::Observed,
         MinimumIntegrity::NativeVerified => CapabilityIntegrity::NativeVerified {
             verifier_id: "native-input-verifier-v1".into(),
-            witness_sha256: digest(b"fixed-native-witness"),
+            witness_digest: digest(b"fixed-native-witness"),
         },
         MinimumIntegrity::ContentVerified => CapabilityIntegrity::ContentVerified {
-            manifest_sha256: digest(b"fixed-content-manifest"),
+            manifest_blake3: blake3::hash(b"fixed-content-manifest").to_string(),
             content_sha256: digest(&[0x5a; 16]),
         },
     }
@@ -43,7 +43,7 @@ fn context(target: &str) -> CoverageContext {
             adapter_id: "native-input-adapter".into(),
             native_kind: "commit-boundary".into(),
             native_value: "17".into(),
-            witness_sha256: digest(b"fixed-version-boundary"),
+            witness_digest: digest(b"fixed-version-boundary"),
         },
     }
 }
@@ -56,7 +56,7 @@ fn coverage(target: &str, kind: CapabilityKind, proven: bool) -> TargetCoverage 
             manifest: None,
             context: context(target),
             root_id: format!("{target}-root"),
-            query_sha256: digest(b"select-all-native-entries"),
+            query_blake3: blake3::hash(b"select-all-native-entries").to_string(),
             ordering_id: "native-key-order".into(),
             pages: if proven {
                 vec![NamespacePage {
@@ -83,7 +83,7 @@ fn coverage(target: &str, kind: CapabilityKind, proven: bool) -> TargetCoverage 
                 ordering: KeyOrdering {
                     comparator_id: "bytewise".into(),
                     sort_key_encoding_id: "identity-bytes-v1".into(),
-                    witness_sha256: digest(b"fixed-ordering-witness"),
+                    witness_digest: digest(b"fixed-ordering-witness"),
                 },
                 verified: if proven {
                     requested.clone()

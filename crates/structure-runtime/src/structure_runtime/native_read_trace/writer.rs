@@ -165,7 +165,7 @@ impl NativeReadTraceSink for NativeTraceWriter {
                     NativeTraceRecord {
                         attempt,
                         outcome,
-                        plan_record_sha256: String::new(),
+                        plan_record_blake3: String::new(),
                     },
                 )
             })

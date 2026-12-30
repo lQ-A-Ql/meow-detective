@@ -279,7 +279,7 @@ fn require_running(
         || activity.attempt_id != owner.attempt_id
         || activity.owner_id != owner.owner_id
         || activity.target_id != definition.input_subject_id
-        || activity.definition_sha256 != definition.definition_digest()?
+        || activity.definition_blake3 != definition.definition_digest()?
         || activity.input_capability_ids != definition.work.input_capability_versions
         || runs.dependencies(&owner.key, &key)? != definition.dependencies
     {

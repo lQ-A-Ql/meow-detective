@@ -39,8 +39,8 @@ pub struct KeyOrdering {
     pub comparator_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub sort_key_encoding_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub witness_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub witness_digest: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct KeyCoverage {

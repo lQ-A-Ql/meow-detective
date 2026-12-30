@@ -377,7 +377,7 @@ fn key(
     .id()
     .map_err(io::Error::other)?;
     match request.selected_plan {
-        Some(plan) => domain::structure::canonical_identity_digest(
+        Some(plan) => domain::structure::canonical_blake3(
             "registered-verification-planned-cache-v1",
             &(
                 identity,

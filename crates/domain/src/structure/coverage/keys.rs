@@ -9,7 +9,7 @@ use super::{require_digest, require_text, validate_partition, CoverageContext, C
 pub struct KeyOrdering {
     pub comparator_id: String,
     pub sort_key_encoding_id: String,
-    pub witness_sha256: String,
+    pub witness_digest: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,7 +97,7 @@ impl KeyCoverage {
         self.context.validate()?;
         require_text(&self.ordering.comparator_id, "comparator_id")?;
         require_text(&self.ordering.sort_key_encoding_id, "sort_key_encoding_id")?;
-        require_digest(&self.ordering.witness_sha256, "ordering_witness")?;
+        require_digest(&self.ordering.witness_digest, "ordering_witness")?;
         if self.requested.is_empty() {
             return Err(CoverageError::EmptyRequest);
         }

@@ -3,7 +3,6 @@ use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{ContentIndexRequest, EvidenceTaskRequest, EvidenceTaskState};
 use domain::report::{ExportReportRequest, ReportFormat};
 use domain::{CaseId, JobId};
-use infrastructure::hashing::sha256_bytes;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::McpTaskBinding;
 use persistence_sqlite::repositories::McpTaskBindingRepo;
@@ -64,7 +63,7 @@ pub fn submit_content_index(
     context: TaskSubmission<'_>,
     source_id: &str,
 ) -> Result<EvidenceTaskPlan, McpTaskError> {
-    let hash = sha256_bytes(source_id.as_bytes());
+    let hash = blake3::hash(source_id.as_bytes()).to_hex();
     let identity = TaskIdentity {
         case_id: context.case_id(),
         session_id: context.session_id(),
@@ -110,9 +109,10 @@ pub fn submit_report_export(
     context: TaskSubmission<'_>,
     format: ReportFormat,
 ) -> Result<ReportTaskAdmission, McpTaskError> {
-    let hash = sha256_bytes(&serde_json::to_vec(&serde_json::json!({
+    let hash = blake3::hash(&serde_json::to_vec(&serde_json::json!({
         "templateId": "report-summary", "format": format,
-    }))?);
+    }))?)
+    .to_hex();
     let identity = TaskIdentity {
         case_id: context.case_id(),
         session_id: context.session_id(),
@@ -180,7 +180,7 @@ fn find(
     )?;
     binding
         .map(|binding| {
-            if binding.arguments_sha256 != hash {
+            if binding.arguments_blake3 != hash {
                 return Err(McpTaskError::Conflict("幂等键已经用于其他任务参数"));
             }
             Ok(binding.task_id)
@@ -204,7 +204,7 @@ fn bind(
         principal_id: context.principal_id.into(),
         operation: operation.into(),
         idempotency_key: key.into(),
-        arguments_sha256: hash.into(),
+        arguments_blake3: hash.into(),
         task_id: task_id.into(),
     })?;
     Ok(())

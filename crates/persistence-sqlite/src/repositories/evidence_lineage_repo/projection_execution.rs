@@ -42,7 +42,7 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
 pub struct ExecutionBinding {
     owner: RunOwner,
     work_key: String,
-    definition_sha256: String,
+    definition_blake3: String,
     receipt: ReceiptRef,
 }
 
@@ -50,13 +50,13 @@ impl ExecutionBinding {
     pub fn new(
         owner: RunOwner,
         work_key: String,
-        definition_sha256: String,
+        definition_blake3: String,
         receipt: ReceiptRef,
     ) -> Self {
         Self {
             owner,
             work_key,
-            definition_sha256,
+            definition_blake3,
             receipt,
         }
     }
@@ -188,7 +188,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 &binding.work_key,
             )?
             .ok_or(LineageRepoError::NotFound("projection original activity"))?;
-        if activity_record.definition_sha256 != binding.definition_sha256 {
+        if activity_record.definition_blake3 != binding.definition_blake3 {
             return Err(LineageRepoError::Binding("projection original definition"));
         }
         let receipt = self.projection_receipt(&binding)?;

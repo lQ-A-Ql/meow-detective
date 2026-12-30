@@ -54,7 +54,7 @@ pub(super) fn prepare(
             relation: LineageRelationKind::Observation,
             verification: VerificationKind::NativeConsistency,
             coverage: None,
-            payload: serde_json::json!({"objectVersion":version.id,"mappingSha256":version.mapping_sha256}),
+            payload: serde_json::json!({"objectVersion":version.id,"mappingDigest":version.mapping_digest}),
             record: None,
         },
     )

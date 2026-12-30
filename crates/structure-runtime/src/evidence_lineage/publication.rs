@@ -30,7 +30,7 @@ pub fn stage_in_transaction(
             != activity
                 .key()
                 .map_err(|_| LineagePublicationError::Binding)?
-        || binding.definition_sha256
+        || binding.definition_blake3
             != activity
                 .definition_digest()
                 .map_err(|_| LineagePublicationError::Binding)?

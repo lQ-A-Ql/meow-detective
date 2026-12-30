@@ -125,7 +125,7 @@ pub(super) fn require_group(
         "inputPages":binding.pages, "inputRecords":binding.records,
         "analysisResult":{
             "sourceId":binding.source_id, "receiptId":binding.receipt.id(),
-            "outputSha256":binding.output_sha256, "manifestSha256":binding.manifest_sha256,
+            "outputSha256":binding.output_sha256, "manifestBlake3":binding.manifest_blake3,
             "generationName":binding.generation_name,
         },
         "analysisGeneration":binding.artifact_generation,

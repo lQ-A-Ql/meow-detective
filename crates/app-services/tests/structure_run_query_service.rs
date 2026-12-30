@@ -7,8 +7,8 @@ mod protobuf;
 use domain::error::ServiceErrorCategory;
 use domain::{
     structure::{
-        canonical_identity_digest, ActivityState, ResourceKind, RunState, TargetCoverage,
-        TargetFailure, TargetStatus,
+        canonical_blake3, ActivityState, ResourceKind, RunState, TargetCoverage, TargetFailure,
+        TargetStatus,
     },
     structure_query::{ActivityPlan, RunEventPayload, RunRequest},
 };
@@ -460,9 +460,8 @@ fn invalid_adapter_definition_fails_at_the_projection_boundary() {
     fixture.db(|conn| {
         let mut registration = fixture::activity(&fixture.owner, "corrupt", BTreeSet::new());
         registration.definition["stage"] = "unknown-stage".into();
-        registration.activity.definition_sha256 =
-            canonical_identity_digest("structure-activity-definition-v1", &registration.definition)
-                .unwrap();
+        registration.activity.definition_blake3 =
+            canonical_blake3("structure-activity-definition-v1", &registration.definition).unwrap();
         StructureRunRepo::new(conn)
             .register_activities(&fixture.owner, &[registration])
             .unwrap();

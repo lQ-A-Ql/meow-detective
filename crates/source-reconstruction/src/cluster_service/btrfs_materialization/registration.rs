@@ -108,7 +108,7 @@ fn bind_version(
             fsid: native.fsid.clone(),
             generation: native.generation,
             device_count: native.device_count,
-            mapping_sha256: plan.identity.mapping_sha256.clone(),
+            mapping_blake3: plan.identity.mapping_blake3.clone(),
         }],
         RevisionConsistency::Coherent,
         StorageObjectVersionKind::DerivedOutput,

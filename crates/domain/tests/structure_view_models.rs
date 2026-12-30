@@ -60,7 +60,7 @@ fn backing_identity_binds_capture_instance_change_token_and_manifest() {
     alternatives[1].capture.source.revision = 2;
     alternatives[2].instance_id = "file-instance-b".into();
     alternatives[3].change_token = "change-token-b".into();
-    alternatives[4].content_manifest_sha256 = Some("b".repeat(64));
+    alternatives[4].content_manifest_blake3 = Some("b".repeat(64));
     let original_id = original.identity().unwrap();
     for alternative in alternatives {
         assert_ne!(original_id, alternative.identity().unwrap());
@@ -71,7 +71,7 @@ fn backing_identity_binds_capture_instance_change_token_and_manifest() {
 fn backing_rejects_invalid_manifest_and_empty_physical_identity() {
     for manifest in ["", "a", &"A".repeat(64), &"g".repeat(64)] {
         let mut value = serde_json::to_value(backing()).unwrap();
-        value["contentManifestSha256"] = serde_json::json!(manifest);
+        value["contentManifestBlake3"] = serde_json::json!(manifest);
         assert!(serde_json::from_value::<BackingVersionRef>(value).is_err());
     }
     for field in ["instanceId", "changeToken"] {
@@ -149,7 +149,7 @@ fn different_native_commit_boundaries_produce_different_view_versions() {
 fn mapping_policy_adapter_and_parent_view_changes_affect_identity() {
     let original = view(vec![capture("pv-a", "a", 1)], vec!["parent-a".into()]);
     let mut alternatives = vec![original.clone(); 4];
-    alternatives[0].mapping_sha256 = "c".repeat(64);
+    alternatives[0].mapping_digest = "c".repeat(64);
     alternatives[1].policy_version = "policy-2".into();
     alternatives[2].adapter_version = "adapter-2".into();
     alternatives[3].parent_view_ids = vec!["parent-b".into()];
@@ -165,7 +165,7 @@ fn view_rejects_stale_identity_and_noncanonical_serialized_parents() {
         vec!["parent-a".into(), "parent-b".into()],
     );
     let mut changed = original.clone();
-    changed.mapping_sha256 = "c".repeat(64);
+    changed.mapping_digest = "c".repeat(64);
     assert!(matches!(
         changed.validate(),
         Err(ViewModelError::IdentityMismatch)
@@ -338,7 +338,7 @@ fn reidentify(view: NativeViewVersionRef) -> NativeViewVersionRef {
         view.parents,
         view.parent_view_ids,
         view.selection_sha256,
-        view.mapping_sha256,
+        view.mapping_digest,
         view.policy_version,
     )
     .unwrap()

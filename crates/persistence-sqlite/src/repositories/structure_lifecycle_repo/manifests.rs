@@ -7,7 +7,7 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
         Ok(self
             .conn
             .query_row(
-                "SELECT run_id,import_set_id,manifest_payload,manifest_sha256,status
+                "SELECT run_id,import_set_id,manifest_payload,manifest_blake3,status
              FROM structure_import_manifest_handoffs WHERE case_id=?1 AND run_id=?2",
                 params![case_id, run_id],
                 read,
@@ -22,16 +22,16 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
         import_set_id: &str,
         manifest_schema: &str,
         manifest_payload: &str,
-        manifest_sha256: &str,
+        manifest_blake3: &str,
     ) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
             "INSERT INTO structure_import_manifest_handoffs(
-                run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_sha256,status)
+                run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_blake3,status)
              VALUES(?1,?2,?3,?4,?5,?6,'prepared')",
-            params![run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_sha256],
+            params![run_id,case_id,import_set_id,manifest_schema,manifest_payload,manifest_blake3],
         )?;
         Ok(())
     }
@@ -66,7 +66,7 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
         after: &str,
     ) -> DbResult<Vec<ManifestHandoff>> {
         let mut statement = self.conn.prepare(
-            "SELECT run_id,import_set_id,manifest_payload,manifest_sha256,status FROM structure_import_manifest_handoffs
+            "SELECT run_id,import_set_id,manifest_payload,manifest_blake3,status FROM structure_import_manifest_handoffs
              WHERE case_id=?1 AND run_id>?2 AND status IN ('prepared','failed') ORDER BY run_id LIMIT 128",
         )?;
         let rows = statement.query_map(params![case_id, after], read)?;
@@ -79,7 +79,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<ManifestHandoff> {
         run_id: row.get(0)?,
         import_set_id: row.get(1)?,
         manifest_payload: row.get(2)?,
-        manifest_sha256: row.get(3)?,
+        manifest_blake3: row.get(3)?,
         status: row.get(4)?,
     })
 }

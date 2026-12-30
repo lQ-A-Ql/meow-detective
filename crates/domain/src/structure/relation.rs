@@ -80,7 +80,7 @@ pub struct AddressMapping {
     pub unit: String,
     pub input_range: Option<ByteRange>,
     pub output_range: Option<ByteRange>,
-    pub mapping_sha256: String,
+    pub mapping_digest: String,
     pub adapter_version: String,
 }
 

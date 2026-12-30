@@ -278,9 +278,6 @@
         "resultSha256": {
           "$ref": "#/$defs/.meow.report.v1.ReportSource.result_sha256"
         },
-        "resultManifestSha256": {
-          "$ref": "#/$defs/.meow.report.v1.ReportSource.result_manifest_sha256"
-        },
         "hashStatus": {
           "$ref": "#/$defs/.meow.report.v1.ReportSource.hash_status"
         },
@@ -289,6 +286,9 @@
         },
         "summary": {
           "$ref": "#/$defs/.meow.report.v1.ReportSource.summary"
+        },
+        "resultManifestBlake3": {
+          "$ref": "#/$defs/.meow.report.v1.ReportSource.result_manifest_blake3"
         }
       },
       "additionalProperties": {
@@ -314,7 +314,7 @@
     ".meow.report.v1.ReportSource.platform": {
       "type": "string"
     },
-    ".meow.report.v1.ReportSource.result_manifest_sha256": {
+    ".meow.report.v1.ReportSource.result_manifest_blake3": {
       "type": "string"
     },
     ".meow.report.v1.ReportSource.result_sha256": {

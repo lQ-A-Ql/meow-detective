@@ -143,7 +143,7 @@ fn validate_target(
         StorageObjectRepo::new(conn).version_for_source(&source.case_id, &source.source_id)?;
     if version
         .as_ref()
-        .is_some_and(|version| version.mapping_sha256 == request.demand.target_fingerprint)
+        .is_some_and(|version| version.mapping_digest == request.demand.target_fingerprint)
         || request.demand.target_fingerprint
             == format!("source-revision:{}:{}", source.source_id, source.revision)
     {
@@ -329,7 +329,7 @@ fn open_content_reader(
         content_sha256: revision.logical_sha256,
     };
     let backing =
-        super::source_binding::backing_version(&binding, &content.binding.manifest_sha256)
+        super::source_binding::backing_version(&binding, &content.binding.manifest_blake3)
             .map_err(std::io::Error::other)?;
     Ok(Box::new(super::leaf_content::LeafContentReader::new(
         factory.open_reader_with_cancel(cancel)?,

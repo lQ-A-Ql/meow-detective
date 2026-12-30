@@ -37,7 +37,7 @@ fn retained_derived_probe_preserves_registered_verification_identity() {
         panic!("registered derived source requires mapped identity")
     };
     assert_eq!(receipt.source_revision, capture.source);
-    assert_eq!(receipt.target_fingerprint, input.version.mapping_sha256);
+    assert_eq!(receipt.target_fingerprint, input.version.mapping_digest);
     assert_eq!(receipt.dependency_revisions, input.dependency_revisions);
     assert_eq!(receipt.scope_fingerprint, scope.fingerprint());
     assert_eq!(receipt.generation_identity, scope.generation_identity());

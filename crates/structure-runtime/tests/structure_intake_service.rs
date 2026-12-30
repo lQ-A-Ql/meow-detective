@@ -281,7 +281,7 @@ fn assert_metadata_only_content(content: &SourceRevisionContent) {
         .metadata_identity
         .as_deref()
         .expect("physical observation metadata identity");
-    assert!(metadata_identity.starts_with("metadata-v2:"));
+    assert!(metadata_identity.starts_with("metadata-blake3-v3:"));
     assert_eq!(
         content.metadata_identity_status,
         DigestVerification::Recorded

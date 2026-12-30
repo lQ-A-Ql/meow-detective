@@ -22,7 +22,7 @@ pub struct BoundMappingSource {
 
 pub(super) fn backing_version(
     source: &BoundMappingSource,
-    manifest_sha256: &str,
+    manifest_blake3: &str,
 ) -> Result<BackingVersionRef, super::RegisteredMappingError> {
     Ok(BackingVersionRef::new(
         SourceCaptureRef::new(
@@ -31,12 +31,12 @@ pub(super) fn backing_version(
         )?,
         canonical_identity(
             "source-content-instance-v1",
-            &(&source.source, manifest_sha256),
+            &(&source.source, manifest_blake3),
         )?,
-        Some(manifest_sha256.into()),
+        Some(manifest_blake3.into()),
         canonical_identity(
             "source-content-change-v1",
-            &(&source.source, manifest_sha256),
+            &(&source.source, manifest_blake3),
         )?,
     )?)
 }

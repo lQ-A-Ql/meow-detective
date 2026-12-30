@@ -10,7 +10,7 @@ use super::{NativeTraceError, Result};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeTraceCursor {
     pub index: u64,
-    pub page_sha256: String,
+    pub page_blake3: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,18 +39,13 @@ pub enum NativeTraceOutcome {
 pub struct NativeTraceRecord {
     pub attempt: NativeReadTraceAttempt,
     pub outcome: NativeTraceOutcome,
-    pub plan_record_sha256: String,
+    pub plan_record_blake3: String,
 }
 
 impl NativeTraceRecord {
     pub fn validate(&self) -> Result<()> {
         self.attempt.validate()?;
-        if self.plan_record_sha256.len() != 64
-            || !self
-                .plan_record_sha256
-                .bytes()
-                .all(|value| value.is_ascii_digit() || (b'a'..=b'f').contains(&value))
-        {
+        if !domain::digest::is_digest_256(&self.plan_record_blake3) {
             return Err(NativeTraceError::Binding);
         }
         match &self.outcome {
@@ -89,7 +84,7 @@ pub(super) struct StoredPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeTracePage {
-    pub binding_sha256: String,
+    pub binding_blake3: String,
     pub trace_id: String,
     pub index: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,7 +96,7 @@ pub struct NativeTracePage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeTraceManifest {
     pub binding: NativeReadTraceBinding,
-    pub storage_identity_sha256: String,
+    pub storage_identity_blake3: String,
     pub trace_id: String,
     pub event_count: u64,
     pub plan_count: u64,
@@ -113,12 +108,12 @@ pub struct NativeTraceManifest {
 }
 
 impl NativeTraceManifest {
-    pub(super) fn reference(&self, manifest_sha256: String) -> Result<NativeReadTraceRef> {
+    pub(super) fn reference(&self, manifest_blake3: String) -> Result<NativeReadTraceRef> {
         self.binding.validate()?;
         let reference = NativeReadTraceRef {
-            storage_identity_sha256: self.storage_identity_sha256.clone(),
+            storage_identity_blake3: self.storage_identity_blake3.clone(),
             trace_id: self.trace_id.clone(),
-            manifest_sha256,
+            manifest_blake3,
             manifest_bytes: serde_json::to_vec(self)?.len() as u64,
             selected_plan: self.binding.selected_plan.clone(),
             event_count: self.event_count,

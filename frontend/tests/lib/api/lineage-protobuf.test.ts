@@ -43,7 +43,7 @@ describe('structured lineage protocol', () => {
           fsid: 'filesystem',
           generation: 18_446_744_073_709_551_615n,
           deviceCount: 9_007_199_254_740_993n,
-          mappingSha256: 'a'.repeat(64),
+          mappingBlake3: 'a'.repeat(64),
         },
       },
     });

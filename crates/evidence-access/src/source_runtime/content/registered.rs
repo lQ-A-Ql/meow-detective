@@ -3,7 +3,6 @@ use std::{ops::Deref, path::Path};
 use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
-use sha2::{Digest, Sha256};
 
 use super::SourceContent;
 
@@ -30,23 +29,23 @@ pub fn persist_registered_content(
     content.validate().map_err(error)?;
     content.snapshot.validate().map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
-    let manifest_sha256 = physical_manifest_sha256(content).map_err(error)?;
+    let manifest_blake3 = physical_manifest_blake3(content).map_err(error)?;
     persistence_source::repositories::write_physical_content(
         conn,
         &PhysicalContentBinding {
             source: source.clone(),
             logical_size: content.logical_size,
             metadata_identity: content.metadata_identity(),
-            manifest_sha256,
+            manifest_blake3,
             backing_paths: content.snapshot.paths().map(Path::to_path_buf).collect(),
         },
         &payload,
     )
 }
 
-pub(crate) fn physical_manifest_sha256(content: &SourceContent) -> std::io::Result<String> {
+pub(crate) fn physical_manifest_blake3(content: &SourceContent) -> std::io::Result<String> {
     let payload = serde_json::to_vec(content).map_err(std::io::Error::other)?;
-    Ok(hex::encode(Sha256::digest(&payload)))
+    Ok(blake3::hash(&payload).to_hex().to_string())
 }
 
 pub fn load_registered_content(
@@ -92,7 +91,7 @@ pub(crate) fn prepare_registered_content(
         || revision.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
         || binding.logical_size != content.logical_size
         || binding.metadata_identity != content.metadata_identity()
-        || binding.manifest_sha256 != physical_manifest_sha256(&content).map_err(error)?
+        || binding.manifest_blake3 != physical_manifest_blake3(&content).map_err(error)?
         || sources.source_kind(&id)? != content.source_kind
         || Path::new(&sources.source_path(&id)?)
             .canonicalize()

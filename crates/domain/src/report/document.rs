@@ -36,7 +36,7 @@ pub struct ReportSource {
     pub generation: String,
     pub analysis_receipt: crate::evidence_lineage::ReceiptRef,
     pub result_sha256: String,
-    pub result_manifest_sha256: String,
+    pub result_manifest_blake3: String,
     pub hash_status: String,
     pub summary_available: bool,
     pub summary: ReportSourceSummary,

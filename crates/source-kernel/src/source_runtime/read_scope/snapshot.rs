@@ -1,7 +1,7 @@
 use std::io;
 
 use domain::{
-    structure::{canonical_identity_digest, SourceRevisionRef},
+    structure::{canonical_blake3, SourceRevisionRef},
     DataSourceId,
 };
 use persistence_sqlite::repositories::CatalogPublicationRepo;
@@ -84,7 +84,7 @@ fn capture_with_policy(
             }
             let physical = matches!(kind,
                 domain::DataSourceKind::Raw | domain::DataSourceKind::E01)
-                && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-v2:"));
+                && revision.metadata_identity.as_deref().is_some_and(|value| value.starts_with("metadata-blake3-v3:"));
             if physical_content && !physical {
                 return Err(invalid_physical_scope());
             }
@@ -208,7 +208,7 @@ pub(super) fn fingerprint(snapshot: &ScopeSnapshot) -> io::Result<String> {
         versions: &'identity str,
         publication: &'identity str,
     }
-    canonical_identity_digest(
+    canonical_blake3(
         "source-read-scope-v1",
         &Identity {
             dependencies: &snapshot.dependencies,

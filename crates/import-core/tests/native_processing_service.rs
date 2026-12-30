@@ -401,7 +401,7 @@ fn result_manifest_reopens_the_actual_published_catalog_and_retains_revision_ide
         result.manifest.catalog
     );
     assert_eq!(result.source_revision.source_id, fixture.source().id.0);
-    assert_eq!(result.manifest.summary_sha256.len(), 64);
+    assert_eq!(result.manifest.summary_blake3.len(), 64);
     assert!(!serde_json::to_string(&result)
         .unwrap()
         .contains(fixture.case_root.to_str().unwrap()));

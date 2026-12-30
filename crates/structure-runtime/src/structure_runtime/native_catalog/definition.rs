@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ActivitySubject, CapabilityKind,
-    OrderingRequirement, SourceCaptureRef, StructureRequest, StructureStage, WorkIdentity,
+    canonical_blake3, canonical_identity, ActivitySubject, CapabilityKind, OrderingRequirement,
+    SourceCaptureRef, StructureRequest, StructureStage, WorkIdentity,
 };
 use serde::{Deserialize, Serialize};
 
@@ -90,14 +90,11 @@ pub(super) fn native_catalog_activity_with_parents(
             adapter_version: NATIVE_CATALOG_VERSION.into(),
             goal_id: canonical_identity("structure-goals-v1", &request.goals)?,
             input_capability_versions: parameters.input_ids(),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
-                "native-catalog-input-v1",
-                &parameters,
-            )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &input.scope_id)?,
+            version_witness_blake3: canonical_blake3("native-catalog-input-v1", &parameters)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &input.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: NATIVE_CATALOG_VERSION.into(),
         },

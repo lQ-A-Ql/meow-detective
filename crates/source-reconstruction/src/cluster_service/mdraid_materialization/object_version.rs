@@ -100,7 +100,7 @@ pub(super) fn validate(
     let version = StorageObjectRepo::new(conn)
         .version_for_source(case_id, source_id)?
         .ok_or(MdRaidPlanError::InvalidPublication)?;
-    if version.mapping_sha256 != fingerprint
+    if version.mapping_digest != fingerprint
         || version.adapter_version != ADAPTER_VERSION
         || version.policy_version != POLICY_VERSION
         || version.version_kind != StorageObjectVersionKind::DerivedOutput

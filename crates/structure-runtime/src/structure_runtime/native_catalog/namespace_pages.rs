@@ -1,8 +1,7 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{
-    canonical_identity_digest, NamespaceCoverageManifest, SnapshotAnalysisReceipt,
-    VerificationReceipt,
+    canonical_blake3, NamespaceCoverageManifest, SnapshotAnalysisReceipt, VerificationReceipt,
 };
 use persistence_source::analysis_results::{
     AnalysisResultRef, AnalysisResultScope, ReadOnlySourcePageStorage,
@@ -30,12 +29,12 @@ pub struct NativeNamespacePage {
 #[serde(rename_all = "camelCase")]
 struct PageBody {
     snapshot_id: String,
-    query_sha256: String,
+    query_blake3: String,
     next_ordinal: u64,
     page: NamespaceSnapshotPage,
     file_receipts: Vec<VerificationReceipt>,
     previous_receipt: Option<String>,
-    previous_page_sha256: String,
+    previous_page_blake3: String,
     input_cursor: Option<String>,
 }
 
@@ -101,7 +100,7 @@ impl<'a> NativeNamespacePages<'a> {
             cursor: result.checkpoint.next_cursor.clone(),
             hash: result
                 .checkpoint
-                .last_page_sha256
+                .last_page_blake3
                 .clone()
                 .unwrap_or_else(|| INITIAL_HASH.into()),
             eof: None,
@@ -154,7 +153,7 @@ impl<'a> NativeNamespacePages<'a> {
         self.remaining -= 1;
         self.ordinal = body.page.first_ordinal;
         self.receipt = body.previous_receipt;
-        self.hash = body.previous_page_sha256;
+        self.hash = body.previous_page_blake3;
         self.cursor = body.input_cursor;
         Ok(Some(NativeNamespacePage {
             reference: stored.reference,
@@ -183,13 +182,13 @@ impl<'a> NativeNamespacePages<'a> {
             || receipt.input_capability_ids
                 != BTreeSet::from([self.result.checkpoint.snapshot_id.clone()])
             || page.snapshot_id != self.result.checkpoint.snapshot_id
-            || page.query_sha256 != self.result.checkpoint.query_sha256
+            || page.query_blake3 != self.result.checkpoint.query_blake3
             || body.snapshot_id != page.snapshot_id
-            || body.query_sha256 != page.query_sha256
+            || body.query_blake3 != page.query_blake3
             || end != self.ordinal
             || body.next_ordinal != end
             || page.next_cursor != self.cursor
-            || page.page_sha256 != self.hash
+            || page.page_blake3 != self.hash
             || page.entries.len() as u64 > u64::from(self.result.page_rows)
             || body.previous_receipt.is_some() != (self.remaining > 1)
             || page.eof_witness.is_some()
@@ -199,28 +198,28 @@ impl<'a> NativeNamespacePages<'a> {
                 .entries
                 .iter()
                 .any(|entry| entry.data_source_id.0 != self.result.capture.source.source_id)
-            || canonical_identity_digest(
+            || canonical_blake3(
                 "file-namespace-page-v1",
                 &(
                     &page.snapshot_id,
-                    &page.query_sha256,
+                    &page.query_blake3,
                     page.first_ordinal,
-                    &body.previous_page_sha256,
+                    &body.previous_page_blake3,
                     &page.entries,
                     page.eof_witness.is_some(),
                 ),
-            )? != page.page_sha256
+            )? != page.page_blake3
         {
             return Err(RuntimeError::InvalidOutput);
         }
         if let Some(eof) = &page.eof_witness {
-            if canonical_identity_digest(
+            if canonical_blake3(
                 "file-namespace-eof-v1",
                 &(
                     &page.snapshot_id,
-                    &page.query_sha256,
+                    &page.query_blake3,
                     end,
-                    &page.page_sha256,
+                    &page.page_blake3,
                 ),
             )? != *eof
             {
@@ -259,9 +258,9 @@ impl<'a> NativeNamespacePages<'a> {
             coverage: NamespaceCoverageManifest {
                 page_count: result.checkpoint.next_page,
                 verified_objects: result.checkpoint.verified_objects,
-                last_page_sha256: result
+                last_page_blake3: result
                     .checkpoint
-                    .last_page_sha256
+                    .last_page_blake3
                     .clone()
                     .ok_or(RuntimeError::InvalidOutput)?,
                 last_receipt_id: result
@@ -269,8 +268,8 @@ impl<'a> NativeNamespacePages<'a> {
                     .output_receipt
                     .clone()
                     .ok_or(RuntimeError::InvalidOutput)?,
-                eof_witness_sha256: self.eof.clone(),
-                manifest_sha256: canonical_identity_digest(
+                eof_witness_blake3: self.eof.clone(),
+                manifest_blake3: canonical_blake3(
                     "native-namespace-manifest-v1",
                     &(
                         &result.capture,

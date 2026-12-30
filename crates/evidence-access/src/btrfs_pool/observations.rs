@@ -24,7 +24,7 @@ pub(crate) fn append_observations(
                         fsid: member.identity.fsid.clone(),
                         generation: member.identity.generation,
                         device_count: member.identity.device_count,
-                        mapping_sha256: pool.identity.mapping_sha256.clone(),
+                        mapping_blake3: pool.identity.mapping_blake3.clone(),
                     },
                     location: ObservationLocation::SourceWindow {
                         byte_offset: member.offset,
@@ -33,9 +33,9 @@ pub(crate) fn append_observations(
                     parser_version: super::ADAPTER_VERSION.into(),
                     native_checksum_verified: true,
                     details: serde_json::json!({
-                        "device": member.identity, "profiles": pool.identity.profiles,
-                        "mappingSha256": pool.identity.mapping_sha256,
-                    }),
+                                "device": member.identity, "profiles": pool.identity.profiles,
+                    "mappingBlake3": pool.identity.mapping_blake3,
+                            }),
                 });
             }
         }

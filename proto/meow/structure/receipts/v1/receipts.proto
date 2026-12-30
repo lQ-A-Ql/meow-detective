@@ -24,14 +24,15 @@ message NativeReadPlanReference {
 }
 
 message NativeReadTraceReference {
-  string storage_identity_sha256 = 1;
+  reserved 1, 3;
   string trace_id = 2;
-  string manifest_sha256 = 3;
   uint64 manifest_bytes = 4;
   NativeReadPlanReference selected_plan = 5;
   uint64 event_count = 6;
   uint64 plan_count = 7;
   uint64 page_count = 8;
+  string storage_identity_blake3 = 9;
+  string manifest_blake3 = 10;
 }
 
 message VerificationReceipt {

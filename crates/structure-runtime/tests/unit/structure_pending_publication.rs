@@ -96,7 +96,7 @@ fn register_consumer(
                     work_key: key.clone(),
                     attempt_id: owner.attempt_id.clone(),
                     owner_id: owner.owner_id.clone(),
-                    definition_sha256: definition.definition_digest().unwrap(),
+                    definition_blake3: definition.definition_digest().unwrap(),
                     input_capability_ids: definition.work.input_capability_versions.clone(),
                     target_id: definition.subject.identity().unwrap(),
                     state: ActivityState::Pending,

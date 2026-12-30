@@ -130,9 +130,9 @@ impl ActivityOutput {
                     || entry.capability.revision != capture.source.revision
                     || entry.capability.kind != domain::structure::CapabilityKind::Namespace
                     || !matches!(&entry.capability.integrity,
-                        CapabilityIntegrity::NativeVerified { verifier_id, witness_sha256 }
+                        CapabilityIntegrity::NativeVerified { verifier_id, witness_digest }
                             if verifier_id == &activity.work.adapter_id
-                                && witness_sha256 == self.proof.output_sha256())
+                                && witness_digest == self.proof.output_sha256())
                     || !matches!(&entry.capability.coverage,
                         TargetCoverage::Namespace(coverage) if coverage.pages.is_empty())
                 {
@@ -252,7 +252,7 @@ fn same_request(expected: &TargetCoverage, actual: &TargetCoverage) -> bool {
         (TargetCoverage::Namespace(left), TargetCoverage::Namespace(right)) => {
             left.context == right.context
                 && left.root_id == right.root_id
-                && left.query_sha256 == right.query_sha256
+                && left.query_blake3 == right.query_blake3
                 && left.ordering_id == right.ordering_id
         }
         (TargetCoverage::Keys(left), TargetCoverage::Keys(right)) => {

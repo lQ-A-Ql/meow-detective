@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ByteRange, CapabilityIntegrity, CapabilityKind,
+    canonical_blake3, canonical_identity, ByteRange, CapabilityIntegrity, CapabilityKind,
     CapabilityRef, ConflictReason, MetadataFailure, NativeVersion, RevisionConsistency,
     SourceCaptureRef, StorageObjectVersion, StorageObjectVersionKind, TargetSelector,
 };
@@ -101,7 +101,7 @@ fn validate_version(
         return Err(conflict(ConflictReason::NativeVersion));
     }
     if version.native_versions.iter().any(|native| matches!(
-        native, NativeVersion::CephRbd { lineage_sha256, .. } if lineage_sha256 != &version.mapping_sha256
+        native, NativeVersion::CephRbd { lineage_sha256, .. } if lineage_sha256 != &version.mapping_digest
     )) {
         return Err(conflict(ConflictReason::NativeVersion));
     }
@@ -162,10 +162,7 @@ pub(super) fn seed(
             capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: "registered-storage-object-version/1".into(),
-                witness_sha256: canonical_identity_digest(
-                    "fixed-storage-object-version-v1",
-                    &version,
-                )?,
+                witness_digest: canonical_blake3("fixed-storage-object-version-v1", &version)?,
             },
             super::definition::requested_coverage(target_size, range),
         )

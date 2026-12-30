@@ -93,7 +93,7 @@ impl NativeReadPlanExpansion {
             || root.view_id != entry.view_id
             || actual.view_id != mapping.view_id
             || actual.adapter_id != mapping.adapter_id
-            || actual.mapping_sha256 != mapping.mapping_sha256
+            || actual.mapping_digest != mapping.mapping_digest
         {
             return Err(NativeReadTraceError::Invalid("expanded mapping"));
         }

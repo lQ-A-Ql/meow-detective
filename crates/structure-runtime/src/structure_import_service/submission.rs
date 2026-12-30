@@ -4,7 +4,6 @@ use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteTx};
-use sha2::{Digest, Sha256};
 
 use crate::structure_intake_service::{
     authorize_import, InspectedInput, StructureIntakeServiceError,
@@ -135,9 +134,9 @@ pub(super) fn submit_in_transaction(
             &request.case_id.0,
             run_id,
             &plan.import_set_id,
-            "linux-evidence-set-manifest-v2",
+            "linux-evidence-set-manifest-v3",
             std::str::from_utf8(payload).map_err(|_| StructureImportError::InputSettings)?,
-            &digest(payload),
+            &blake3::hash(payload).to_hex(),
         )?;
     }
     Ok(creation)
@@ -201,8 +200,4 @@ pub(super) fn inspect_inputs(
             )?))
         })
         .collect()
-}
-
-fn digest(payload: &[u8]) -> String {
-    hex::encode(Sha256::digest(payload))
 }

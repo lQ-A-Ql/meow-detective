@@ -79,7 +79,7 @@ pub(super) fn recover_resolved(
         connection,
         root,
         &manifest,
-        &checkpoint.manifest_sha256,
+        &checkpoint.manifest_blake3,
         policy,
         cancel,
     )?;
@@ -134,7 +134,7 @@ fn open_verified_page_storage(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     manifest: &LineageManifest,
-    manifest_sha256: &str,
+    manifest_blake3: &str,
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
 ) -> LineagePublicationResult<(ReadOnlySourcePageStorage, String, ResourcePermit)> {
@@ -168,7 +168,7 @@ fn open_verified_page_storage(
         native.require_range_inputs(receipt)?;
     }
     let binding_digest = page_storage::binding_digest(&manifest.binding)?;
-    page_storage::read_manifest(native.store()?, manifest, &binding_digest, manifest_sha256)?;
+    page_storage::read_manifest(native.store()?, manifest, &binding_digest, manifest_blake3)?;
     Ok((native, binding_digest, permit))
 }
 

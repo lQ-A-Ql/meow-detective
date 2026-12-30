@@ -48,14 +48,14 @@ function supportRow(summary: EvidenceLineageSupportSummary, scope: LineageScope,
     }
     if (semantics.kind === 'selected_replica') {
       lines.push(...fieldLines(referenceFields(semantics.selected, scope.caseId, t)));
-      lines.push(...fieldLines([field('selectionWitness', semantics.selectionWitnessSha256, t)]));
+      lines.push(...fieldLines([field('selectionWitness', semantics.selectionWitnessBlake3, t)]));
     } else if (semantics.kind === 'native_recovery') {
       lines.push(
         ...fieldLines([
           field('algorithm', semantics.algorithmId, t),
           field('algorithmVersion', semantics.algorithmVersion, t),
-          field('parameters', semantics.parametersSha256, t),
-          field('versionWitness', semantics.versionWitnessSha256, t),
+          field('parameters', semantics.parametersBlake3, t),
+          field('versionWitness', semantics.versionWitnessBlake3, t),
           ...semantics.versionConditions.map((value) => field('versionCondition', value, t)),
         ]),
       );

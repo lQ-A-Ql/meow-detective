@@ -4,7 +4,6 @@ use persistence_fjall::{
     VersionedEnvelope,
 };
 use persistence_sqlite::{DbError, DbResult};
-use sha2::{Digest, Sha256};
 
 pub struct PhysicalContentRead {
     pub binding: PhysicalContentBinding,
@@ -20,7 +19,7 @@ pub fn write_physical_content(
     let conn = crate::session::write_conn(access);
     validate_owner(conn, &binding.source)?;
     if binding.backing_paths.is_empty()
-        || binding.manifest_sha256 != hex::encode(Sha256::digest(manifest))
+        || binding.manifest_blake3 != blake3::hash(manifest).to_hex().as_str()
     {
         return Err(DbError::System(
             "physical content identity is invalid".into(),
@@ -97,7 +96,7 @@ pub fn read_physical_content(
     let snapshot = store.database().read_snapshot();
     let binding = read_binding(&store, &snapshot, source)?;
     let manifest = read(&store, &snapshot, source, "physical.content.manifest")?;
-    if binding.manifest_sha256 != hex::encode(Sha256::digest(&manifest)) {
+    if binding.manifest_blake3 != blake3::hash(&manifest).to_hex().as_str() {
         return Err(DbError::System(
             "physical content manifest digest changed".into(),
         ));

@@ -8,8 +8,8 @@ pub struct BtrfsVersion {
     pub generation: u64,
     #[prost(uint64, tag = "3")]
     pub device_count: u64,
-    #[prost(string, tag = "4")]
-    pub mapping_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub mapping_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LvmCommittedVersion {
@@ -80,14 +80,14 @@ pub struct NativeMapping {
     pub adapter_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub adapter_version: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub mapping_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub version_witness_sha256: ::prost::alloc::string::String,
     #[prost(string, tag = "6")]
     pub object_version: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "7")]
     pub native_versions: ::prost::alloc::vec::Vec<NativeVersion>,
+    #[prost(string, tag = "8")]
+    pub mapping_digest: ::prost::alloc::string::String,
+    #[prost(string, tag = "9")]
+    pub version_witness_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NativeAlgorithm {
@@ -95,10 +95,10 @@ pub struct NativeAlgorithm {
     pub id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub version: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub parameters_sha256: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub version_witness_sha256: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub parameters_blake3: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub version_witness_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OperationInput {
@@ -115,10 +115,10 @@ pub struct BackingVersion {
     pub capture: ::core::option::Option<super::super::super::common::v1::SourceCaptureRef>,
     #[prost(string, tag = "2")]
     pub instance_id: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "3")]
-    pub content_manifest_sha256: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, tag = "4")]
     pub change_token: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "5")]
+    pub content_manifest_blake3: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReadBackingRange {

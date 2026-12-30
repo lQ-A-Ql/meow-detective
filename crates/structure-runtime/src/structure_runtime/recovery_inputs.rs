@@ -24,7 +24,7 @@ impl Coordinator<'_> {
             || activity.attempt_id != self.start.owner.attempt_id
             || activity.owner_id != self.start.owner.owner_id
             || definition.key()? != activity.work_key
-            || definition.definition_digest()? != activity.definition_sha256
+            || definition.definition_digest()? != activity.definition_blake3
             || definition.work.input_capability_versions != activity.input_capability_ids
             || definition.dependencies != stored.registration.dependencies
         {
@@ -106,7 +106,7 @@ impl Coordinator<'_> {
             || activity.owner_id != owner.owner_id
             || activity.output_receipt.as_deref() != Some(producer.checkpoint_id.as_str())
             || definition.key()? != activity.work_key
-            || definition.definition_digest()? != activity.definition_sha256
+            || definition.definition_digest()? != activity.definition_blake3
             || definition.scope_id != self.scope_id
         {
             return Err(RuntimeError::InvalidDefinition);

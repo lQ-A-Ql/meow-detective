@@ -121,7 +121,7 @@ pub(super) fn boundary(value: &model::VersionBoundary) -> primitives::VersionBou
         adapter_id: value.adapter_id.clone(),
         native_kind: value.native_kind.clone(),
         native_value: value.native_value.clone(),
-        witness_sha256: value.witness_sha256.clone(),
+        witness_digest: value.witness_digest.clone(),
     }
 }
 
@@ -132,7 +132,7 @@ pub(super) fn boundary_input(
         value.adapter_id,
         value.native_kind,
         value.native_value,
-        value.witness_sha256,
+        value.witness_digest,
     )
     .map_err(|_| super::invalid())
 }

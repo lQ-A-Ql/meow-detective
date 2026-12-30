@@ -16,7 +16,7 @@ pub enum NativeVersion {
         fsid: String,
         generation: u64,
         device_count: u64,
-        mapping_sha256: String,
+        mapping_blake3: String,
     },
     LvmLabel,
     LvmCommitted {

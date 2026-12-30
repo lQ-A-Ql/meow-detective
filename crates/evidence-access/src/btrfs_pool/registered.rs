@@ -27,9 +27,9 @@ pub fn validate_registered(
         fsid: native.fsid.clone(),
         generation: native.generation,
         device_count: native.device_count,
-        mapping_sha256: plan.identity.mapping_sha256.clone(),
+        mapping_blake3: plan.identity.mapping_blake3.clone(),
     };
-    if version.mapping_sha256 != plan.fingerprint()?
+    if version.mapping_digest != plan.fingerprint()?
         || version.adapter_version != super::ADAPTER_VERSION
         || version.policy_version != super::POLICY_VERSION
         || version.version_kind != domain::structure::StorageObjectVersionKind::DerivedOutput

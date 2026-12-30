@@ -72,7 +72,7 @@ pub(in crate::structure_runtime) fn namespace_seed(
             capture.source.revision,
             CapabilityIntegrity::NativeVerified {
                 verifier_id: proof.receipt().verifier_id.clone(),
-                witness_sha256: proof.receipt().output_sha256.clone(),
+                witness_digest: proof.receipt().output_sha256.clone(),
             },
             namespace_coverage(target, locator, manifest_digest)?,
         )
@@ -102,11 +102,11 @@ pub(super) fn namespace_coverage(
                 adapter_id: NATIVE_CATALOG_ADAPTER.into(),
                 native_kind: "published-catalog".into(),
                 native_value: locator.snapshot_id.clone(),
-                witness_sha256: manifest_digest.into(),
+                witness_digest: manifest_digest.into(),
             },
         },
         root_id: root_id.clone(),
-        query_sha256: locator.query_sha256.clone(),
+        query_blake3: locator.query_blake3.clone(),
         ordering_id: locator.ordering_id.clone(),
         pages: vec![],
     }))

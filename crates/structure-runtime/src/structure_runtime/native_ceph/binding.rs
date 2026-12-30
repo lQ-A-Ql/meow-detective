@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity_digest, ActivitySubject, CapabilityKind, OrderingRequirement, StructureGoal,
+    canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, StructureGoal,
     StructureStage, VersionSelection, WorkIdentity,
 };
 use serde_json::Value;
@@ -60,14 +60,14 @@ pub(super) fn definition(
                 .iter()
                 .map(|input| input.capability.id.clone())
                 .collect(),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
+            version_witness_blake3: canonical_blake3(
                 "native-ceph-activity-inputs-v1",
                 &(inputs, &parameters),
             )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &scope)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &scope)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: super::NATIVE_CEPH_VERSION.into(),
         },

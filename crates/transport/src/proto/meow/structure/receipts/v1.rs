@@ -27,12 +27,8 @@ pub struct NativeReadPlanReference {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NativeReadTraceReference {
-    #[prost(string, tag = "1")]
-    pub storage_identity_sha256: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub trace_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub manifest_sha256: ::prost::alloc::string::String,
     #[prost(uint64, tag = "4")]
     pub manifest_bytes: u64,
     #[prost(message, optional, tag = "5")]
@@ -43,6 +39,10 @@ pub struct NativeReadTraceReference {
     pub plan_count: u64,
     #[prost(uint64, tag = "8")]
     pub page_count: u64,
+    #[prost(string, tag = "9")]
+    pub storage_identity_blake3: ::prost::alloc::string::String,
+    #[prost(string, tag = "10")]
+    pub manifest_blake3: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VerificationReceipt {

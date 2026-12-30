@@ -17,7 +17,7 @@ pub(super) fn project(
         serde_json::from_value(value.registration.definition)
             .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
     if definition.key().map_err(invalid)? != record.work_key
-        || definition.definition_digest().map_err(invalid)? != record.definition_sha256
+        || definition.definition_digest().map_err(invalid)? != record.definition_blake3
         || definition.input_subject_id != record.target_id
         || definition.work.input_capability_versions != record.input_capability_ids
         || definition.dependencies != value.registration.dependencies

@@ -53,7 +53,7 @@ fn historical_identity_binds_native_system_kind_value_and_witness() {
     alternatives[0].adapter_id = "btrfs".into();
     alternatives[1].native_kind = "generation".into();
     alternatives[2].native_value = "9007199254740993".into();
-    alternatives[3].witness_sha256 = "b".repeat(64);
+    alternatives[3].witness_digest = "b".repeat(64);
     for alternative in alternatives {
         let selection = VersionSelection::Historical {
             boundary: alternative,
@@ -64,7 +64,7 @@ fn historical_identity_binds_native_system_kind_value_and_witness() {
 
 #[test]
 fn invalid_boundary_fields_and_digest_are_rejected_at_deserialization() {
-    for field in ["adapterId", "nativeKind", "nativeValue", "witnessSha256"] {
+    for field in ["adapterId", "nativeKind", "nativeValue", "witnessDigest"] {
         let mut value = serde_json::to_value(boundary("lvm", "vg_seqno", "7")).unwrap();
         value[field] = serde_json::json!("");
         assert!(serde_json::from_value::<VersionBoundary>(value.clone()).is_err());
@@ -74,7 +74,7 @@ fn invalid_boundary_fields_and_digest_are_rejected_at_deserialization() {
         .is_err());
     }
     let mut invalid = boundary("lvm", "vg_seqno", "7");
-    invalid.witness_sha256 = "A".repeat(64);
+    invalid.witness_digest = "A".repeat(64);
     assert!(matches!(
         invalid.validate(),
         Err(VersionSelectionError::InvalidWitness)

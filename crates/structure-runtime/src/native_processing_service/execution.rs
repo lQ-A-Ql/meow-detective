@@ -150,7 +150,7 @@ fn finish_result(
                 .as_ref()
                 .and_then(|baseline| baseline.reference().cloned()),
             plugin_policy,
-            summary_sha256: infrastructure::hashing::sha256_bytes(&summary),
+            summary_blake3: blake3::hash(&summary).to_hex().to_string(),
         },
         details: output.details,
     })

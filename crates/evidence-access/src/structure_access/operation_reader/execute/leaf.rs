@@ -165,8 +165,8 @@ impl Executor<'_> {
             &backing.capture.source,
         )
         .map_err(io::Error::other)?;
-        if backing.content_manifest_sha256.as_deref()
-            != Some(content.binding.manifest_sha256.as_str())
+        if backing.content_manifest_blake3.as_deref()
+            != Some(content.binding.manifest_blake3.as_str())
         {
             return Err(invalid(
                 "physical manifest differs from the native read plan",

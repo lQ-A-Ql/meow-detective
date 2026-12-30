@@ -21,8 +21,9 @@ message PhysicalMember {
 
 message PhysicalIdentity {
   string metadata_identity = 1;
-  string content_manifest_sha256 = 2;
+  reserved 2;
   repeated PhysicalMember members = 3;
+  string content_manifest_blake3 = 4;
 }
 
 message FrozenReceipt {

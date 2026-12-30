@@ -61,7 +61,7 @@ pub struct NativeRbdPlan {
     pub image_id: String,
     pub logical_size: u64,
     pub data_pool_id: i64,
-    pub descriptor_sha256: String,
+    pub descriptor_blake3: String,
     pub policy: RbdReplicaPolicy,
     pub coverage: InventoryCoverageReport,
 }

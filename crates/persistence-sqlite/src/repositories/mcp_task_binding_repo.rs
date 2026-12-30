@@ -21,7 +21,7 @@ pub struct McpTaskBinding {
     pub principal_id: String,
     pub operation: String,
     pub idempotency_key: String,
-    pub arguments_sha256: String,
+    pub arguments_blake3: String,
     pub task_id: String,
 }
 
@@ -47,7 +47,7 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
         self.conn
             .query_row(
                 "SELECT case_id, case_session_id, principal_id, operation,
-                        idempotency_key, arguments_sha256, task_id
+                        idempotency_key, arguments_blake3, task_id
                  FROM mcp_task_bindings
                  WHERE case_id=?1 AND principal_id=?2 AND operation=?3 AND idempotency_key=?4",
                 params![case_id, principal_id, operation, idempotency_key],
@@ -64,7 +64,7 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
         self.conn.execute(
             "INSERT INTO mcp_task_bindings(
                 case_id, case_session_id, principal_id, operation,
-                idempotency_key, arguments_sha256, task_id, created_at
+                idempotency_key, arguments_blake3, task_id, created_at
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,datetime('now'))",
             params![
                 binding.case_id,
@@ -72,7 +72,7 @@ impl<'a, M: crate::CaseAccessMode> McpTaskBindingRepo<'a, M> {
                 binding.principal_id,
                 binding.operation,
                 binding.idempotency_key,
-                binding.arguments_sha256,
+                binding.arguments_blake3,
                 binding.task_id,
             ],
         )?;
@@ -170,7 +170,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<McpTaskBinding> {
         principal_id: row.get(2)?,
         operation: row.get(3)?,
         idempotency_key: row.get(4)?,
-        arguments_sha256: row.get(5)?,
+        arguments_blake3: row.get(5)?,
         task_id: row.get(6)?,
     })
 }

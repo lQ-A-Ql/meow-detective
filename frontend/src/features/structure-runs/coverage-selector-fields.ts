@@ -26,7 +26,7 @@ export function coverageSelectorFields(selector: TargetSelector, translate: TFun
       field('adapterId', value.adapterId),
       field('nativeKind', value.nativeKind),
       field('nativeVersion', value.nativeValue),
-      field('versionWitness', value.witnessSha256),
+      field('versionWitness', value.witnessDigest),
     );
   };
   switch (target.case) {

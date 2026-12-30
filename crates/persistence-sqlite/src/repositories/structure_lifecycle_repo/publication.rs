@@ -9,40 +9,40 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
         &self,
         owner: &RunOwner,
         state: RunState,
-        summary_sha256: &str,
+        summary_blake3: &str,
     ) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
             "INSERT INTO structure_run_attempt_publications(
-                case_id,run_id,attempt_id,owner_id,state,summary_sha256,status
+                case_id,run_id,attempt_id,owner_id,state,summary_blake3,status
              ) VALUES(?1,?2,?3,?4,?5,?6,'prepared')
              ON CONFLICT(case_id,run_id,attempt_id) DO UPDATE SET
                 status='prepared',error_code=NULL,error_message=NULL,updated_at=datetime('now')
              WHERE structure_run_attempt_publications.status='failed'
                 AND structure_run_attempt_publications.owner_id=excluded.owner_id
                 AND structure_run_attempt_publications.state=excluded.state
-                AND structure_run_attempt_publications.summary_sha256=excluded.summary_sha256",
+                AND structure_run_attempt_publications.summary_blake3=excluded.summary_blake3",
             params![
                 owner.key.case_id,
                 owner.key.run_id,
                 owner.attempt_id,
                 owner.owner_id,
                 state.as_str(),
-                summary_sha256
+                summary_blake3
             ],
         )?;
         Ok(())
     }
 
-    pub fn mark_published(&self, owner: &RunOwner, summary_sha256: &str) -> DbResult<()>
+    pub fn mark_published(&self, owner: &RunOwner, summary_blake3: &str) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         let updated = self.conn.execute(
             "UPDATE structure_run_attempt_publications
-             SET status='published',summary_sha256=?4,error_code=NULL,error_message=NULL,
+             SET status='published',summary_blake3=?4,error_code=NULL,error_message=NULL,
                  published_at=COALESCE(published_at,datetime('now')),updated_at=datetime('now')
              WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
                AND status IN ('prepared','published')",
@@ -50,7 +50,7 @@ impl<M: crate::CaseAccessMode> StructureLifecycleRepo<'_, M> {
                 owner.key.case_id,
                 owner.key.run_id,
                 owner.attempt_id,
-                summary_sha256
+                summary_blake3
             ],
         )?;
         if updated != 1 {

@@ -173,9 +173,9 @@ fn traced_receipt_identity_binds_the_manifest_selected_plan_and_actual_output() 
     let original = receipt();
     let mut traced = original.clone();
     traced.native_trace = Some(NativeReadTraceRef {
-        storage_identity_sha256: "a".repeat(64),
+        storage_identity_blake3: "a".repeat(64),
         trace_id: "trace-execution-a".into(),
-        manifest_sha256: "b".repeat(64),
+        manifest_blake3: "b".repeat(64),
         manifest_bytes: 1024,
         selected_plan: NativeReadPlanRef {
             sha256: "c".repeat(64),
@@ -195,7 +195,7 @@ fn traced_receipt_identity_binds_the_manifest_selected_plan_and_actual_output() 
     );
     let mut variants = vec![traced.clone(); 4];
     variants[0].output_sha256 = "d".repeat(64);
-    variants[1].native_trace.as_mut().unwrap().manifest_sha256 = "e".repeat(64);
+    variants[1].native_trace.as_mut().unwrap().manifest_blake3 = "e".repeat(64);
     variants[2]
         .native_trace
         .as_mut()

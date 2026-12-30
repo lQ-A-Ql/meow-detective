@@ -13,10 +13,10 @@ pub enum CapabilityIntegrity {
     Observed,
     NativeVerified {
         verifier_id: String,
-        witness_sha256: String,
+        witness_digest: String,
     },
     ContentVerified {
-        manifest_sha256: String,
+        manifest_blake3: String,
         content_sha256: String,
     },
 }
@@ -27,17 +27,17 @@ impl CapabilityIntegrity {
             Self::Observed => Ok(()),
             Self::NativeVerified {
                 verifier_id,
-                witness_sha256,
+                witness_digest,
             } => {
                 require_text(verifier_id, "verifier_id")?;
-                require_digest(witness_sha256, "native_witness_sha256")?;
+                require_digest(witness_digest, "native_witness_digest")?;
                 Ok(())
             }
             Self::ContentVerified {
-                manifest_sha256,
+                manifest_blake3,
                 content_sha256,
             } => {
-                require_digest(manifest_sha256, "content_manifest_sha256")?;
+                require_digest(manifest_blake3, "content_manifest_blake3")?;
                 require_digest(content_sha256, "content_sha256")?;
                 Ok(())
             }
@@ -58,10 +58,10 @@ impl<'de> Deserialize<'de> for CapabilityIntegrity {
             Observed {},
             NativeVerified {
                 verifier_id: String,
-                witness_sha256: String,
+                witness_digest: String,
             },
             ContentVerified {
-                manifest_sha256: String,
+                manifest_blake3: String,
                 content_sha256: String,
             },
         }
@@ -69,16 +69,16 @@ impl<'de> Deserialize<'de> for CapabilityIntegrity {
             Record::Observed {} => Self::Observed,
             Record::NativeVerified {
                 verifier_id,
-                witness_sha256,
+                witness_digest,
             } => Self::NativeVerified {
                 verifier_id,
-                witness_sha256,
+                witness_digest,
             },
             Record::ContentVerified {
-                manifest_sha256,
+                manifest_blake3,
                 content_sha256,
             } => Self::ContentVerified {
-                manifest_sha256,
+                manifest_blake3,
                 content_sha256,
             },
         };

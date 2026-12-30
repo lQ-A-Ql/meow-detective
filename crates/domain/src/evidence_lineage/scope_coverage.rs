@@ -22,7 +22,7 @@ impl EvidenceScope {
                     &(
                         &namespace.context,
                         &namespace.root_id,
-                        &namespace.query_sha256,
+                        &namespace.query_blake3,
                         &namespace.ordering_id,
                     ),
                 )?,

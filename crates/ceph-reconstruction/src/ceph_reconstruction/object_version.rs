@@ -45,7 +45,7 @@ pub fn bind_ceph_object_version_in_tx(
     source_id: &str,
     native_id: NativeObjectId,
     name: &str,
-    mapping_sha256: &str,
+    mapping_digest: &str,
     native_version: NativeVersion,
 ) -> DbResult<()> {
     let revisions = SourceRevisionRepo::new(transaction);
@@ -59,7 +59,7 @@ pub fn bind_ceph_object_version_in_tx(
         source_id.into(),
         "ceph-reconstruction/1".into(),
         "ceph-lineage/1".into(),
-        mapping_sha256.into(),
+        mapping_digest.into(),
         parents,
         vec![native_version],
         output.consistency,

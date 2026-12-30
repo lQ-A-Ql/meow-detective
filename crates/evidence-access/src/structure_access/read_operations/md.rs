@@ -1,5 +1,5 @@
 use domain::structure::{
-    canonical_identity_digest, ByteRange, NativeAlgorithmRef, NativeMappingRef, OperationInput,
+    canonical_blake3, ByteRange, NativeAlgorithmRef, NativeMappingRef, OperationInput,
     ReadOperation,
 };
 use fs_lvm::mdraid::MdHelperRole;
@@ -19,7 +19,7 @@ pub(super) fn project(
         node,
         &native.view_id,
         ("fs-lvm/mdraid", "native-md-range/1"),
-        &native.mapping_sha256,
+        &native.mapping_digest,
         &native.native,
     )?;
     let mut inputs = Vec::new();
@@ -139,7 +139,7 @@ fn leaf(
         view_id: member.layer_view_id.clone(),
         adapter_id: "fs-lvm/member".into(),
         adapter_version: "native-member-range/1".into(),
-        version_witness_sha256: canonical_identity_digest("native-mapping-witness-v1", member)?,
+        version_witness_blake3: canonical_blake3("native-mapping-witness-v1", member)?,
         ..md_witness.clone()
     };
     lv_witness
@@ -197,7 +197,7 @@ fn algorithm<T: serde::Serialize + ?Sized>(
     Ok(NativeAlgorithmRef {
         id: id.into(),
         version: "1".into(),
-        parameters_sha256: canonical_identity_digest("native-md-algorithm-v1", parameters)?,
-        version_witness_sha256: mapping.version_witness_sha256.clone(),
+        parameters_blake3: canonical_blake3("native-md-algorithm-v1", parameters)?,
+        version_witness_blake3: mapping.version_witness_blake3.clone(),
     })
 }

@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ActivitySubject, CapabilityKind,
-    OrderingRequirement, StructureRequest, StructureStage, WorkIdentity,
+    canonical_blake3, canonical_identity, ActivitySubject, CapabilityKind, OrderingRequirement,
+    StructureRequest, StructureStage, WorkIdentity,
 };
 use import_core::catalog::BitLockerCatalogSelection;
 use structure_runtime::structure_runtime::ActivityDefinition;
@@ -67,14 +67,11 @@ pub(super) fn definition(
             adapter_version: UNLOCKED_CATALOG_VERSION.into(),
             goal_id: canonical_identity("structure-goals-v1", &request.goals)?,
             input_capability_versions: BTreeSet::from([input.capability.id.clone()]),
-            selector_sha256: subject
+            selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_sha256: canonical_identity_digest(
-                "bitlocker-catalog-input-v1",
-                &parameters,
-            )?,
-            scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &input.scope_id)?,
+            version_witness_blake3: canonical_blake3("bitlocker-catalog-input-v1", &parameters)?,
+            scope_witness_digest: canonical_blake3("binding-scope-v1", &input.scope_id)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: UNLOCKED_CATALOG_VERSION.into(),
         },

@@ -9,7 +9,7 @@ const context = {
     adapterId: 'native',
     nativeKind: 'snapshot',
     nativeValue: nativeVersionText,
-    witnessSha256: 'a'.repeat(64),
+    witnessDigest: 'a'.repeat(64),
   },
 };
 export const coverageSummaries = {
@@ -32,15 +32,15 @@ export const coverageSummaries = {
       value: {
         context,
         rootId: 'root',
-        querySha256: 'b'.repeat(64),
+        queryBlake3: 'b'.repeat(64),
         orderingId: 'native-order',
         manifest: {
           pageCount: 1n,
           verifiedObjects: 18446744073709551615n,
-          lastPageSha256: 'c'.repeat(64),
+          lastPageBlake3: 'c'.repeat(64),
           lastReceiptId: 'receipt',
-          eofWitnessSha256: 'd'.repeat(64),
-          manifestSha256: 'e'.repeat(64),
+          eofWitnessBlake3: 'd'.repeat(64),
+          manifestBlake3: 'e'.repeat(64),
         },
       },
     },
@@ -50,7 +50,7 @@ export const coverageSummaries = {
       case: 'keys',
       value: {
         context,
-        ordering: { comparatorId: 'native-comparator', sortKeyEncodingId: 'encoding', witnessSha256: 'a'.repeat(64) },
+        ordering: { comparatorId: 'native-comparator', sortKeyEncodingId: 'encoding', witnessDigest: 'a'.repeat(64) },
         requested: [
           {
             lower: { boundary: { case: 'unboundedStart', value: {} } },

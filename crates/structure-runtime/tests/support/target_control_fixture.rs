@@ -2,9 +2,9 @@ use crate as structure_runtime;
 use std::collections::BTreeSet;
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, ActivitySubject, ByteCoverage, ByteRange,
-    ByteRangeSet, CapabilityKind, OrderingRequirement, ReadDemand, ReadIntent, ReadVerification,
-    RunOwner, SourceCaptureRef, StructureRequest, StructureStage, TargetCoverage, TargetSelector,
+    canonical_blake3, canonical_identity, ActivitySubject, ByteCoverage, ByteRange, ByteRangeSet,
+    CapabilityKind, OrderingRequirement, ReadDemand, ReadIntent, ReadVerification, RunOwner,
+    SourceCaptureRef, StructureRequest, StructureStage, TargetCoverage, TargetSelector,
     WorkIdentity,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
@@ -270,13 +270,10 @@ fn activity(
                 &subject,
             )
             .unwrap()]),
-            selector_sha256: subject.selector_digest().unwrap(),
-            version_witness_sha256: canonical_identity_digest(
-                "target-control-version-v1",
-                &subject,
-            )
-            .unwrap(),
-            scope_witness_sha256: canonical_identity_digest(
+            selector_blake3: subject.selector_digest().unwrap(),
+            version_witness_blake3: canonical_blake3("target-control-version-v1", &subject)
+                .unwrap(),
+            scope_witness_digest: canonical_blake3(
                 "binding-scope-v1",
                 &source_scope_id(request).unwrap(),
             )

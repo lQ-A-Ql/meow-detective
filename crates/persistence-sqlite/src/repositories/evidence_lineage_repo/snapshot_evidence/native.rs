@@ -98,7 +98,7 @@ impl NativeConsistencyEvidence {
                 fact.subject.source() == Some(&self.source)
                     && fact.payload
                         == serde_json::json!({
-                            "objectVersion":version.id,"mappingSha256":version.mapping_sha256,
+                            "objectVersion":version.id,"mappingDigest":version.mapping_digest,
                         })
             }
             EvidenceKind::ObjectVersion => {

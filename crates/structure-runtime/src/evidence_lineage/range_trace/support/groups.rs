@@ -36,11 +36,11 @@ pub(super) fn for_operation(
             let selected = children.last().ok_or(LineagePublicationError::Binding)?;
             SupportSemantics::SelectedReplica {
                 selected: selected.member.evidence().clone(),
-                selection_witness_sha256: receipt
+                selection_witness_blake3: receipt
                     .native_trace
                     .as_ref()
                     .ok_or(LineagePublicationError::Binding)?
-                    .manifest_sha256
+                    .manifest_blake3
                     .clone(),
             }
         }

@@ -40,7 +40,7 @@ pub(super) fn register(
                 scope_kind: "ceph".into(),
                 name: "Ceph storage evidence".into(),
                 identity_state: "proven".into(),
-                identity_fingerprint: Some(domain::structure::canonical_identity_digest(
+                identity_fingerprint: Some(domain::structure::canonical_blake3(
                     "native-ceph-scope-inputs-v1",
                     &plan.inputs,
                 )?),

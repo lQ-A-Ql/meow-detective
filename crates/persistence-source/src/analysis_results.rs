@@ -35,7 +35,7 @@ pub struct AnalysisResultRef {
     pub source_id: String,
     pub receipt_id: String,
     pub output_sha256: String,
-    pub manifest_sha256: String,
+    pub manifest_blake3: String,
     pub generation_name: String,
 }
 

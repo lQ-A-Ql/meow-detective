@@ -76,7 +76,7 @@ fn report_document_proto_json_preserves_confirmed_receipts_and_dynamic_counts() 
             generation: "source.fjall.build.analysis-selected".into(),
             analysis_receipt: receipt(),
             result_sha256: "a".repeat(64),
-            result_manifest_sha256: "b".repeat(64),
+            result_manifest_blake3: "b".repeat(64),
             hash_status: "pending".into(),
             summary_available: true,
             summary: domain::report::ReportSourceSummary {
@@ -91,6 +91,9 @@ fn report_document_proto_json_preserves_confirmed_receipts_and_dynamic_counts() 
     });
     let json = transport::proto_json::to_value("meow.report.v1.ReportDocument", &document).unwrap();
     let source = &json["sources"][0];
+    assert_eq!(source["resultSha256"], "a".repeat(64));
+    assert_eq!(source["resultManifestBlake3"], "b".repeat(64));
+    assert!(source.get("resultManifestSha256").is_none());
     assert_eq!(
         source["analysisReceipt"]["kind"],
         "RECEIPT_KIND_SNAPSHOT_ANALYSIS"

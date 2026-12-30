@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, io::Read, path::PathBuf, time::SystemTime};
 use chrono::Utc;
 use domain::{
     structure::{
-        canonical_identity, canonical_identity_digest, AcquisitionId, ActivityState,
+        canonical_blake3, canonical_identity, AcquisitionId, ActivityState,
         BootstrapActivityDefinition, BootstrapLogicalIdentity, BootstrapPhysicalIdentity,
         BootstrapPhysicalMember, ByteCoverage, ByteRange, ByteRangeSet, CapabilityIntegrity,
         CapabilityKind, CapabilityRef, DigestVerification, OrderingRequirement, ReadPriority,
@@ -333,10 +333,10 @@ impl Fixture {
             CapabilityKind::AcquiredBytes,
             self.content_receipt.capture.source.revision,
             CapabilityIntegrity::ContentVerified {
-                manifest_sha256: self
+                manifest_blake3: self
                     .content_receipt
                     .physical
-                    .content_manifest_sha256
+                    .content_manifest_blake3
                     .clone(),
                 content_sha256: self.content_receipt.logical.logical_sha256.clone(),
             },
@@ -353,9 +353,13 @@ impl Fixture {
             adapter_version: "1".into(),
             goal_id: "range-read".into(),
             input_capability_versions: BTreeSet::from([capability.id]),
-            selector_sha256: canonical_identity_digest("target-selector-v1", &target).unwrap(),
-            version_witness_sha256: self.content_receipt.logical.logical_sha256.clone(),
-            scope_witness_sha256: canonical_identity_digest(
+            selector_blake3: canonical_blake3("target-selector-v1", &target).unwrap(),
+            version_witness_blake3: self
+                .content_receipt
+                .physical
+                .content_manifest_blake3
+                .clone(),
+            scope_witness_digest: canonical_blake3(
                 "source-capture-v1",
                 &self.content_receipt.capture,
             )
@@ -378,7 +382,7 @@ impl Fixture {
                 work_key: work.key().unwrap(),
                 attempt_id: self.owner.attempt_id.clone(),
                 owner_id: self.owner.owner_id.clone(),
-                definition_sha256: canonical_identity_digest(
+                definition_blake3: canonical_blake3(
                     "structure-activity-definition-v1",
                     &definition,
                 )
@@ -566,9 +570,8 @@ fn freeze(
         },
         BootstrapPhysicalIdentity {
             metadata_identity,
-            content_manifest_sha256: hex::encode(Sha256::digest(
-                serde_json::to_vec(&manifest).unwrap(),
-            )),
+            content_manifest_blake3: blake3::hash(&serde_json::to_vec(&manifest).unwrap())
+                .to_string(),
             members: vec![BootstrapPhysicalMember {
                 member_index: 0,
                 byte_length: metadata.len(),
@@ -607,26 +610,26 @@ struct RawManifest<'a> {
 }
 
 fn metadata_identity(path: &std::path::Path, metadata: &std::fs::Metadata) -> String {
-    let mut digest = Sha256::new();
+    let mut digest = blake3::Hasher::new();
     let path = path.as_os_str().as_encoded_bytes();
-    digest.update((path.len() as u64).to_le_bytes());
+    digest.update(&(path.len() as u64).to_le_bytes());
     digest.update(path);
-    digest.update(metadata.len().to_le_bytes());
+    digest.update(&metadata.len().to_le_bytes());
     hash_time(&mut digest, metadata.modified().unwrap());
     let created = metadata.created().ok();
-    digest.update([u8::from(created.is_some())]);
+    digest.update(&[u8::from(created.is_some())]);
     if let Some(created) = created {
         hash_time(&mut digest, created);
     }
-    format!("metadata-v2:{}", hex::encode(digest.finalize()))
+    format!("metadata-blake3-v3:{}", digest.finalize())
 }
 
-fn hash_time(digest: &mut Sha256, value: SystemTime) {
+fn hash_time(digest: &mut blake3::Hasher, value: SystemTime) {
     let (before, duration) = match value.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(duration) => (false, duration),
         Err(error) => (true, error.duration()),
     };
-    digest.update([u8::from(before)]);
-    digest.update(duration.as_secs().to_le_bytes());
-    digest.update(duration.subsec_nanos().to_le_bytes());
+    digest.update(&[u8::from(before)]);
+    digest.update(&duration.as_secs().to_le_bytes());
+    digest.update(&duration.subsec_nanos().to_le_bytes());
 }

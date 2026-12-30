@@ -509,7 +509,7 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
         space: AddressSpace::PhysicalByte,
         transform_identity: "identity".into(),
         verification_unit: "run-raw-range".into(),
-        version_witness_sha256: expected_sha256.clone(),
+        version_witness_blake3: blake3::hash(&bytes).to_string(),
         policy_version: "run-resources/1".into(),
     })
     .unwrap();
@@ -718,7 +718,7 @@ fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
             source_id: path.to_string_lossy().into_owned(),
             revision: 1,
         };
-        let digest = infrastructure::hashing::sha256_bytes(&expected);
+        let digest = blake3::hash(&expected).to_string();
         LeafReadKey::new(LeafReadIdentity {
             case_id: domain::CaseId(source.case_id.clone()),
             backing: BackingVersionRef::new(
@@ -734,7 +734,7 @@ fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
             space: AddressSpace::PhysicalByte,
             transform_identity: "identity".into(),
             verification_unit: "io-domain-budget".into(),
-            version_witness_sha256: digest,
+            version_witness_blake3: digest,
             policy_version: "run-resources/1".into(),
         })
         .unwrap()

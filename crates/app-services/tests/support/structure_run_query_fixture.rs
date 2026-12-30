@@ -5,7 +5,7 @@ use chrono::Utc;
 use domain::structure_query::RunPageRequest;
 use domain::{
     structure::{
-        canonical_identity_digest, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
+        canonical_blake3, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
         EvidenceRequirement, OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState,
         StructureStage, TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus,
         WorkIdentity,
@@ -171,7 +171,7 @@ pub fn create_run(conn: &(impl CaseWriteAccess + ?Sized), case_id: &str, run_id:
         client_request_key: format!("client-{case_id}-{run_id}"),
         request: RunRequestEnvelope::from_json(
             "structure-query-storage-fixture-v1",
-            canonical_identity_digest("structure-query-storage-fixture-v1", &payload).unwrap(),
+            canonical_blake3("structure-query-storage-fixture-v1", &payload).unwrap(),
             &serde_json::to_string(&payload).unwrap(),
         )
         .unwrap(),
@@ -235,9 +235,9 @@ pub fn activity(
         adapter_version: "1".into(),
         goal_id: "range-read".into(),
         input_capability_versions: BTreeSet::from([format!("{view}-capability@1")]),
-        selector_sha256: canonical_identity_digest("target-selector-v1", &target).unwrap(),
-        version_witness_sha256: canonical_identity_digest("query-fixture-version", &view).unwrap(),
-        scope_witness_sha256: canonical_identity_digest("query-fixture-scope", &owner.key).unwrap(),
+        selector_blake3: canonical_blake3("target-selector-v1", &target).unwrap(),
+        version_witness_blake3: canonical_blake3("query-fixture-version", &view).unwrap(),
+        scope_witness_digest: canonical_blake3("query-fixture-scope", &owner.key).unwrap(),
         ordering: OrderingRequirement::Unordered,
         policy_version: "query-fixture-policy".into(),
     };
@@ -261,7 +261,7 @@ pub fn activity(
         work_key: definition.key().unwrap(),
         attempt_id: owner.attempt_id.clone(),
         owner_id: owner.owner_id.clone(),
-        definition_sha256: definition.definition_digest().unwrap(),
+        definition_blake3: definition.definition_digest().unwrap(),
         input_capability_ids: definition.work.input_capability_versions.clone(),
         target_id: definition.subject.identity().unwrap(),
         state: ActivityState::Pending,

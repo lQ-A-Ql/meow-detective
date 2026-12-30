@@ -7,7 +7,6 @@
 //! FAT/exFAT has no persistent change sequence; verification is read-window bound.
 //! Snapshot capture also serves metadata sampling, so it and validation are quiet.
 //! Missing USN is reported when a physical read scope admits its backing files.
-use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::physical_file_observation;
 use std::{io, path::PathBuf, time::SystemTime};
 
@@ -108,23 +107,23 @@ impl SourceSnapshot {
                 .sum::<usize>()) as u64
     }
     pub fn metadata_identity(&self) -> String {
-        let mut digest = Sha256::new();
+        let mut digest = blake3::Hasher::new();
         let mut members = self.0.iter().collect::<Vec<_>>();
         members.sort_by(|left, right| left.0.cmp(&right.0));
         for (path, length, modified, created, identity) in members {
             let path = path.as_os_str().as_encoded_bytes();
-            digest.update((path.len() as u64).to_le_bytes());
+            digest.update(&(path.len() as u64).to_le_bytes());
             digest.update(path);
-            digest.update(length.to_le_bytes());
+            digest.update(&length.to_le_bytes());
             hash_time(&mut digest, *modified);
-            digest.update([u8::from(created.is_some())]);
+            digest.update(&[u8::from(created.is_some())]);
             if let Some(created) = created {
                 hash_time(&mut digest, *created);
             }
-            digest.update((identity.len() as u64).to_le_bytes());
+            digest.update(&(identity.len() as u64).to_le_bytes());
             digest.update(identity);
         }
-        format!("metadata-v2:{}", hex::encode(digest.finalize()))
+        format!("metadata-blake3-v3:{}", digest.finalize())
     }
     pub fn capture(paths: &[PathBuf]) -> io::Result<Self> {
         paths
@@ -173,14 +172,14 @@ fn validate_member(
     Ok(())
 }
 
-fn hash_time(digest: &mut Sha256, time: SystemTime) {
+fn hash_time(digest: &mut blake3::Hasher, time: SystemTime) {
     let (before, duration) = match time.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(duration) => (false, duration),
         Err(error) => (true, error.duration()),
     };
-    digest.update([u8::from(before)]);
-    digest.update(duration.as_secs().to_le_bytes());
-    digest.update(duration.subsec_nanos().to_le_bytes());
+    digest.update(&[u8::from(before)]);
+    digest.update(&duration.as_secs().to_le_bytes());
+    digest.update(&duration.subsec_nanos().to_le_bytes());
 }
 
 #[cfg(test)]

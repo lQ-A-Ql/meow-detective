@@ -9,9 +9,9 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
-    OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRequest,
-    StructureStage, StructureSubmission, TargetCoverage, TargetSelector, WorkIdentity,
+    canonical_blake3, ActivityState, ByteCoverage, ByteRange, CapabilityKind, OrderingRequirement,
+    RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRequest, StructureStage,
+    StructureSubmission, TargetCoverage, TargetSelector, WorkIdentity,
 };
 use persistence_sqlite::repositories::RunBindingProgress;
 use persistence_sqlite::repositories::RunPageRequest;
@@ -82,9 +82,9 @@ fn definition(
             adapter_version: "1".into(),
             goal_id: "inventory".into(),
             input_capability_versions: BTreeSet::from(["registration-source@1".into()]),
-            selector_sha256: canonical_identity_digest("target-selector-v1", &target).unwrap(),
-            version_witness_sha256: "a".repeat(64),
-            scope_witness_sha256: "b".repeat(64),
+            selector_blake3: canonical_blake3("target-selector-v1", &target).unwrap(),
+            version_witness_blake3: "a".repeat(64),
+            scope_witness_digest: "b".repeat(64),
             ordering: OrderingRequirement::Unordered,
             policy_version: "1".into(),
         },

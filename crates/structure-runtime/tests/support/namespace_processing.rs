@@ -41,11 +41,11 @@ pub fn validate_namespace_for_processing(
     let namespace =
         FileNamespaceSnapshot::open(root, source.clone(), query, None, 4 * 1024 * 1024)?;
     let snapshot_id = namespace.snapshot_id().to_owned();
-    let query_sha256 = namespace.query_sha256().to_owned();
+    let query_blake3 = namespace.query_blake3().to_owned();
     let catalog = namespace.verified_catalog_identity(cancel)?;
     let target_id = canonical_identity(
         "source-namespace-processing-v1",
-        &(source, &catalog, &query_sha256, VERIFIER, POLICY),
+        &(source, &catalog, &query_blake3, VERIFIER, POLICY),
     )?;
     let session = SnapshotAnalysisSession::acquire(
         root,
@@ -62,6 +62,6 @@ pub fn validate_namespace_for_processing(
     source_kernel::source_runtime::check_active(cancel, None)?;
     Ok(session.seal(&serde_json::json!({
         "targetId": target_id, "sourceRevision": source, "snapshotId": snapshot_id,
-        "querySha256": query_sha256, "catalog": catalog,
+        "queryBlake3": query_blake3, "catalog": catalog,
     }))?)
 }

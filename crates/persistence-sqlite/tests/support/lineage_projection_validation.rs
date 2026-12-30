@@ -65,7 +65,7 @@ impl ProjectionFixture {
                 "binding":{
                     "owner":owner,
                     "workKey":work_key,
-                    "definitionSha256":activity.definition_sha256,
+                    "definitionBlake3":activity.definition_blake3,
                     "receipt":verification.receipt(),
                 },
                 "verification":{
@@ -114,7 +114,7 @@ impl ProjectionFixture {
         let binding = ExecutionBinding::new(
             owner,
             work_key,
-            activity.definition_sha256,
+            activity.definition_blake3,
             link.verification().receipt().clone(),
         );
         Self {

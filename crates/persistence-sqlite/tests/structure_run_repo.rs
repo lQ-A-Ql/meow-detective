@@ -6,9 +6,9 @@ use std::{
 };
 
 use domain::structure::{
-    canonical_identity_digest, ActivityState, ByteCoverage, ByteRange, CapabilityKind,
-    EvidenceRequirement, OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState,
-    TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
+    canonical_blake3, ActivityState, ByteCoverage, ByteRange, CapabilityKind, EvidenceRequirement,
+    OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState, TargetCoverage,
+    TargetFailure, TargetResult, TargetSelector, TargetStatus, WorkIdentity,
 };
 use persistence_sqlite::{
     repositories::{
@@ -131,9 +131,8 @@ fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are
             "sourceId": source,
             "revision": 1,
         });
-        registration.activity.definition_sha256 =
-            canonical_identity_digest("structure-activity-definition-v1", &registration.definition)
-                .unwrap();
+        registration.activity.definition_blake3 =
+            canonical_blake3("structure-activity-definition-v1", &registration.definition).unwrap();
     }
     let runs = StructureRunRepo::new(&conn);
     let selected_id = selected.activity.target_id.clone();
@@ -201,9 +200,9 @@ fn activity(
         adapter_version: "1".into(),
         goal_id: "range-read".into(),
         input_capability_versions: BTreeSet::from([format!("{view}-capability@1")]),
-        selector_sha256: canonical_identity_digest("target-selector-v1", &target).unwrap(),
-        version_witness_sha256: "a".repeat(64),
-        scope_witness_sha256: "b".repeat(64),
+        selector_blake3: canonical_blake3("target-selector-v1", &target).unwrap(),
+        version_witness_blake3: "a".repeat(64),
+        scope_witness_digest: "b".repeat(64),
         ordering: OrderingRequirement::Unordered,
         policy_version: "policy-v1".into(),
     };
@@ -224,11 +223,8 @@ fn activity(
             work_key: work.key().unwrap(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: canonical_identity_digest(
-                "structure-activity-definition-v1",
-                &definition,
-            )
-            .unwrap(),
+            definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+                .unwrap(),
             input_capability_ids: work.input_capability_versions,
             target_id: target.identity().unwrap(),
             state: ActivityState::Pending,
@@ -629,9 +625,8 @@ fn missing_dependencies_and_cycles_leave_no_partial_registration_or_events() {
     left.dependencies.insert(right.activity.work_key.clone());
     for entry in [&mut left, &mut right] {
         entry.definition["dependencies"] = serde_json::to_value(&entry.dependencies).unwrap();
-        entry.activity.definition_sha256 =
-            canonical_identity_digest("structure-activity-definition-v1", &entry.definition)
-                .unwrap();
+        entry.activity.definition_blake3 =
+            canonical_blake3("structure-activity-definition-v1", &entry.definition).unwrap();
     }
     assert!(matches!(
         repo.register_activities(&owner, &[left, right]),

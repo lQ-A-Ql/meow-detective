@@ -8,7 +8,7 @@ use crate::{
     session::{read_conn, write_conn},
     CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbError, DbResult,
 };
-use domain::structure::{canonical_identity_digest, ActivityState, RunOwner};
+use domain::structure::{canonical_blake3, ActivityState, RunOwner};
 use rusqlite::params;
 use serde_json::Value;
 
@@ -109,9 +109,8 @@ pub fn insert_malformed_activity_definition(
         .map_err(|error| DbError::System(error.to_string()))?;
     record.attempt_id = owner.attempt_id.clone();
     record.owner_id = owner.owner_id.clone();
-    record.definition_sha256 =
-        canonical_identity_digest("structure-activity-definition-v1", definition)
-            .map_err(|error| DbError::System(error.to_string()))?;
+    record.definition_blake3 = canonical_blake3("structure-activity-definition-v1", definition)
+        .map_err(|error| DbError::System(error.to_string()))?;
     record.state = ActivityState::Pending;
     record.output_receipt = None;
     record.failure = None;
@@ -120,8 +119,8 @@ pub fn insert_malformed_activity_definition(
             .map_err(|error|DbError::System(error.to_string()))?;
         let conn=write_conn(transaction);
         conn.execute("INSERT INTO structure_run_activity_definitions(
-            case_id,run_id,work_key,definition_sha256,definition_json) VALUES(?1,?2,?3,?4,?5)",
-            params![owner.key.case_id,owner.key.run_id,record.work_key,record.definition_sha256,
+            case_id,run_id,work_key,definition_blake3,definition_json) VALUES(?1,?2,?3,?4,?5)",
+            params![owner.key.case_id,owner.key.run_id,record.work_key,record.definition_blake3,
                 serde_json::to_string(definition).map_err(|error|DbError::System(error.to_string()))?])?;
         let previous=StructureRunRepo::new(&*transaction).get(&owner.key)
             .map_err(|error|DbError::System(error.to_string()))?.expect("fixture run").event_sequence;

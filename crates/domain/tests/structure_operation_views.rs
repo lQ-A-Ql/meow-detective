@@ -21,8 +21,8 @@ fn mapping(view_id: &str) -> NativeMappingRef {
         view_id: view_id.into(),
         adapter_id: "native".into(),
         adapter_version: "1".into(),
-        mapping_sha256: "a".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        mapping_digest: "a".repeat(64),
+        version_witness_blake3: "b".repeat(64),
         object_version: domain::structure::ObjectVersionId("mapping-version".into()),
         native_versions: vec![domain::structure::NativeVersion::LvmLabel],
     }
@@ -32,8 +32,8 @@ fn algorithm() -> NativeAlgorithmRef {
     NativeAlgorithmRef {
         id: "native".into(),
         version: "1".into(),
-        parameters_sha256: "c".repeat(64),
-        version_witness_sha256: "b".repeat(64),
+        parameters_blake3: "c".repeat(64),
+        version_witness_blake3: "b".repeat(64),
     }
 }
 
@@ -149,7 +149,7 @@ fn window_mapping_digests_and_ownership_are_checked_within_one_view_too() {
     ));
     assert_rejected(&invalid);
     if let ReadOperation::Window { mapping, .. } = &mut invalid.operations[1].operation {
-        mapping.as_mut().unwrap().mapping_sha256.clear();
+        mapping.as_mut().unwrap().mapping_digest.clear();
     }
     assert!(matches!(
         invalid.validate(),

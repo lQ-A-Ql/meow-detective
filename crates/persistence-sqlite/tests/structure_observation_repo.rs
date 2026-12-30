@@ -41,7 +41,7 @@ fn observation_index_rejects_cross_case_and_missing_revisions() {
         .insert("case-a", &missing, ObservationState::Pending)
         .is_err());
     let mut invalid = observation_index(&revision, "detail-d");
-    invalid.detail_sha256 = "x".repeat(64);
+    invalid.detail_blake3 = "x".repeat(64);
     assert!(repo
         .insert("case-a", &invalid, ObservationState::Pending)
         .is_err());

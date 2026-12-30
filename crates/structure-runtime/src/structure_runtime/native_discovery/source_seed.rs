@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use domain::{
     structure::{
-        canonical_identity, canonical_identity_digest, ByteCoverage, ByteRange,
-        CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage,
-        SourceCaptureRef, TargetCoverage, VersionBoundary,
+        canonical_blake3, canonical_identity, ByteCoverage, ByteRange, CapabilityIntegrity,
+        CapabilityKind, CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef,
+        TargetCoverage, VersionBoundary,
     },
     DataSourceKind,
 };
@@ -49,14 +49,11 @@ pub(super) fn catalog_source_seed(
                     adapter_id: "registered-source".into(),
                     native_kind: kind.to_string(),
                     native_value: snapshot,
-                    witness_sha256: canonical_identity_digest(
-                        "registered-source-revision-v1",
-                        &content,
-                    )?,
+                    witness_digest: canonical_blake3("registered-source-revision-v1", &content)?,
                 },
             },
             root_id: capture.source.source_id.clone(),
-            query_sha256: canonical_identity_digest("native-catalog-source-query-v1", capture)?,
+            query_blake3: canonical_blake3("native-catalog-source-query-v1", capture)?,
             ordering_id: "native-catalog-source-v1".into(),
             pages: vec![],
         })

@@ -7,11 +7,11 @@ use domain::evidence_lineage::{
     VerificationClaim, VerificationKind,
 };
 use domain::structure::{
-    canonical_identity_digest, AcquisitionId, ActivityState, ActivitySubject, ByteRange,
-    ByteRangeSet, NativeObjectId, NativeVersion, OrderingRequirement, RevisionConsistency, RunKey,
-    RunOwner, RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceCaptureRef,
-    SourceRevisionContent, SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind,
-    StructureAttemptRef, TargetSelector, WorkIdentity,
+    canonical_blake3, AcquisitionId, ActivityState, ActivitySubject, ByteRange, ByteRangeSet,
+    NativeObjectId, NativeVersion, OrderingRequirement, RevisionConsistency, RunKey, RunOwner,
+    RunRequestEnvelope, RunState, SnapshotAnalysisReceipt, SourceCaptureRef, SourceRevisionContent,
+    SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind, StructureAttemptRef,
+    TargetSelector, WorkIdentity,
 };
 use domain::{CaseId, DataSourceId};
 use lineage_fixtures::LineageRows;
@@ -308,14 +308,10 @@ fn metadata_receipt_with_checkpoint(
         adapter_version: "1".into(),
         goal_id: "metadata-analysis".into(),
         input_capability_versions: BTreeSet::from(["source-a-metadata@1".into()]),
-        selector_sha256: subject.selector_digest().unwrap(),
-        version_witness_sha256: canonical_identity_digest(
-            "metadata-version",
-            &fixture.facts.source,
-        )
-        .unwrap(),
-        scope_witness_sha256: canonical_identity_digest("metadata-scope", &fixture.facts.parent)
+        selector_blake3: subject.selector_digest().unwrap(),
+        version_witness_blake3: canonical_blake3("metadata-version", &fixture.facts.source)
             .unwrap(),
+        scope_witness_digest: canonical_blake3("metadata-scope", &fixture.facts.parent).unwrap(),
         ordering: OrderingRequirement::Unordered,
         policy_version: "metadata-analysis/1".into(),
     };
@@ -344,11 +340,8 @@ fn metadata_receipt_with_checkpoint(
             work_key: work_key.clone(),
             attempt_id: owner.attempt_id.clone(),
             owner_id: owner.owner_id.clone(),
-            definition_sha256: canonical_identity_digest(
-                "structure-activity-definition-v1",
-                &definition,
-            )
-            .unwrap(),
+            definition_blake3: canonical_blake3("structure-activity-definition-v1", &definition)
+                .unwrap(),
             input_capability_ids: work.input_capability_versions.clone(),
             target_id: subject.identity().unwrap(),
             state: ActivityState::Pending,
@@ -387,7 +380,7 @@ fn metadata_receipt_with_checkpoint(
         subject.identity().unwrap(),
         work.input_capability_versions,
         format!("source-metadata-generation-{}", owner.attempt_id),
-        canonical_identity_digest("source-read-scope-v1", &dependencies).unwrap(),
+        canonical_blake3("source-read-scope-v1", &dependencies).unwrap(),
         hex::encode(Sha256::digest(metadata.as_bytes())),
         StructureAttemptRef {
             attempt_id: owner.attempt_id.clone(),
@@ -496,7 +489,7 @@ fn candidate_object_version(fixture: &Fixture) -> EvidenceRef {
         fixture.facts.parent.source_id.clone(),
         "metadata-candidate/1".into(),
         "metadata-analysis/1".into(),
-        canonical_identity_digest("candidate-mapping", &fixture.facts.parent).unwrap(),
+        canonical_blake3("candidate-mapping", &fixture.facts.parent).unwrap(),
         vec![fixture.facts.parent.clone()],
         vec![NativeVersion::LvmLabel],
         RevisionConsistency::Indeterminate,
@@ -836,7 +829,7 @@ fn direct_adjacency_preserves_selected_replica_members_and_required_selection() 
         EvidenceScope::subject(),
         SupportSemantics::SelectedReplica {
             selected: selected.clone(),
-            selection_witness_sha256: canonical_identity_digest("selection", &selected).unwrap(),
+            selection_witness_blake3: canonical_blake3("selection", &selected).unwrap(),
         },
         members,
     )
@@ -900,8 +893,8 @@ fn native_recovery_members_remain_one_joint_group_with_roles_ranges_and_slots() 
     let algorithm = domain::structure::NativeAlgorithmRef {
         id: "native-recovery".into(),
         version: "1".into(),
-        parameters_sha256: canonical_identity_digest("parameters", &vec![0, 1]).unwrap(),
-        version_witness_sha256: canonical_identity_digest("versions", &vec![1, 1]).unwrap(),
+        parameters_blake3: canonical_blake3("parameters", &vec![0, 1]).unwrap(),
+        version_witness_blake3: canonical_blake3("versions", &vec![1, 1]).unwrap(),
     };
     let version_condition = candidate_object_version(&fixture);
     let group = SupportGroup::new(

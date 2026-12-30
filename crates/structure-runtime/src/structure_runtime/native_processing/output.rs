@@ -36,7 +36,7 @@ pub(super) fn build(
         parameters.capture.source.revision,
         CapabilityIntegrity::NativeVerified {
             verifier_id: activity.work.adapter_id.clone(),
-            witness_sha256: proof.receipt().output_sha256.clone(),
+            witness_digest: proof.receipt().output_sha256.clone(),
         },
         parameters.input.coverage,
     )

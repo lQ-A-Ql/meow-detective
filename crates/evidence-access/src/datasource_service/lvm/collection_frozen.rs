@@ -66,8 +66,8 @@ impl FrozenCollectionSource {
         &self.content
     }
 
-    pub fn identity_sha256(&self) -> Result<String, CollectionPlanError> {
-        Ok(self.content.identity_sha256()?)
+    pub fn identity_blake3(&self) -> Result<String, CollectionPlanError> {
+        Ok(self.content.identity_blake3()?)
     }
 
     pub fn derived(
@@ -88,11 +88,11 @@ impl FrozenCollectionSource {
         connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
         capture: &SourceCaptureRef,
-        identity_sha256: &str,
+        identity_blake3: &str,
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
         let frozen = Self::derived(connection, root, capture, cancel)?;
-        if frozen.identity_sha256()? != identity_sha256 {
+        if frozen.identity_blake3()? != identity_blake3 {
             return Err(CollectionPlanError::MemberMismatch);
         }
         Ok(frozen)
@@ -249,13 +249,13 @@ impl FrozenCollectionSource {
         input.validate_stored(connection, root)?;
         let demand = ReadDemand::new(
             input.capture.source.clone(),
-            input.version.mapping_sha256.clone(),
+            input.version.mapping_digest.clone(),
             ReadIntent::MetadataInspection,
             ranges,
             ReadPriority::Normal,
             None,
             false,
-            vec![self.identity_sha256()?],
+            vec![self.identity_blake3()?],
             ReadVerification::ContentDigest,
         )
         .map_err(|error| CollectionPlanError::Io(std::io::Error::other(error)))?;

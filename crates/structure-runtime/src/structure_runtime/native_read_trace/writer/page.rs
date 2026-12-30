@@ -53,7 +53,7 @@ impl WriterState {
 
     fn encoded_size(&self, bytes: u64) -> Result<u64> {
         let header = NativeTracePage {
-            binding_sha256: self.page.binding_sha256.clone(),
+            binding_blake3: self.page.binding_blake3.clone(),
             trace_id: self.page.trace_id.clone(),
             index: self.page.index,
             previous: self.page.previous.clone(),
@@ -74,7 +74,7 @@ impl WriterState {
         let envelope = storage::envelope(source, storage::PAGE, &self.page)?;
         let cursor = NativeTraceCursor {
             index: self.page.index,
-            page_sha256: envelope.record_id.clone(),
+            page_blake3: envelope.record_id.clone(),
         };
         let page_index_key = self.page.index.to_string();
         let event_keys = self
@@ -109,7 +109,7 @@ impl WriterState {
         let native = self.native(writer)?.store()?;
         write_meta_records_batch(native, entries, WriteDurability::Buffered, false)?;
         self.page = NativeTracePage {
-            binding_sha256: self.page.binding_sha256.clone(),
+            binding_blake3: self.page.binding_blake3.clone(),
             trace_id: writer.trace_id.clone(),
             index: cursor
                 .index
@@ -217,7 +217,7 @@ impl WriterState {
             .read_value::<NativeTracePage>(writer, storage::PAGE, &index.page.index.to_string())?
             .ok_or(NativeTraceError::Binding)?;
         if page.index != index.page.index
-            || storage::digest(&serde_json::to_vec(&page)?) != index.page.page_sha256
+            || storage::digest(&serde_json::to_vec(&page)?) != index.page.page_blake3
         {
             return Err(NativeTraceError::Binding);
         }
@@ -240,7 +240,7 @@ impl WriterState {
             .plan_record(&record.attempt.plan_sha256)
             .ok_or(NativeTraceError::Operation)?;
         let plan = &cached.stored.plan;
-        let record_sha256 = cached.record_sha256.clone();
+        let record_blake3 = cached.record_blake3.clone();
         let operation = plan
             .operations
             .iter()
@@ -273,6 +273,6 @@ impl WriterState {
                 }
             }
         }
-        Ok(record_sha256)
+        Ok(record_blake3)
     }
 }

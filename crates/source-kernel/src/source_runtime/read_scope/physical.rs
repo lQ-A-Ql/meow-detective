@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use domain::structure::canonical_identity_digest;
+use domain::structure::canonical_blake3;
 
 #[cfg(windows)]
 mod windows;
@@ -105,7 +105,7 @@ impl PhysicalScope {
             .iter()
             .map(|(_, identity)| identity)
             .collect::<Vec<_>>();
-        canonical_identity_digest("physical-read-scope-v1", &identities).map_err(io::Error::other)
+        canonical_blake3("physical-read-scope-v1", &identities).map_err(io::Error::other)
     }
 
     pub(super) fn validate(&self) -> io::Result<()> {

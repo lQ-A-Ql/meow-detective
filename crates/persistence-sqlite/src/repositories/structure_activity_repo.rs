@@ -45,7 +45,7 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
         };
         let inserted = self.conn.execute(
             "INSERT INTO structure_activities (
-                case_id, run_id, work_key, attempt_id, owner_id, definition_sha256,
+                case_id, run_id, work_key, attempt_id, owner_id, definition_blake3,
                 input_capability_ids_json, target_id, state
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')
              ON CONFLICT(case_id, run_id, work_key) DO NOTHING",
@@ -55,7 +55,7 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
                 record.work_key,
                 record.attempt_id,
                 record.owner_id,
-                record.definition_sha256,
+                record.definition_blake3,
                 serde_json::to_string(&record.input_capability_ids)
                     .map_err(|_| invalid("activity input references cannot be serialized"))?,
                 record.target_id,
@@ -65,7 +65,7 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
             let prior = self
                 .get(&record.case_id, &record.run_id, &record.work_key)?
                 .ok_or_else(|| invalid("existing activity is unavailable during insertion"))?;
-            if prior.definition_sha256 != record.definition_sha256
+            if prior.definition_blake3 != record.definition_blake3
                 || prior.input_capability_ids != record.input_capability_ids
                 || prior.target_id != record.target_id
             {
@@ -90,7 +90,7 @@ impl<'a, M: crate::CaseAccessMode> StructureActivityRepo<'a, M> {
         let record = self
             .conn
             .query_row(
-                "SELECT case_id, run_id, work_key, attempt_id, owner_id, definition_sha256,
+                "SELECT case_id, run_id, work_key, attempt_id, owner_id, definition_blake3,
                     input_capability_ids_json, target_id, state, output_receipt, failure_json
                  FROM structure_activities WHERE case_id=?1 AND run_id=?2 AND work_key=?3",
                 params![case_id, run_id, work_key],
@@ -161,7 +161,7 @@ pub(super) fn read_record(row: &Row<'_>) -> rusqlite::Result<ActivityRecord> {
         work_key: row.get(2)?,
         attempt_id: row.get(3)?,
         owner_id: row.get(4)?,
-        definition_sha256: row.get(5)?,
+        definition_blake3: row.get(5)?,
         input_capability_ids: decode_json(6, &row.get::<_, String>(6)?)?,
         target_id: row.get(7)?,
         state: serde_json::from_value(serde_json::Value::String(state)).map_err(|error| {

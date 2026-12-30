@@ -45,7 +45,7 @@ fn binding() -> LineageBinding {
             owner_id: "owner".into(),
         },
         work_key: "work".into(),
-        definition_sha256: "c".repeat(64),
+        definition_blake3: "c".repeat(64),
         receipt: ReceiptRef::from_snapshot(&receipt).unwrap(),
         parser_id: "native-processing".into(),
         parser_version: "1".into(),

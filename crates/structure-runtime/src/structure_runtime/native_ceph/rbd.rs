@@ -20,7 +20,7 @@ pub(super) struct CephRbdOperation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Parameters {
     plan_capability_id: String,
-    plan_sha256: String,
+    plan_blake3: String,
 }
 
 impl StructureOperation for CephRbdOperation {
@@ -70,17 +70,14 @@ impl StructureOperation for CephRbdOperation {
             BTreeSet::from([producer.clone()]),
             serde_json::to_value(Parameters {
                 plan_capability_id: context.changed.capability.id.clone(),
-                plan_sha256: domain::structure::canonical_identity_digest(
-                    "native-ceph-rbd-plan-v1",
-                    plan,
-                )?,
+                plan_blake3: domain::structure::canonical_blake3("native-ceph-rbd-plan-v1", plan)?,
             })
             .map_err(|_| RuntimeError::InvalidDefinition)?,
         )?;
         definition.subject = domain::structure::ActivitySubject::Source {
             capture: plan.anchor.clone(),
         };
-        definition.work.selector_sha256 = definition
+        definition.work.selector_blake3 = definition
             .subject
             .selector_digest()
             .map_err(|_| RuntimeError::InvalidDefinition)?;
@@ -91,7 +88,7 @@ impl StructureOperation for CephRbdOperation {
         if !plan.coverage.is_complete() {
             let target = rbd_plan_target(plan)?;
             definition.subject = domain::structure::ActivitySubject::Target { selector: target };
-            definition.work.selector_sha256 = definition
+            definition.work.selector_blake3 = definition
                 .subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?;
@@ -123,8 +120,8 @@ impl StructureOperation for CephRbdOperation {
             .get(&parameters.plan_capability_id)
             .map(|(plan, _)| plan.clone())
             .ok_or(RuntimeError::InvalidDefinition)?;
-        if parameters.plan_sha256
-            != domain::structure::canonical_identity_digest("native-ceph-rbd-plan-v1", &plan)?
+        if parameters.plan_blake3
+            != domain::structure::canonical_blake3("native-ceph-rbd-plan-v1", &plan)?
         {
             return Err(RuntimeError::InvalidDefinition);
         }
@@ -178,7 +175,7 @@ fn extends_plan(plan: &NativeRbdPlan, candidate: &NativeRbdPlan) -> bool {
     if candidate.inputs.len() <= plan.inputs.len()
         || candidate.image_id != plan.image_id
         || candidate.data_pool_id != plan.data_pool_id
-        || candidate.descriptor_sha256 != plan.descriptor_sha256
+        || candidate.descriptor_blake3 != plan.descriptor_blake3
     {
         return false;
     }
@@ -205,7 +202,7 @@ pub fn rbd_plan_target(
     Ok(domain::structure::TargetSelector::Block {
         view_id: domain::structure::canonical_identity(
             "native-ceph-rbd-planned-view-v1",
-            &(&plan.ceph_scope_id, &plan.descriptor_sha256, &plan.policy),
+            &(&plan.ceph_scope_id, &plan.descriptor_blake3, &plan.policy),
         )?,
         range: domain::structure::ByteRange::new(0, plan.logical_size)
             .map_err(|_| RuntimeError::InvalidDefinition)?,

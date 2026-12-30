@@ -24,8 +24,8 @@ pub(super) fn mapping(value: model::NativeMappingRef) -> wire::NativeMapping {
         view_id: value.view_id,
         adapter_id: value.adapter_id,
         adapter_version: value.adapter_version,
-        mapping_sha256: value.mapping_sha256,
-        version_witness_sha256: value.version_witness_sha256,
+        mapping_digest: value.mapping_digest,
+        version_witness_blake3: value.version_witness_blake3,
         object_version: value.object_version.0,
         native_versions: value
             .native_versions
@@ -39,8 +39,8 @@ pub(super) fn algorithm(value: model::NativeAlgorithmRef) -> wire::NativeAlgorit
     wire::NativeAlgorithm {
         id: value.id,
         version: value.version,
-        parameters_sha256: value.parameters_sha256,
-        version_witness_sha256: value.version_witness_sha256,
+        parameters_blake3: value.parameters_blake3,
+        version_witness_blake3: value.version_witness_blake3,
     }
 }
 
@@ -73,12 +73,12 @@ pub(crate) fn native_version(value: model::NativeVersion) -> wire::NativeVersion
             fsid,
             generation,
             device_count,
-            mapping_sha256,
+            mapping_blake3,
         } => Version::Btrfs(wire::BtrfsVersion {
             fsid,
             generation,
             device_count,
-            mapping_sha256,
+            mapping_blake3,
         }),
         model::NativeVersion::LvmLabel => Version::LvmLabel(primitives::Empty {}),
         model::NativeVersion::LvmCommitted { vg_uuid, seqno } => {

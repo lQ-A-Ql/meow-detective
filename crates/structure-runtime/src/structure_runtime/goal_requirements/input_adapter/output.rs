@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    canonical_identity, canonical_identity_digest, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, SourceCaptureRef, TargetCoverage,
+    canonical_blake3, canonical_identity, CapabilityIntegrity, CapabilityKind, CapabilityRef,
+    SourceCaptureRef, TargetCoverage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -209,7 +209,7 @@ fn guest_entries(
     let TargetCoverage::Namespace(mut coverage) = parameters.input.coverage.clone() else {
         return Err(RuntimeError::InvalidDefinition);
     };
-    coverage.query_sha256 = canonical_identity_digest("guest-linux-input-page-v1", page)?;
+    coverage.query_blake3 = canonical_blake3("guest-linux-input-page-v1", page)?;
     let namespace = CapabilityEntry {
         capability: CapabilityRef::new(
             parameters.input.target_id.clone(),

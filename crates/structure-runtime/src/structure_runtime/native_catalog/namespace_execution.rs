@@ -31,7 +31,7 @@ pub(super) fn execute(
         return Err(RuntimeError::InvalidDefinition);
     };
     if run.report().checkpoint.snapshot_id != input_coverage.context.version.native_value
-        || run.report().checkpoint.query_sha256 != coverage.query_sha256
+        || run.report().checkpoint.query_blake3 != coverage.query_blake3
     {
         return Err(RuntimeError::InvalidDefinition);
     }

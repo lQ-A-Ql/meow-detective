@@ -87,7 +87,7 @@ fn an_actual_empty_directory_retains_a_valid_namespace_eof() {
         .manifest
         .as_ref()
         .unwrap()
-        .eof_witness_sha256
+        .eof_witness_blake3
         .is_some());
     let mut pages = namespace
         .pages(fixture.root.path(), &fixture.cancel)
@@ -1437,7 +1437,7 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
         .unwrap();
     let manifest = result.coverage.manifest.as_ref().unwrap();
     assert!(manifest.page_count > u64::from(request.resource_policy.page_rows));
-    assert!(manifest.eof_witness_sha256.is_some());
+    assert!(manifest.eof_witness_blake3.is_some());
     assert_eq!(
         manifest.last_receipt_id,
         result.checkpoint.output_receipt.as_ref().unwrap().as_str()
@@ -1457,10 +1457,10 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
         input_cursor: None,
         first_ordinal: 0,
         object_count: 0,
-        page_sha256: manifest.last_page_sha256.clone(),
+        page_sha256: manifest.last_page_blake3.clone(),
         verified: true,
         end: domain::structure::NamespacePageEnd::Eof {
-            witness_sha256: manifest.eof_witness_sha256.clone().unwrap(),
+            witness_sha256: manifest.eof_witness_blake3.clone().unwrap(),
         },
     });
     assert!(contradictory.validate().is_err());
@@ -1921,9 +1921,9 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         )
         .is_err());
         let mut changed_checkpoint = checkpoint.clone();
-        changed_checkpoint.manifest_sha256.replace_range(
+        changed_checkpoint.manifest_blake3.replace_range(
             ..1,
-            if &checkpoint.manifest_sha256[..1] == "0" {
+            if &checkpoint.manifest_blake3[..1] == "0" {
                 "1"
             } else {
                 "0"
