@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 use domain::structure::{
     ActivitySubject, CapabilityRef, NativeObservation, SourceCaptureRef, StorageObjectVersion,
 };
+use evidence_access::datasource_service::ImageCollectionCatalogSnapshot;
 use evidence_access::storage_pools::BtrfsPoolPlan;
 use evidence_access::storage_pools::LvmVolumePlan;
 use evidence_access::storage_pools::MdRaidArrayPlan;
@@ -152,6 +153,18 @@ pub struct DerivedPublicationResult {
 }
 
 impl NativeObservationResult {
+    pub fn collection_snapshot(&self) -> Result<ImageCollectionCatalogSnapshot, RuntimeError> {
+        let snapshot: ImageCollectionCatalogSnapshot =
+            serde_json::from_value(self.probe["nativeCollection"].clone())?;
+        if snapshot.observations.len() != self.inputs.len()
+            || snapshot.probes.len() != self.inputs.len()
+            || snapshot.sources.len() != self.inputs.len()
+        {
+            return Err(RuntimeError::InvalidOutput);
+        }
+        Ok(snapshot)
+    }
+
     pub fn capture(&self) -> &SourceCaptureRef {
         &self.capture
     }
@@ -168,7 +181,8 @@ impl NativeObservationResult {
                 self.inputs.len() == 1 && subject.source() == Some(&self.capture)
             }
             NativeObservationKind::Collection => {
-                NativeInputBinding::matches_set(&self.inputs, subject)
+                self.observations.is_empty()
+                    && NativeInputBinding::matches_set(&self.inputs, subject)
             }
         };
         if !valid_subject

@@ -171,35 +171,15 @@ fn collection_result(
         .into_iter()
         .map(|plan| super::inputs::bind_plan(plan, prepared))
         .collect::<Result<Vec<_>, _>>()?;
-    let anchor = prepared
-        .iter()
-        .find(|input| input.binding.capture == capture)
-        .ok_or(RuntimeError::InvalidDefinition)?;
-    let observations = native
-        .native_observations(
-            &anchor.frozen.source().source_path,
-            &anchor.frozen.source().source_kind,
-        )
-        .map_err(super::validation::collection_error)?
-        .to_vec();
-    let member_probe = native
-        .member_probe(
-            0,
-            &anchor.frozen.source().source_path,
-            &anchor.frozen.source().source_kind,
-        )
-        .map_err(super::validation::collection_error)?;
     Ok(NativeObservationResult {
         kind: super::NativeObservationKind::Collection,
         capture,
         inputs: parameters.inputs,
         probe: serde_json::json!({
-            "group": parameters.group, "planCount": references.len(),
-            "nativeProbe": member_probe,
+            "group": parameters.group,
             "nativeCollection": native.catalog_snapshot().map_err(super::validation::collection_error)?,
-            "sourceKind": anchor.frozen.source().source_kind,
         }),
-        observations,
+        observations: Vec::new(),
         plans: references,
     })
 }

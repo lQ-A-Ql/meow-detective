@@ -82,7 +82,9 @@ fn unified_evidence_set_imports_cross_pv_lvm_md_ext4_with_native_oracles() {
             .collect::<Vec<_>>(),
         &imported.physical,
     );
-    assert!(collection.observations.iter().any(|observation| {
+    let snapshot = collection.collection_snapshot().unwrap();
+    assert_eq!(snapshot.observations.len(), imported.physical.len());
+    assert!(snapshot.observations.iter().flatten().any(|observation| {
         matches!(
             &observation.version,
             NativeVersion::LvmCommitted { vg_uuid, seqno }

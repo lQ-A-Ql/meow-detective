@@ -69,16 +69,14 @@ pub fn load_catalog_probe(
         return Ok(None);
     }
     let result = read_observation(proof, context)?;
-    let subject = ActivitySubject::Source {
-        capture: result.capture.clone(),
-    };
     let expected = match result.kind {
         NativeObservationKind::Probe => {
+            let subject = ActivitySubject::Source {
+                capture: result.capture.clone(),
+            };
             super::probe::expected_capabilities(&result, &subject, &activity.scope_id)?
         }
-        NativeObservationKind::Collection => {
-            super::collection::expected_capabilities(&result, &subject, &activity.scope_id)?.0
-        }
+        NativeObservationKind::Collection => collection_candidates(&result, &activity.scope_id)?,
     };
     if !expected
         .iter()
@@ -96,9 +94,7 @@ pub fn load_catalog_probe(
         ),
         NativeObservationKind::Collection => {
             super::inputs::validate_proofs(&result.inputs, activity, context)?;
-            let snapshot: ImageCollectionCatalogSnapshot =
-                serde_json::from_value(result.probe["nativeCollection"].clone())
-                    .map_err(|_| RuntimeError::InvalidOutput)?;
+            let snapshot = result.collection_snapshot()?;
             let index = result
                 .inputs
                 .iter()
@@ -161,21 +157,8 @@ fn frozen_inputs(
     inputs: &[NativeInputBinding],
     context: &ExecutionContext<'_>,
 ) -> Result<Vec<FrozenCollectionSource>, RuntimeError> {
-    let repository = persistence_sqlite::repositories::DataSourceRepo::new(&context.connection);
-    let mut frozen = Vec::new();
-    for (index, source) in snapshot.sources.iter().enumerate() {
-        let mut matching = Vec::new();
-        for input in inputs {
-            let path = repository.source_path(&domain::DataSourceId(
-                input.capture.source.source_id.clone(),
-            ))?;
-            if std::path::Path::new(&path).canonicalize()? == source.source_path {
-                matching.push(input);
-            }
-        }
-        let [input] = matching.as_slice() else {
-            return Err(RuntimeError::InvalidOutput);
-        };
+    let mut frozen = Vec::with_capacity(inputs.len());
+    for (index, (source, input)) in snapshot.sources.iter().zip(inputs).enumerate() {
         frozen.push(
             if matches!(
                 source.source_kind,
@@ -209,9 +192,7 @@ pub(super) fn collection_candidates(
     result: &NativeObservationResult,
     scope: &str,
 ) -> Result<Vec<CapabilityEntry>, RuntimeError> {
-    let snapshot: ImageCollectionCatalogSnapshot =
-        serde_json::from_value(result.probe["nativeCollection"].clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+    let snapshot = result.collection_snapshot()?;
     let witness_blake3 = canonical_blake3("native-collection-catalog-probe-v1", result)?;
     let mut entries = Vec::new();
     for (index, (source, probe)) in snapshot.sources.iter().zip(&snapshot.probes).enumerate() {
@@ -219,7 +200,7 @@ pub(super) fn collection_candidates(
             source.source_kind,
             domain::DataSourceKind::Raw | domain::DataSourceKind::E01
         );
-        let role = if index == 0 && probe.is_exclusively_bluestore_probe() {
+        let role = if probe.is_exclusively_bluestore_probe() {
             super::BLUESTORE_CANDIDATE_ROLE
         } else if physical && probe.candidates.is_empty() && probe.unsupported_volumes.is_empty() {
             super::FILESYSTEM_CANDIDATE_ROLE

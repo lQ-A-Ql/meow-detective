@@ -22,7 +22,7 @@ pub struct ImageCollectionCatalogSnapshot {
     source_snapshots: Vec<SourceSnapshot>,
     content_fingerprint: String,
     md_members: Vec<crate::mdraid::MdRaidMemberPlan>,
-    observations: Vec<Vec<domain::structure::NativeObservation>>,
+    pub observations: Vec<Vec<domain::structure::NativeObservation>>,
     logical_volumes: Vec<ImageFilesystemCandidate>,
     btrfs_pools: Vec<crate::btrfs_pool::BtrfsPoolPlan>,
 }
