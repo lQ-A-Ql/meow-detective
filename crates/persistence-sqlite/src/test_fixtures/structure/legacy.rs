@@ -1,76 +1,12 @@
 use crate::{CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbError, DbResult};
 use rusqlite::params;
 
-/// Build the exact pre-projection import-set schema and rows used for upgrade checks.
-pub fn install_legacy_import_set_projection(
-    session: &(impl CaseWriteAccess + ?Sized),
-) -> DbResult<()> {
-    let conn = crate::session::write_conn(session);
-    for sql in [
-        include_str!("../../migrations/scripts/0001_cases.sql"),
-        include_str!("../../migrations/scripts/0002_data_sources.sql"),
-        include_str!("../../migrations/scripts/0052_linux_import_sets.sql"),
-        include_str!("../../migrations/scripts/0057_import_set_member_metadata_ready.sql"),
-    ] {
-        conn.execute_batch(sql)?;
-    }
-    conn.execute_batch(
-        "INSERT INTO cases(id,name) VALUES('case','Upgrade');
-         INSERT INTO data_sources(id,case_id,name,kind,source_path)
-         VALUES('source','case','Registered source','raw','registered-source');
-         INSERT INTO linux_import_sets(
-             id,case_id,name,root_path,import_state,member_count,ready_count,failed_count,last_error,
-             created_at,updated_at
-         ) VALUES('set','case','Evidence set','registered-set','failed',2,1,1,'typed failure','created','updated');
-         INSERT INTO linux_import_set_members VALUES
-             ('set',0,'registered-source','raw','source','ready_metadata',NULL),
-             ('set',1,'unavailable-source','raw',NULL,'failed','typed failure');",
-    )?;
-    Ok(())
-}
-
-pub fn apply_import_set_run_state_projection(session: &mut CaseWriteSession) -> DbResult<()> {
-    session.with_immediate_tx(|tx| -> DbResult<()> {
-        crate::session::write_conn(tx).execute_batch(include_str!(
-            "../../migrations/scripts/0086_linux_import_set_run_state.sql"
-        ))?;
-        Ok(())
-    })
-}
-
-pub fn import_set_projection_metadata(
-    session: &(impl CaseReadAccess + ?Sized),
-) -> DbResult<(String, u32, u32, String, String)> {
-    Ok(crate::session::read_conn(session).query_row(
-        "SELECT import_state,ready_count,failed_count,created_at,updated_at
-         FROM linux_import_sets WHERE id='set'",
-        [],
-        |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        },
-    )?)
-}
-
 pub fn foreign_key_violation_count(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<u64> {
     Ok(crate::session::read_conn(session).query_row(
         "SELECT COUNT(*) FROM pragma_foreign_key_check",
         [],
         |row| row.get(0),
     )?)
-}
-
-pub fn delete_projection_registered_source(
-    session: &(impl CaseWriteAccess + ?Sized),
-) -> DbResult<()> {
-    crate::session::write_conn(session)
-        .execute("DELETE FROM data_sources WHERE id='source'", [])?;
-    Ok(())
 }
 
 pub fn delete_projection_import_set(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {

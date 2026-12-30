@@ -119,10 +119,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("scripts/0056_provenance_assertions.sql"),
     ),
     (
-        "0057_import_set_member_metadata_ready",
-        include_str!("scripts/0057_import_set_member_metadata_ready.sql"),
-    ),
-    (
         "0058_infrastructure_network_facts",
         include_str!("scripts/0058_infrastructure_network_facts.sql"),
     ),
@@ -221,10 +217,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0085_structure_run_control",
         include_str!("scripts/0085_structure_run_control.sql"),
-    ),
-    (
-        "0086_linux_import_set_run_state",
-        include_str!("scripts/0086_linux_import_set_run_state.sql"),
     ),
     (
         "0087_structure_run_attempt_selection",

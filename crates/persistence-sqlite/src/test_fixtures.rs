@@ -178,9 +178,7 @@ pub use structure::control::{
     retry_admission_counts, rewrite_retry_scope_as_run, run_cancellation_count, ControlHistory,
 };
 pub use structure::legacy::{
-    apply_import_set_run_state_projection, delete_projection_import_set,
-    delete_projection_registered_source, foreign_key_violation_count,
-    import_set_projection_metadata, install_legacy_import_set_projection,
+    delete_projection_import_set, foreign_key_violation_count,
     install_legacy_lineage_roundtrip_schema, install_unchecked_nested_lineage_schema,
     negative_nested_range_conversion_column, prepare_nested_copy_source_migration,
     run_remaining_case_migrations, seed_negative_nested_range,
