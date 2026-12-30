@@ -158,8 +158,6 @@ fn prepare_version(
     let version = StorageObjectVersion::new(
         native_object_id,
         vec![AcquisitionId(acquisition_id.to_owned())],
-        source.source_id.clone(),
-        source.source_id.clone(),
         "fs-lvm/observation-v1".into(),
         "lvm-observation-v1".into(),
         mapping_digest(mapping_value)?,

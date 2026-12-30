@@ -84,20 +84,11 @@ impl<'a, M: crate::CaseAccessMode> CephRbdLineageRepo<'a, M> {
         validate_aggregate(aggregate)?;
         let transaction = crate::atomic::AtomicWrite::new(self.conn)?;
         validate_ownership(&transaction, aggregate)?;
-        let previous: Option<String> = transaction.query_row(
-            "SELECT parent_storage_object_id FROM ceph_rbd_derived_lineage WHERE derived_data_source_id=?1",
-            [&aggregate.lineage.derived_data_source_id], |row| row.get(0),
-        ).optional()?;
         transaction.execute(
             "DELETE FROM ceph_rbd_derived_replicas WHERE derived_data_source_id = ?1",
             [&aggregate.lineage.derived_data_source_id],
         )?;
         write::write_aggregate(&transaction, aggregate, true)?;
-        if let Some(previous) =
-            previous.filter(|id| id != &aggregate.lineage.parent_storage_object_id)
-        {
-            write::retire_previous_parent(&transaction, &previous)?;
-        }
         transaction.commit()?;
         Ok(())
     }

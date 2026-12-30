@@ -485,8 +485,6 @@ fn candidate_object_version(fixture: &Fixture) -> EvidenceRef {
     let version = StorageObjectVersion::new(
         native,
         vec![AcquisitionId("capture-lineage".into())],
-        fixture.facts.parent.source_id.clone(),
-        fixture.facts.parent.source_id.clone(),
         "metadata-candidate/1".into(),
         "metadata-analysis/1".into(),
         canonical_blake3("candidate-mapping", &fixture.facts.parent).unwrap(),
@@ -507,7 +505,8 @@ fn candidate_object_version(fixture: &Fixture) -> EvidenceRef {
         provenance_json: "{}".into(),
     })
     .unwrap();
-    repo.bind_version("case-a", &version).unwrap();
+    repo.bind_version("case-a", &fixture.facts.parent.source_id, &version)
+        .unwrap();
     EvidenceRef::object_version("case-a", version.id).unwrap()
 }
 
@@ -1612,7 +1611,7 @@ fn deleting_a_real_source_preserves_versioned_facts_links_native_receipts_and_fi
             &fixture.facts.source.source_id,
         )
         .unwrap(),
-        0
+        1
     );
     assert_eq!(
         repo.version("case-a", version.identity().version_id())

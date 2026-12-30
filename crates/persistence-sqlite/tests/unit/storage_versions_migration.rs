@@ -74,7 +74,7 @@ fn structure_s01_migration_preserves_existing_object_versions() {
         .query_row(
             "SELECT owner_source_id, acquisition_ids_json, native_object_id_json,
                     policy_version, version_kind
-             FROM storage_object_versions WHERE id='version'",
+             FROM storage_version_history WHERE case_id='case' AND id='version'",
             [],
             |row| {
                 Ok((
@@ -92,6 +92,15 @@ fn structure_s01_migration_preserves_existing_object_versions() {
     assert!(row.2.contains("\"adapter\":\"legacy\""));
     assert_eq!(row.3, "legacy-v1");
     assert_eq!(row.4, "derived_output");
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM storage_version_publications",
+            [],
+            |row| { row.get::<_, u64>(0) }
+        )
+        .unwrap(),
+        0
+    );
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
             row.get::<_, u64>(0)

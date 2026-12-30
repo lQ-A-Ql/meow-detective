@@ -58,6 +58,11 @@ fn view_attempts_are_attempt_scoped_and_preserve_publication_history() {
     changed.receipt = "d".repeat(64);
     assert!(repo.bind("case-a", &changed).is_err());
     assert!(repo.find("case-b", "derived").is_err());
+    persistence_sqlite::test_fixtures::delete_source_record(&conn, "derived").unwrap();
+    assert_eq!(repo.find("case-a", "derived").unwrap(), Some(second));
+    assert!(repo
+        .find_for_attempt("case-b", "derived", "attempt-1")
+        .is_err());
 }
 
 fn setup() -> CaseWriteSession {

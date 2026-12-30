@@ -56,8 +56,8 @@ impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
         self.conn.execute(
             "INSERT INTO structure_view_attempts (
                 derived_source_id, input_fingerprint, attempt_id, owner_id,
-                generation, receipt
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                generation, receipt, case_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 attempt.derived_source_id,
                 attempt.input_fingerprint,
@@ -65,6 +65,7 @@ impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
                 attempt.owner_id,
                 attempt.generation,
                 attempt.receipt,
+                case_id,
             ],
         )?;
         Ok(())
@@ -75,19 +76,13 @@ impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
         case_id: &str,
         derived_source_id: &str,
     ) -> DbResult<Option<StructureViewAttempt>> {
-        let source_case = DataSourceRepo::<M>::from_conn(self.conn)
-            .case_id(&DataSourceId(derived_source_id.to_owned()))?;
-        if source_case.0 != case_id {
-            return Err(DbError::System(
-                "structure view attempt belongs to another case".into(),
-            ));
-        }
+        self.require_case(case_id, derived_source_id)?;
         self.conn
             .query_row(
                 "SELECT input_fingerprint, attempt_id, owner_id, generation, receipt
-                 FROM structure_view_attempts WHERE derived_source_id=?1
+                 FROM structure_view_attempts WHERE derived_source_id=?1 AND case_id=?2
                  ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                [derived_source_id],
+                [derived_source_id, case_id],
                 |row| {
                     Ok(StructureViewAttempt {
                         derived_source_id: derived_source_id.to_owned(),
@@ -109,19 +104,13 @@ impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
         derived_source_id: &str,
         attempt_id: &str,
     ) -> DbResult<Option<StructureViewAttempt>> {
-        let source_case = DataSourceRepo::<M>::from_conn(self.conn)
-            .case_id(&DataSourceId(derived_source_id.to_owned()))?;
-        if source_case.0 != case_id {
-            return Err(DbError::System(
-                "structure view attempt belongs to another case".into(),
-            ));
-        }
+        self.require_case(case_id, derived_source_id)?;
         self.conn
             .query_row(
                 "SELECT input_fingerprint, attempt_id, owner_id, generation, receipt
                  FROM structure_view_attempts
-                 WHERE derived_source_id=?1 AND attempt_id=?2",
-                params![derived_source_id, attempt_id],
+                 WHERE derived_source_id=?1 AND attempt_id=?2 AND case_id=?3",
+                params![derived_source_id, attempt_id, case_id],
                 |row| {
                     Ok(StructureViewAttempt {
                         derived_source_id: derived_source_id.to_owned(),
@@ -135,6 +124,20 @@ impl<'a, M: crate::CaseAccessMode> StructureViewAttemptRepo<'a, M> {
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    fn require_case(&self, case_id: &str, source: &str) -> DbResult<()> {
+        let owner: String = self.conn.query_row(
+            "SELECT case_id FROM source_revisions WHERE source_id=?1 LIMIT 1",
+            [source],
+            |row| row.get(0),
+        )?;
+        if owner != case_id {
+            return Err(DbError::System(
+                "structure view attempt belongs to another case".into(),
+            ));
+        }
+        Ok(())
     }
 }
 

@@ -55,8 +55,6 @@ pub fn bind_ceph_object_version_in_tx(
     let version = StorageObjectVersion::new(
         native_id,
         acquisitions,
-        source_id.into(),
-        source_id.into(),
         "ceph-reconstruction/1".into(),
         "ceph-lineage/1".into(),
         mapping_digest.into(),
@@ -80,6 +78,6 @@ pub fn bind_ceph_object_version_in_tx(
         })
         .to_string(),
     })?;
-    repo.bind_version(case_id, &version)?;
+    repo.bind_version(case_id, source_id, &version)?;
     Ok(())
 }

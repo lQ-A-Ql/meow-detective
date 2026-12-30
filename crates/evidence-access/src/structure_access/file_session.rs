@@ -64,9 +64,7 @@ impl RegisteredFileSession {
         version
             .validate()
             .map_err(|_| RegisteredFileSessionError::RegistrationChanged)?;
-        if version.derived_source_id != source.source_id
-            || version.adapter_version.trim().is_empty()
-        {
+        if version.adapter_version.trim().is_empty() {
             return Err(RegisteredFileSessionError::RegistrationChanged);
         }
         let scope = acquire_registered_scope(connection, case_root, &source)?;

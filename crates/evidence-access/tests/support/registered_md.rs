@@ -209,8 +209,6 @@ fn bind_version(
     let version = StorageObjectVersion::new(
         native,
         revisions.acquisition_ids(parents).unwrap(),
-        source.id.0.clone(),
-        source.id.0.clone(),
         "fs-lvm/mdraid-v3".into(),
         "mdraid-policy-v1".into(),
         fingerprint.into(),
@@ -232,7 +230,9 @@ fn bind_version(
             provenance_json: serde_json::to_string(plan).unwrap(),
         })
         .unwrap();
-    objects.bind_version(&fixture.case_id.0, &version).unwrap();
+    objects
+        .bind_version(&fixture.case_id.0, &source.id.0, &version)
+        .unwrap();
     revisions
         .bind(
             &fixture.case_id.0,

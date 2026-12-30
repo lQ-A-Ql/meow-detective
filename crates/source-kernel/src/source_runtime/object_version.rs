@@ -17,12 +17,10 @@ pub fn for_revision(
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?
         != domain::DataSourceKind::CephRbd
     {
-        return revision
-            .metadata_identity
-            .as_deref()
-            .map(|identity| objects.version_by_id(&source.case_id, identity))
-            .transpose()
-            .map(Option::flatten);
+        return Ok(objects
+            .versions_for_source(&source.case_id, &source.source_id)?
+            .into_iter()
+            .find(|version| revision.metadata_identity.as_ref() == Some(&version.id.0)));
     }
     let versions = objects.versions_for_source(&source.case_id, &source.source_id)?;
     let mut matching = versions.into_iter().filter(|version| {

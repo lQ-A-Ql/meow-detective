@@ -233,7 +233,6 @@ impl DerivedPublicationResult {
     ) -> Result<(), RuntimeError> {
         if !NativeInputBinding::matches_set(&self.parents, subject)
             || self.parents != self.plan.parents
-            || self.version.derived_source_id != self.capture.source.source_id
             || self.publication.source_id != self.capture.source.source_id
             || self.version.mapping_digest != self.plan.fingerprint
             || self.plan.fingerprint != self.plan.plan.fingerprint()?

@@ -61,14 +61,13 @@ pub(super) fn version(
     let version =
         source_kernel::source_runtime::object_version_for_revision(connection, &capture.source)?
             .ok_or_else(|| conflict(ConflictReason::NativeVersion))?;
-    validate_version(&version, capture, &kind)?;
+    validate_version(&version, &kind)?;
     validate_parents(connection, capture, &version)?;
     Ok(version)
 }
 
 fn validate_version(
     version: &StorageObjectVersion,
-    capture: &SourceCaptureRef,
     kind: &domain::DataSourceKind,
 ) -> Result<(), RuntimeError> {
     version.validate().map_err(|error| match error {
@@ -78,8 +77,6 @@ fn validate_version(
         _ => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
     })?;
     if version.version_kind != StorageObjectVersionKind::DerivedOutput
-        || version.owner_source_id != capture.source.source_id
-        || version.derived_source_id != capture.source.source_id
         || version.consistency != RevisionConsistency::Coherent
     {
         return Err(conflict(ConflictReason::NativeVersion));

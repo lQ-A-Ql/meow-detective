@@ -16,8 +16,6 @@ pub struct StorageObjectVersion {
     pub native_object_id: NativeObjectId,
     pub acquisition_ids: Vec<AcquisitionId>,
     pub storage_object_id: String,
-    pub owner_source_id: String,
-    pub derived_source_id: String,
     pub adapter_version: String,
     pub policy_version: String,
     pub mapping_digest: String,
@@ -32,8 +30,6 @@ impl StorageObjectVersion {
     pub fn new(
         native_object_id: NativeObjectId,
         acquisition_ids: Vec<AcquisitionId>,
-        owner_source_id: String,
-        derived_source_id: String,
         adapter_version: String,
         policy_version: String,
         mapping_digest: String,
@@ -42,9 +38,7 @@ impl StorageObjectVersion {
         consistency: RevisionConsistency,
         version_kind: StorageObjectVersionKind,
     ) -> Result<Self, StructureIdentityError> {
-        if owner_source_id.is_empty()
-            || derived_source_id.is_empty()
-            || adapter_version.is_empty()
+        if adapter_version.is_empty()
             || policy_version.is_empty()
             || acquisition_ids.is_empty()
             || native_versions.is_empty()
@@ -57,8 +51,6 @@ impl StorageObjectVersion {
         let id = ObjectVersionId(object_version_id(
             &native_object_id,
             &acquisition_ids,
-            &owner_source_id,
-            &derived_source_id,
             &adapter_version,
             &policy_version,
             &mapping_digest,
@@ -72,8 +64,6 @@ impl StorageObjectVersion {
             native_object_id,
             acquisition_ids,
             storage_object_id,
-            owner_source_id,
-            derived_source_id,
             adapter_version,
             policy_version,
             mapping_digest,
@@ -89,8 +79,6 @@ impl StorageObjectVersion {
             != object_version_id(
                 &self.native_object_id,
                 &self.acquisition_ids,
-                &self.owner_source_id,
-                &self.derived_source_id,
                 &self.adapter_version,
                 &self.policy_version,
                 &self.mapping_digest,
@@ -102,8 +90,6 @@ impl StorageObjectVersion {
             return Err(StructureIdentityError::ObjectVersionIdentity);
         }
         if self.storage_object_id != self.native_object_id.storage_object_id()
-            || self.owner_source_id.is_empty()
-            || self.derived_source_id.is_empty()
             || self.adapter_version.is_empty()
             || self.policy_version.is_empty()
             || self.acquisition_ids.is_empty()
@@ -157,8 +143,6 @@ impl StorageObjectVersionKind {
 fn object_version_id(
     native_object_id: &NativeObjectId,
     acquisition_ids: &[AcquisitionId],
-    owner_source_id: &str,
-    derived_source_id: &str,
     adapter_version: &str,
     policy_version: &str,
     mapping_digest: &str,
@@ -186,8 +170,6 @@ fn object_version_id(
     struct Identity<'a> {
         object_id: String,
         acquisitions: Vec<&'a str>,
-        owner_source_id: &'a str,
-        derived_source_id: &'a str,
         adapter_version: &'a str,
         policy_version: &'a str,
         mapping_digest: &'a str,
@@ -196,12 +178,10 @@ fn object_version_id(
         version_kind: StorageObjectVersionKind,
     }
     canonical_identity(
-        "object-version-v2",
+        "object-version-v3",
         &Identity {
             object_id,
             acquisitions,
-            owner_source_id,
-            derived_source_id,
             adapter_version,
             policy_version,
             mapping_digest,

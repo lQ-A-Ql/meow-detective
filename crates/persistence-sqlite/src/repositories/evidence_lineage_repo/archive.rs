@@ -323,7 +323,7 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::Binding("archive record scope"));
         }
-        validate_archive_object_version(definition, generation, object_version)?;
+        validate_archive_object_version(self.conn, definition, generation, object_version)?;
         validate_archive_fact_shape(definition, fact.relation, evidence)?;
         self.require_snapshot_member(
             execution,
@@ -335,6 +335,7 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
 }
 
 fn validate_archive_object_version(
+    conn: &rusqlite::Connection,
     definition: &domain::evidence_lineage::AssertionDefinition,
     generation: &domain::evidence_lineage::GenerationRef,
     object_version: Option<&domain::structure::StorageObjectVersion>,
@@ -342,12 +343,16 @@ fn validate_archive_object_version(
     let inputs = &definition.fixed_inputs;
     let mapping_matches = match object_version {
         Some(version) => {
-            version.derived_source_id == generation.source_revision().source_id
-                && inputs
-                    .iter()
-                    .filter(|input| input.object_version_id().is_some())
-                    .count()
-                    == 1
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM storage_version_publications
+                 WHERE version_id=?1 AND source_id=?2)",
+                [&version.id.0, &generation.source_revision().source_id],
+                |row| row.get::<_, bool>(0),
+            )? && inputs
+                .iter()
+                .filter(|input| input.object_version_id().is_some())
+                .count()
+                == 1
                 && definition.native_versions.len() == version.native_versions.len()
                 && version
                     .native_versions

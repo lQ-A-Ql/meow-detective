@@ -129,15 +129,13 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let version = StorageObjectRepo::<M>::from_conn(self.conn)
             .version_by_id(case_id, version_id)?
             .ok_or(LineageRepoError::NotFound("storage object version"))?;
-        for source_id in [&version.owner_source_id, &version.derived_source_id] {
-            let same_case: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM data_sources WHERE id=?1 AND case_id=?2)",
-                params![source_id, case_id],
-                |row| row.get(0),
-            )?;
-            if !same_case {
-                return Err(LineageRepoError::Binding("storage object source case"));
-            }
+        if !self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM storage_version_publications p
+             JOIN data_sources s ON s.id=p.source_id WHERE p.version_id=?1 AND s.case_id=?2)",
+            params![version_id, case_id],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Err(LineageRepoError::Binding("storage object publication"));
         }
         for parent in &version.parent_source_revisions {
             if parent.case_id != case_id {

@@ -22,11 +22,10 @@ impl NativeVersionResolver {
             if let Some(version) =
                 source_kernel::source_runtime::object_version_for_revision(connection, source)?
             {
-                if version.owner_source_id != source.source_id
-                    || version
-                        .parent_source_revisions
-                        .iter()
-                        .any(|parent| !receipt.dependency_revisions.contains(parent))
+                if version
+                    .parent_source_revisions
+                    .iter()
+                    .any(|parent| !receipt.dependency_revisions.contains(parent))
                 {
                     return Err(LineagePublicationError::Binding);
                 }

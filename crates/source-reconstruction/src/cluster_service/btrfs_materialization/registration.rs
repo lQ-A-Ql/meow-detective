@@ -98,8 +98,6 @@ fn bind_version(
     let version = StorageObjectVersion::new(
         object.clone(),
         acquisitions,
-        source.id.0.clone(),
-        source.id.0.clone(),
         btrfs_pool::BTRFS_POOL_ADAPTER_VERSION.into(),
         btrfs_pool::BTRFS_POOL_POLICY_VERSION.into(),
         fingerprint.into(),
@@ -124,7 +122,7 @@ fn bind_version(
         status: "discovered".into(),
         provenance_json: serde_json::to_string(&plan.identity)?,
     })?;
-    objects.bind_version(&case_id.0, &version)?;
+    objects.bind_version(&case_id.0, &source.id.0, &version)?;
     SourceRevisionRepo::new(conn).bind(
         &case_id.0,
         &source.id.0,

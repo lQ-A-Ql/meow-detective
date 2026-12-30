@@ -1006,8 +1006,6 @@ fn storage_object_version() -> StorageObjectVersion {
     StorageObjectVersion::new(
         NativeObjectId::new("existing-lvm", "logical-volume", "native-lv", "native-vg").unwrap(),
         vec![AcquisitionId::new("existing-acquisition").unwrap()],
-        "source-a".into(),
-        "derived-lv".into(),
         "existing-lvm-1".into(),
         "policy-1".into(),
         digest("native-lv-mapping"),

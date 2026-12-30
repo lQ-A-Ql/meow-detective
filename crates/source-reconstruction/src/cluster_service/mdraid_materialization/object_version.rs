@@ -51,8 +51,6 @@ pub(super) fn bind(
     let version = StorageObjectVersion::new(
         native_object_id,
         SourceRevisionRepo::new(conn).acquisition_ids(inputs)?,
-        source.id.0.clone(),
-        source.id.0.clone(),
         ADAPTER_VERSION.into(),
         POLICY_VERSION.into(),
         fingerprint.into(),
@@ -62,7 +60,7 @@ pub(super) fn bind(
         StorageObjectVersionKind::DerivedOutput,
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    repo.bind_version(&case_id.0, &version)?;
+    repo.bind_version(&case_id.0, &source.id.0, &version)?;
     bind_derived_revision(
         conn,
         case_id,

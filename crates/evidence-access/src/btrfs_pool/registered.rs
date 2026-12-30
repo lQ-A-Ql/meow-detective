@@ -35,7 +35,6 @@ pub fn validate_registered(
         || version.version_kind != domain::structure::StorageObjectVersionKind::DerivedOutput
         || version.consistency != domain::structure::RevisionConsistency::Coherent
         || version.native_versions.as_slice() != [expected]
-        || version.derived_source_id != source.source_id
         || version
             .parent_source_revisions
             .iter()

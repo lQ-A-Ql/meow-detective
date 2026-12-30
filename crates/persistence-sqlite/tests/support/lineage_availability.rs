@@ -70,8 +70,6 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
         let original = StorageObjectVersion::new(
             original.native_object_id.clone(),
             original.acquisition_ids.clone(),
-            "source-a".into(),
-            "source-a".into(),
             original.adapter_version.clone(),
             original.policy_version.clone(),
             original.mapping_digest.clone(),
@@ -82,14 +80,12 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
         )
         .unwrap();
         StorageObjectRepo::new(&fixture.connection)
-            .bind_version("case-a", &original)
+            .bind_version("case-a", "source-a", &original)
             .unwrap();
         let initial = EvidenceRef::object_version("case-a", original.id.clone()).unwrap();
         let mut next = StorageObjectVersion::new(
             original.native_object_id.clone(),
             original.acquisition_ids.clone(),
-            original.owner_source_id.clone(),
-            original.derived_source_id.clone(),
             original.adapter_version.clone(),
             original.policy_version.clone(),
             original.mapping_digest.clone(),
@@ -100,7 +96,7 @@ fn native_mapping_and_version_changes_preserve_history_and_report_the_exact_gap(
         )
         .unwrap();
         StorageObjectRepo::new(&fixture.connection)
-            .bind_version("case-a", &next)
+            .bind_version("case-a", "source-a", &next)
             .unwrap();
         let (_, current) = SourceRevisionRepo::new(&fixture.connection)
             .current("case-a", "source-a")

@@ -145,12 +145,15 @@ fn fixed_inputs_reject_rebinding_cycles_and_parent_changes() {
         vec![parent.clone()]
     );
     assert!(repo.bind_inputs("case-a", "source-a", &[derived]).is_err());
-    assert!(metadata::delete_source_record(&conn, "source-a").is_err());
     let mut changed = content();
     changed.logical_sha256 = Some("b".repeat(64));
     let updated = repo.bind("case-a", "source-a", &changed, true).unwrap();
     assert!(repo.require_current_inputs("case-a", "derived").is_err());
     assert!(repo.bind_inputs("case-a", "derived", &[updated]).is_err());
+    metadata::delete_source_record(&conn, "source-a").unwrap();
+    assert!(repo.require_current_inputs("case-a", "derived").is_err());
+    assert!(insert_source(&conn, "case-a", "source-a", "A", "raw", "a.raw").is_err());
+    assert_eq!(metadata::structure_view_input_count(&conn).unwrap(), 1);
     CaseRepo::new(&conn)
         .delete(&domain::CaseId("case-a".into()))
         .unwrap();

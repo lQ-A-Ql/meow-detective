@@ -4,7 +4,7 @@ use domain::{
     evidence_lineage::{AvailabilityCheck, EvidenceRef, UnavailableReason},
     structure::SourceRevisionRef,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub(super) fn object_availability(
@@ -28,38 +28,32 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 version.parent_source_revisions,
             ));
         }
-        let current: Option<(String, String)> = self
-            .conn
-            .query_row(
-                "SELECT source.case_id,revision.content_json FROM data_sources AS source
-             JOIN source_revisions AS revision ON revision.source_id=source.id
-             WHERE source.id=?1 ORDER BY revision.revision DESC LIMIT 1",
-                [&version.derived_source_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        let Some((case_id, json)) = current else {
-            return Ok((
-                Some(UnavailableReason::SourceDeleted),
-                version.parent_source_revisions,
-            ));
-        };
-        if case_id != reference.case_id() {
+        let conflicted: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM storage_objects WHERE id=?1 AND case_id=?2 AND identity_state='conflicted')",
+            params![version.storage_object_id, reference.case_id()], |row| row.get(0),
+        )?;
+        if conflicted {
             return Ok((
                 Some(UnavailableReason::VersionConflict),
                 version.parent_source_revisions,
             ));
         }
-        let content: domain::structure::SourceRevisionContent = super::storage::decode(&json)?;
-        let conflicted: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM storage_objects WHERE id=?1 AND case_id=?2 AND identity_state='conflicted')",
-            params![version.storage_object_id, case_id], |row| row.get(0),
+        let mut statement = self.conn.prepare_cached(
+            "SELECT r.content_json FROM storage_version_publications p
+             JOIN source_revisions r ON r.source_id=p.source_id
+             WHERE p.version_id=?1 AND r.case_id=?2
+             AND r.revision=(SELECT MAX(revision) FROM source_revisions WHERE source_id=p.source_id)
+             ORDER BY p.sequence DESC",
         )?;
-        let reason = if conflicted {
-            Some(UnavailableReason::VersionConflict)
-        } else {
-            evaluator(AvailabilityCheck::ObjectVersion(&version, &content))
-        };
+        let mut rows = statement.query(params![version.id.0, reference.case_id()])?;
+        let mut reason = Some(UnavailableReason::SourceDeleted);
+        while let Some(row) = rows.next()? {
+            let content = super::storage::decode(&row.get::<_, String>(0)?)?;
+            reason = evaluator(AvailabilityCheck::ObjectVersion(&version, &content));
+            if reason.is_none() {
+                break;
+            }
+        }
         Ok((reason, version.parent_source_revisions))
     }
 }

@@ -95,8 +95,9 @@ pub fn insert_exact_source_revision(
     content: &SourceRevisionContent,
 ) -> DbResult<()> {
     write_conn(session).execute(
-        "INSERT INTO source_revisions(source_id,revision,content_json) VALUES(?1,?2,?3)",
+        "INSERT INTO source_revisions(case_id,source_id,revision,content_json) VALUES(?1,?2,?3,?4)",
         params![
+            source.case_id,
             source.source_id,
             source.revision,
             serde_json::to_string(content).expect("serialize source revision fixture"),

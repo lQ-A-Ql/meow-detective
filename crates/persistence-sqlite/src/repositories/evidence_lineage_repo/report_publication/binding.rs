@@ -76,8 +76,8 @@ pub(super) fn validate<M: crate::CaseWriteMode>(
     }
     if let Some(object) = &binding.object {
         let stored = StorageObjectRepo::<M>::from_conn(repository.conn)
-            .version_by_id(&request.case_id, &object.id.0)?;
-        if stored.as_ref() != Some(object) || object.derived_source_id != source.source_id {
+            .version_for_source(&request.case_id, &source.source_id)?;
+        if stored.as_ref() != Some(object) {
             return Err(LineageRepoError::Binding("report object binding"));
         }
         let reference = EvidenceRef::object_version(&request.case_id, object.id.clone())?;

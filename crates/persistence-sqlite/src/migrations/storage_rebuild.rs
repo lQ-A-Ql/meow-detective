@@ -15,12 +15,16 @@ impl<'a> StorageRebuild<'a> {
                 | "0073_structure_core_s01"
                 | "0089_structure_run_request_capacity"
                 | "0108_retire_provenance_assertions"
+                | "0110_storage_publications"
         )
     }
 
     pub(super) fn prepare(conn: &'a Connection, name: &str) -> DbResult<Self> {
         let enabled = Self::is_rebuild(name);
-        let rename_policy = if name == "0089_structure_run_request_capacity" {
+        let rename_policy = if matches!(
+            name,
+            "0089_structure_run_request_capacity" | "0110_storage_publications"
+        ) {
             Some(conn.query_row("PRAGMA legacy_alter_table", [], |row| row.get(0))?)
         } else {
             None

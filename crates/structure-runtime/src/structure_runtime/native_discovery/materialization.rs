@@ -333,7 +333,6 @@ pub(super) fn validate_publication(
     if expected.is_empty()
         || expected != registered
         || expected != version_parents
-        || result.version.derived_source_id != source.source_id
         || result.version.mapping_digest != result.plan.fingerprint
         || result.plan.fingerprint != result.plan.plan.fingerprint()?
     {
@@ -349,7 +348,7 @@ pub(super) fn validate_publication(
         return Err(RuntimeError::InvalidOutput);
     }
     if StorageObjectRepo::new(connection)
-        .version_by_id(&source.case_id, &result.version.id.0)?
+        .version_for_source(&source.case_id, &source.source_id)?
         .as_ref()
         != Some(&result.version)
     {

@@ -70,14 +70,3 @@ pub(super) fn write_aggregate(
     }
     Ok(())
 }
-
-pub(super) fn retire_previous_parent(conn: &Connection, object: &str) -> DbResult<()> {
-    conn.execute(
-        "DELETE FROM storage_objects WHERE id=?1
-        AND NOT EXISTS(SELECT 1 FROM storage_object_versions WHERE storage_object_id=?1)
-        AND NOT EXISTS(SELECT 1 FROM ceph_rbd_derived_lineage WHERE parent_storage_object_id=?1)
-        AND NOT EXISTS(SELECT 1 FROM ceph_fs_derived_lineage WHERE parent_storage_object_id=?1)",
-        [object],
-    )?;
-    Ok(())
-}

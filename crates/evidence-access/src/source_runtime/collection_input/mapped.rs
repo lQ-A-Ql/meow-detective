@@ -111,7 +111,6 @@ impl MappedCollectionInput {
             NativeCollectionMapping::Lvm(_) => return Err(ContentError::InvalidIdentity),
         };
         if self.source_kind != kind
-            || self.version.derived_source_id != self.capture.source.source_id
             || self.mapping.fingerprint()? != self.version.mapping_digest
             || !self.dependency_revisions.contains(&self.capture.source)
             || self

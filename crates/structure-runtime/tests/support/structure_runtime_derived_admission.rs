@@ -132,15 +132,13 @@ fn assert_immutable_record(native: &NativeDerived) -> StorageObjectVersion {
     let mut replacement = version.clone();
     replacement.adapter_version = "unknown-native-adapter".into();
     assert!(matches!(
-        repo.bind_version(&native.case.case_id.0, &replacement),
+        repo.bind_version(&native.case.case_id.0, &native.source.id.0, &replacement),
         Err(persistence_sqlite::DbError::System(_))
     ));
     assert!(matches!(
         StorageObjectVersion::new(
             version.native_object_id.clone(),
             version.acquisition_ids.clone(),
-            version.owner_source_id.clone(),
-            version.derived_source_id.clone(),
             String::new(),
             version.policy_version.clone(),
             version.mapping_digest.clone(),

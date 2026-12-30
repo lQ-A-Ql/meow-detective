@@ -92,7 +92,7 @@ fn migration_and_lineage_round_trip_replace_and_delete() {
 }
 
 #[test]
-fn replacing_the_parent_retires_only_the_unreferenced_object() {
+fn replacing_the_parent_keeps_the_previous_storage_object() {
     let conn = setup_case_db();
     let repo = CephRbdLineageRepo::new(&conn);
     let mut replacement = aggregate();
@@ -102,7 +102,7 @@ fn replacing_the_parent_retires_only_the_unreferenced_object() {
     replacement.lineage.parent_storage_object_id = "replacement-object".into();
     repo.replace_aggregate(&replacement).unwrap();
     let objects = persistence_sqlite::repositories::StorageObjectRepo::new(&conn);
-    assert!(objects.find(&previous).unwrap().is_none());
+    assert!(objects.find(&previous).unwrap().is_some());
     assert!(objects.find("replacement-object").unwrap().is_some());
     assert_eq!(
         repo.find_by_data_source(DERIVED_SOURCE_ID).unwrap(),

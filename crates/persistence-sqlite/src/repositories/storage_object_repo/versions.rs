@@ -8,7 +8,12 @@ use domain::structure::{
 };
 
 impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
-    pub fn bind_version(&self, case_id: &str, version: &StorageObjectVersion) -> DbResult<()>
+    pub fn bind_version(
+        &self,
+        case_id: &str,
+        source_id: &str,
+        version: &StorageObjectVersion,
+    ) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
@@ -26,8 +31,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         if object.case_id != case_id {
             return Err(DbError::System("storage object case mismatch".into()));
         }
-        require_source_case(self.conn, case_id, &version.owner_source_id)?;
-        require_source_case(self.conn, case_id, &version.derived_source_id)?;
+        require_source_case(self.conn, case_id, source_id)?;
         let revisions = SourceRevisionRepo::<M>::from_conn(self.conn);
         for parent in &version.parent_source_revisions {
             if parent.case_id != case_id {
@@ -38,7 +42,34 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
             revisions.require_current(parent)?;
         }
         if version.version_kind == StorageObjectVersionKind::DerivedOutput {
-            revisions.require_current_inputs(case_id, &version.derived_source_id)?;
+            revisions.require_current_inputs(case_id, source_id)?;
+            let mut parents = version.parent_source_revisions.clone();
+            parents.sort_by(|a, b| a.source_id.cmp(&b.source_id));
+            if revisions.inputs(case_id, source_id)? != parents {
+                return Err(DbError::System("storage version inputs differ".into()));
+            }
+        }
+        self.insert_version(case_id, version)?;
+        self.conn.execute(
+            "INSERT INTO storage_version_publications (version_id,source_id) VALUES (?1,?2)
+             ON CONFLICT(version_id,source_id) DO NOTHING",
+            params![version.id.0, source_id],
+        )?;
+        if let Some(transaction) = transaction {
+            transaction.commit()?;
+        }
+        Ok(())
+    }
+
+    fn insert_version(&self, case_id: &str, version: &StorageObjectVersion) -> DbResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        if let Some(prior) = self.version_by_id(case_id, &version.id.0)? {
+            if prior != *version {
+                return Err(DbError::System("storage object version changed".into()));
+            }
+            return Ok(());
         }
         let native_object_json = serde_json::to_string(&version.native_object_id)
             .map_err(|error| DbError::System(error.to_string()))?;
@@ -48,29 +79,17 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
             .map_err(|error| DbError::System(error.to_string()))?;
         let native_json = serde_json::to_string(&version.native_versions)
             .map_err(|error| DbError::System(error.to_string()))?;
-        if let Some(prior) = self.version_by_id(case_id, &version.id.0)? {
-            return if prior == *version {
-                if let Some(transaction) = transaction {
-                    transaction.commit()?;
-                }
-                Ok(())
-            } else {
-                Err(DbError::System("storage object version changed".into()))
-            };
-        }
         self.conn.execute(
             "INSERT INTO storage_object_versions (
-                id, storage_object_id, native_object_id_json, owner_source_id,
-                derived_source_id, adapter_version, policy_version, mapping_digest,
+                id, storage_object_id, native_object_id_json,
+                adapter_version, policy_version, mapping_digest,
                 acquisition_ids_json, parent_source_revisions_json,
                 native_versions_json, consistency, version_kind
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 version.id.0,
                 version.storage_object_id,
                 native_object_json,
-                version.owner_source_id,
-                version.derived_source_id,
                 version.adapter_version,
                 version.policy_version,
                 version.mapping_digest,
@@ -81,11 +100,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 version.version_kind.as_str(),
             ],
         )?;
-        self.reconcile_identity(case_id, version, &native_json)?;
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
-        Ok(())
+        self.reconcile_identity(case_id, version, &native_json)
     }
 
     pub fn version_for_source(
@@ -93,10 +108,14 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         case_id: &str,
         source_id: &str,
     ) -> DbResult<Option<StorageObjectVersion>> {
-        Ok(self
-            .versions_for_source(case_id, source_id)?
-            .into_iter()
-            .find(|version| version.version_kind == StorageObjectVersionKind::DerivedOutput))
+        require_source_case(self.conn, case_id, source_id)?;
+        self.query_versions(
+            "JOIN storage_version_publications p ON p.version_id=version.id
+             WHERE p.source_id=?1 AND object.case_id=?2 AND version.version_kind='derived_output'
+             ORDER BY p.sequence DESC LIMIT 1",
+            params![source_id, case_id],
+        )
+        .map(|mut versions| versions.pop())
     }
 
     pub fn versions_for_source(
@@ -106,7 +125,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
     ) -> DbResult<Vec<StorageObjectVersion>> {
         require_source_case(self.conn, case_id, source_id)?;
         self.query_versions(
-            "WHERE version.owner_source_id=?1 AND object.case_id=?2",
+            "JOIN storage_version_publications p ON p.version_id=version.id
+             WHERE p.source_id=?1 AND object.case_id=?2 ORDER BY p.sequence",
             params![source_id, case_id],
         )
     }
@@ -117,7 +137,8 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         storage_object_id: &str,
     ) -> DbResult<Vec<StorageObjectVersion>> {
         self.query_versions(
-            "WHERE version.storage_object_id=?1 AND object.case_id=?2",
+            "WHERE version.storage_object_id=?1 AND object.case_id=?2
+             ORDER BY version.created_at, version.id",
             params![storage_object_id, case_id],
         )
     }
@@ -141,15 +162,13 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
     ) -> DbResult<Vec<StorageObjectVersion>> {
         let sql = format!(
             "SELECT version.id, version.storage_object_id, version.native_object_id_json,
-                    version.owner_source_id, version.derived_source_id,
                     version.adapter_version, version.policy_version,
                     version.mapping_digest, version.acquisition_ids_json,
                     version.parent_source_revisions_json, version.native_versions_json,
                     version.consistency, version.version_kind
              FROM storage_object_versions AS version
              JOIN storage_objects AS object ON object.id=version.storage_object_id
-             {filter}
-             ORDER BY version.created_at, version.id"
+             {filter}"
         );
         let mut statement = self.conn.prepare(&sql)?;
         let rows = statement.query_map(params, parse_version)?;
@@ -200,20 +219,18 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
 
 fn parse_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<StorageObjectVersion> {
     let native_object_json: String = row.get(2)?;
-    let acquisition_json: String = row.get(8)?;
-    let parent_json: String = row.get(9)?;
-    let native_json: String = row.get(10)?;
-    let consistency: String = row.get(11)?;
-    let version_kind: String = row.get(12)?;
+    let acquisition_json: String = row.get(6)?;
+    let parent_json: String = row.get(7)?;
+    let native_json: String = row.get(8)?;
+    let consistency: String = row.get(9)?;
+    let version_kind: String = row.get(10)?;
     Ok(StorageObjectVersion {
         id: ObjectVersionId(row.get(0)?),
         storage_object_id: row.get(1)?,
         native_object_id: parse_json::<NativeObjectId>(&native_object_json, "native object")?,
-        owner_source_id: row.get(3)?,
-        derived_source_id: row.get(4)?,
-        adapter_version: row.get(5)?,
-        policy_version: row.get(6)?,
-        mapping_digest: row.get(7)?,
+        adapter_version: row.get(3)?,
+        policy_version: row.get(4)?,
+        mapping_digest: row.get(5)?,
         acquisition_ids: parse_json::<Vec<AcquisitionId>>(&acquisition_json, "acquisition IDs")?,
         parent_source_revisions: parse_json::<Vec<SourceRevisionRef>>(
             &parent_json,
@@ -221,9 +238,9 @@ fn parse_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<StorageObjectVersi
         )?,
         native_versions: parse_json(&native_json, "native versions")?,
         consistency: RevisionConsistency::parse(&consistency)
-            .ok_or_else(|| conversion_error(11, "invalid storage version consistency"))?,
+            .ok_or_else(|| conversion_error(9, "invalid storage version consistency"))?,
         version_kind: StorageObjectVersionKind::parse(&version_kind)
-            .ok_or_else(|| conversion_error(12, "invalid storage version kind"))?,
+            .ok_or_else(|| conversion_error(10, "invalid storage version kind"))?,
     })
 }
 

@@ -18,7 +18,7 @@ impl PreparedSourceObservations {
         let objects = StorageObjectRepo::new(transaction);
         for prepared in &self.objects {
             objects.insert_if_absent(&prepared.object)?;
-            objects.bind_version(&self.case_id.0, &prepared.version)?;
+            objects.bind_version(&self.case_id.0, &self.source.source_id, &prepared.version)?;
         }
         Ok(())
     }
