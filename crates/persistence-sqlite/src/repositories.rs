@@ -18,6 +18,7 @@ pub(crate) mod environment_object_repo;
 pub(crate) mod evidence_digest_repo;
 pub(crate) mod evidence_lineage_repo;
 pub(crate) mod evidence_task_repo;
+pub(crate) mod external_evidence_repo;
 pub(crate) mod fingerprint_repo;
 pub(crate) mod graph_repo;
 pub(crate) mod infrastructure_graph_repo;
@@ -99,6 +100,7 @@ pub use evidence_lineage_repo::{
     NATIVE_EXECUTION_PROJECTION, NATIVE_INVESTIGATION_PROJECTION,
 };
 pub use evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo};
+pub use external_evidence_repo::ExternalEvidenceRepo;
 pub use fingerprint_repo::ForensicFingerprintRepo;
 pub use graph_repo::{
     Direction, FileTreeProjectionPage, FileTreeProjectionRecord, GraphNeighborPage,

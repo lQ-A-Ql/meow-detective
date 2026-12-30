@@ -14,7 +14,9 @@ pub use extraction::{
     get_linux_artifact_summary, get_plugin_family_entries, get_registry_extraction_summary,
     get_registry_structured_summary, list_plugin_modules, run_plugin_extraction,
 };
-pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
+pub use linux_cluster::{
+    get_linux_evidence_set_summary, list_linux_evidence_sets, register_external_evidence_manifest,
+};
 #[cfg(feature = "android")]
 pub use queries::{get_android_device_info, get_android_package_summary};
 pub use queries::{get_evidence_classification_summary, get_system_info};

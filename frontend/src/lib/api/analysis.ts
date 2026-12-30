@@ -180,6 +180,16 @@ export async function listLinuxEvidenceSets(caseId: string) {
   );
 }
 
+export async function registerExternalEvidenceManifest(caseId: string, manifestJson: string) {
+  const response = await apiClient.requestProto(
+    COMMANDS.analysis.REGISTER_EXTERNAL_EVIDENCE_MANIFEST,
+    Cluster.RegisterExternalEvidenceRequestSchema,
+    { caseId, manifestJson },
+    Cluster.RegisterExternalEvidenceResponseSchema,
+  );
+  return analysisProjection(Cluster.ExternalEvidenceSetSummarySchema, protobufValue(response.result));
+}
+
 export async function getAndroidDeviceInfo(caseId: string, dataSourceId: string, result: ReceiptRef | undefined) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_ANDROID_DEVICE_INFO,

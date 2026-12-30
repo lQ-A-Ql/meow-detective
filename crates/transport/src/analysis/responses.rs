@@ -115,6 +115,13 @@ response!(
     KubernetesClusterSummary
 );
 response!(
+    external_evidence,
+    model::ExternalEvidenceSetSummaryDto,
+    RegisterExternalEvidenceResponse,
+    register_external_evidence_response,
+    ExternalEvidenceSetSummary
+);
+response!(
     plugin_modules,
     Vec<model::PluginModuleDto>,
     PluginModulesResponse,

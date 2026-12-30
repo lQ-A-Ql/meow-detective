@@ -793,6 +793,47 @@ pub mod kubernetes_cluster_summary_response {
         Error(super::super::super::common::v1::RpcError),
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RegisterExternalEvidenceRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub manifest_json: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ExternalEvidenceSetSummary {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub set_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub state: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub manifest_blake3: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "7")]
+    pub member_count: u32,
+    #[prost(string, tag = "8")]
+    pub created_at: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RegisterExternalEvidenceResponse {
+    #[prost(oneof = "register_external_evidence_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<register_external_evidence_response::Result>,
+}
+/// Nested message and enum types in `RegisterExternalEvidenceResponse`.
+pub mod register_external_evidence_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::ExternalEvidenceSetSummary),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EmailExtractionSummary {
     #[prost(message, optional, tag = "100")]

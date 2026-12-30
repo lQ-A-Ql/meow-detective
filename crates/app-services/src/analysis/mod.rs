@@ -30,7 +30,7 @@ pub use query::{
     get_file_classification_board, get_linux_evidence_events, get_linux_evidence_set_summary,
     get_source_android_device_info, get_source_android_package_summary,
     get_source_evidence_summary, get_source_kubernetes_cluster_summary, get_source_system_info,
-    list_linux_evidence_sets, AnalysisSourceReadRuntime,
+    list_linux_evidence_sets, register_external_evidence_manifest, AnalysisSourceReadRuntime,
 };
 
 #[derive(Default)]

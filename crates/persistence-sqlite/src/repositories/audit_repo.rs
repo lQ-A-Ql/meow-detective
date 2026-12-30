@@ -64,6 +64,7 @@ pub enum AuditAction {
     LineageArchivePublish,
     LineageExecutionRecord,
     TopologyJudgment,
+    ExternalEvidenceRegister,
 }
 
 impl AuditAction {
@@ -109,6 +110,7 @@ impl AuditAction {
             Self::LineageArchivePublish => "lineage.archive.publish",
             Self::LineageExecutionRecord => "lineage.execution.record",
             Self::TopologyJudgment => "topology.judgment",
+            Self::ExternalEvidenceRegister => "external_evidence.register",
         }
     }
 
@@ -146,6 +148,7 @@ impl AuditAction {
             | Self::LineageArchivePublish
             | Self::LineageExecutionRecord => "evidence_lineage",
             Self::TopologyJudgment => "topology",
+            Self::ExternalEvidenceRegister => "external_evidence",
         }
     }
 }

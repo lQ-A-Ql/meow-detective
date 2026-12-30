@@ -163,6 +163,7 @@ export const COMMANDS = {
     GET_SYSTEM_INFO: 'get_system_info',
     GET_LINUX_EVIDENCE_SET_SUMMARY: 'get_linux_evidence_set_summary',
     LIST_LINUX_EVIDENCE_SETS: 'list_linux_evidence_sets',
+    REGISTER_EXTERNAL_EVIDENCE_MANIFEST: 'register_external_evidence_manifest',
     GET_ANDROID_DEVICE_INFO: 'get_android_device_info',
     GET_ANDROID_PACKAGE_SUMMARY: 'get_android_package_summary',
     GET_FILE_CLASSIFICATION_BOARD: 'get_file_classification_board',

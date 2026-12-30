@@ -73,3 +73,24 @@ message KubernetesClusterArtifact {
 message KubernetesClusterSummaryResponse {
   oneof result { KubernetesClusterSummary value = 1; meow.common.v1.RpcError error = 2; }
 }
+
+message RegisterExternalEvidenceRequest {
+  string case_id = 1;
+  string manifest_json = 2;
+}
+message ExternalEvidenceSetSummary {
+  string case_id = 1;
+  string set_id = 2;
+  string provider = 3;
+  string kind = 4;
+  string state = 5;
+  string manifest_blake3 = 6;
+  uint32 member_count = 7;
+  string created_at = 8;
+}
+message RegisterExternalEvidenceResponse {
+  oneof result {
+    ExternalEvidenceSetSummary value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

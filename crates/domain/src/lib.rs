@@ -16,6 +16,7 @@ pub mod emulation;
 pub mod error;
 pub mod evidence_io;
 pub mod evidence_lineage;
+pub mod external_evidence;
 pub mod file_catalog;
 pub mod file_classification;
 pub mod file_entry;

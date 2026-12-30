@@ -9,6 +9,8 @@ use domain::analysis_query::{
     KubernetesClusterSummaryDto, LinuxEvidenceEventDto, LinuxEvidenceSetListItemDto,
     LinuxEvidenceSetSummaryDto,
 };
+use domain::analysis_query::ExternalEvidenceSetSummaryDto;
+use domain::external_evidence::ExternalEvidenceManifest;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::CaseReadAccess;
 use source_reconstruction::cluster_service::{self, ClusterServiceError};
@@ -45,6 +47,35 @@ pub fn list_linux_evidence_sets(
     case_id: &CaseId,
 ) -> Result<Vec<LinuxEvidenceSetListItemDto>, ClusterServiceError> {
     structure_runtime::list_linux_evidence_sets(connection, case_id)
+}
+
+pub fn register_external_evidence_manifest(
+    connection: &mut persistence_sqlite::CaseWriteSession,
+    case_id: &CaseId,
+    manifest_json: &str,
+) -> Result<ExternalEvidenceSetSummaryDto, ClusterServiceError> {
+    let manifest: ExternalEvidenceManifest =
+        serde_json::from_str(manifest_json).map_err(ClusterServiceError::Json)?;
+    manifest
+        .validate_for_case(&case_id.0)
+        .map_err(|error| ClusterServiceError::InvalidInput(error.to_string()))?;
+    let summary = connection
+        .with_immediate_tx(|transaction| {
+            persistence_sqlite::repositories::ExternalEvidenceRepo::new(transaction)
+                .insert(&case_id.0, &manifest)
+                .map_err(ClusterServiceError::from)
+        })
+        ?;
+    Ok(ExternalEvidenceSetSummaryDto {
+        case_id: summary.case_id,
+        set_id: summary.set_id,
+        provider: summary.provider.as_str().into(),
+        kind: summary.kind.as_str().into(),
+        state: summary.state,
+        manifest_blake3: summary.manifest_blake3,
+        member_count: summary.member_count,
+        created_at: summary.created_at,
+    })
 }
 
 pub fn get_linux_evidence_events(

@@ -110,6 +110,8 @@ pub enum ClusterServiceError {
     InvalidClusterRoot,
     #[error("cluster id is invalid")]
     InvalidClusterId,
+    #[error("external evidence manifest is invalid: {0}")]
+    InvalidInput(String),
     #[error("Linux import member index is out of range")]
     InvalidMemberIndex,
     #[error("the selected folder contains no supported E01/RAW images")]
@@ -141,6 +143,7 @@ impl domain::error::ServiceErrorCategory for ClusterServiceError {
             Self::IncompleteImportSet
             | Self::InvalidClusterRoot
             | Self::InvalidClusterId
+            | Self::InvalidInput(_)
             | Self::InvalidMemberIndex
             | Self::NoSupportedImages => domain::error::ErrorCategory::Validation,
             Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
