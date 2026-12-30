@@ -72,6 +72,21 @@ pub(super) fn subjects(
                     return Err(Error::InvalidStoredRecord);
                 }
             }
+            ActivitySubject::InputSet { revision } => {
+                for member in revision.members() {
+                    if member.capture.source.case_id != owner.key.case_id {
+                        return Err(Error::InvalidStoredRecord);
+                    }
+                    let reference = EvidenceRef::source_revision(member.capture.source.clone())
+                        .map_err(|_| Error::InvalidStoredRecord)?;
+                    sources.insert(
+                        reference
+                            .canonical_id()
+                            .map_err(|_| Error::InvalidStoredRecord)?,
+                        reference,
+                    );
+                }
+            }
         }
     }
     Ok(LineageSubjects {

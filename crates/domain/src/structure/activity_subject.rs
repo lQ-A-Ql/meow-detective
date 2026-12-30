@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    canonical_blake3, canonical_identity, CanonicalIdentityError, CoverageError, SourceCaptureRef,
-    TargetCoverage, TargetSelector, TargetSelectorError, ViewModelError,
+    canonical_blake3, canonical_identity, CanonicalIdentityError, CoverageError, InputSetRevision,
+    SourceCaptureRef, TargetCoverage, TargetSelector, TargetSelectorError, ViewModelError,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -10,6 +10,7 @@ use super::{
 pub enum ActivitySubject {
     Target { selector: TargetSelector },
     Source { capture: SourceCaptureRef },
+    InputSet { revision: InputSetRevision },
 }
 
 impl ActivitySubject {
@@ -18,6 +19,7 @@ impl ActivitySubject {
         Ok(match self {
             Self::Target { selector } => selector.identity()?,
             Self::Source { capture } => canonical_identity("source-capture-v1", capture)?,
+            Self::InputSet { revision } => canonical_identity("input-set-revision-v1", revision)?,
         })
     }
 
@@ -26,27 +28,39 @@ impl ActivitySubject {
         Ok(match self {
             Self::Target { selector } => canonical_blake3("target-selector-v1", selector)?,
             Self::Source { capture } => canonical_blake3("source-capture-v1", capture)?,
+            Self::InputSet { revision } => canonical_blake3("input-set-revision-v1", revision)?,
         })
     }
 
     pub fn target(&self) -> Option<&TargetSelector> {
         match self {
             Self::Target { selector } => Some(selector),
-            Self::Source { .. } => None,
+            Self::Source { .. } | Self::InputSet { .. } => None,
         }
     }
 
     pub fn source(&self) -> Option<&SourceCaptureRef> {
         match self {
             Self::Source { capture } => Some(capture),
-            Self::Target { .. } => None,
+            Self::Target { .. } | Self::InputSet { .. } => None,
         }
+    }
+
+    pub fn captures(&self) -> impl Iterator<Item = &SourceCaptureRef> {
+        let members = match self {
+            Self::InputSet { revision } => revision.members(),
+            _ => &[],
+        };
+        self.source()
+            .into_iter()
+            .chain(members.iter().map(|member| &member.capture))
     }
 
     pub fn validate(&self) -> Result<(), ActivitySubjectError> {
         match self {
             Self::Target { selector } => selector.validate()?,
             Self::Source { capture } => capture.validate()?,
+            Self::InputSet { revision } => revision.validate()?,
         }
         Ok(())
     }
@@ -63,7 +77,7 @@ impl ActivitySubject {
                     return Err(ActivitySubjectError::Coverage);
                 }
             }
-            (Self::Source { .. }, None) => {}
+            (Self::Source { .. } | Self::InputSet { .. }, None) => {}
             _ => return Err(ActivitySubjectError::Coverage),
         }
         Ok(())
@@ -82,4 +96,6 @@ pub enum ActivitySubjectError {
     InvalidCoverage(#[from] CoverageError),
     #[error("activity coverage does not match its subject")]
     Coverage,
+    #[error("invalid input set revision")]
+    InputSet,
 }

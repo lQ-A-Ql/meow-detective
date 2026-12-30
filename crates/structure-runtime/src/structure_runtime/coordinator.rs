@@ -274,11 +274,8 @@ impl Coordinator<'_> {
                     return Err(RuntimeError::InvalidDefinition);
                 }
             }
-            if let Some(capture) = definition.subject.source() {
-                let id = definition
-                    .subject
-                    .identity()
-                    .map_err(|_| RuntimeError::InvalidDefinition)?;
+            for capture in definition.subject.captures() {
+                let id = domain::structure::canonical_identity("source-capture-v1", capture)?;
                 if self.authorized_captures.get(&id) != Some(capture) {
                     return Err(RuntimeError::InvalidDefinition);
                 }

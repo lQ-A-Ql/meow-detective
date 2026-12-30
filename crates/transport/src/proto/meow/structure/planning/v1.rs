@@ -54,9 +54,25 @@ pub struct WorkIdentity {
     #[prost(string, tag = "13")]
     pub scope_witness_digest: ::prost::alloc::string::String,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InputSetMember {
+    #[prost(message, optional, tag = "1")]
+    pub capture: ::core::option::Option<super::super::super::common::v1::SourceCaptureRef>,
+    #[prost(string, tag = "2")]
+    pub capability_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct InputSetRevision {
+    #[prost(string, tag = "1")]
+    pub purpose: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub policy_version: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "3")]
+    pub members: ::prost::alloc::vec::Vec<InputSetMember>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActivitySubject {
-    #[prost(oneof = "activity_subject::Subject", tags = "1, 2")]
+    #[prost(oneof = "activity_subject::Subject", tags = "1, 2, 3")]
     pub subject: ::core::option::Option<activity_subject::Subject>,
 }
 /// Nested message and enum types in `ActivitySubject`.
@@ -67,6 +83,8 @@ pub mod activity_subject {
         Target(super::super::super::selectors::v1::TargetSelector),
         #[prost(message, tag = "2")]
         Source(super::super::super::super::common::v1::SourceCaptureRef),
+        #[prost(message, tag = "3")]
+        InputSet(super::InputSetRevision),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -311,16 +311,11 @@ impl Coordinator<'_> {
                 Err(RuntimeError::InvalidOutput)
             };
         }
-        let subject = definition
-            .subject
-            .source()
-            .ok_or(RuntimeError::InvalidOutput)?;
-        let id = definition
-            .subject
-            .identity()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
-        if self.authorized_captures.get(&id) != Some(subject) {
-            return Err(RuntimeError::InvalidOutput);
+        for capture in definition.subject.captures() {
+            let id = domain::structure::canonical_identity("source-capture-v1", capture)?;
+            if self.authorized_captures.get(&id) != Some(capture) {
+                return Err(RuntimeError::InvalidOutput);
+            }
         }
         let parents: &[super::native_discovery::NativeInputBinding] = match native {
             super::NativeActivityResult::Catalog(_)

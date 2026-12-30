@@ -5,9 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use domain::structure::{
-    canonical_blake3, ActivitySubject, CapabilityKind, SourceCaptureRef, StructureStage,
-};
+use domain::structure::{canonical_blake3, CapabilityKind, SourceCaptureRef, StructureStage};
 use persistence_sqlite::repositories::CatalogPublicationRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -84,9 +82,7 @@ impl StructureOperation for MaterializeOperation {
             .ok_or(RuntimeError::InvalidDefinition)?;
         let mut definition = super::binding::definition(
             self.descriptor(),
-            ActivitySubject::Source {
-                capture: plan.parents[0].capture.clone(),
-            },
+            super::NativeInputBinding::subject(&plan.parents, &self.descriptor())?,
             &context.changed.scope_id,
             &plan.parents,
             BTreeSet::from([producer.clone()]),
@@ -111,6 +107,9 @@ impl StructureOperation for MaterializeOperation {
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
         let plan = self.with_activity_plan(activity, |plan| Ok(plan.clone()))?;
+        if !super::NativeInputBinding::matches_set(&plan.parents, &activity.subject) {
+            return Err(RuntimeError::InvalidDefinition);
+        }
         super::inputs::validate_proofs(&plan.parents, activity, context)?;
         let mut writer =
             persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;

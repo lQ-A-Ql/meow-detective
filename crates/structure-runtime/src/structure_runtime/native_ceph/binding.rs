@@ -44,12 +44,16 @@ pub(super) fn definition(
     dependencies: BTreeSet<String>,
     parameters: Value,
 ) -> Result<ActivityDefinition, RuntimeError> {
-    let capture = inputs
-        .first()
-        .ok_or(RuntimeError::InvalidDefinition)?
-        .capture
-        .clone();
-    let subject = ActivitySubject::Source { capture };
+    let subject = if descriptor.adapter_id == "native-ceph-source" {
+        let [input] = inputs else {
+            return Err(RuntimeError::InvalidDefinition);
+        };
+        ActivitySubject::Source {
+            capture: input.capture.clone(),
+        }
+    } else {
+        NativeInputBinding::subject(inputs, &descriptor)?
+    };
     let definition = ActivityDefinition {
         work: WorkIdentity {
             adapter_id: descriptor.adapter_id,
@@ -88,6 +92,11 @@ pub(super) fn validate_inputs(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<(), RuntimeError> {
+    if matches!(activity.subject, ActivitySubject::InputSet { .. })
+        && !NativeInputBinding::matches_set(inputs, &activity.subject)
+    {
+        return Err(RuntimeError::InvalidDefinition);
+    }
     let mut ids = BTreeSet::new();
     let mut captures = BTreeSet::new();
     for input in inputs {

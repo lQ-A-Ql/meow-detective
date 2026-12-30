@@ -89,7 +89,7 @@ impl TargetConsumers {
             let definition = dag
                 .get(key)
                 .ok_or_else(|| TargetControlError::UnknownActivity(key.clone()))?;
-            if definition.subject.source().is_some_and(|capture| {
+            if definition.subject.captures().any(|capture| {
                 request.source_scope.contains(capture)
                     && !required_inputs.contains(&capture.source.source_id)
             }) {
@@ -127,7 +127,7 @@ impl TargetConsumers {
             }
             if self.explicit && definition.stage == StructureStage::InvestigationAnalysis {
                 self.bind_analysis(request, definition, key, capabilities, captures)?;
-            } else if self.explicit && definition.subject.source().is_some() {
+            } else if self.explicit && definition.subject.target().is_none() {
                 self.bind_explicit(request, dag, definition, key, &views, capabilities)?;
             } else if !self.explicit {
                 if let Some(target) = definition.subject.target() {
@@ -138,7 +138,7 @@ impl TargetConsumers {
                         self.aliases.entry(source).or_default().insert(id.clone());
                     }
                 }
-                if definition.subject.source().is_some()
+                if definition.subject.target().is_none()
                     && definition.stage != StructureStage::InvestigationAnalysis
                 {
                     let unresolved = self

@@ -10,6 +10,7 @@ mod goal_result;
 mod identity;
 mod identity_validation;
 mod import_options;
+mod input_set;
 mod native_read_trace;
 mod native_version;
 mod object_version;
@@ -105,6 +106,7 @@ pub use identity::{
     AcquisitionId, CollectionMemberVerification, DigestVerification, NativeObjectId,
     RevisionConsistency, SourceRevisionContent, SourceRevisionRef, StructureIdentityError,
 };
+pub use input_set::{InputSetMember, InputSetRevision};
 pub use native_read_trace::{
     NativeObjectReadState, NativeReadContinuation, NativeReadObservation, NativeReadPlanExpansion,
     NativeReadPlanRef, NativeReadSelectedInput, NativeReadSelection, NativeReadSelectionBranch,

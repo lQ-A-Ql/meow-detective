@@ -22,7 +22,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_structure_planning_v1_planning: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiltZW93L3N0cnVjdHVyZS9wbGFubmluZy92MS9wbGFubmluZy5wcm90bxIabWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEiQQoWTmF0aXZlU2VxdWVuY2VPcmRlcmluZxIOCgZkb21haW4YASABKAkSFwoPYm91bmRhcnlfc2hhMjU2GAIgASgJIjwKFE5hbWVzcGFjZUtleU9yZGVyaW5nEhAKCHNuYXBzaG90GAEgASgJEhIKCmRlc2NlbmRpbmcYAiABKAgi9QEKE09yZGVyaW5nUmVxdWlyZW1lbnQSOAoJdW5vcmRlcmVkGAEgASgLMiMubWVvdy5zdHJ1Y3R1cmUucHJpbWl0aXZlcy52MS5FbXB0eUgAEk0KD25hdGl2ZV9zZXF1ZW5jZRgCIAEoCzIyLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLk5hdGl2ZVNlcXVlbmNlT3JkZXJpbmdIABJJCg1uYW1lc3BhY2Vfa2V5GAMgASgLMjAubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuTmFtZXNwYWNlS2V5T3JkZXJpbmdIAEIKCghvcmRlcmluZyLJAgoMV29ya0lkZW50aXR5EhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgphZGFwdGVyX2lkGAIgASgJEhcKD2FkYXB0ZXJfdmVyc2lvbhgDIAEoCRIPCgdnb2FsX2lkGAQgASgJEiEKGWlucHV0X2NhcGFiaWxpdHlfdmVyc2lvbnMYBSADKAkSQQoIb3JkZXJpbmcYCSABKAsyLy5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5PcmRlcmluZ1JlcXVpcmVtZW50EhYKDnBvbGljeV92ZXJzaW9uGAogASgJEhcKD3NlbGVjdG9yX2JsYWtlMxgLIAEoCRIeChZ2ZXJzaW9uX3dpdG5lc3NfYmxha2UzGAwgASgJEhwKFHNjb3BlX3dpdG5lc3NfZGlnZXN0GA0gASgJSgQIBhAHSgQIBxAISgQICBAJIo8BCg9BY3Rpdml0eVN1YmplY3QSPQoGdGFyZ2V0GAEgASgLMisubWVvdy5zdHJ1Y3R1cmUuc2VsZWN0b3JzLnYxLlRhcmdldFNlbGVjdG9ySAASMgoGc291cmNlGAIgASgLMiAubWVvdy5jb21tb24udjEuU291cmNlQ2FwdHVyZVJlZkgAQgkKB3N1YmplY3QiwgIKFFN0YW5kYXJkQWN0aXZpdHlQbGFuEjYKBHdvcmsYASABKAsyKC5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5Xb3JrSWRlbnRpdHkSDQoFc3RhZ2UYAiABKAkSPAoHc3ViamVjdBgDIAEoCzIrLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLkFjdGl2aXR5U3ViamVjdBIQCghzY29wZV9pZBgEIAEoCRJLChVyZXF1aXJlZF9jYXBhYmlsaXRpZXMYBSADKA4yLC5tZW93LnN0cnVjdHVyZS5wcmltaXRpdmVzLnYxLkNhcGFiaWxpdHlLaW5kEkYKEnJlcXVlc3RlZF9jb3ZlcmFnZRgGIAEoCzIqLm1lb3cuc3RydWN0dXJlLmNvdmVyYWdlLnYxLlRhcmdldENvdmVyYWdlIpgBChNCb290c3RyYXBEZWZpbml0aW9uEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEjwKBWlucHV0GAIgASgLMi0ubWVvdy5zdHJ1Y3R1cmUuc3VibWlzc2lvbi52MS5JbnRha2VSZWZlcmVuY2USFgoOcmVxdWVzdF9zaGEyNTYYAyABKAkSEwoLc291cmNlX2tpbmQYBCABKAki1AEKFUJvb3RzdHJhcEFjdGl2aXR5UGxhbhIWCg5zY2hlbWFfdmVyc2lvbhgBIAEoDRI2CgR3b3JrGAIgASgLMigubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuV29ya0lkZW50aXR5Eg0KBXN0YWdlGAMgASgJEkIKCWJvb3RzdHJhcBgEIAEoCzIvLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLkJvb3RzdHJhcERlZmluaXRpb24SGAoQaW5wdXRfc3ViamVjdF9pZBgFIAEoCSKkAQoMQWN0aXZpdHlQbGFuEkQKCHN0YW5kYXJkGAEgASgLMjAubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuU3RhbmRhcmRBY3Rpdml0eVBsYW5IABJGCglib290c3RyYXAYAiABKAsyMS5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5Cb290c3RyYXBBY3Rpdml0eVBsYW5IAEIGCgRwbGFuYgZwcm90bzM',
+    'CiltZW93L3N0cnVjdHVyZS9wbGFubmluZy92MS9wbGFubmluZy5wcm90bxIabWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEiQQoWTmF0aXZlU2VxdWVuY2VPcmRlcmluZxIOCgZkb21haW4YASABKAkSFwoPYm91bmRhcnlfc2hhMjU2GAIgASgJIjwKFE5hbWVzcGFjZUtleU9yZGVyaW5nEhAKCHNuYXBzaG90GAEgASgJEhIKCmRlc2NlbmRpbmcYAiABKAgi9QEKE09yZGVyaW5nUmVxdWlyZW1lbnQSOAoJdW5vcmRlcmVkGAEgASgLMiMubWVvdy5zdHJ1Y3R1cmUucHJpbWl0aXZlcy52MS5FbXB0eUgAEk0KD25hdGl2ZV9zZXF1ZW5jZRgCIAEoCzIyLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLk5hdGl2ZVNlcXVlbmNlT3JkZXJpbmdIABJJCg1uYW1lc3BhY2Vfa2V5GAMgASgLMjAubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuTmFtZXNwYWNlS2V5T3JkZXJpbmdIAEIKCghvcmRlcmluZyLJAgoMV29ya0lkZW50aXR5EhQKDG9wZXJhdGlvbl9pZBgBIAEoCRISCgphZGFwdGVyX2lkGAIgASgJEhcKD2FkYXB0ZXJfdmVyc2lvbhgDIAEoCRIPCgdnb2FsX2lkGAQgASgJEiEKGWlucHV0X2NhcGFiaWxpdHlfdmVyc2lvbnMYBSADKAkSQQoIb3JkZXJpbmcYCSABKAsyLy5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5PcmRlcmluZ1JlcXVpcmVtZW50EhYKDnBvbGljeV92ZXJzaW9uGAogASgJEhcKD3NlbGVjdG9yX2JsYWtlMxgLIAEoCRIeChZ2ZXJzaW9uX3dpdG5lc3NfYmxha2UzGAwgASgJEhwKFHNjb3BlX3dpdG5lc3NfZGlnZXN0GA0gASgJSgQIBhAHSgQIBxAISgQICBAJIloKDklucHV0U2V0TWVtYmVyEjEKB2NhcHR1cmUYASABKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEhUKDWNhcGFiaWxpdHlfaWQYAiABKAkieAoQSW5wdXRTZXRSZXZpc2lvbhIPCgdwdXJwb3NlGAEgASgJEhYKDnBvbGljeV92ZXJzaW9uGAIgASgJEjsKB21lbWJlcnMYAyADKAsyKi5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5JbnB1dFNldE1lbWJlciLSAQoPQWN0aXZpdHlTdWJqZWN0Ej0KBnRhcmdldBgBIAEoCzIrLm1lb3cuc3RydWN0dXJlLnNlbGVjdG9ycy52MS5UYXJnZXRTZWxlY3RvckgAEjIKBnNvdXJjZRgCIAEoCzIgLm1lb3cuY29tbW9uLnYxLlNvdXJjZUNhcHR1cmVSZWZIABJBCglpbnB1dF9zZXQYAyABKAsyLC5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5JbnB1dFNldFJldmlzaW9uSABCCQoHc3ViamVjdCLCAgoUU3RhbmRhcmRBY3Rpdml0eVBsYW4SNgoEd29yaxgBIAEoCzIoLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLldvcmtJZGVudGl0eRINCgVzdGFnZRgCIAEoCRI8CgdzdWJqZWN0GAMgASgLMisubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuQWN0aXZpdHlTdWJqZWN0EhAKCHNjb3BlX2lkGAQgASgJEksKFXJlcXVpcmVkX2NhcGFiaWxpdGllcxgFIAMoDjIsLm1lb3cuc3RydWN0dXJlLnByaW1pdGl2ZXMudjEuQ2FwYWJpbGl0eUtpbmQSRgoScmVxdWVzdGVkX2NvdmVyYWdlGAYgASgLMioubWVvdy5zdHJ1Y3R1cmUuY292ZXJhZ2UudjEuVGFyZ2V0Q292ZXJhZ2UimAEKE0Jvb3RzdHJhcERlZmluaXRpb24SFgoOc2NoZW1hX3ZlcnNpb24YASABKA0SPAoFaW5wdXQYAiABKAsyLS5tZW93LnN0cnVjdHVyZS5zdWJtaXNzaW9uLnYxLkludGFrZVJlZmVyZW5jZRIWCg5yZXF1ZXN0X3NoYTI1NhgDIAEoCRITCgtzb3VyY2Vfa2luZBgEIAEoCSLUAQoVQm9vdHN0cmFwQWN0aXZpdHlQbGFuEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEjYKBHdvcmsYAiABKAsyKC5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5Xb3JrSWRlbnRpdHkSDQoFc3RhZ2UYAyABKAkSQgoJYm9vdHN0cmFwGAQgASgLMi8ubWVvdy5zdHJ1Y3R1cmUucGxhbm5pbmcudjEuQm9vdHN0cmFwRGVmaW5pdGlvbhIYChBpbnB1dF9zdWJqZWN0X2lkGAUgASgJIqQBCgxBY3Rpdml0eVBsYW4SRAoIc3RhbmRhcmQYASABKAsyMC5tZW93LnN0cnVjdHVyZS5wbGFubmluZy52MS5TdGFuZGFyZEFjdGl2aXR5UGxhbkgAEkYKCWJvb3RzdHJhcBgCIAEoCzIxLm1lb3cuc3RydWN0dXJlLnBsYW5uaW5nLnYxLkJvb3RzdHJhcEFjdGl2aXR5UGxhbkgAQgYKBHBsYW5iBnByb3RvMw',
     [
       file_meow_common_v1_identity,
       file_meow_structure_coverage_v1_coverage,
@@ -182,6 +182,57 @@ export const WorkIdentitySchema: GenMessage<WorkIdentity> =
   messageDesc(file_meow_structure_planning_v1_planning, 3);
 
 /**
+ * @generated from message meow.structure.planning.v1.InputSetMember
+ */
+export type InputSetMember = Message<'meow.structure.planning.v1.InputSetMember'> & {
+  /**
+   * @generated from field: meow.common.v1.SourceCaptureRef capture = 1;
+   */
+  capture?: SourceCaptureRef | undefined;
+
+  /**
+   * @generated from field: string capability_id = 2;
+   */
+  capabilityId: string;
+};
+
+/**
+ * Describes the message meow.structure.planning.v1.InputSetMember.
+ * Use `create(InputSetMemberSchema)` to create a new message.
+ */
+export const InputSetMemberSchema: GenMessage<InputSetMember> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_planning_v1_planning, 4);
+
+/**
+ * @generated from message meow.structure.planning.v1.InputSetRevision
+ */
+export type InputSetRevision = Message<'meow.structure.planning.v1.InputSetRevision'> & {
+  /**
+   * @generated from field: string purpose = 1;
+   */
+  purpose: string;
+
+  /**
+   * @generated from field: string policy_version = 2;
+   */
+  policyVersion: string;
+
+  /**
+   * @generated from field: repeated meow.structure.planning.v1.InputSetMember members = 3;
+   */
+  members: InputSetMember[];
+};
+
+/**
+ * Describes the message meow.structure.planning.v1.InputSetRevision.
+ * Use `create(InputSetRevisionSchema)` to create a new message.
+ */
+export const InputSetRevisionSchema: GenMessage<InputSetRevision> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_planning_v1_planning, 5);
+
+/**
  * @generated from message meow.structure.planning.v1.ActivitySubject
  */
 export type ActivitySubject = Message<'meow.structure.planning.v1.ActivitySubject'> & {
@@ -203,6 +254,13 @@ export type ActivitySubject = Message<'meow.structure.planning.v1.ActivitySubjec
         value: SourceCaptureRef;
         case: 'source';
       }
+    | {
+        /**
+         * @generated from field: meow.structure.planning.v1.InputSetRevision input_set = 3;
+         */
+        value: InputSetRevision;
+        case: 'inputSet';
+      }
     | { case: undefined; value?: undefined };
 };
 
@@ -212,7 +270,7 @@ export type ActivitySubject = Message<'meow.structure.planning.v1.ActivitySubjec
  */
 export const ActivitySubjectSchema: GenMessage<ActivitySubject> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_planning_v1_planning, 4);
+  messageDesc(file_meow_structure_planning_v1_planning, 6);
 
 /**
  * @generated from message meow.structure.planning.v1.StandardActivityPlan
@@ -255,7 +313,7 @@ export type StandardActivityPlan = Message<'meow.structure.planning.v1.StandardA
  */
 export const StandardActivityPlanSchema: GenMessage<StandardActivityPlan> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_planning_v1_planning, 5);
+  messageDesc(file_meow_structure_planning_v1_planning, 7);
 
 /**
  * @generated from message meow.structure.planning.v1.BootstrapDefinition
@@ -288,7 +346,7 @@ export type BootstrapDefinition = Message<'meow.structure.planning.v1.BootstrapD
  */
 export const BootstrapDefinitionSchema: GenMessage<BootstrapDefinition> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_planning_v1_planning, 6);
+  messageDesc(file_meow_structure_planning_v1_planning, 8);
 
 /**
  * @generated from message meow.structure.planning.v1.BootstrapActivityPlan
@@ -326,7 +384,7 @@ export type BootstrapActivityPlan = Message<'meow.structure.planning.v1.Bootstra
  */
 export const BootstrapActivityPlanSchema: GenMessage<BootstrapActivityPlan> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_planning_v1_planning, 7);
+  messageDesc(file_meow_structure_planning_v1_planning, 9);
 
 /**
  * @generated from message meow.structure.planning.v1.ActivityPlan
@@ -359,4 +417,4 @@ export type ActivityPlan = Message<'meow.structure.planning.v1.ActivityPlan'> & 
  */
 export const ActivityPlanSchema: GenMessage<ActivityPlan> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_planning_v1_planning, 8);
+  messageDesc(file_meow_structure_planning_v1_planning, 10);

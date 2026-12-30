@@ -99,6 +99,20 @@ pub(super) fn output(value: &query::ActivityPlan) -> wire::ActivityPlan {
                                     capture,
                                 ))
                             }
+                            model::ActivitySubject::InputSet { revision } => {
+                                wire::activity_subject::Subject::InputSet(wire::InputSetRevision {
+                                    purpose: revision.purpose.clone(),
+                                    policy_version: revision.policy_version.clone(),
+                                    members: revision
+                                        .members()
+                                        .iter()
+                                        .map(|member| wire::InputSetMember {
+                                            capture: Some(primitives::capture(&member.capture)),
+                                            capability_id: member.capability_id.clone(),
+                                        })
+                                        .collect(),
+                                })
+                            }
                         }),
                     }),
                     required_capabilities: value

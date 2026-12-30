@@ -18,6 +18,50 @@ pub struct NativeInputBinding {
     pub capability: CapabilityRef,
 }
 
+impl NativeInputBinding {
+    pub(crate) fn subject(
+        inputs: &[Self],
+        descriptor: &super::super::ExecutableDescriptor,
+    ) -> Result<ActivitySubject, RuntimeError> {
+        let members = inputs
+            .iter()
+            .map(|input| domain::structure::InputSetMember {
+                capture: input.capture.clone(),
+                capability_id: input.capability.id.clone(),
+            })
+            .collect();
+        let revision = domain::structure::InputSetRevision::new(
+            &descriptor.operation_id,
+            &descriptor.adapter_version,
+            members,
+        )
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
+        Ok(ActivitySubject::InputSet { revision })
+    }
+
+    pub(crate) fn matches_set(inputs: &[Self], subject: &ActivitySubject) -> bool {
+        let ActivitySubject::InputSet { revision } = subject else {
+            return false;
+        };
+        revision.members().len() == inputs.len()
+            && inputs.iter().all(|input| {
+                let members = revision.members();
+                members
+                    .binary_search_by(|member| {
+                        member
+                            .capture
+                            .source
+                            .source_id
+                            .cmp(&input.capture.source.source_id)
+                    })
+                    .is_ok_and(|i| {
+                        members[i].capture == input.capture
+                            && members[i].capability_id == input.capability.id
+                    })
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -118,16 +162,21 @@ impl NativeObservationResult {
         input_ids: &BTreeSet<String>,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
-        if subject.source() != Some(&self.capture)
+        super::validation::bindings(&self.inputs, input_ids)?;
+        let valid_subject = match self.kind {
+            NativeObservationKind::Probe => {
+                self.inputs.len() == 1 && subject.source() == Some(&self.capture)
+            }
+            NativeObservationKind::Collection => {
+                NativeInputBinding::matches_set(&self.inputs, subject)
+            }
+        };
+        if !valid_subject
             || !self
                 .inputs
                 .iter()
                 .any(|input| input.capture == self.capture)
         {
-            return Err(RuntimeError::InvalidOutput);
-        }
-        super::validation::bindings(&self.inputs, input_ids)?;
-        if self.kind == NativeObservationKind::Probe && self.inputs.len() != 1 {
             return Err(RuntimeError::InvalidOutput);
         }
         for plan in &self.plans {
@@ -182,10 +231,7 @@ impl DerivedPublicationResult {
         input_ids: &BTreeSet<String>,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
-        if !self
-            .parents
-            .iter()
-            .any(|parent| subject.source() == Some(&parent.capture))
+        if !NativeInputBinding::matches_set(&self.parents, subject)
             || self.parents != self.plan.parents
             || self.version.derived_source_id != self.capture.source.source_id
             || self.publication.source_id != self.capture.source.source_id

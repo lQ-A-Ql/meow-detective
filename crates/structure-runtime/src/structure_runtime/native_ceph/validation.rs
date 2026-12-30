@@ -13,13 +13,18 @@ pub(super) fn validate_binding(
     proof: &SnapshotAnalysisProof,
 ) -> Result<(), RuntimeError> {
     let inputs = result.inputs();
-    let subject = activity
-        .subject
-        .source()
-        .ok_or(RuntimeError::InvalidOutput)?;
+    let valid = match result {
+        NativeCephResult::Source { evidence, .. } => {
+            activity.subject.source() == Some(&evidence.capture)
+        }
+        _ => super::super::native_discovery::NativeInputBinding::matches_set(
+            inputs,
+            &activity.subject,
+        ),
+    };
     let mut captures = BTreeSet::new();
     let mut ids = BTreeSet::new();
-    if inputs.is_empty() {
+    if !valid || inputs.is_empty() {
         return Err(RuntimeError::InvalidOutput);
     }
     for input in inputs {
@@ -41,7 +46,7 @@ pub(super) fn validate_binding(
             || (input.capability.kind != CapabilityKind::MemberMetadata
                 && !(matches!(result, NativeCephResult::CephFs { .. })
                     && input.capability.kind == CapabilityKind::Namespace))
-            || input.capture.source.case_id != subject.source.case_id
+            || input.capture.source.case_id != result.source_capture().source.case_id
         {
             return Err(RuntimeError::InvalidOutput);
         }
@@ -50,22 +55,19 @@ pub(super) fn validate_binding(
         let NativeCephResult::Rbd(publication) = result else {
             unreachable!()
         };
-        if subject != &publication.plan.anchor
+        if !inputs
+            .iter()
+            .any(|input| input.capture == publication.plan.anchor)
             || publication.inputs != publication.plan.inputs
             || !publication.plan.coverage.is_complete()
         {
             return Err(RuntimeError::InvalidOutput);
         }
-    } else {
-        let cephfs = matches!(result, NativeCephResult::CephFs { .. });
-        if (!cephfs && subject != result.source_capture())
-            || !inputs.iter().any(|input| input.capture == *subject)
-            || !inputs
-                .iter()
-                .any(|input| input.capture == *result.source_capture())
-        {
-            return Err(RuntimeError::InvalidOutput);
-        }
+    } else if !inputs
+        .iter()
+        .any(|input| input.capture == *result.source_capture())
+    {
+        return Err(RuntimeError::InvalidOutput);
     }
     match result {
         NativeCephResult::Source { inputs, evidence }

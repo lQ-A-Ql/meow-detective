@@ -40,10 +40,22 @@ message WorkIdentity {
   string scope_witness_digest = 13;
 }
 
+message InputSetMember {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  string capability_id = 2;
+}
+
+message InputSetRevision {
+  string purpose = 1;
+  string policy_version = 2;
+  repeated InputSetMember members = 3;
+}
+
 message ActivitySubject {
   oneof subject {
     meow.structure.selectors.v1.TargetSelector target = 1;
     meow.common.v1.SourceCaptureRef source = 2;
+    InputSetRevision input_set = 3;
   }
 }
 

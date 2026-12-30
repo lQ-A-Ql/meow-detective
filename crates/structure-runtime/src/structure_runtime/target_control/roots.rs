@@ -148,7 +148,7 @@ impl TargetConsumers {
         let activity = dag
             .get(work_key)
             .ok_or_else(|| TargetControlError::UnknownActivity(work_key.into()))?;
-        if activity.subject.source().is_none() || activity.scope_id != self.scope_id {
+        if activity.subject.target().is_some() || activity.scope_id != self.scope_id {
             return Err(TargetControlError::ScopeMismatch);
         }
         let roots = self.discovery.entry(target_id.into()).or_default();

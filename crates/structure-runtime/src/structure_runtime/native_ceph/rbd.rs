@@ -74,13 +74,6 @@ impl StructureOperation for CephRbdOperation {
             })
             .map_err(|_| RuntimeError::InvalidDefinition)?,
         )?;
-        definition.subject = domain::structure::ActivitySubject::Source {
-            capture: plan.anchor.clone(),
-        };
-        definition.work.selector_blake3 = definition
-            .subject
-            .selector_digest()
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
         definition
             .work
             .input_capability_versions

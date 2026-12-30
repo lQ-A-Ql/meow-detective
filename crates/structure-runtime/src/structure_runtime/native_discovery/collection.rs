@@ -51,9 +51,7 @@ impl StructureOperation for CollectionOperation {
                 .map(|input| input.binding.clone())
                 .collect::<Vec<_>>();
             let dependencies = inputs.iter().map(|input| input.producer.clone()).collect();
-            let subject = ActivitySubject::Source {
-                capture: bindings[0].capture.clone(),
-            };
+            let subject = NativeInputBinding::subject(&bindings, &self.descriptor())?;
             let mut definition = super::binding::definition(
                 self.descriptor(),
                 subject,
@@ -81,11 +79,10 @@ impl StructureOperation for CollectionOperation {
         let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
-        let capture = activity
-            .subject
-            .source()
-            .ok_or(RuntimeError::InvalidDefinition)?
-            .clone();
+        if !NativeInputBinding::matches_set(&parameters.inputs, &activity.subject) {
+            return Err(RuntimeError::InvalidDefinition);
+        }
+        let capture = parameters.inputs[0].capture.clone();
         let scope =
             super::probe::observation_scope(&context.connection, context.case_root, &capture)?;
         let prepared = {

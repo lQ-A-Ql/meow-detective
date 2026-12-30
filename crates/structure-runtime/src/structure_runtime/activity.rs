@@ -32,6 +32,19 @@ impl ActivityDefinition {
         self.subject
             .validate_coverage(self.requested_coverage.as_ref())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
+        if let ActivitySubject::InputSet { revision } = &self.subject {
+            if revision.purpose != self.work.operation_id
+                || revision.policy_version != self.work.policy_version
+                || revision.members().iter().any(|member| {
+                    !self
+                        .work
+                        .input_capability_versions
+                        .contains(&member.capability_id)
+                })
+            {
+                return Err(RuntimeError::InvalidDefinition);
+            }
+        }
         if self.scope_id.trim().is_empty()
             || self.required_capabilities.is_empty()
             || self.dependencies.iter().any(|id| id.trim().is_empty())

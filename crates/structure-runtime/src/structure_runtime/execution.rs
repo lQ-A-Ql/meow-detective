@@ -95,7 +95,7 @@ impl ActivityOutput {
             if self.read_plan.is_some()
                 || (namespace && activity.subject.target().is_none())
                 || (!namespace
-                    && (activity.subject.source().is_none() || !self.target_results.is_empty()))
+                    && (activity.subject.target().is_some() || !self.target_results.is_empty()))
             {
                 return Err(RuntimeError::InvalidOutput);
             }
