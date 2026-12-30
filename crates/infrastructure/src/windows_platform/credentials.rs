@@ -5,7 +5,7 @@ use windows_sys::Win32::Security::Credentials::{
     CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
     CRED_TYPE_GENERIC,
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::{wide_null, CredentialPlatformError};
 
@@ -22,11 +22,11 @@ impl Drop for CredentialAllocation {
         unsafe {
             let credential = &mut *self.0;
             if !credential.CredentialBlob.is_null() && credential.CredentialBlobSize != 0 {
-                ptr::write_bytes(
+                slice::from_raw_parts_mut(
                     credential.CredentialBlob,
-                    0,
                     credential.CredentialBlobSize as usize,
-                );
+                )
+                .zeroize();
             }
             CredFree(self.0.cast::<c_void>());
         }
