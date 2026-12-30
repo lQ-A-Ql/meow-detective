@@ -70,7 +70,7 @@ tokio = { workspace = true, features = ["test-util"] }
 source-kernel = { workspace = true, features = ["test-fixtures"] }
 evidence-core.workspace = true
 evidence-block.workspace = true
-import-core.workspace = true
+import-core = { workspace = true, features = ["test-fixtures"] }
 volume-bitlocker.workspace = true
 evidence-access.workspace = true
 structure-runtime.workspace = true
