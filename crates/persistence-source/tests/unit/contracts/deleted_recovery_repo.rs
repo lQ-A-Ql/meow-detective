@@ -9,8 +9,12 @@ use crate::{
 };
 
 fn source_connection() -> crate::SourceWriteSession {
+    source_at_version(runner::SOURCE_MIGRATIONS)
+}
+
+fn source_at_version(migrations: &[(&str, &str)]) -> crate::SourceWriteSession {
     let connection = open_in_memory().unwrap();
-    runner::run_source_all(crate::session::read_conn(&connection)).unwrap();
+    runner::run_source_migrations(crate::session::read_conn(&connection), migrations).unwrap();
     connection
         .execute(
             "INSERT INTO data_sources (
@@ -102,6 +106,43 @@ fn source_migration_creates_recovery_tables() {
             .unwrap();
         assert!(exists, "missing table {table}");
     }
+}
+
+#[test]
+fn btrfs_upgrade_preserves_existing_recoveries_and_accepts_snapshot_metadata() {
+    let before = runner::SOURCE_MIGRATIONS
+        .iter()
+        .position(|entry| entry.0 == "source_040_btrfs_snapshot_recovery")
+        .unwrap();
+    let connection = source_at_version(&runner::SOURCE_MIGRATIONS[..before]);
+    let repo = DeletedRecoveryRepo::new(&connection);
+    let prior = aggregate("scan-ext4", "42");
+    repo.replace_scan(&prior).unwrap();
+    let db = crate::session::read_conn(&connection);
+    runner::run_source_all(db).unwrap();
+    assert_eq!(repo.list_by_partition("source-1", 2).unwrap(), Some(prior));
+
+    let mut scan = aggregate("scan-btrfs", "257");
+    scan.scan.filesystem_type = "btrfs".into();
+    scan.scan.parser_version = "btrfs-snapshot-v1".into();
+    scan.scan.log_kind = "btrfs_snapshots".into();
+    scan.scan.state = "complete".into();
+    scan.scan.warnings.clear();
+    scan.issues.clear();
+    let file = &mut scan.recoveries[0];
+    file.original_path = Some("/etc/hosts".into());
+    file.deleted_at_unix = None;
+    file.recovery_method = "btrfs_snapshot_only".into();
+    file.transaction_id = None;
+    file.log_sequence = None;
+    file.ranges.clear();
+    repo.replace_scan(&scan).unwrap();
+    assert_eq!(repo.list_by_partition("source-1", 2).unwrap(), Some(scan));
+    assert!(!db
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .exists([])
+        .unwrap());
 }
 
 #[test]

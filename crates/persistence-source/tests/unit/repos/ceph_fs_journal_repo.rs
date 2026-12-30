@@ -572,12 +572,8 @@ fn incomplete_projection_round_trips_and_parent_delete_cascades() {
 }
 
 #[test]
-fn source_019_is_latest_and_reapplication_is_idempotent() {
+fn source_019_journal_tables_survive_migration_reapplication() {
     let (conn, _) = setup();
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     assert_eq!(runner::run_source_all(&conn).unwrap(), 0);
     for table in [
         "ceph_fs_journal_replays",

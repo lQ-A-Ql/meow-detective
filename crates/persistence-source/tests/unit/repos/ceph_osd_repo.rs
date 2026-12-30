@@ -70,10 +70,6 @@ fn replica(inventory_id: &str, position: u64, selected: bool) -> CephOsdLabelRep
 fn source_migration_installs_sanitized_inventory_schema() {
     let conn = setup_source_db();
 
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     for table in ["ceph_osd_inventory", "ceph_osd_label_replicas"] {
         let exists: bool = conn
             .query_row(

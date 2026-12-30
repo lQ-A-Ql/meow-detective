@@ -109,6 +109,6 @@ fn source_with_sqlite_details_is_rejected_without_migration_or_data_changes() {
     assert_eq!(migrations, 0);
     assert_eq!(
         runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
+        "source_040_btrfs_snapshot_recovery"
     );
 }

@@ -88,10 +88,6 @@ fn binding(inventory_id: &str, data_source_id: &str) -> CephOsdDeviceBindingAggr
 fn source_migration_installs_device_binding_schema() {
     let conn = setup_source_db();
 
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     for table in ["ceph_osd_device_bindings", "ceph_osd_device_binding_pvs"] {
         let exists: bool = conn
             .query_row(

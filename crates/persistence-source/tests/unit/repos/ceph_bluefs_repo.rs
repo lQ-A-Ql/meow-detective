@@ -176,10 +176,6 @@ fn persist_bluefs(
 fn source_migration_installs_bluefs_inventory_schema() {
     let conn = setup_source_db();
 
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     for table in [
         "ceph_bluefs_superblocks",
         "ceph_bluefs_log_extents",

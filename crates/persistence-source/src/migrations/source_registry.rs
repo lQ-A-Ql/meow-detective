@@ -96,4 +96,8 @@ pub(crate) const SOURCE_MIGRATIONS: &[(&str, &str)] = &[
         "source_039_retire_correlation_edge_cache",
         include_str!("scripts/source_039_retire_correlation_edge_cache.sql"),
     ),
+    (
+        "source_040_btrfs_snapshot_recovery",
+        include_str!("scripts/source_040_btrfs_snapshot_recovery.sql"),
+    ),
 ];

@@ -203,10 +203,6 @@ fn record(
 fn source_011_installs_digest_only_latest_state_schema() {
     let conn = setup();
 
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     let columns = conn
         .prepare("SELECT name FROM pragma_table_info('ceph_rocksdb_latest_state') ORDER BY cid")
         .expect("prepare columns")

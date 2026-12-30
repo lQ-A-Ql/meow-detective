@@ -40,11 +40,13 @@ pub(super) fn validate_scan(scan: &RecoveryScanRecord) -> DbResult<()> {
     validate_token("data-source ID", &scan.data_source_id)?;
     validate_text("parser version", &scan.parser_version, false)?;
     validate_optional_text("filesystem UUID", scan.filesystem_uuid.as_deref())?;
-    if !matches!(scan.filesystem_type.as_str(), "ext4" | "xfs" | "ntfs") {
-        return invalid("recovery filesystem type is unsupported");
-    }
-    if !matches!(scan.log_kind.as_str(), "internal_journal" | "internal_log") {
-        return invalid("recovery log kind is invalid");
+    if !matches!(
+        (scan.filesystem_type.as_str(), scan.log_kind.as_str()),
+        ("ext4", "internal_journal")
+            | ("xfs" | "ntfs", "internal_log")
+            | ("btrfs", "btrfs_snapshots")
+    ) {
+        return invalid("recovery log kind does not match the filesystem");
     }
     if !matches!(scan.state.as_str(), "complete" | "partial" | "failed") {
         return invalid("recovery scan state is invalid");

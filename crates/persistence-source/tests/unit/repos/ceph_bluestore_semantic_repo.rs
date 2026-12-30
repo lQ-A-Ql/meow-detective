@@ -495,10 +495,6 @@ fn expand_checksum_chunks(aggregate: &mut CephBluestoreSemanticAggregate, checks
 #[test]
 fn ceph_bluestore_semantic_schema_is_normalized_and_raw_free() {
     let conn = setup();
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     let tables = [
         "ceph_bluestore_semantic_scans",
         "ceph_bluestore_super",

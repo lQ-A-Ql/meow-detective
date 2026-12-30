@@ -333,10 +333,6 @@ fn sst_records(rocksdb: &CephRocksdbAggregate) -> Vec<CephRocksdbSstRecord> {
 fn source_migration_installs_control_plane_schema_without_plaintext_internal_keys() {
     let conn = setup_source_db();
 
-    assert_eq!(
-        runner::latest_source_version(),
-        "source_039_retire_correlation_edge_cache"
-    );
     for table in [
         "ceph_rocksdb_manifests",
         "ceph_rocksdb_column_families",
