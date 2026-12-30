@@ -14,7 +14,9 @@ pub use read_plan::{
     MdReadPlanError, MdReadStep, MdRecoveryAlgorithm, MdRecoveryPlan, MAX_MD_READ_PLAN_INPUTS,
     MAX_MD_READ_PLAN_STEPS, MD_READ_PLAN_VERSION,
 };
-pub use reader::{MdRaidLayout, MdRaidMemberMetadata, MdRaidReader, RaidMemberGeometry};
+pub use reader::{
+    raid10_copy_slots, MdRaidLayout, MdRaidMemberMetadata, MdRaidReader, RaidMemberGeometry,
+};
 pub use recovery::{
     recover_range, recover_range_with_selection, NativeRecoveryBranch, NativeRecoverySelection,
 };

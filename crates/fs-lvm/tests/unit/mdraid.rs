@@ -249,6 +249,20 @@ fn raid6_reader_reconstructs_two_missing_data_members() {
 }
 
 #[test]
+fn raid10_protection_period_tracks_near_far_and_offset_layouts() {
+    let near = raid_superblock(10, 0x102, 4, 0, 1, 8);
+    let (size, groups) = raid10_copy_slots(&near, 2048).unwrap();
+    assert_eq!(size, 4096);
+    assert_eq!(groups, [vec![0, 1], vec![2, 3]]);
+    for layout in [0x201, 0x10201] {
+        let far = raid_superblock(10, layout, 4, 0, 1, 8);
+        let (size, groups) = raid10_copy_slots(&far, 4096).unwrap();
+        assert_eq!(size, 8192);
+        assert_eq!(groups, [vec![0, 1], vec![1, 2], vec![2, 3], vec![3, 0]]);
+    }
+}
+
+#[test]
 fn raid10_near_two_reads_adjacent_mirrors() {
     let mut members = Vec::new();
     for slot in 0..4u32 {

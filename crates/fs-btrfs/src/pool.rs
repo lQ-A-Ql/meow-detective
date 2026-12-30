@@ -31,6 +31,18 @@ pub struct BtrfsPoolIdentity {
     pub profiles: Vec<String>,
     pub mapping_blake3: String,
     pub total_bytes: u64,
+    pub protection: Vec<StripeGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StripeGroup {
+    pub profile: String,
+    pub start: u64,
+    pub length: u64,
+    pub stripe_bytes: u64,
+    pub stride: u64,
+    pub devices: Vec<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -144,6 +156,7 @@ impl BtrfsReader {
             profiles,
             mapping_blake3,
             total_bytes: filesystem.superblock().total_bytes,
+            protection: protection_groups(&filesystem)?,
         };
         Ok((
             Self {
@@ -152,6 +165,53 @@ impl BtrfsReader {
             identity,
         ))
     }
+}
+
+fn protection_groups(
+    filesystem: &btrfs_driver::Filesystem,
+) -> Result<Vec<StripeGroup>, BtrfsPoolError> {
+    let mut groups = Vec::new();
+    for chunk in filesystem.chunk_map().chunks() {
+        let profile = chunk.profile()?;
+        let copies = match profile {
+            ChunkProfile::Raid10 => usize::from(chunk.sub_stripes),
+            ChunkProfile::Raid1 | ChunkProfile::Dup => chunk.stripes.len(),
+            _ => continue,
+        };
+        if copies == 0 || chunk.stripes.len() % copies != 0 {
+            return Err(BtrfsPoolError::Conflict);
+        }
+        let lanes = chunk.stripes.len() / copies;
+        for (lane, stripes) in chunk.stripes.chunks_exact(copies).enumerate() {
+            let stride = if lanes > 1 {
+                chunk
+                    .stripe_len
+                    .checked_mul(lanes as u64)
+                    .ok_or(BtrfsPoolError::Conflict)?
+            } else {
+                0
+            };
+            let offset = chunk
+                .stripe_len
+                .checked_mul(lane as u64)
+                .ok_or(BtrfsPoolError::Conflict)?;
+            if offset >= chunk.length {
+                break;
+            }
+            groups.push(StripeGroup {
+                profile: profile.name().into(),
+                start: chunk
+                    .logical
+                    .checked_add(offset)
+                    .ok_or(BtrfsPoolError::Conflict)?,
+                length: chunk.length - offset,
+                stripe_bytes: if lanes > 1 { chunk.stripe_len } else { 0 },
+                stride,
+                devices: stripes.iter().map(|stripe| stripe.devid).collect(),
+            });
+        }
+    }
+    Ok(groups)
 }
 
 fn mapping_digest(filesystem: &btrfs_driver::Filesystem) -> String {

@@ -11,7 +11,9 @@ mod reader;
 pub mod snapshot;
 mod types_reader;
 
-pub use pool::{inspect_device, BtrfsDeviceIdentity, BtrfsPoolError, BtrfsPoolIdentity};
+pub use pool::{
+    inspect_device, BtrfsDeviceIdentity, BtrfsPoolError, BtrfsPoolIdentity, StripeGroup,
+};
 pub use types_reader::BtrfsReader;
 
 pub use snapshot::BtrfsSubvol;

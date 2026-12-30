@@ -29,7 +29,7 @@ pub use crate::mdraid::{
 // Identity, discovery failures and volume mappings needed for intake and COW views.
 pub use fs_btrfs::{BtrfsDeviceIdentity, BtrfsPoolError};
 pub use fs_lvm::{
-    mdraid::{MdRaidError, MdRaidSuperblock},
+    mdraid::{raid10_copy_slots, MdRaidError, MdRaidSuperblock},
     read_plan::{NativeLvRange, NativeLvReadPlanLimits, NativeLvReadTarget},
     LvReader, LvmError, LvmPool, LvmPoolPlan, SegmentArea, SegmentType, VolumeGroup,
 };

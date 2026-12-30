@@ -1,6 +1,32 @@
 use super::{read_member, MdRaidError, MdRaidMember, MdRaidMemberMetadata};
 use crate::mdraid::read_plan::{self, MdReadLeaf, MdReadOperation, MdReadPlanError, MdReadStep};
 
+pub fn raid10_copy_slots(
+    metadata: &super::super::MdRaidSuperblock,
+    device_bytes: u64,
+) -> Result<(u64, Vec<Vec<u64>>), MdRaidError> {
+    let geometry = Geometry::new(
+        metadata.layout,
+        u64::from(metadata.raid_disks),
+        metadata.chunk_bytes()?,
+        device_bytes,
+    )?;
+    let groups = (1..=geometry.raid_disks)
+        .find(|n| (n * geometry.near).is_multiple_of(geometry.raid_disks))
+        .expect("a complete rotation always repeats the first slot")
+        .min(geometry.logical_size / geometry.chunk_bytes);
+    let slots = (0..groups)
+        .map(|index| {
+            Ok(geometry
+                .copies(index)?
+                .into_iter()
+                .map(|(slot, _)| slot as u64)
+                .collect())
+        })
+        .collect::<Result<_, MdRaidError>>()?;
+    Ok((geometry.logical_size, slots))
+}
+
 pub(super) struct Raid10State {
     geometry: Geometry,
 }

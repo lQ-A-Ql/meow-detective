@@ -15,6 +15,7 @@ use parity::ParityState;
 pub(super) use parity::{rebuild_recovery_range, recovery_slot_role};
 use parity_mirror::MirrorState;
 use raid0::Raid0State;
+pub use raid10::raid10_copy_slots;
 use raid10::Raid10State;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
