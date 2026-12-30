@@ -11,7 +11,7 @@ mod responses;
 mod selectors;
 mod submission;
 
-pub use primitives::{activity_state, run_reference, run_state, target_status};
+pub use primitives::{activity_state, capture_input, run_reference, run_state, target_status};
 pub use requests::{
     cancel_request, input_request, page_request, plan_request, receipt_request, retry_request,
     run_request,

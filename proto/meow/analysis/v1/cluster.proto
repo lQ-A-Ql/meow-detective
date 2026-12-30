@@ -18,17 +18,9 @@ message LinuxEvidenceSetSummary {
   string capability_level = 7; optional string manifest_digest = 8; optional uint32 manifest_schema_version = 9;
   EvidenceTime collected_at = 10; repeated LinuxEvidenceSetMemberSummary members = 11;
   repeated LinuxTopologyScopeSummary scopes = 12; repeated LinuxTopologyEdgeSummary edges = 13;
-  repeated LinuxDerivedSourceSummary derived_sources = 14; repeated LinuxMdRaidArray mdraid_arrays = 15;
+  repeated LinuxDerivedSourceSummary derived_sources = 14;
+  reserved 15;
   repeated string diagnostics = 16;
-}
-message LinuxMdRaidArray {
-  string array_uuid = 1; string name = 2; sint32 level = 3; uint32 layout = 4;
-  uint32 chunk_sectors = 5; uint32 raid_disks = 6; uint64 min_data_size_sectors = 7;
-  bool capacity_mismatch = 8; string filesystem = 9; repeated LinuxMdRaidMember members = 10;
-}
-message LinuxMdRaidMember {
-  uint32 dev_number = 1; string vg_name = 2; string lv_name = 3;
-  uint64 data_offset_sectors = 4; uint64 data_size_sectors = 5; uint64 super_offset_sectors = 6;
 }
 message LinuxEvidenceSetMemberSummary {
   uint32 member_index = 1; optional string data_source_id = 2; string source_name = 3;

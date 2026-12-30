@@ -574,48 +574,8 @@ pub struct LinuxEvidenceSetSummary {
     pub edges: ::prost::alloc::vec::Vec<LinuxTopologyEdgeSummary>,
     #[prost(message, repeated, tag = "14")]
     pub derived_sources: ::prost::alloc::vec::Vec<LinuxDerivedSourceSummary>,
-    #[prost(message, repeated, tag = "15")]
-    pub mdraid_arrays: ::prost::alloc::vec::Vec<LinuxMdRaidArray>,
     #[prost(string, repeated, tag = "16")]
     pub diagnostics: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxMdRaidArray {
-    #[prost(string, tag = "1")]
-    pub array_uuid: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(sint32, tag = "3")]
-    pub level: i32,
-    #[prost(uint32, tag = "4")]
-    pub layout: u32,
-    #[prost(uint32, tag = "5")]
-    pub chunk_sectors: u32,
-    #[prost(uint32, tag = "6")]
-    pub raid_disks: u32,
-    #[prost(uint64, tag = "7")]
-    pub min_data_size_sectors: u64,
-    #[prost(bool, tag = "8")]
-    pub capacity_mismatch: bool,
-    #[prost(string, tag = "9")]
-    pub filesystem: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "10")]
-    pub members: ::prost::alloc::vec::Vec<LinuxMdRaidMember>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxMdRaidMember {
-    #[prost(uint32, tag = "1")]
-    pub dev_number: u32,
-    #[prost(string, tag = "2")]
-    pub vg_name: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub lv_name: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "4")]
-    pub data_offset_sectors: u64,
-    #[prost(uint64, tag = "5")]
-    pub data_size_sectors: u64,
-    #[prost(uint64, tag = "6")]
-    pub super_offset_sectors: u64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LinuxEvidenceSetMemberSummary {

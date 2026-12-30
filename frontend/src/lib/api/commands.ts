@@ -153,6 +153,8 @@ export const COMMANDS = {
   },
   infrastructure: {
     GET_GRAPH: 'get_infrastructure_graph',
+    DISCOVER_STORAGE: 'discover_storage',
+    LIST_STORAGE_OBJECTS: 'list_storage_objects',
   },
   analysis: {
     GET_SYSTEM_INFO: 'get_system_info',

@@ -18,6 +18,15 @@ pub struct RunRequest {
     #[prost(string, tag = "2")]
     pub run_id: ::prost::alloc::string::String,
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DiscoverStorageRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub captures: ::prost::alloc::vec::Vec<super::super::common::v1::SourceCaptureRef>,
+    #[prost(string, tag = "3")]
+    pub client_request_key: ::prost::alloc::string::String,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RunScope {
     #[prost(oneof = "run_scope::Scope", tags = "1, 2")]

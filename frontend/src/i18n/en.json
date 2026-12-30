@@ -1412,8 +1412,33 @@
       "ide-media-limit": "The guest IDE driver cannot attach all parent media."
     }
   },
+  "storageWorkspace": {
+    "title": "Storage reconstruction",
+    "inputs": "Select evidence sources",
+    "noInputs": "No disks or logical volumes are available for discovery.",
+    "discover": "Discover storage ({{count}})",
+    "history": "Show historical versions",
+    "empty": "No storage objects in this scope.",
+    "more": "Load more versions",
+    "select": "Select a storage object to inspect its members and evidence.",
+    "version": "Object version",
+    "output": "Published source",
+    "missing": "Missing slots",
+    "faultDomain": "Physical failure domain",
+    "shared": "Degraded redundancy on shared media ({{names}})",
+    "unproven": "Physical independence unproven",
+    "revision": "Source revision",
+    "device": "Device identity",
+    "slot": "Slot or device number",
+    "range": "Evidence range",
+    "bytes": "Start byte {{start}}, length {{length}}",
+    "unknownRange": "Range unknown",
+    "roots": "Root media",
+    "receipts": "Verification receipts"
+  },
   "clusterWorkspace": {
     "title": "Cluster evidence workspace",
+    "allSources": "All sources",
     "evidenceSet": "Evidence set",
     "timeline": "Timeline",
     "sources": "Members and derived sources ({{count}})",
@@ -1474,6 +1499,7 @@
       "logical_volume": "LVM logical volume",
       "lvm_logical_volume": "Derived LVM source",
       "md_raid": "MD RAID",
+      "btrfs_pool": "Btrfs device set",
       "partition": "Disk partition",
       "filesystem": "Filesystem"
     },
@@ -1512,6 +1538,8 @@
       "observed": "Observed",
       "discovered": "Discovered",
       "published": "Published",
+      "retired": "Retired",
+      "invalidated": "Invalidated",
       "needs_evidence": "Needs evidence",
       "missing": "Missing evidence",
       "conflict": "Conflict",
@@ -1528,30 +1556,6 @@
     "networkTopology": {
       "hint": "Scroll through layers and select objects for relationship evidence. Arrow keys select objects.",
       "canvasLabel": "Cluster evidence graph"
-    },
-    "workspace": {
-      "mdraid": {
-        "empty": "No nested MD RAID found in this evidence set",
-        "emptyDescription": "Arrays appear here only after their LVM and MD metadata pass read-only validation.",
-        "import": "Import RAID evidence",
-        "capacityMismatch": "Capacity differs",
-        "consistent": "Member metadata consistent",
-        "level": "Array level",
-        "chunk": "Chunk size",
-        "members": "Members",
-        "filesystem": "Next filesystem",
-        "filesystemStatus": {
-          "candidate": "Filesystem candidate",
-          "confirmed": "Filesystem confirmed",
-          "unknown": "Filesystem unknown"
-        },
-        "device": "Device",
-        "dataSize": "Usable data",
-        "dataOffset": "Data offset (sectors)",
-        "mismatchDescription": "Member capacities differ, so reads are bounded by the safe array range. Full Btrfs multi-device coverage remains under validation.",
-        "readOnlyDescription": "The array is registered as a read-only derived source and its Btrfs directory is available in the file tree.",
-        "openFiles": "Open array file tree"
-      }
     }
   },
   "caseHome": {

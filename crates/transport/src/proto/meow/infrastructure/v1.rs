@@ -108,6 +108,87 @@ pub mod get_infrastructure_graph_response {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListStorageObjectsRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "2")]
+    pub before_sequence: ::core::option::Option<u64>,
+    #[prost(bool, tag = "3")]
+    pub include_history: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StorageInput {
+    #[prost(string, tag = "1")]
+    pub source_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub revision: u64,
+    #[prost(string, tag = "3")]
+    pub device_id: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "4")]
+    pub slot: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "5")]
+    pub start: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "6")]
+    pub length: ::core::option::Option<u64>,
+    #[prost(string, repeated, tag = "7")]
+    pub root_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag = "8")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, tag = "9")]
+    pub native_version: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageObject {
+    #[prost(uint64, tag = "1")]
+    pub sequence: u64,
+    #[prost(string, tag = "2")]
+    pub version_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub native_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub state: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "7")]
+    pub members: ::prost::alloc::vec::Vec<StorageInput>,
+    #[prost(uint64, repeated, tag = "8")]
+    pub missing_slots: ::prost::alloc::vec::Vec<u64>,
+    #[prost(string, tag = "9")]
+    pub fault_domain: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "10")]
+    pub shared_roots: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "11")]
+    pub publication_sources: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag = "12")]
+    pub object_id: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "13")]
+    pub evidence_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StorageObjectPage {
+    #[prost(message, repeated, tag = "1")]
+    pub objects: ::prost::alloc::vec::Vec<StorageObject>,
+    #[prost(uint64, optional, tag = "2")]
+    pub next_sequence: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListStorageObjectsResponse {
+    #[prost(oneof = "list_storage_objects_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<list_storage_objects_response::Result>,
+}
+/// Nested message and enum types in `ListStorageObjectsResponse`.
+pub mod list_storage_objects_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Value(super::StorageObjectPage),
+        #[prost(message, tag = "2")]
+        Error(super::super::super::common::v1::RpcError),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetStorageRangePlanRequest {
     #[prost(string, tag = "1")]
     pub case_id: ::prost::alloc::string::String,

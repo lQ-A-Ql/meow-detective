@@ -16,7 +16,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_infrastructure_v1_graph: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiJtZW93L2luZnJhc3RydWN0dXJlL3YxL2dyYXBoLnByb3RvEhZtZW93LmluZnJhc3RydWN0dXJlLnYxIuEBChZJbmZyYXN0cnVjdHVyZUV2aWRlbmNlEhYKDmRhdGFfc291cmNlX2lkGAEgASgJEjMKDGV2aWRlbmNlX3JlZhgCIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSGAoLc291cmNlX3BhdGgYAyABKAlIAIgBARIYCgtsaW5lX251bWJlchgEIAEoBEgBiAEBEg4KBnBhcnNlchgFIAEoCRIWCg5hc3NlcnRpb25fa2luZBgGIAEoCUIOCgxfc291cmNlX3BhdGhCDgoMX2xpbmVfbnVtYmVyIoQCChdJbmZyYXN0cnVjdHVyZUdyYXBoTm9kZRIKCgJpZBgBIAEoCRIOCgZkb21haW4YAiABKAkSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBnN0YXR1cxgFIAEoCRISCgpjb25maWRlbmNlGAYgASgJEhIKCnNvdXJjZV9pZHMYCCADKAkSQAoIZXZpZGVuY2UYCSADKAsyLi5tZW93LmluZnJhc3RydWN0dXJlLnYxLkluZnJhc3RydWN0dXJlRXZpZGVuY2USFAoHdmVyc2lvbhgKIAEoCUgAiAEBQgoKCF92ZXJzaW9uSgQIBxAIUg9wcm92ZW5hbmNlX2pzb24iwwEKF0luZnJhc3RydWN0dXJlR3JhcGhFZGdlEhEKCXNvdXJjZV9pZBgBIAEoCRIRCgl0YXJnZXRfaWQYAiABKAkSFQoNcmVsYXRpb25fa2luZBgDIAEoCRISCgpjb25maWRlbmNlGAQgASgJEkAKCGV2aWRlbmNlGAYgAygLMi4ubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUV2aWRlbmNlSgQIBRAGUg9wcm92ZW5hbmNlX2pzb24iuwIKGUluZnJhc3RydWN0dXJlTmV0d29ya0ZhY3QSCgoCaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkSHQoVZW52aXJvbm1lbnRfb2JqZWN0X2lkGAMgASgJEjMKDGV2aWRlbmNlX3JlZhgFIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSEwoLc291cmNlX3BhdGgYBiABKAkSEwoLbGluZV9udW1iZXIYByABKAQSEQoJZmFjdF9raW5kGAggASgJEg8KB3N1YmplY3QYCSABKAkSDQoFdmFsdWUYCiABKAkSFgoOYXNzZXJ0aW9uX2tpbmQYCyABKAkSEgoKY29uZmlkZW5jZRgMIAEoCRIOCgZwYXJzZXIYDSABKAlKBAgEEAVSB2ZpbGVfaWQi/AEKE0luZnJhc3RydWN0dXJlR3JhcGgSPgoFbm9kZXMYASADKAsyLy5tZW93LmluZnJhc3RydWN0dXJlLnYxLkluZnJhc3RydWN0dXJlR3JhcGhOb2RlEj4KBWVkZ2VzGAIgAygLMi8ubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUdyYXBoRWRnZRJICg1uZXR3b3JrX2ZhY3RzGAMgAygLMjEubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZU5ldHdvcmtGYWN0EhsKE25ldHdvcmtfZGlhZ25vc3RpY3MYBCADKAkiMAodR2V0SW5mcmFzdHJ1Y3R1cmVHcmFwaFJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSKTAQoeR2V0SW5mcmFzdHJ1Y3R1cmVHcmFwaFJlc3BvbnNlEjwKBXZhbHVlGAEgASgLMisubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUdyYXBoSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
+    'CiJtZW93L2luZnJhc3RydWN0dXJlL3YxL2dyYXBoLnByb3RvEhZtZW93LmluZnJhc3RydWN0dXJlLnYxIuEBChZJbmZyYXN0cnVjdHVyZUV2aWRlbmNlEhYKDmRhdGFfc291cmNlX2lkGAEgASgJEjMKDGV2aWRlbmNlX3JlZhgCIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSGAoLc291cmNlX3BhdGgYAyABKAlIAIgBARIYCgtsaW5lX251bWJlchgEIAEoBEgBiAEBEg4KBnBhcnNlchgFIAEoCRIWCg5hc3NlcnRpb25fa2luZBgGIAEoCUIOCgxfc291cmNlX3BhdGhCDgoMX2xpbmVfbnVtYmVyIoQCChdJbmZyYXN0cnVjdHVyZUdyYXBoTm9kZRIKCgJpZBgBIAEoCRIOCgZkb21haW4YAiABKAkSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBnN0YXR1cxgFIAEoCRISCgpjb25maWRlbmNlGAYgASgJEhIKCnNvdXJjZV9pZHMYCCADKAkSQAoIZXZpZGVuY2UYCSADKAsyLi5tZW93LmluZnJhc3RydWN0dXJlLnYxLkluZnJhc3RydWN0dXJlRXZpZGVuY2USFAoHdmVyc2lvbhgKIAEoCUgAiAEBQgoKCF92ZXJzaW9uSgQIBxAIUg9wcm92ZW5hbmNlX2pzb24iwwEKF0luZnJhc3RydWN0dXJlR3JhcGhFZGdlEhEKCXNvdXJjZV9pZBgBIAEoCRIRCgl0YXJnZXRfaWQYAiABKAkSFQoNcmVsYXRpb25fa2luZBgDIAEoCRISCgpjb25maWRlbmNlGAQgASgJEkAKCGV2aWRlbmNlGAYgAygLMi4ubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUV2aWRlbmNlSgQIBRAGUg9wcm92ZW5hbmNlX2pzb24iuwIKGUluZnJhc3RydWN0dXJlTmV0d29ya0ZhY3QSCgoCaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkSHQoVZW52aXJvbm1lbnRfb2JqZWN0X2lkGAMgASgJEjMKDGV2aWRlbmNlX3JlZhgFIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSEwoLc291cmNlX3BhdGgYBiABKAkSEwoLbGluZV9udW1iZXIYByABKAQSEQoJZmFjdF9raW5kGAggASgJEg8KB3N1YmplY3QYCSABKAkSDQoFdmFsdWUYCiABKAkSFgoOYXNzZXJ0aW9uX2tpbmQYCyABKAkSEgoKY29uZmlkZW5jZRgMIAEoCRIOCgZwYXJzZXIYDSABKAlKBAgEEAVSB2ZpbGVfaWQi/AEKE0luZnJhc3RydWN0dXJlR3JhcGgSPgoFbm9kZXMYASADKAsyLy5tZW93LmluZnJhc3RydWN0dXJlLnYxLkluZnJhc3RydWN0dXJlR3JhcGhOb2RlEj4KBWVkZ2VzGAIgAygLMi8ubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUdyYXBoRWRnZRJICg1uZXR3b3JrX2ZhY3RzGAMgAygLMjEubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZU5ldHdvcmtGYWN0EhsKE25ldHdvcmtfZGlhZ25vc3RpY3MYBCADKAkiMAodR2V0SW5mcmFzdHJ1Y3R1cmVHcmFwaFJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSKTAQoeR2V0SW5mcmFzdHJ1Y3R1cmVHcmFwaFJlc3BvbnNlEjwKBXZhbHVlGAEgASgLMisubWVvdy5pbmZyYXN0cnVjdHVyZS52MS5JbmZyYXN0cnVjdHVyZUdyYXBoSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCJ3ChlMaXN0U3RvcmFnZU9iamVjdHNSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkSHAoPYmVmb3JlX3NlcXVlbmNlGAIgASgESACIAQESFwoPaW5jbHVkZV9oaXN0b3J5GAMgASgIQhIKEF9iZWZvcmVfc2VxdWVuY2Ui2AEKDFN0b3JhZ2VJbnB1dBIRCglzb3VyY2VfaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSEQoJZGV2aWNlX2lkGAMgASgJEhEKBHNsb3QYBCABKARIAIgBARISCgVzdGFydBgFIAEoBEgBiAEBEhMKBmxlbmd0aBgGIAEoBEgCiAEBEhAKCHJvb3RfaWRzGAcgAygJEgwKBHJvbGUYCCABKAkSFgoObmF0aXZlX3ZlcnNpb24YCSABKAlCBwoFX3Nsb3RCCAoGX3N0YXJ0QgkKB19sZW5ndGgiswIKDVN0b3JhZ2VPYmplY3QSEAoIc2VxdWVuY2UYASABKAQSEgoKdmVyc2lvbl9pZBgCIAEoCRIMCgRraW5kGAMgASgJEhEKCW5hdGl2ZV9pZBgEIAEoCRIMCgRuYW1lGAUgASgJEg0KBXN0YXRlGAYgASgJEjUKB21lbWJlcnMYByADKAsyJC5tZW93LmluZnJhc3RydWN0dXJlLnYxLlN0b3JhZ2VJbnB1dBIVCg1taXNzaW5nX3Nsb3RzGAggAygEEhQKDGZhdWx0X2RvbWFpbhgJIAEoCRIUCgxzaGFyZWRfcm9vdHMYCiADKAkSGwoTcHVibGljYXRpb25fc291cmNlcxgLIAMoCRIRCglvYmplY3RfaWQYDCABKAkSFAoMZXZpZGVuY2VfaWRzGA0gAygJInkKEVN0b3JhZ2VPYmplY3RQYWdlEjYKB29iamVjdHMYASADKAsyJS5tZW93LmluZnJhc3RydWN0dXJlLnYxLlN0b3JhZ2VPYmplY3QSGgoNbmV4dF9zZXF1ZW5jZRgCIAEoBEgAiAEBQhAKDl9uZXh0X3NlcXVlbmNlIo0BChpMaXN0U3RvcmFnZU9iamVjdHNSZXNwb25zZRI6CgV2YWx1ZRgBIAEoCzIpLm1lb3cuaW5mcmFzdHJ1Y3R1cmUudjEuU3RvcmFnZU9iamVjdFBhZ2VIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
     [file_meow_common_v1_error, file_meow_evidence_v1_reference],
   );
 
@@ -315,3 +315,223 @@ export type GetInfrastructureGraphResponse = Message<'meow.infrastructure.v1.Get
 export const GetInfrastructureGraphResponseSchema: GenMessage<GetInfrastructureGraphResponse> =
   /*@__PURE__*/
   messageDesc(file_meow_infrastructure_v1_graph, 6);
+
+/**
+ * @generated from message meow.infrastructure.v1.ListStorageObjectsRequest
+ */
+export type ListStorageObjectsRequest = Message<'meow.infrastructure.v1.ListStorageObjectsRequest'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+
+  /**
+   * @generated from field: optional uint64 before_sequence = 2;
+   */
+  beforeSequence?: bigint | undefined;
+
+  /**
+   * @generated from field: bool include_history = 3;
+   */
+  includeHistory: boolean;
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.ListStorageObjectsRequest.
+ * Use `create(ListStorageObjectsRequestSchema)` to create a new message.
+ */
+export const ListStorageObjectsRequestSchema: GenMessage<ListStorageObjectsRequest> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_graph, 7);
+
+/**
+ * @generated from message meow.infrastructure.v1.StorageInput
+ */
+export type StorageInput = Message<'meow.infrastructure.v1.StorageInput'> & {
+  /**
+   * @generated from field: string source_id = 1;
+   */
+  sourceId: string;
+
+  /**
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: string device_id = 3;
+   */
+  deviceId: string;
+
+  /**
+   * @generated from field: optional uint64 slot = 4;
+   */
+  slot?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 start = 5;
+   */
+  start?: bigint | undefined;
+
+  /**
+   * @generated from field: optional uint64 length = 6;
+   */
+  length?: bigint | undefined;
+
+  /**
+   * @generated from field: repeated string root_ids = 7;
+   */
+  rootIds: string[];
+
+  /**
+   * @generated from field: string role = 8;
+   */
+  role: string;
+
+  /**
+   * @generated from field: string native_version = 9;
+   */
+  nativeVersion: string;
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.StorageInput.
+ * Use `create(StorageInputSchema)` to create a new message.
+ */
+export const StorageInputSchema: GenMessage<StorageInput> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_graph, 8);
+
+/**
+ * @generated from message meow.infrastructure.v1.StorageObject
+ */
+export type StorageObject = Message<'meow.infrastructure.v1.StorageObject'> & {
+  /**
+   * @generated from field: uint64 sequence = 1;
+   */
+  sequence: bigint;
+
+  /**
+   * @generated from field: string version_id = 2;
+   */
+  versionId: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string native_id = 4;
+   */
+  nativeId: string;
+
+  /**
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * @generated from field: repeated meow.infrastructure.v1.StorageInput members = 7;
+   */
+  members: StorageInput[];
+
+  /**
+   * @generated from field: repeated uint64 missing_slots = 8;
+   */
+  missingSlots: bigint[];
+
+  /**
+   * @generated from field: string fault_domain = 9;
+   */
+  faultDomain: string;
+
+  /**
+   * @generated from field: repeated string shared_roots = 10;
+   */
+  sharedRoots: string[];
+
+  /**
+   * @generated from field: repeated string publication_sources = 11;
+   */
+  publicationSources: string[];
+
+  /**
+   * @generated from field: string object_id = 12;
+   */
+  objectId: string;
+
+  /**
+   * @generated from field: repeated string evidence_ids = 13;
+   */
+  evidenceIds: string[];
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.StorageObject.
+ * Use `create(StorageObjectSchema)` to create a new message.
+ */
+export const StorageObjectSchema: GenMessage<StorageObject> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_graph, 9);
+
+/**
+ * @generated from message meow.infrastructure.v1.StorageObjectPage
+ */
+export type StorageObjectPage = Message<'meow.infrastructure.v1.StorageObjectPage'> & {
+  /**
+   * @generated from field: repeated meow.infrastructure.v1.StorageObject objects = 1;
+   */
+  objects: StorageObject[];
+
+  /**
+   * @generated from field: optional uint64 next_sequence = 2;
+   */
+  nextSequence?: bigint | undefined;
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.StorageObjectPage.
+ * Use `create(StorageObjectPageSchema)` to create a new message.
+ */
+export const StorageObjectPageSchema: GenMessage<StorageObjectPage> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_graph, 10);
+
+/**
+ * @generated from message meow.infrastructure.v1.ListStorageObjectsResponse
+ */
+export type ListStorageObjectsResponse = Message<'meow.infrastructure.v1.ListStorageObjectsResponse'> & {
+  /**
+   * @generated from oneof meow.infrastructure.v1.ListStorageObjectsResponse.result
+   */
+  result:
+    | {
+        /**
+         * @generated from field: meow.infrastructure.v1.StorageObjectPage value = 1;
+         */
+        value: StorageObjectPage;
+        case: 'value';
+      }
+    | {
+        /**
+         * @generated from field: meow.common.v1.RpcError error = 2;
+         */
+        value: RpcError;
+        case: 'error';
+      }
+    | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message meow.infrastructure.v1.ListStorageObjectsResponse.
+ * Use `create(ListStorageObjectsResponseSchema)` to create a new message.
+ */
+export const ListStorageObjectsResponseSchema: GenMessage<ListStorageObjectsResponse> =
+  /*@__PURE__*/
+  messageDesc(file_meow_infrastructure_v1_graph, 11);

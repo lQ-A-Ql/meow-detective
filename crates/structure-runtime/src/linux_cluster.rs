@@ -13,8 +13,6 @@ use persistence_sqlite::repositories::LinuxImportSetSummaryRecord as ImportSetRo
 use analysis_core::linux_evidence_facts::collect_linux_evidence_facts;
 use source_reconstruction::cluster_service::{read_manifest_summary, ClusterServiceError, Result};
 
-mod mdraid;
-
 pub fn get_linux_evidence_set_summary(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
@@ -78,13 +76,6 @@ pub fn get_linux_evidence_set_summary(
         }
     }
     let capability_level = capability_level(&import_set, &derived_sources);
-    let mdraid_arrays = match mdraid::load_persisted_arrays(&derived_sources, &sources) {
-        Ok(arrays) => arrays,
-        Err(error) => {
-            diagnostics.push(format!("MD RAID catalog unavailable: {error}"));
-            Vec::new()
-        }
-    };
     Ok(LinuxEvidenceSetSummaryDto {
         import_set_id: import_set.id,
         name: import_set.name,
@@ -100,7 +91,6 @@ pub fn get_linux_evidence_set_summary(
         scopes,
         edges,
         derived_sources,
-        mdraid_arrays,
         diagnostics,
     })
 }

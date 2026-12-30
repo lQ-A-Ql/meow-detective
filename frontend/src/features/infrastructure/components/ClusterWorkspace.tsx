@@ -14,6 +14,7 @@ import { GitBranch, Network, ZoomIn, ZoomOut } from '@/components/icons';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { ClusterObjectInspector } from './ClusterObjectInspector';
+import { StorageWorkspace } from './StorageWorkspace';
 import { stateLabel } from '../logic/labels';
 
 export function ClusterWorkspace({
@@ -31,12 +32,22 @@ export function ClusterWorkspace({
     <WorkspaceFrame>
       <WorkspaceCard className="flex min-h-0 flex-1 flex-col">
         <ContextBar align="end" className="h-auto min-h-9 flex-wrap border-b border-forensics-divider py-1.5">
-          {model.sets.length ? (
-            <Select value={model.selectedSetId} onValueChange={model.selectSet}>
+          <Button
+            shape="pill"
+            size="xs"
+            variant="solid"
+            aria-pressed={model.storage.open}
+            onClick={model.storage.toggle}
+          >
+            {t(model.storage.open ? 'clusterWorkspace.title' : 'storageWorkspace.title')}
+          </Button>
+          {!model.storage.open && model.sets.length ? (
+            <Select value={model.selectedSetId ?? 'all'} onValueChange={model.selectSet}>
               <SelectTrigger className="mr-auto w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="all">{t('clusterWorkspace.allSources')}</SelectItem>
                 {model.sets.map((item) => (
                   <SelectItem key={item.importSetId} value={item.importSetId}>
                     {item.name}
@@ -58,12 +69,13 @@ export function ClusterWorkspace({
             {t('clusterWorkspace.timeline')}
           </Button>
         </ContextBar>
-        {model.error ? (
+        {model.storage.open && <StorageWorkspace model={model.storage} />}
+        {!model.storage.open && model.error ? (
           <StatusNotice tone="error" role="alert" className="py-2 text-xs">
             {model.error}
           </StatusNotice>
         ) : null}
-        <div className="flex min-h-0 flex-1">
+        <div className={model.storage.open ? 'hidden' : 'flex min-h-0 flex-1'}>
           <aside className="flex w-56 shrink-0 flex-col border-r border-forensics-divider">
             <div className="border-b border-forensics-divider p-3">
               <div className="text-xs text-forensics-text">
@@ -171,7 +183,7 @@ export function ClusterWorkspace({
             <div className="min-h-0 flex-1 overflow-auto">
               {model.loading ? (
                 <EmptyState>{t('common.loading')}</EmptyState>
-              ) : model.nodes.length ? (
+              ) : model.storage.open ? null : model.nodes.length ? (
                 topologyCanvas
               ) : (
                 <EmptyState

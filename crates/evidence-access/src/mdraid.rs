@@ -124,41 +124,6 @@ pub enum MdRaidMemberOrigin {
     },
 }
 
-impl MdRaidMemberOrigin {
-    pub fn label(&self) -> String {
-        match self {
-            Self::Lvm {
-                vg_name, lv_name, ..
-            } => format!("{vg_name}/{lv_name}"),
-            Self::Direct {
-                source_path,
-                byte_offset,
-                ..
-            } => format!(
-                "{} @ {byte_offset}",
-                std::path::Path::new(source_path)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(source_path)
-            ),
-        }
-    }
-
-    pub fn vg_name(&self) -> String {
-        match self {
-            Self::Lvm { vg_name, .. } => vg_name.clone(),
-            Self::Direct { .. } => String::new(),
-        }
-    }
-
-    pub fn lv_name(&self) -> String {
-        match self {
-            Self::Lvm { lv_name, .. } => lv_name.clone(),
-            Self::Direct { .. } => self.label(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MdRaidArrayPlan {

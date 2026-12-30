@@ -1,0 +1,40 @@
+import { create } from '@bufbuild/protobuf';
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { StorageVersionDetails } from '@/features/infrastructure/components/StorageVersionDetails';
+import { StorageObjectSchema } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import i18n from '@/i18n';
+
+describe('StorageVersionDetails', () => {
+  it('shows a shared root independently of read availability and preserves large byte positions', () => {
+    const item = create(StorageObjectSchema, {
+      kind: 'md_raid',
+      state: 'published',
+      versionId: 'array-v1',
+      sharedRoots: ['a'],
+      members: [
+        { sourceId: 'lv1', slot: 0n, start: 9007199254740993n, length: 1024n, rootIds: ['a'] },
+        { sourceId: 'lv2', slot: 1n, rootIds: ['a'] },
+      ],
+    });
+    render(<StorageVersionDetails item={item} names={new Map([['a', 'Disk A']])} />);
+    expect(screen.getByText(i18n.t('storageWorkspace.shared', { names: 'Disk A' }))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('storageWorkspace.unknownRange'))).toBeInTheDocument();
+    expect(screen.getByText(/9007199254740993/)).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('infrastructure.states.published'))).toBeInTheDocument();
+  });
+
+  it('keeps evidence and missing slots available for an unpublished candidate', () => {
+    const item = create(StorageObjectSchema, {
+      kind: 'md_raid',
+      state: 'missing',
+      versionId: 'array-v2',
+      missingSlots: [1n, 3n],
+      evidenceIds: ['receipt-a'],
+    });
+    render(<StorageVersionDetails item={item} names={new Map()} />);
+    expect(screen.getByText('1, 3')).toBeInTheDocument();
+    expect(screen.getByText('receipt-a')).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('storageWorkspace.unproven'))).toBeInTheDocument();
+  });
+});

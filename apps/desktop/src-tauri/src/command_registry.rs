@@ -110,7 +110,7 @@ pub(crate) use crate::commands::{
     },
     hex_search_commands::{cancel_hex_search, get_hex_search_status, start_hex_search},
     import::pipeline::import_data_source,
-    infrastructure_commands::get_infrastructure_graph,
+    infrastructure_commands::{get_infrastructure_graph, list_storage_objects},
     job_commands::get_jobs_snapshot,
     registry_browser_commands::{
         close_registry_hive, list_registry_hives, list_registry_subkeys, list_registry_values,
@@ -121,7 +121,8 @@ pub(crate) use crate::commands::{
     search_commands::search_files_request,
     settings_commands::{get_app_settings, save_app_settings},
     structure_run_control::{
-        cancel_structure_run, plan_structure_run, retry_structure_run, start_structure_run,
+        cancel_structure_run, discover_storage, plan_structure_run, retry_structure_run,
+        start_structure_run,
     },
     structure_run_queries::{
         get_structure_run, list_structure_activities, list_structure_run_events,

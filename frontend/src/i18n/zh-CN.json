@@ -1407,8 +1407,33 @@
       "ide-media-limit": "当前系统的 IDE 驱动无法连接全部父介质。"
     }
   },
+  "storageWorkspace": {
+    "title": "存储重建",
+    "inputs": "选择证据来源",
+    "noInputs": "当前案件没有可探测的磁盘或逻辑卷。",
+    "discover": "发现存储对象（{{count}}）",
+    "history": "显示历史版本",
+    "empty": "当前范围没有存储对象。",
+    "more": "加载更多版本",
+    "select": "选择存储对象查看成员和证据。",
+    "version": "对象版本",
+    "output": "发布来源",
+    "missing": "缺少的槽位",
+    "faultDomain": "物理故障域",
+    "shared": "共享介质，冗余降级（{{names}}）",
+    "unproven": "物理独立性未证实",
+    "revision": "来源修订",
+    "device": "设备标识",
+    "slot": "槽位或设备编号",
+    "range": "证据范围",
+    "bytes": "从第 {{start}} 字节开始，长度 {{length}}",
+    "unknownRange": "范围未确定",
+    "roots": "根介质",
+    "receipts": "核验收据"
+  },
   "clusterWorkspace": {
     "title": "集群证据工作台",
+    "allSources": "全部来源",
     "evidenceSet": "证据集合",
     "timeline": "时间线",
     "sources": "成员与派生来源（{{count}}）",
@@ -1469,6 +1494,7 @@
       "logical_volume": "LVM 逻辑卷",
       "lvm_logical_volume": "派生 LVM 来源",
       "md_raid": "MD RAID",
+      "btrfs_pool": "Btrfs 设备集",
       "partition": "磁盘分区",
       "filesystem": "文件系统"
     },
@@ -1507,6 +1533,8 @@
       "observed": "已观测",
       "discovered": "已发现",
       "published": "已发布",
+      "retired": "已退役",
+      "invalidated": "已失效",
       "needs_evidence": "等待证据",
       "missing": "证据缺失",
       "conflict": "存在冲突",
@@ -1523,30 +1551,6 @@
     "networkTopology": {
       "hint": "滚动查看层级；选择对象查看关系依据。方向键可以选择对象。",
       "canvasLabel": "集群证据关系图"
-    },
-    "workspace": {
-      "mdraid": {
-        "empty": "当前证据集合未发现嵌套 MD RAID",
-        "emptyDescription": "仅当 LVM 逻辑卷中的 MD RAID 元数据通过只读校验后，才会在这里显示阵列成员。",
-        "import": "导入 RAID 证据",
-        "capacityMismatch": "容量存在差异",
-        "consistent": "成员元数据一致",
-        "level": "阵列级别",
-        "chunk": "块大小",
-        "members": "成员",
-        "filesystem": "后续文件系统",
-        "filesystemStatus": {
-          "candidate": "文件系统候选",
-          "confirmed": "文件系统已确认",
-          "unknown": "文件系统未知"
-        },
-        "device": "设备",
-        "dataSize": "可用数据",
-        "dataOffset": "数据偏移（扇区）",
-        "mismatchDescription": "成员可用容量不同，读取范围按阵列安全边界处理。完整 Btrfs 多设备范围仍需继续验证。",
-        "readOnlyDescription": "阵列已登记为只读派生数据源，文件树会显示其 Btrfs 目录。",
-        "openFiles": "打开阵列文件树"
-      }
     }
   },
   "caseHome": {

@@ -7,14 +7,7 @@ message!(LinuxEvidenceSetSummaryDto => LinuxEvidenceSetSummary {
     import_set_id: direct, name: direct, state: direct, member_count: direct, ready_count: direct,
     failed_count: direct, capability_level: direct, manifest_digest: direct, manifest_schema_version: direct,
     collected_at: optional_time, members: list, scopes: list, edges: list, derived_sources: list,
-    mdraid_arrays: list, diagnostics: direct,
-});
-message!(LinuxMdRaidArrayDto => LinuxMdRaidArray {
-    array_uuid: direct, name: direct, level: direct, layout: direct, chunk_sectors: direct,
-    raid_disks: direct, min_data_size_sectors: direct, capacity_mismatch: direct, filesystem: direct, members: list,
-});
-message!(LinuxMdRaidMemberDto => LinuxMdRaidMember {
-    dev_number: direct, vg_name: direct, lv_name: direct, data_offset_sectors: direct, data_size_sectors: direct, super_offset_sectors: direct,
+    diagnostics: direct,
 });
 message!(LinuxEvidenceSetMemberSummaryDto => LinuxEvidenceSetMemberSummary {
     member_index: direct, data_source_id: direct, source_name: direct, source_path: direct,

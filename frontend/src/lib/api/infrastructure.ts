@@ -4,11 +4,36 @@ import { apiClient } from './client';
 import {
   GetInfrastructureGraphRequestSchema,
   GetInfrastructureGraphResponseSchema,
+  ListStorageObjectsRequestSchema,
+  ListStorageObjectsResponseSchema,
   type InfrastructureGraph as InfrastructureGraphMessage,
 } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import { requireFileReference } from '@/lib/evidence-reference';
 import { protobufValue } from './protobuf';
 import type { InfrastructureEvidence, InfrastructureGraphNode } from '@/types/models';
+import { DiscoverStorageRequestSchema, RunReferenceResponseSchema } from '@/gen/proto/meow/structure/v1/run_pb';
+import { runReference } from './structure-codec';
+import type { SourceCaptureRef } from '@/gen/proto/meow/common/v1/identity_pb';
+
+export async function listStorageObjects(caseId: string, includeHistory: boolean, beforeSequence?: bigint) {
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.LIST_STORAGE_OBJECTS,
+    ListStorageObjectsRequestSchema,
+    { caseId, includeHistory, beforeSequence },
+    ListStorageObjectsResponseSchema,
+  );
+  return protobufValue(response.result);
+}
+
+export async function discoverStorage(caseId: string, captures: SourceCaptureRef[]) {
+  const response = await apiClient.requestProto(
+    COMMANDS.infrastructure.DISCOVER_STORAGE,
+    DiscoverStorageRequestSchema,
+    { caseId, captures, clientRequestKey: crypto.randomUUID() },
+    RunReferenceResponseSchema,
+  );
+  return runReference(protobufValue(response.result));
+}
 
 function evidence(value: InfrastructureEvidence): InfrastructureEvidence {
   return { ...value, evidenceRef: value.evidenceRef ? requireFileReference(value.evidenceRef) : undefined };

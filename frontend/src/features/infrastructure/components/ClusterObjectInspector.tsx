@@ -5,7 +5,6 @@ import { KeyValueField } from '@/components/data-display';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { kindLabel, relationLabel, stateLabel } from '../logic/labels';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
-import { MdRaidEvidencePanel } from './MdRaidEvidencePanel';
 import { fileReferenceKey } from '@/lib/evidence-reference';
 
 export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel }) {
@@ -24,7 +23,6 @@ export function ClusterObjectInspector({ model }: { model: ClusterWorkspaceModel
             <KeyValueField label={t('clusterWorkspace.status')} value={stateLabel(node.status, t)} />
             <KeyValueField label={t('infrastructure.columns.confidence')} value={stateLabel(node.confidence, t)} />
             <div className="break-all font-mono text-[9px] text-forensics-muted">{node.id}</div>
-            {model.selectedRaidArrays.length ? <MdRaidEvidencePanel arrays={model.selectedRaidArrays} t={t} /> : null}
             {model.selectedNetworkFacts.length ? (
               <section className="space-y-2">
                 <h2 className="text-[11px] font-medium">{t('clusterWorkspace.networkConfiguration')}</h2>

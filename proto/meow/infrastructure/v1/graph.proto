@@ -72,3 +72,49 @@ message GetInfrastructureGraphResponse {
     meow.common.v1.RpcError error = 2;
   }
 }
+
+message ListStorageObjectsRequest {
+  string case_id = 1;
+  optional uint64 before_sequence = 2;
+  bool include_history = 3;
+}
+
+message StorageInput {
+  string source_id = 1;
+  uint64 revision = 2;
+  string device_id = 3;
+  optional uint64 slot = 4;
+  optional uint64 start = 5;
+  optional uint64 length = 6;
+  repeated string root_ids = 7;
+  string role = 8;
+  string native_version = 9;
+}
+
+message StorageObject {
+  uint64 sequence = 1;
+  string version_id = 2;
+  string kind = 3;
+  string native_id = 4;
+  string name = 5;
+  string state = 6;
+  repeated StorageInput members = 7;
+  repeated uint64 missing_slots = 8;
+  string fault_domain = 9;
+  repeated string shared_roots = 10;
+  repeated string publication_sources = 11;
+  string object_id = 12;
+  repeated string evidence_ids = 13;
+}
+
+message StorageObjectPage {
+  repeated StorageObject objects = 1;
+  optional uint64 next_sequence = 2;
+}
+
+message ListStorageObjectsResponse {
+  oneof result {
+    StorageObjectPage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

@@ -3,6 +3,9 @@ use prost::Message;
 
 use crate::{proto::meow::infrastructure::v1 as wire, CommandError};
 
+mod storage;
+pub use storage::storage_response;
+
 fn evidence(
     value: model::InfrastructureEvidence,
 ) -> Result<wire::InfrastructureEvidence, CommandError> {

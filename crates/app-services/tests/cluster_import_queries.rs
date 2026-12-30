@@ -197,7 +197,7 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
 }
 
 #[test]
-fn summary_reads_persisted_mdraid_without_materializing_a_source() {
+fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() {
     let temporary = tempfile::tempdir().unwrap();
     let case = case_service::create_case(temporary.path(), "MD RAID summary", None).unwrap();
     let conn = case.write_session().unwrap();
@@ -343,11 +343,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     let summary =
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
-    assert_eq!(summary.mdraid_arrays.len(), 1);
-    assert_eq!(
-        summary.mdraid_arrays[0].array_uuid,
-        "07070707070707070707070707070707"
-    );
+    assert_eq!(summary.derived_sources[0].data_source_id, source_id.0);
     assert!(!persistence_source::control::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
@@ -403,7 +399,6 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
     assert_eq!(other.scopes.len(), 2);
     assert!(other.derived_sources.is_empty());
-    assert!(other.mdraid_arrays.is_empty());
     assert_eq!(other.capability_level, "metadata_only");
 
     let mut outside = plan.clone();
@@ -438,7 +433,6 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
     assert_eq!(summary.derived_sources.len(), 1);
-    assert_eq!(summary.mdraid_arrays.len(), 1);
     assert_eq!(summary.capability_level, "metadata_only");
 }
 

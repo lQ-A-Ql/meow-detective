@@ -2,8 +2,6 @@ import type * as Wire from '@/gen/proto/meow/analysis/v1/cluster_pb';
 import type * as Events from '@/gen/proto/meow/analysis/v1/events_pb';
 import type { Projected } from '@/lib/api/analysis-projection';
 export type LinuxEvidenceSetSummary = Projected<Wire.LinuxEvidenceSetSummary>;
-export type LinuxMdRaidArray = Projected<Wire.LinuxMdRaidArray>;
-export type LinuxMdRaidMember = Projected<Wire.LinuxMdRaidMember>;
 export type LinuxEvidenceSetListItem = Projected<Wire.LinuxEvidenceSetListItem>;
 export type LinuxEvidenceSetMemberSummary = Projected<Wire.LinuxEvidenceSetMemberSummary>;
 export type LinuxTopologyScopeSummary = Projected<Wire.LinuxTopologyScopeSummary>;

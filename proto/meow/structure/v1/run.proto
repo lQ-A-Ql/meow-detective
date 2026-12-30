@@ -3,6 +3,7 @@ syntax = "proto3";
 package meow.structure.v1;
 
 import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
 
 enum RunState {
   RUN_STATE_UNSPECIFIED = 0;
@@ -49,6 +50,12 @@ message RunReference {
 message RunRequest {
   string case_id = 1;
   string run_id = 2;
+}
+
+message DiscoverStorageRequest {
+  string case_id = 1;
+  repeated meow.common.v1.SourceCaptureRef captures = 2;
+  string client_request_key = 3;
 }
 
 message RunScope {

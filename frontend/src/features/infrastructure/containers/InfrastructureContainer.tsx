@@ -1,31 +1,28 @@
 import { useTranslation } from 'react-i18next';
 import { ImportDataSourceDialog } from '@/features/import';
 import { useClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
-import { useMdRaidImportEntry } from '../hooks/useMdRaidImportEntry';
+import { useSourceImportEntry } from '../hooks/useSourceImportEntry';
 import { ClusterWorkspace } from '../components/ClusterWorkspace';
 import { NetworkTopologyCanvas } from './NetworkTopologyCanvasContainer';
 
 export function InfrastructureContainer() {
   const { t } = useTranslation();
   const model = useClusterWorkspaceModel();
-  const raid = useMdRaidImportEntry();
+  const entry = useSourceImportEntry();
   return (
     <>
       <ImportDataSourceDialog
-        open={raid.open}
-        onOpenChange={raid.setOpen}
-        onImport={raid.importRaidEvidence}
-        importPending={raid.importPending}
-        pickSourcePath={raid.pickSourcePath}
-        pickDirectoryPath={raid.pickDirectoryPath}
-        listLocalDisks={raid.listLocalDisks}
-        initialPlatform="linux"
-        initialSourceKind="linuxEvidenceSet"
-        initialStep="config"
+        open={entry.open}
+        onOpenChange={entry.setOpen}
+        onImport={entry.importSource}
+        importPending={entry.importPending}
+        pickSourcePath={entry.pickSourcePath}
+        pickDirectoryPath={entry.pickDirectoryPath}
+        listLocalDisks={entry.listLocalDisks}
       />
       <ClusterWorkspace
         model={model}
-        onImport={raid.openDialog}
+        onImport={entry.openDialog}
         topologyCanvas={
           <NetworkTopologyCanvas
             nodes={model.nodes}

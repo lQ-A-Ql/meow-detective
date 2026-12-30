@@ -9,6 +9,34 @@ use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
+pub fn list_storage_objects(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::protobuf::decode::<wire::ListStorageObjectsRequest>(&request)
+        .and_then(|input| Ok((require_case(&state, &input.case_id)?, input)));
+    let app_state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok((active, input)) => {
+                run_bound_case_read_command(app_state, active, move |connection, active| {
+                    app_services::graph::list_storage_objects(
+                        connection,
+                        &active.meta.id,
+                        input.before_sequence,
+                        input.include_history,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::infrastructure_graph::storage_response(result))
+    }
+}
+
+#[tauri::command(async)]
 pub fn get_infrastructure_graph(
     state: State<'_, AppState>,
     request: Request<'_>,

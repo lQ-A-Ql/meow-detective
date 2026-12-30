@@ -3,13 +3,13 @@ import { useImportDataSource } from '@/features/import';
 import { useImportDataSourceDialogModel } from '@/features/import';
 import type { ImportDataSourceRequest } from '@/types/models';
 
-export function useMdRaidImportEntry() {
+export function useSourceImportEntry() {
   const importMutation = useImportDataSource();
   const dialog = useImportDataSourceDialogModel();
   const [open, setOpen] = useState(false);
   const openDialog = useCallback(() => setOpen(true), []);
 
-  const importRaidEvidence = useCallback(
+  const importSource = useCallback(
     (request: Omit<ImportDataSourceRequest, 'caseId'>) => {
       importMutation.mutate(request, {
         onSuccess: () => setOpen(false),
@@ -22,7 +22,7 @@ export function useMdRaidImportEntry() {
     open,
     openDialog,
     setOpen,
-    importRaidEvidence,
+    importSource,
     importPending: importMutation.isPending,
     pickSourcePath: dialog.pickSourcePath,
     pickDirectoryPath: dialog.pickDirectoryPath,

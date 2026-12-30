@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2'
 import { enumDesc, fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
 import type { RpcError } from '../../common/v1/error_pb';
 import { file_meow_common_v1_error } from '../../common/v1/error_pb';
+import type { SourceCaptureRef } from '../../common/v1/identity_pb';
+import { file_meow_common_v1_identity } from '../../common/v1/identity_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -14,8 +16,8 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_structure_v1_run: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'ChttZW93L3N0cnVjdHVyZS92MS9ydW4ucHJvdG8SEW1lb3cuc3RydWN0dXJlLnYxIm8KDFJ1blJlZmVyZW5jZRIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRISCgphdHRlbXB0X2lkGAMgASgJEioKBXN0YXRlGAQgASgOMhsubWVvdy5zdHJ1Y3R1cmUudjEuUnVuU3RhdGUiLQoKUnVuUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCSJzCghSdW5TY29wZRIrCgNydW4YASABKAsyHC5tZW93LnN0cnVjdHVyZS52MS5FbnRpcmVSdW5IABIxCgd0YXJnZXRzGAIgASgLMh4ubWVvdy5zdHJ1Y3R1cmUudjEuVGFyZ2V0U2NvcGVIAEIHCgVzY29wZSILCglFbnRpcmVSdW4iIQoLVGFyZ2V0U2NvcGUSEgoKdGFyZ2V0X2lkcxgBIAMoCSJfChBDYW5jZWxSdW5SZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEioKBXNjb3BlGAMgASgLMhsubWVvdy5zdHJ1Y3R1cmUudjEuUnVuU2NvcGUiuAEKD1JldHJ5UnVuUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIqCgVzY29wZRgDIAEoCzIbLm1lb3cuc3RydWN0dXJlLnYxLlJ1blNjb3BlEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgEIAEoCRIiChVyZWdlbmVyYXRlX2F0dGVtcHRfaWQYBSABKAlIAIgBAUIYChZfcmVnZW5lcmF0ZV9hdHRlbXB0X2lkIn0KFFJ1blJlZmVyZW5jZVJlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5zdHJ1Y3R1cmUudjEuUnVuUmVmZXJlbmNlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCrMAQoIUnVuU3RhdGUSGQoVUlVOX1NUQVRFX1VOU1BFQ0lGSUVEEAASFAoQUlVOX1NUQVRFX1FVRVVFRBABEhUKEVJVTl9TVEFURV9SVU5OSU5HEAISFwoTUlVOX1NUQVRFX1NVQ0NFRURFRBADEhUKEVJVTl9TVEFURV9QQVJUSUFMEAQSFAoQUlVOX1NUQVRFX0ZBSUxFRBAFEhcKE1JVTl9TVEFURV9DQU5DRUxMRUQQBhIZChVSVU5fU1RBVEVfSU5URVJSVVBURUQQByqRAgoNQWN0aXZpdHlTdGF0ZRIeChpBQ1RJVklUWV9TVEFURV9VTlNQRUNJRklFRBAAEhoKFkFDVElWSVRZX1NUQVRFX1BFTkRJTkcQARIYChRBQ1RJVklUWV9TVEFURV9SRUFEWRACEhsKF0FDVElWSVRZX1NUQVRFX0FETUlUVEVEEAMSGgoWQUNUSVZJVFlfU1RBVEVfUlVOTklORxAEEhwKGEFDVElWSVRZX1NUQVRFX1NVQ0NFRURFRBAFEhkKFUFDVElWSVRZX1NUQVRFX0ZBSUxFRBAGEhoKFkFDVElWSVRZX1NUQVRFX0JMT0NLRUQQBxIcChhBQ1RJVklUWV9TVEFURV9DQU5DRUxMRUQQCCqmAgoMVGFyZ2V0U3RhdHVzEh0KGVRBUkdFVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIaChZUQVJHRVRfU1RBVFVTX1ZFUklGSUVEEAESGQoVVEFSR0VUX1NUQVRVU19QQVJUSUFMEAISIAocVEFSR0VUX1NUQVRVU19ORUVEU19FVklERU5DRRADEiUKIVRBUkdFVF9TVEFUVVNfVU5TVVBQT1JURURfRkVBVFVSRRAEEiIKHlRBUkdFVF9TVEFUVVNfQ09SUlVQVF9NRVRBREFUQRAFEhwKGFRBUkdFVF9TVEFUVVNfQ09ORkxJQ1RFRBAGEhgKFFRBUkdFVF9TVEFUVVNfRkFJTEVEEAcSGwoXVEFSR0VUX1NUQVRVU19DQU5DRUxMRUQQCGIGcHJvdG8z',
-    [file_meow_common_v1_error],
+    'ChttZW93L3N0cnVjdHVyZS92MS9ydW4ucHJvdG8SEW1lb3cuc3RydWN0dXJlLnYxIm8KDFJ1blJlZmVyZW5jZRIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRISCgphdHRlbXB0X2lkGAMgASgJEioKBXN0YXRlGAQgASgOMhsubWVvdy5zdHJ1Y3R1cmUudjEuUnVuU3RhdGUiLQoKUnVuUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCSJ5ChZEaXNjb3ZlclN0b3JhZ2VSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkSMgoIY2FwdHVyZXMYAiADKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgDIAEoCSJzCghSdW5TY29wZRIrCgNydW4YASABKAsyHC5tZW93LnN0cnVjdHVyZS52MS5FbnRpcmVSdW5IABIxCgd0YXJnZXRzGAIgASgLMh4ubWVvdy5zdHJ1Y3R1cmUudjEuVGFyZ2V0U2NvcGVIAEIHCgVzY29wZSILCglFbnRpcmVSdW4iIQoLVGFyZ2V0U2NvcGUSEgoKdGFyZ2V0X2lkcxgBIAMoCSJfChBDYW5jZWxSdW5SZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEioKBXNjb3BlGAMgASgLMhsubWVvdy5zdHJ1Y3R1cmUudjEuUnVuU2NvcGUiuAEKD1JldHJ5UnVuUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIqCgVzY29wZRgDIAEoCzIbLm1lb3cuc3RydWN0dXJlLnYxLlJ1blNjb3BlEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgEIAEoCRIiChVyZWdlbmVyYXRlX2F0dGVtcHRfaWQYBSABKAlIAIgBAUIYChZfcmVnZW5lcmF0ZV9hdHRlbXB0X2lkIn0KFFJ1blJlZmVyZW5jZVJlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5zdHJ1Y3R1cmUudjEuUnVuUmVmZXJlbmNlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCrMAQoIUnVuU3RhdGUSGQoVUlVOX1NUQVRFX1VOU1BFQ0lGSUVEEAASFAoQUlVOX1NUQVRFX1FVRVVFRBABEhUKEVJVTl9TVEFURV9SVU5OSU5HEAISFwoTUlVOX1NUQVRFX1NVQ0NFRURFRBADEhUKEVJVTl9TVEFURV9QQVJUSUFMEAQSFAoQUlVOX1NUQVRFX0ZBSUxFRBAFEhcKE1JVTl9TVEFURV9DQU5DRUxMRUQQBhIZChVSVU5fU1RBVEVfSU5URVJSVVBURUQQByqRAgoNQWN0aXZpdHlTdGF0ZRIeChpBQ1RJVklUWV9TVEFURV9VTlNQRUNJRklFRBAAEhoKFkFDVElWSVRZX1NUQVRFX1BFTkRJTkcQARIYChRBQ1RJVklUWV9TVEFURV9SRUFEWRACEhsKF0FDVElWSVRZX1NUQVRFX0FETUlUVEVEEAMSGgoWQUNUSVZJVFlfU1RBVEVfUlVOTklORxAEEhwKGEFDVElWSVRZX1NUQVRFX1NVQ0NFRURFRBAFEhkKFUFDVElWSVRZX1NUQVRFX0ZBSUxFRBAGEhoKFkFDVElWSVRZX1NUQVRFX0JMT0NLRUQQBxIcChhBQ1RJVklUWV9TVEFURV9DQU5DRUxMRUQQCCqmAgoMVGFyZ2V0U3RhdHVzEh0KGVRBUkdFVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIaChZUQVJHRVRfU1RBVFVTX1ZFUklGSUVEEAESGQoVVEFSR0VUX1NUQVRVU19QQVJUSUFMEAISIAocVEFSR0VUX1NUQVRVU19ORUVEU19FVklERU5DRRADEiUKIVRBUkdFVF9TVEFUVVNfVU5TVVBQT1JURURfRkVBVFVSRRAEEiIKHlRBUkdFVF9TVEFUVVNfQ09SUlVQVF9NRVRBREFUQRAFEhwKGFRBUkdFVF9TVEFUVVNfQ09ORkxJQ1RFRBAGEhgKFFRBUkdFVF9TVEFUVVNfRkFJTEVEEAcSGwoXVEFSR0VUX1NUQVRVU19DQU5DRUxMRUQQCGIGcHJvdG8z',
+    [file_meow_common_v1_error, file_meow_common_v1_identity],
   );
 
 /**
@@ -71,6 +73,34 @@ export type RunRequest = Message<'meow.structure.v1.RunRequest'> & {
 export const RunRequestSchema: GenMessage<RunRequest> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 1);
 
 /**
+ * @generated from message meow.structure.v1.DiscoverStorageRequest
+ */
+export type DiscoverStorageRequest = Message<'meow.structure.v1.DiscoverStorageRequest'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+
+  /**
+   * @generated from field: repeated meow.common.v1.SourceCaptureRef captures = 2;
+   */
+  captures: SourceCaptureRef[];
+
+  /**
+   * @generated from field: string client_request_key = 3;
+   */
+  clientRequestKey: string;
+};
+
+/**
+ * Describes the message meow.structure.v1.DiscoverStorageRequest.
+ * Use `create(DiscoverStorageRequestSchema)` to create a new message.
+ */
+export const DiscoverStorageRequestSchema: GenMessage<DiscoverStorageRequest> =
+  /*@__PURE__*/
+  messageDesc(file_meow_structure_v1_run, 2);
+
+/**
  * @generated from message meow.structure.v1.RunScope
  */
 export type RunScope = Message<'meow.structure.v1.RunScope'> & {
@@ -99,7 +129,7 @@ export type RunScope = Message<'meow.structure.v1.RunScope'> & {
  * Describes the message meow.structure.v1.RunScope.
  * Use `create(RunScopeSchema)` to create a new message.
  */
-export const RunScopeSchema: GenMessage<RunScope> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 2);
+export const RunScopeSchema: GenMessage<RunScope> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 3);
 
 /**
  * @generated from message meow.structure.v1.EntireRun
@@ -110,7 +140,7 @@ export type EntireRun = Message<'meow.structure.v1.EntireRun'> & {};
  * Describes the message meow.structure.v1.EntireRun.
  * Use `create(EntireRunSchema)` to create a new message.
  */
-export const EntireRunSchema: GenMessage<EntireRun> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 3);
+export const EntireRunSchema: GenMessage<EntireRun> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 4);
 
 /**
  * @generated from message meow.structure.v1.TargetScope
@@ -126,7 +156,7 @@ export type TargetScope = Message<'meow.structure.v1.TargetScope'> & {
  * Describes the message meow.structure.v1.TargetScope.
  * Use `create(TargetScopeSchema)` to create a new message.
  */
-export const TargetScopeSchema: GenMessage<TargetScope> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 4);
+export const TargetScopeSchema: GenMessage<TargetScope> = /*@__PURE__*/ messageDesc(file_meow_structure_v1_run, 5);
 
 /**
  * @generated from message meow.structure.v1.CancelRunRequest
@@ -154,7 +184,7 @@ export type CancelRunRequest = Message<'meow.structure.v1.CancelRunRequest'> & {
  */
 export const CancelRunRequestSchema: GenMessage<CancelRunRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_v1_run, 5);
+  messageDesc(file_meow_structure_v1_run, 6);
 
 /**
  * @generated from message meow.structure.v1.RetryRunRequest
@@ -194,7 +224,7 @@ export type RetryRunRequest = Message<'meow.structure.v1.RetryRunRequest'> & {
  */
 export const RetryRunRequestSchema: GenMessage<RetryRunRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_v1_run, 6);
+  messageDesc(file_meow_structure_v1_run, 7);
 
 /**
  * @generated from message meow.structure.v1.RunReferenceResponse
@@ -227,7 +257,7 @@ export type RunReferenceResponse = Message<'meow.structure.v1.RunReferenceRespon
  */
 export const RunReferenceResponseSchema: GenMessage<RunReferenceResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_structure_v1_run, 7);
+  messageDesc(file_meow_structure_v1_run, 8);
 
 /**
  * @generated from enum meow.structure.v1.RunState

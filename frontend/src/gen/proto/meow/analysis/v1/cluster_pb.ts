@@ -16,7 +16,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_cluster: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch5tZW93L2FuYWx5c2lzL3YxL2NsdXN0ZXIucHJvdG8SEG1lb3cuYW5hbHlzaXMudjEiQgoXS3ViZXJuZXRlc1NvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSJBChdMaW51eEV2aWRlbmNlU2V0UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhUKDWltcG9ydF9zZXRfaWQYAiABKAkijwEKGExpbnV4RXZpZGVuY2VTZXRMaXN0SXRlbRIVCg1pbXBvcnRfc2V0X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFc3RhdGUYAyABKAkSFAoMbWVtYmVyX2NvdW50GAQgASgNEhMKC3JlYWR5X2NvdW50GAUgASgNEhQKDGZhaWxlZF9jb3VudBgGIAEoDSKiBQoXTGludXhFdmlkZW5jZVNldFN1bW1hcnkSFQoNaW1wb3J0X3NldF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBXN0YXRlGAMgASgJEhQKDG1lbWJlcl9jb3VudBgEIAEoDRITCgtyZWFkeV9jb3VudBgFIAEoDRIUCgxmYWlsZWRfY291bnQYBiABKA0SGAoQY2FwYWJpbGl0eV9sZXZlbBgHIAEoCRIcCg9tYW5pZmVzdF9kaWdlc3QYCCABKAlIAIgBARIkChdtYW5pZmVzdF9zY2hlbWFfdmVyc2lvbhgJIAEoDUgBiAEBEjQKDGNvbGxlY3RlZF9hdBgKIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lEkAKB21lbWJlcnMYCyADKAsyLy5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRNZW1iZXJTdW1tYXJ5EjsKBnNjb3BlcxgMIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neVNjb3BlU3VtbWFyeRI5CgVlZGdlcxgNIAMoCzIqLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neUVkZ2VTdW1tYXJ5EkQKD2Rlcml2ZWRfc291cmNlcxgOIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhEZXJpdmVkU291cmNlU3VtbWFyeRI5Cg1tZHJhaWRfYXJyYXlzGA8gAygLMiIubWVvdy5hbmFseXNpcy52MS5MaW51eE1kUmFpZEFycmF5EhMKC2RpYWdub3N0aWNzGBAgAygJQhIKEF9tYW5pZmVzdF9kaWdlc3RCGgoYX21hbmlmZXN0X3NjaGVtYV92ZXJzaW9uIoICChBMaW51eE1kUmFpZEFycmF5EhIKCmFycmF5X3V1aWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVsZXZlbBgDIAEoERIOCgZsYXlvdXQYBCABKA0SFQoNY2h1bmtfc2VjdG9ycxgFIAEoDRISCgpyYWlkX2Rpc2tzGAYgASgNEh0KFW1pbl9kYXRhX3NpemVfc2VjdG9ycxgHIAEoBBIZChFjYXBhY2l0eV9taXNtYXRjaBgIIAEoCBISCgpmaWxlc3lzdGVtGAkgASgJEjQKB21lbWJlcnMYCiADKAsyIy5tZW93LmFuYWx5c2lzLnYxLkxpbnV4TWRSYWlkTWVtYmVyIp8BChFMaW51eE1kUmFpZE1lbWJlchISCgpkZXZfbnVtYmVyGAEgASgNEg8KB3ZnX25hbWUYAiABKAkSDwoHbHZfbmFtZRgDIAEoCRIbChNkYXRhX29mZnNldF9zZWN0b3JzGAQgASgEEhkKEWRhdGFfc2l6ZV9zZWN0b3JzGAUgASgEEhwKFHN1cGVyX29mZnNldF9zZWN0b3JzGAYgASgEIvcDCh1MaW51eEV2aWRlbmNlU2V0TWVtYmVyU3VtbWFyeRIUCgxtZW1iZXJfaW5kZXgYASABKA0SGwoOZGF0YV9zb3VyY2VfaWQYAiABKAlIAIgBARITCgtzb3VyY2VfbmFtZRgDIAEoCRITCgtzb3VyY2VfcGF0aBgEIAEoCRITCgtzb3VyY2Vfa2luZBgFIAEoCRIUCgxpbXBvcnRfc3RhdGUYBiABKAkSEwoLaGFzaF9zdGF0dXMYByABKAkSGQoRcHJvdmVuYW5jZV9zdGF0dXMYCCABKAkSFQoIaG9zdG5hbWUYCSABKAlIAYgBARIdChBvcGVyYXRpbmdfc3lzdGVtGAogASgJSAKIAQESFwoKb3NfdmVyc2lvbhgLIAEoCUgDiAEBEhsKDmtlcm5lbF92ZXJzaW9uGAwgASgJSASIAQESEQoJYWRkcmVzc2VzGA0gAygJEg0KBXJvbGVzGA4gAygJEhAKCHNlcnZpY2VzGA8gAygJEhIKCmNvbnRhaW5lcnMYECADKAkSEwoLZGlhZ25vc3RpY3MYESADKAlCEQoPX2RhdGFfc291cmNlX2lkQgsKCV9ob3N0bmFtZUITChFfb3BlcmF0aW5nX3N5c3RlbUINCgtfb3NfdmVyc2lvbkIRCg9fa2VybmVsX3ZlcnNpb24ilAIKGUxpbnV4VG9wb2xvZ3lTY29wZVN1bW1hcnkSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRIMCgRuYW1lGAMgASgJEhYKDmlkZW50aXR5X3N0YXRlGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIdChVldmlkZW5jZV9jb21wbGV0ZW5lc3MYBiABKAkSFAoMbWVtYmVyX2NvdW50GAcgASgNEhkKEW1lbWJlcl9zb3VyY2VfaWRzGAggAygJEkIKDG1lbWJlcl9yb2xlcxgJIAMoCzIsLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neU1lbWJlclN1bW1hcnkSEwoLZGlhZ25vc3RpY3MYCiADKAkiggEKGkxpbnV4VG9wb2xvZ3lNZW1iZXJTdW1tYXJ5EhYKDmRhdGFfc291cmNlX2lkGAEgASgJEgwKBHJvbGUYAiABKAkSGQoMbWVtYmVyX2luZGV4GAMgASgNSACIAQESEgoKY29uZmlkZW5jZRgEIAEoCUIPCg1fbWVtYmVyX2luZGV4IoIBChhMaW51eFRvcG9sb2d5RWRnZVN1bW1hcnkSFwoPc291cmNlX3Njb3BlX2lkGAEgASgJEhcKD3RhcmdldF9zY29wZV9pZBgCIAEoCRIMCgRraW5kGAMgASgJEhIKCmNvbmZpZGVuY2UYBCABKAkSEgoKcHJvdmVuYW5jZRgFIAEoCSKHAQoZTGludXhEZXJpdmVkU291cmNlU3VtbWFyeRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIMCgRraW5kGAIgASgJEhQKDGltcG9ydF9zdGF0ZRgDIAEoCRIZChFwcm92ZW5hbmNlX3N0YXR1cxgEIAEoCRITCgtzb3VyY2VfcGF0aBgFIAEoCSJOChFMaW51eEV2aWRlbmNlU2V0cxI5CgVpdGVtcxgBIAMoCzIqLm1lb3cuYW5hbHlzaXMudjEuTGludXhFdmlkZW5jZVNldExpc3RJdGVtIoYBChlMaW51eEV2aWRlbmNlU2V0c1Jlc3BvbnNlEjQKBXZhbHVlGAEgASgLMiMubWVvdy5hbmFseXNpcy52MS5MaW51eEV2aWRlbmNlU2V0c0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQikgEKH0xpbnV4RXZpZGVuY2VTZXRTdW1tYXJ5UmVzcG9uc2USOgoFdmFsdWUYASABKAsyKS5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRTdW1tYXJ5SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCK6AwoYS3ViZXJuZXRlc0NsdXN0ZXJTdW1tYXJ5Ei0KBnN0YXR1cxgBIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSFQoIc2NvcGVfaWQYAiABKAlIAIgBARIXCgpzY29wZV9uYW1lGAMgASgJSAGIAQESHwoXc2VsZWN0ZWRfZGF0YV9zb3VyY2VfaWQYBCABKAkSHQoVZXhwZWN0ZWRfbWVtYmVyX2NvdW50GAUgASgNEhoKEnJlYWR5X21lbWJlcl9jb3VudBgGIAEoDRIiChpjb250cm9sX3BsYW5lX21lbWJlcl9jb3VudBgHIAEoDRIWCg5hcnRpZmFjdF9jb3VudBgIIAEoBBI2CgVub2RlcxgJIAMoCzInLm1lb3cuYW5hbHlzaXMudjEuS3ViZXJuZXRlc0NsdXN0ZXJOb2RlEj4KCWFydGlmYWN0cxgKIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuS3ViZXJuZXRlc0NsdXN0ZXJBcnRpZmFjdBITCgtkaWFnbm9zdGljcxgLIAMoCUILCglfc2NvcGVfaWRCDQoLX3Njb3BlX25hbWUimwIKFUt1YmVybmV0ZXNDbHVzdGVyTm9kZRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRITCgtzb3VyY2VfbmFtZRgCIAEoCRIWCglub2RlX25hbWUYAyABKAlIAIgBARIVCg1jb250cm9sX3BsYW5lGAQgASgIEhYKDmFydGlmYWN0X2NvdW50GAUgASgEEh0KFXBhcnNlZF9hcnRpZmFjdF9jb3VudBgGIAEoBBIdChVmYWlsZWRfYXJ0aWZhY3RfY291bnQYByABKAQSLQoGc3RhdHVzGAggASgOMh0ubWVvdy5hbmFseXNpcy52MS5QYXJzZVN0YXR1cxITCgtkaWFnbm9zdGljcxgJIAMoCUIMCgpfbm9kZV9uYW1lIvYBChlLdWJlcm5ldGVzQ2x1c3RlckFydGlmYWN0EhYKDmRhdGFfc291cmNlX2lkGAEgASgJEg8KB2ZpbGVfaWQYAiABKAkSDAoEcGF0aBgDIAEoCRIMCgRraW5kGAQgASgJEgwKBHNpemUYBSABKAQSDwoHZGVsZXRlZBgGIAEoCBIRCgllbmNyeXB0ZWQYByABKAgSLQoGc3RhdHVzGAggASgOMh0ubWVvdy5hbmFseXNpcy52MS5QYXJzZVN0YXR1cxITCgZkZXRhaWwYCSABKAlIAIgBARITCgtkaWFnbm9zdGljcxgKIAMoCUIJCgdfZGV0YWlsIpQBCiBLdWJlcm5ldGVzQ2x1c3RlclN1bW1hcnlSZXNwb25zZRI7CgV2YWx1ZRgBIAEoCzIqLm1lb3cuYW5hbHlzaXMudjEuS3ViZXJuZXRlc0NsdXN0ZXJTdW1tYXJ5SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
+    'Ch5tZW93L2FuYWx5c2lzL3YxL2NsdXN0ZXIucHJvdG8SEG1lb3cuYW5hbHlzaXMudjEiQgoXS3ViZXJuZXRlc1NvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSJBChdMaW51eEV2aWRlbmNlU2V0UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhUKDWltcG9ydF9zZXRfaWQYAiABKAkijwEKGExpbnV4RXZpZGVuY2VTZXRMaXN0SXRlbRIVCg1pbXBvcnRfc2V0X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFc3RhdGUYAyABKAkSFAoMbWVtYmVyX2NvdW50GAQgASgNEhMKC3JlYWR5X2NvdW50GAUgASgNEhQKDGZhaWxlZF9jb3VudBgGIAEoDSLtBAoXTGludXhFdmlkZW5jZVNldFN1bW1hcnkSFQoNaW1wb3J0X3NldF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBXN0YXRlGAMgASgJEhQKDG1lbWJlcl9jb3VudBgEIAEoDRITCgtyZWFkeV9jb3VudBgFIAEoDRIUCgxmYWlsZWRfY291bnQYBiABKA0SGAoQY2FwYWJpbGl0eV9sZXZlbBgHIAEoCRIcCg9tYW5pZmVzdF9kaWdlc3QYCCABKAlIAIgBARIkChdtYW5pZmVzdF9zY2hlbWFfdmVyc2lvbhgJIAEoDUgBiAEBEjQKDGNvbGxlY3RlZF9hdBgKIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lEkAKB21lbWJlcnMYCyADKAsyLy5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRNZW1iZXJTdW1tYXJ5EjsKBnNjb3BlcxgMIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neVNjb3BlU3VtbWFyeRI5CgVlZGdlcxgNIAMoCzIqLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neUVkZ2VTdW1tYXJ5EkQKD2Rlcml2ZWRfc291cmNlcxgOIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhEZXJpdmVkU291cmNlU3VtbWFyeRITCgtkaWFnbm9zdGljcxgQIAMoCUISChBfbWFuaWZlc3RfZGlnZXN0QhoKGF9tYW5pZmVzdF9zY2hlbWFfdmVyc2lvbkoECA8QECL3AwodTGludXhFdmlkZW5jZVNldE1lbWJlclN1bW1hcnkSFAoMbWVtYmVyX2luZGV4GAEgASgNEhsKDmRhdGFfc291cmNlX2lkGAIgASgJSACIAQESEwoLc291cmNlX25hbWUYAyABKAkSEwoLc291cmNlX3BhdGgYBCABKAkSEwoLc291cmNlX2tpbmQYBSABKAkSFAoMaW1wb3J0X3N0YXRlGAYgASgJEhMKC2hhc2hfc3RhdHVzGAcgASgJEhkKEXByb3ZlbmFuY2Vfc3RhdHVzGAggASgJEhUKCGhvc3RuYW1lGAkgASgJSAGIAQESHQoQb3BlcmF0aW5nX3N5c3RlbRgKIAEoCUgCiAEBEhcKCm9zX3ZlcnNpb24YCyABKAlIA4gBARIbCg5rZXJuZWxfdmVyc2lvbhgMIAEoCUgEiAEBEhEKCWFkZHJlc3NlcxgNIAMoCRINCgVyb2xlcxgOIAMoCRIQCghzZXJ2aWNlcxgPIAMoCRISCgpjb250YWluZXJzGBAgAygJEhMKC2RpYWdub3N0aWNzGBEgAygJQhEKD19kYXRhX3NvdXJjZV9pZEILCglfaG9zdG5hbWVCEwoRX29wZXJhdGluZ19zeXN0ZW1CDQoLX29zX3ZlcnNpb25CEQoPX2tlcm5lbF92ZXJzaW9uIpQCChlMaW51eFRvcG9sb2d5U2NvcGVTdW1tYXJ5EgoKAmlkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRIWCg5pZGVudGl0eV9zdGF0ZRgEIAEoCRIOCgZzdGF0dXMYBSABKAkSHQoVZXZpZGVuY2VfY29tcGxldGVuZXNzGAYgASgJEhQKDG1lbWJlcl9jb3VudBgHIAEoDRIZChFtZW1iZXJfc291cmNlX2lkcxgIIAMoCRJCCgxtZW1iZXJfcm9sZXMYCSADKAsyLC5tZW93LmFuYWx5c2lzLnYxLkxpbnV4VG9wb2xvZ3lNZW1iZXJTdW1tYXJ5EhMKC2RpYWdub3N0aWNzGAogAygJIoIBChpMaW51eFRvcG9sb2d5TWVtYmVyU3VtbWFyeRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIMCgRyb2xlGAIgASgJEhkKDG1lbWJlcl9pbmRleBgDIAEoDUgAiAEBEhIKCmNvbmZpZGVuY2UYBCABKAlCDwoNX21lbWJlcl9pbmRleCKCAQoYTGludXhUb3BvbG9neUVkZ2VTdW1tYXJ5EhcKD3NvdXJjZV9zY29wZV9pZBgBIAEoCRIXCg90YXJnZXRfc2NvcGVfaWQYAiABKAkSDAoEa2luZBgDIAEoCRISCgpjb25maWRlbmNlGAQgASgJEhIKCnByb3ZlbmFuY2UYBSABKAkihwEKGUxpbnV4RGVyaXZlZFNvdXJjZVN1bW1hcnkSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSDAoEa2luZBgCIAEoCRIUCgxpbXBvcnRfc3RhdGUYAyABKAkSGQoRcHJvdmVuYW5jZV9zdGF0dXMYBCABKAkSEwoLc291cmNlX3BhdGgYBSABKAkiTgoRTGludXhFdmlkZW5jZVNldHMSOQoFaXRlbXMYASADKAsyKi5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRMaXN0SXRlbSKGAQoZTGludXhFdmlkZW5jZVNldHNSZXNwb25zZRI0CgV2YWx1ZRgBIAEoCzIjLm1lb3cuYW5hbHlzaXMudjEuTGludXhFdmlkZW5jZVNldHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IpIBCh9MaW51eEV2aWRlbmNlU2V0U3VtbWFyeVJlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hbmFseXNpcy52MS5MaW51eEV2aWRlbmNlU2V0U3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiugMKGEt1YmVybmV0ZXNDbHVzdGVyU3VtbWFyeRItCgZzdGF0dXMYASABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhUKCHNjb3BlX2lkGAIgASgJSACIAQESFwoKc2NvcGVfbmFtZRgDIAEoCUgBiAEBEh8KF3NlbGVjdGVkX2RhdGFfc291cmNlX2lkGAQgASgJEh0KFWV4cGVjdGVkX21lbWJlcl9jb3VudBgFIAEoDRIaChJyZWFkeV9tZW1iZXJfY291bnQYBiABKA0SIgoaY29udHJvbF9wbGFuZV9tZW1iZXJfY291bnQYByABKA0SFgoOYXJ0aWZhY3RfY291bnQYCCABKAQSNgoFbm9kZXMYCSADKAsyJy5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyTm9kZRI+CglhcnRpZmFjdHMYCiADKAsyKy5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyQXJ0aWZhY3QSEwoLZGlhZ25vc3RpY3MYCyADKAlCCwoJX3Njb3BlX2lkQg0KC19zY29wZV9uYW1lIpsCChVLdWJlcm5ldGVzQ2x1c3Rlck5vZGUSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSEwoLc291cmNlX25hbWUYAiABKAkSFgoJbm9kZV9uYW1lGAMgASgJSACIAQESFQoNY29udHJvbF9wbGFuZRgEIAEoCBIWCg5hcnRpZmFjdF9jb3VudBgFIAEoBBIdChVwYXJzZWRfYXJ0aWZhY3RfY291bnQYBiABKAQSHQoVZmFpbGVkX2FydGlmYWN0X2NvdW50GAcgASgEEi0KBnN0YXR1cxgIIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSEwoLZGlhZ25vc3RpY3MYCSADKAlCDAoKX25vZGVfbmFtZSL2AQoZS3ViZXJuZXRlc0NsdXN0ZXJBcnRpZmFjdBIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIPCgdmaWxlX2lkGAIgASgJEgwKBHBhdGgYAyABKAkSDAoEa2luZBgEIAEoCRIMCgRzaXplGAUgASgEEg8KB2RlbGV0ZWQYBiABKAgSEQoJZW5jcnlwdGVkGAcgASgIEi0KBnN0YXR1cxgIIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSEwoGZGV0YWlsGAkgASgJSACIAQESEwoLZGlhZ25vc3RpY3MYCiADKAlCCQoHX2RldGFpbCKUAQogS3ViZXJuZXRlc0NsdXN0ZXJTdW1tYXJ5UmVzcG9uc2USOwoFdmFsdWUYASABKAsyKi5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyU3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHRiBnByb3RvMw',
     [file_meow_analysis_v1_common, file_meow_common_v1_error],
   );
 
@@ -184,11 +184,6 @@ export type LinuxEvidenceSetSummary = Message<'meow.analysis.v1.LinuxEvidenceSet
   derivedSources: LinuxDerivedSourceSummary[];
 
   /**
-   * @generated from field: repeated meow.analysis.v1.LinuxMdRaidArray mdraid_arrays = 15;
-   */
-  mdraidArrays: LinuxMdRaidArray[];
-
-  /**
    * @generated from field: repeated string diagnostics = 16;
    */
   diagnostics: string[];
@@ -201,112 +196,6 @@ export type LinuxEvidenceSetSummary = Message<'meow.analysis.v1.LinuxEvidenceSet
 export const LinuxEvidenceSetSummarySchema: GenMessage<LinuxEvidenceSetSummary> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 3);
-
-/**
- * @generated from message meow.analysis.v1.LinuxMdRaidArray
- */
-export type LinuxMdRaidArray = Message<'meow.analysis.v1.LinuxMdRaidArray'> & {
-  /**
-   * @generated from field: string array_uuid = 1;
-   */
-  arrayUuid: string;
-
-  /**
-   * @generated from field: string name = 2;
-   */
-  name: string;
-
-  /**
-   * @generated from field: sint32 level = 3;
-   */
-  level: number;
-
-  /**
-   * @generated from field: uint32 layout = 4;
-   */
-  layout: number;
-
-  /**
-   * @generated from field: uint32 chunk_sectors = 5;
-   */
-  chunkSectors: number;
-
-  /**
-   * @generated from field: uint32 raid_disks = 6;
-   */
-  raidDisks: number;
-
-  /**
-   * @generated from field: uint64 min_data_size_sectors = 7;
-   */
-  minDataSizeSectors: bigint;
-
-  /**
-   * @generated from field: bool capacity_mismatch = 8;
-   */
-  capacityMismatch: boolean;
-
-  /**
-   * @generated from field: string filesystem = 9;
-   */
-  filesystem: string;
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxMdRaidMember members = 10;
-   */
-  members: LinuxMdRaidMember[];
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxMdRaidArray.
- * Use `create(LinuxMdRaidArraySchema)` to create a new message.
- */
-export const LinuxMdRaidArraySchema: GenMessage<LinuxMdRaidArray> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 4);
-
-/**
- * @generated from message meow.analysis.v1.LinuxMdRaidMember
- */
-export type LinuxMdRaidMember = Message<'meow.analysis.v1.LinuxMdRaidMember'> & {
-  /**
-   * @generated from field: uint32 dev_number = 1;
-   */
-  devNumber: number;
-
-  /**
-   * @generated from field: string vg_name = 2;
-   */
-  vgName: string;
-
-  /**
-   * @generated from field: string lv_name = 3;
-   */
-  lvName: string;
-
-  /**
-   * @generated from field: uint64 data_offset_sectors = 4;
-   */
-  dataOffsetSectors: bigint;
-
-  /**
-   * @generated from field: uint64 data_size_sectors = 5;
-   */
-  dataSizeSectors: bigint;
-
-  /**
-   * @generated from field: uint64 super_offset_sectors = 6;
-   */
-  superOffsetSectors: bigint;
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxMdRaidMember.
- * Use `create(LinuxMdRaidMemberSchema)` to create a new message.
- */
-export const LinuxMdRaidMemberSchema: GenMessage<LinuxMdRaidMember> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 5);
 
 /**
  * @generated from message meow.analysis.v1.LinuxEvidenceSetMemberSummary
@@ -404,7 +293,7 @@ export type LinuxEvidenceSetMemberSummary = Message<'meow.analysis.v1.LinuxEvide
  */
 export const LinuxEvidenceSetMemberSummarySchema: GenMessage<LinuxEvidenceSetMemberSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 6);
+  messageDesc(file_meow_analysis_v1_cluster, 4);
 
 /**
  * @generated from message meow.analysis.v1.LinuxTopologyScopeSummary
@@ -467,7 +356,7 @@ export type LinuxTopologyScopeSummary = Message<'meow.analysis.v1.LinuxTopologyS
  */
 export const LinuxTopologyScopeSummarySchema: GenMessage<LinuxTopologyScopeSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 7);
+  messageDesc(file_meow_analysis_v1_cluster, 5);
 
 /**
  * @generated from message meow.analysis.v1.LinuxTopologyMemberSummary
@@ -500,7 +389,7 @@ export type LinuxTopologyMemberSummary = Message<'meow.analysis.v1.LinuxTopology
  */
 export const LinuxTopologyMemberSummarySchema: GenMessage<LinuxTopologyMemberSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 8);
+  messageDesc(file_meow_analysis_v1_cluster, 6);
 
 /**
  * @generated from message meow.analysis.v1.LinuxTopologyEdgeSummary
@@ -538,7 +427,7 @@ export type LinuxTopologyEdgeSummary = Message<'meow.analysis.v1.LinuxTopologyEd
  */
 export const LinuxTopologyEdgeSummarySchema: GenMessage<LinuxTopologyEdgeSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 9);
+  messageDesc(file_meow_analysis_v1_cluster, 7);
 
 /**
  * @generated from message meow.analysis.v1.LinuxDerivedSourceSummary
@@ -576,7 +465,7 @@ export type LinuxDerivedSourceSummary = Message<'meow.analysis.v1.LinuxDerivedSo
  */
 export const LinuxDerivedSourceSummarySchema: GenMessage<LinuxDerivedSourceSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 10);
+  messageDesc(file_meow_analysis_v1_cluster, 8);
 
 /**
  * @generated from message meow.analysis.v1.LinuxEvidenceSets
@@ -594,7 +483,7 @@ export type LinuxEvidenceSets = Message<'meow.analysis.v1.LinuxEvidenceSets'> & 
  */
 export const LinuxEvidenceSetsSchema: GenMessage<LinuxEvidenceSets> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 11);
+  messageDesc(file_meow_analysis_v1_cluster, 9);
 
 /**
  * @generated from message meow.analysis.v1.LinuxEvidenceSetsResponse
@@ -627,7 +516,7 @@ export type LinuxEvidenceSetsResponse = Message<'meow.analysis.v1.LinuxEvidenceS
  */
 export const LinuxEvidenceSetsResponseSchema: GenMessage<LinuxEvidenceSetsResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 12);
+  messageDesc(file_meow_analysis_v1_cluster, 10);
 
 /**
  * @generated from message meow.analysis.v1.LinuxEvidenceSetSummaryResponse
@@ -660,7 +549,7 @@ export type LinuxEvidenceSetSummaryResponse = Message<'meow.analysis.v1.LinuxEvi
  */
 export const LinuxEvidenceSetSummaryResponseSchema: GenMessage<LinuxEvidenceSetSummaryResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 13);
+  messageDesc(file_meow_analysis_v1_cluster, 11);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterSummary
@@ -728,7 +617,7 @@ export type KubernetesClusterSummary = Message<'meow.analysis.v1.KubernetesClust
  */
 export const KubernetesClusterSummarySchema: GenMessage<KubernetesClusterSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 14);
+  messageDesc(file_meow_analysis_v1_cluster, 12);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterNode
@@ -786,7 +675,7 @@ export type KubernetesClusterNode = Message<'meow.analysis.v1.KubernetesClusterN
  */
 export const KubernetesClusterNodeSchema: GenMessage<KubernetesClusterNode> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 15);
+  messageDesc(file_meow_analysis_v1_cluster, 13);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterArtifact
@@ -849,7 +738,7 @@ export type KubernetesClusterArtifact = Message<'meow.analysis.v1.KubernetesClus
  */
 export const KubernetesClusterArtifactSchema: GenMessage<KubernetesClusterArtifact> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 16);
+  messageDesc(file_meow_analysis_v1_cluster, 14);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterSummaryResponse
@@ -882,4 +771,4 @@ export type KubernetesClusterSummaryResponse = Message<'meow.analysis.v1.Kuberne
  */
 export const KubernetesClusterSummaryResponseSchema: GenMessage<KubernetesClusterSummaryResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 17);
+  messageDesc(file_meow_analysis_v1_cluster, 15);

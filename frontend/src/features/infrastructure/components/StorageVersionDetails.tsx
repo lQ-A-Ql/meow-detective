@@ -1,0 +1,58 @@
+import { useTranslation } from 'react-i18next';
+import { KeyValueField } from '@/components/data-display';
+import type { StorageObject } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import { formatBytes } from '@/lib/format-bytes';
+import { kindLabel, stateLabel } from '../logic/labels';
+
+export function StorageVersionDetails({ item, names }: { item: StorageObject; names: ReadonlyMap<string, string> }) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-3 break-all p-4 text-[11px]">
+      <h2 className="text-sm font-medium">{kindLabel(item.kind, t)}</h2>
+      <KeyValueField label={t('clusterWorkspace.status')} value={stateLabel(item.state, t)} />
+      <KeyValueField label={t('storageWorkspace.version')} value={item.versionId} />
+      {item.publicationSources.map((id) => (
+        <KeyValueField key={id} label={t('storageWorkspace.output')} value={names.get(id) ?? id} />
+      ))}
+      {item.missingSlots.length > 0 && (
+        <KeyValueField label={t('storageWorkspace.missing')} value={item.missingSlots.join(', ')} />
+      )}
+      <KeyValueField
+        label={t('storageWorkspace.faultDomain')}
+        value={
+          item.sharedRoots.length
+            ? t('storageWorkspace.shared', { names: item.sharedRoots.map((id) => names.get(id) ?? id).join(', ') })
+            : t('storageWorkspace.unproven')
+        }
+      />
+      {item.members.map((member, ordinal) => (
+        <section key={ordinal} className="space-y-1 border-t border-forensics-divider pt-3">
+          <h3 className="font-medium">{names.get(member.sourceId) ?? member.sourceId}</h3>
+          <KeyValueField label={t('storageWorkspace.revision')} value={member.revision.toString()} />
+          <KeyValueField label={t('storageWorkspace.device')} value={member.deviceId} />
+          {member.slot !== undefined && (
+            <KeyValueField label={t('storageWorkspace.slot')} value={member.slot.toString()} />
+          )}
+          <KeyValueField
+            label={t('storageWorkspace.range')}
+            value={
+              member.start !== undefined && member.length !== undefined
+                ? t('storageWorkspace.bytes', { start: member.start.toString(), length: formatBytes(member.length) })
+                : t('storageWorkspace.unknownRange')
+            }
+          />
+          <KeyValueField
+            label={t('storageWorkspace.roots')}
+            value={member.rootIds.map((id) => names.get(id) ?? id).join(', ')}
+          />
+        </section>
+      ))}
+      <h3 className="font-medium">{t('storageWorkspace.receipts')}</h3>
+      {item.evidenceIds.map((id) => (
+        <div className="font-mono text-[10px] text-forensics-muted" key={id}>
+          {id}
+        </div>
+      ))}
+    </div>
+  );
+}

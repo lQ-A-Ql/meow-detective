@@ -144,7 +144,7 @@ pub(super) fn capture(value: &model::SourceCaptureRef) -> common::SourceCaptureR
     }
 }
 
-pub(super) fn capture_input(
+pub fn capture_input(
     value: common::SourceCaptureRef,
 ) -> Result<model::SourceCaptureRef, CommandError> {
     crate::binding::capture_from_proto(&value).map_err(|_| super::invalid())

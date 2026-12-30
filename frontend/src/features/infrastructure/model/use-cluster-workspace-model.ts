@@ -16,6 +16,7 @@ import {
   type ClusterGraphView,
 } from '../logic/cluster-workspace';
 import type { InfrastructureEvidence } from '@/types/models';
+import { useStorageWorkspace } from './use-storage-workspace';
 
 export function useClusterWorkspaceModel() {
   const currentCase = useCurrentCase();
@@ -34,8 +35,7 @@ export function useClusterWorkspaceModel() {
     queryFn: () => listLinuxEvidenceSets(caseId!),
     enabled: Boolean(caseId),
   });
-  const selectedSetId =
-    sets.data?.find((item) => item.importSetId === setId)?.importSetId ?? sets.data?.[0]?.importSetId;
+  const selectedSetId = sets.data?.find((item) => item.importSetId === setId)?.importSetId;
   const summary = useQuery({
     queryKey: ['linux-evidence-set-summary', caseId ?? null, selectedSetId ?? null],
     queryFn: () => getLinuxEvidenceSetSummary(caseId!, selectedSetId!),
@@ -47,12 +47,17 @@ export function useClusterWorkspaceModel() {
     enabled: Boolean(caseId),
   });
   const allSources = useMemo(() => sources.data ?? [], [sources.data]);
+  const storage = useStorageWorkspace(caseId, allSources);
   const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
   const visible = useMemo(
     () => clusterGraphView(graph.data, sourceIds, view, query, status),
     [graph.data, sourceIds, view, query, status],
   );
-  const selected = useMemo(() => selectedClusterNode(graph.data, selectedId), [graph.data, selectedId]);
+  const selected = useMemo(
+    () =>
+      selectedClusterNode(graph.data, visible.nodes.some((node) => node.id === selectedId) ? selectedId : undefined),
+    [graph.data, visible.nodes, selectedId],
+  );
   const sourceRows = allSources
     .filter((source) => sourceIds.has(source.id))
     .map((source) => ({
@@ -69,6 +74,7 @@ export function useClusterWorkspaceModel() {
     sourceName: allSources.find((source) => source.id === item.dataSourceId)?.name ?? item.dataSourceId,
   }));
   return {
+    storage,
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
@@ -100,15 +106,6 @@ export function useClusterWorkspaceModel() {
     edges: visible.edges,
     sourceRows,
     selected: selected.node,
-    selectedRaidArrays:
-      selected.node?.kind === 'md_raid'
-        ? (summary.data?.mdraidArrays ?? []).filter((array) =>
-            selected
-              .node!.name.replace(/-/g, '')
-              .toLowerCase()
-              .includes(array.arrayUuid.replace(/-/g, '').toLowerCase()),
-          )
-        : [],
     selectedEdges: selected.edges,
     evidence,
     nodeNames,
@@ -121,6 +118,7 @@ export function useClusterWorkspaceModel() {
     openTimeline: () =>
       navigate(selectedSetId ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}` : '/timeline'),
     refresh: () => {
+      if (storage.open) void storage.refresh();
       void graph.refetch();
       if (selectedSetId) void summary.refetch();
       void sets.refetch();

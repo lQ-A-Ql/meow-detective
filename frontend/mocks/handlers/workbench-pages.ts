@@ -386,7 +386,6 @@ export const workbenchPagesHandlers: Record<string, MockHandler> = {
       scopes: [],
       edges: [],
       derivedSources: [],
-      mdraidArrays: [],
       diagnostics: [],
     }),
   get_infrastructure_graph: () =>
