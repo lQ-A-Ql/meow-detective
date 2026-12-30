@@ -83,7 +83,7 @@ pub(super) fn validate_binding(
                     .zip(&discovery.inputs)
                     .any(|(source, input)| source.capture != input.capture)
                 || discovery.rbd.iter().any(|plan| {
-                    plan.anchor != discovery.capture
+                    !plan.inputs.iter().any(|input| input.capture == plan.anchor)
                         || plan.ceph_scope_id != discovery.ceph_scope_id
                         || plan
                             .inputs

@@ -166,13 +166,25 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
             expected_members: Some(2),
         });
     }
-    let inventory = domain::structure::StorageInventory {
+    let mut inventory = domain::structure::StorageInventory {
         kind: "md_raid".into(),
         native_id: "array".into(),
         members,
     };
     assert!(inventory.missing_slots().is_empty());
+    assert_eq!(inventory.shared_roots(), [disk.source_id.clone()].into());
+    inventory.members[0].root_ids.insert("disk-b".into());
+    inventory.members[1].root_ids.insert("disk-c".into());
     assert_eq!(inventory.shared_roots(), [disk.source_id].into());
+    inventory.members[0].role = "lv:left".into();
+    let mut second_extent = inventory.members[0].clone();
+    second_extent.source.source_id = "another-pv".into();
+    second_extent.root_ids = ["disk-b".into()].into();
+    inventory.members.push(second_extent);
+    assert_eq!(inventory.state(), "candidate");
+    assert!(!inventory.shared_roots().contains("disk-b"));
+    inventory.members[2].role = "lv:another".into();
+    assert_eq!(inventory.state(), "conflict");
 }
 
 #[test]

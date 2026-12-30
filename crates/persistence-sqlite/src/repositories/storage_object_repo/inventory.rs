@@ -47,6 +47,13 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
             "SELECT DISTINCT m.kind,m.native_id,m.id,m.member_json
              FROM storage_run_members r JOIN storage_member_facts m ON m.id=r.member_id
              WHERE r.case_id=?1 AND r.run_id=?2 AND r.attempt_id=?3
+               AND NOT EXISTS (
+                 SELECT 1 FROM storage_inventory_members link JOIN storage_inventory i
+                   ON link.inventory_id=i.sequence
+                 JOIN storage_inventory_evidence e ON e.inventory_id=i.sequence
+                 WHERE link.member_id=r.member_id AND i.published_version IS NOT NULL
+                   AND e.receipt_id=r.receipt_id
+               )
              ORDER BY m.kind,m.native_id,m.id",
         )?;
         let mut rows = statement.query(params![

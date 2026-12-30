@@ -5,7 +5,7 @@ use domain::structure::{
     StorageMember,
 };
 use evidence_access::storage_pools::{BtrfsDeviceIdentity, MdRaidMemberOrigin, MdRaidSuperblock};
-use persistence_sqlite::repositories::{SourceRevisionRepo, StorageObjectRepo};
+use persistence_sqlite::repositories::{CephRbdLineageRepo, SourceRevisionRepo, StorageObjectRepo};
 use persistence_sqlite::CaseWriteTx;
 
 use super::super::{native_ceph::NativeCephResult, NativeActivityResult, RuntimeError};
@@ -30,20 +30,30 @@ pub(in crate::structure_runtime) fn record_inventory(
         }
         NativeActivityResult::Derived(result) => {
             let inventory = published(tx, result)?;
-            let ids = inventory
-                .members
-                .iter()
-                .map(|member| {
-                    repo.record_member(
-                        owner,
-                        &inventory.kind,
-                        &inventory.native_id,
-                        member,
-                        receipt,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            repo.record_inventory(owner, &inventory, &ids, Some(&result.version.id.0))?;
+            record_publication(tx, owner, receipt, &result.version.id.0, inventory)?;
+        }
+        NativeActivityResult::Ceph(NativeCephResult::Rbd(result)) => {
+            let aggregate = CephRbdLineageRepo::new(tx)
+                .find_by_data_source(&result.capture.source.source_id)?
+                .ok_or(RuntimeError::InvalidOutput)?;
+            let mut members = Vec::new();
+            for replica in aggregate.replicas {
+                let input = result
+                    .inputs
+                    .iter()
+                    .find(|item| item.capture.source.source_id == replica.source_data_source_id)
+                    .ok_or(RuntimeError::InvalidOutput)?;
+                let mut member = member(tx, &input.capture.source, &replica.inventory_id, "osd")?;
+                member.slot = Some(replica.osd_id.into());
+                member.native_version = result.plan.descriptor_blake3.clone();
+                members.push(member);
+            }
+            let inventory = StorageInventory {
+                kind: "ceph_rbd".into(),
+                native_id: result.version.native_object_id.native_id.clone(),
+                members,
+            };
+            record_publication(tx, owner, receipt, &result.version.id.0, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. }) => {
             for osd in &evidence.inventories {
@@ -63,6 +73,28 @@ pub(in crate::structure_runtime) fn record_inventory(
         }
         _ => {}
     }
+    Ok(())
+}
+
+fn record_publication(
+    tx: &CaseWriteTx<'_>,
+    owner: &RunOwner,
+    receipt: &str,
+    version: &str,
+    inventory: StorageInventory,
+) -> Result<(), RuntimeError> {
+    let repo = StorageObjectRepo::new(tx);
+    let mut ids = Vec::with_capacity(inventory.members.len());
+    for input in &inventory.members {
+        ids.push(repo.record_member(
+            owner,
+            &inventory.kind,
+            &inventory.native_id,
+            input,
+            receipt,
+        )?);
+    }
+    repo.record_inventory(owner, &inventory, &ids, Some(version))?;
     Ok(())
 }
 
@@ -143,11 +175,11 @@ fn observations(
                     .get("superblock")
                     .unwrap_or(&observation.details);
                 let metadata: MdRaidSuperblock = serde_json::from_value(details.clone())?;
-                rows.push((
-                    "md_raid",
-                    hex::encode(metadata.array_uuid),
-                    md(tx, source, &metadata, range)?,
-                ));
+                let mut input = md(tx, source, &metadata, range)?;
+                if let Some(lv) = observation.details["lvUuid"].as_str() {
+                    input.role = format!("lv:{lv}");
+                }
+                rows.push(("md_raid", hex::encode(metadata.array_uuid), input));
             }
             NativeVersion::LvmLabel => {
                 let id = observation.native_identity.trim_start_matches("lvm-pv:");

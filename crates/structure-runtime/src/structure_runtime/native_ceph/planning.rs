@@ -163,7 +163,7 @@ fn plans(
                 &cluster_policy,
                 &evidence,
                 scope_id,
-                &bindings[0].capture,
+                &parents[0].capture,
                 &parents,
                 inputs.replicas.len(),
                 descriptor,

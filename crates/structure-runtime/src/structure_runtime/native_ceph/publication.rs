@@ -95,7 +95,7 @@ pub(super) fn validate_stored(
         || actual != expected
         || version_inputs != expected
         || StorageObjectRepo::new(connection)
-            .version_by_id(&source.case_id, &result.version.id.0)?
+            .version_for_source(&source.case_id, &source.source_id)?
             .as_ref()
             != Some(&result.version)
     {

@@ -94,6 +94,61 @@ fn coverage(verified: bool) -> TargetCoverage {
 }
 
 #[test]
+fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
+    use domain::structure::StorageMember;
+    use persistence_sqlite::repositories::StorageObjectRepo;
+    let (connection, owner) = setup(&[]);
+    let parent = source_capture(&connection, "case");
+    let source = source_capture(&connection, "case");
+    let revisions = SourceRevisionRepo::new(&connection);
+    revisions
+        .bind_inputs("case", &source.source.source_id, &[parent.source.clone()])
+        .unwrap();
+    let repository = StorageObjectRepo::new(&connection);
+    let member = StorageMember {
+        source: source.source,
+        device_id: "disk-0".into(),
+        slot: Some(0),
+        role: "md".into(),
+        range: Some(ByteRange::new(0, 4).unwrap()),
+        native_version: "1".into(),
+        root_ids: [parent.source.source_id.clone()].into(),
+        roots_complete: true,
+        expected_members: Some(2),
+    };
+    for receipt in ["first", "second"] {
+        repository
+            .record_member(&owner, "md_raid", "array", &member, receipt)
+            .unwrap();
+        repository.record_candidates(&owner).unwrap();
+    }
+    let list = |history| {
+        repository
+            .list_storage_objects("case", None, history)
+            .unwrap()
+    };
+    let candidates = list(false);
+    assert_eq!(candidates.objects.len(), 1);
+    let entry = &candidates.objects[0];
+    assert_eq!(entry.state, "missing");
+    assert_eq!(entry.inventory.missing_slots(), [1]);
+    assert_eq!(entry.evidence_ids, ["first", "second"]);
+    revisions
+        .bind(
+            "case",
+            &parent.source.source_id,
+            &SourceRevisionContent::observed(parent.acquisition_id, 8, None),
+            true,
+        )
+        .unwrap();
+    assert!(list(false).objects.is_empty());
+    let history = list(true);
+    assert_eq!(history.objects.len(), 1);
+    assert_eq!(history.objects[0].state, "invalidated");
+    assert!(history.objects[0].publication_sources.is_empty());
+}
+
+#[test]
 fn discovery_budget_counts_distinct_views_per_parent_and_charges_each_execution() {
     use domain::structure::{InputSetMember, InputSetRevision, ResourceKind};
     let (connection, owner) = setup(&[]);

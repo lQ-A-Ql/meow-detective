@@ -12,7 +12,17 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         history: bool,
     ) -> DbResult<StorageObjectPage> {
         let mut statement = self.conn.prepare(
-            "WITH entries AS (
+            "WITH RECURSIVE invalid(source_id) AS (
+                 SELECT i.derived_source_id FROM structure_view_inputs i
+                 WHERE i.case_id=?1 AND NOT EXISTS(
+                     SELECT 1 FROM data_sources s JOIN source_revisions r ON r.source_id=s.id
+                     WHERE s.case_id=?1 AND s.id=i.parent_source_id
+                     GROUP BY s.id HAVING MAX(r.revision)=i.parent_revision
+                 )
+                 UNION
+                 SELECT i.derived_source_id FROM structure_view_inputs i
+                 JOIN invalid ON invalid.source_id=i.parent_source_id WHERE i.case_id=?1
+             ), entries AS (
                  SELECT i.*,
                    CASE WHEN i.published_version IS NOT NULL AND NOT EXISTS(
                        SELECT 1 FROM storage_version_publications p WHERE p.version_id=i.published_version
@@ -20,11 +30,11 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                    WHEN EXISTS(
                        SELECT 1 FROM storage_inventory_members m
                        JOIN storage_member_facts f ON f.id=m.member_id
-                       WHERE m.inventory_id=i.sequence AND NOT EXISTS(
+                       WHERE m.inventory_id=i.sequence AND (f.source_id IN invalid OR NOT EXISTS(
                            SELECT 1 FROM data_sources s JOIN source_revisions r ON s.id=r.source_id
                            WHERE s.id=f.source_id AND s.case_id=i.case_id
                            GROUP BY s.id HAVING MAX(r.revision)=f.revision
-                       )
+                       ))
                    ) THEN 'invalidated'
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
@@ -34,8 +44,10 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                effective NOT IN ('retired','invalidated') AND (
                  effective='conflict' OR NOT EXISTS(
                     SELECT 1 FROM entries newer WHERE newer.object_id=i.object_id
-                    AND newer.effective='published' AND (
-                       i.effective='candidate' OR newer.sequence>i.sequence
+                    AND newer.effective='published' AND i.effective<>'published'
+                    AND NOT EXISTS (
+                        SELECT member_id FROM storage_inventory_members WHERE inventory_id=i.sequence
+                        EXCEPT SELECT member_id FROM storage_inventory_members WHERE inventory_id=newer.sequence
                     )
                  )
                )
@@ -52,13 +64,17 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
             }
             let sequence = row.get(0)?;
             let version_id: String = row.get(2)?;
-            let publication_sources = self
-                .conn
-                .prepare_cached(
-                    "SELECT source_id FROM storage_version_publications WHERE version_id=?1 ORDER BY source_id",
-                )?
-                .query_map([&version_id], |row| row.get(0))?
-                .collect::<Result<Vec<String>, _>>()?;
+            let state: String = row.get(4)?;
+            let publication_sources = if state == "published" {
+                self.conn
+                    .prepare_cached(
+                        "SELECT source_id FROM storage_version_publications WHERE version_id=?1 ORDER BY source_id",
+                    )?
+                    .query_map([&version_id], |row| row.get(0))?
+                    .collect::<Result<Vec<String>, _>>()?
+            } else {
+                Vec::new()
+            };
             let evidence_ids = self
                 .conn
                 .prepare_cached(
@@ -71,7 +87,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 object_id: row.get(1)?,
                 version_id,
                 name: row.get(3)?,
-                state: row.get(4)?,
+                state,
                 inventory: self.inventory(sequence)?,
                 publication_sources,
                 evidence_ids,

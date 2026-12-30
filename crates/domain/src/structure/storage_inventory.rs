@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -32,11 +32,15 @@ impl StorageInventory {
     }
 
     pub fn shared_roots(&self) -> BTreeSet<String> {
-        let mut roots = BTreeSet::new();
+        let mut roots = BTreeMap::new();
         let mut shared = BTreeSet::new();
         for member in &self.members {
             for root in &member.root_ids {
-                if !roots.insert(root) {
+                let owner = (&member.device_id, member.slot);
+                if roots
+                    .insert(root, owner)
+                    .is_some_and(|prior| prior != owner)
+                {
                     shared.insert(root.clone());
                 }
             }
@@ -68,14 +72,24 @@ impl StorageInventory {
 
     pub fn state(&self) -> &'static str {
         let mut slots = BTreeSet::new();
-        let mut devices = BTreeSet::new();
+        let mut devices = BTreeMap::new();
         let expected = self.expected();
         for member in &self.members {
+            if let Some(previous) = devices.insert(&member.device_id, member) {
+                if member.role.starts_with("lv:")
+                    && member.role == previous.role
+                    && member.slot == previous.slot
+                    && member.native_version == previous.native_version
+                    && member.expected_members == previous.expected_members
+                {
+                    continue;
+                }
+                return "conflict";
+            }
             if member
                 .expected_members
                 .is_some_and(|value| value != expected)
                 || member.slot.is_some_and(|slot| !slots.insert(slot))
-                || !devices.insert(&member.device_id)
             {
                 return "conflict";
             }
