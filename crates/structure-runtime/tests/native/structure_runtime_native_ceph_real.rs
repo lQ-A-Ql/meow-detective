@@ -128,7 +128,7 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
 
 #[test]
 #[ignore = "requires FORENSICS_CEPH_INPUTS_JSON with at least two real OSD sources from one cluster"]
-fn same_native_ceph_cluster_does_not_combine_different_import_sets() {
+fn authorized_osds_from_different_batches_share_the_same_native_cluster() {
     let (fixture, request, report) =
         reconstruct_from_environment("FORENSICS_CEPH_INPUTS_JSON", "separate-ceph-sets", true);
     let sources = report
@@ -154,20 +154,22 @@ fn same_native_ceph_cluster_does_not_combine_different_import_sets() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(discoveries.len(), sources.len(), "{:?}", report.activities);
+    assert!(discoveries
+        .iter()
+        .any(|result| result.inputs.len() == sources.len()));
     let members = persistence_sqlite::repositories::LinuxImportSetRepo::new(&fixture.connection);
     for discovery in discoveries {
-        assert_eq!(discovery.inputs.len(), 1);
-        let capture = &discovery.inputs[0].capture;
-        assert!(request.source_scope.contains(capture));
-        assert!(members
-            .find_member_by_source(&capture.source.source_id)
-            .unwrap()
-            .is_some());
-        assert!(discovery
-            .rbd
+        for input in &discovery.inputs {
+            assert!(request.source_scope.contains(&input.capture));
+            assert!(members
+                .find_member_by_source(&input.capture.source.source_id)
+                .unwrap()
+                .is_some());
+        }
+        assert!(discovery.rbd.iter().all(|plan| plan
+            .inputs
             .iter()
-            .all(|plan| plan.inputs == discovery.inputs));
+            .all(|input| discovery.inputs.contains(input))));
     }
 }
 

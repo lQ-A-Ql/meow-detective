@@ -473,11 +473,15 @@ impl ImportedSet {
             derived.plan.fingerprint,
             derived.plan.plan.fingerprint().unwrap()
         );
-        let registered_set = LinuxImportSetRepo::new(&self.case.connection)
-            .find_member_by_source(&derived.parents[0].capture.source.source_id)
-            .unwrap();
-        if let Some(member) = registered_set {
-            assert_eq!(Some(member.import_set_id), derived.plan.import_set_id);
+        let definition = &self.derived_record(derived).definition;
+        let domain::structure::ActivitySubject::InputSet { revision } = &definition.subject else {
+            panic!("a derived publication must bind its complete input set");
+        };
+        assert_eq!(revision.members().len(), derived.parents.len());
+        for parent in &derived.parents {
+            assert!(revision.members().iter().any(|member| {
+                member.capture == parent.capture && member.capability_id == parent.capability.id
+            }));
         }
     }
 

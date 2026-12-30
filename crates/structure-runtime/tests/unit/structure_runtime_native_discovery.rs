@@ -1189,7 +1189,10 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
         panic!("the final actual probe must revisit the native group");
     };
     assert_eq!(definitions.len(), 1);
-    assert_eq!(definitions[0].subject.source(), Some(&member));
+    assert_eq!(
+        definitions[0].subject.captures().collect::<Vec<_>>(),
+        vec![&member]
+    );
     let stored = report
         .activities
         .iter()
