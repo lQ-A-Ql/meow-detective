@@ -49,35 +49,62 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
     let tasks = Arc::new(TaskManager::new());
     let port = Arc::new(StructureRunCapabilityPort::ordinary());
     let service = StructureRunControlService::new(tasks.clone(), port.clone());
-    let run = service
-        .discover_storage(
-            &case,
-            inputs.iter().rev().cloned().collect(),
-            "registered-md".into(),
-            port,
-        )
-        .unwrap();
-    let key = domain::structure::RunKey {
-        case_id: run.case_id,
-        run_id: run.run_id,
+    let discover = |selection, request: &str| {
+        let run = service
+            .discover_storage(&case, selection, request.into(), port.clone())
+            .unwrap();
+        let key = domain::structure::RunKey {
+            case_id: run.case_id,
+            run_id: run.run_id,
+        };
+        let job = StructureRunRepo::new(&*case.write_session().unwrap())
+            .get(&key)
+            .unwrap()
+            .unwrap()
+            .registration
+            .job_id
+            .unwrap();
+        tasks
+            .wait_task(&job, std::time::Duration::from_secs(90))
+            .unwrap()
+            .unwrap();
+        StructureRunRepo::new(&*case.write_session().unwrap())
+            .get(&key)
+            .unwrap()
+            .unwrap()
+            .state
     };
-    let job = StructureRunRepo::new(&*case.write_session().unwrap())
-        .get(&key)
+    let list = |history| {
+        app_services::graph::list_storage_objects(
+            &*case.write_session().unwrap(),
+            &case.meta.id,
+            None,
+            history,
+        )
         .unwrap()
-        .unwrap()
-        .registration
-        .job_id
-        .unwrap();
-    tasks
-        .wait_task(&job, std::time::Duration::from_secs(90))
-        .unwrap()
-        .unwrap();
-    let conn = case.write_session().unwrap();
-    let runs = StructureRunRepo::new(&*conn);
+        .objects
+    };
+    discover(vec![inputs[0].clone()], "missing-md");
+    let partial = list(false);
+    assert_eq!(partial.len(), 1);
+    let candidate = &partial[0];
+    assert_eq!(candidate.state, "missing");
+    assert_eq!(candidate.inventory.missing_slots(), [1]);
+    assert!(candidate.publication_sources.is_empty());
     assert_eq!(
-        runs.get(&key).unwrap().unwrap().state,
+        discover(inputs.iter().rev().cloned().collect(), "registered-md"),
         domain::structure::RunState::Succeeded
     );
+    discover(vec![inputs[0].clone()], "recheck-member");
+    let current = list(false);
+    assert_eq!(current.len(), 1);
+    let published = &current[0];
+    assert_eq!(published.object_id, candidate.object_id);
+    let history = list(true);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1].version_id, candidate.version_id);
+    assert!(history[1].evidence_ids.len() > candidate.evidence_ids.len());
+    let conn = case.write_session().unwrap();
     let sources = DataSourceRepo::new(&*conn)
         .find_by_case(&case.meta.id)
         .unwrap();
@@ -93,10 +120,6 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
     assert!(inputs
         .iter()
         .all(|r| version.parent_source_revisions.contains(&r.source)));
-    let page =
-        app_services::graph::list_storage_objects(&*conn, &case.meta.id, None, false).unwrap();
-    assert_eq!(page.objects.len(), 1);
-    let published = &page.objects[0];
     assert_eq!(published.object_id, version.storage_object_id);
     assert_eq!(published.version_id, version.id.0);
     assert_eq!(published.publication_sources, [derived.id.0.clone()]);
