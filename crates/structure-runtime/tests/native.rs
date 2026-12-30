@@ -23,6 +23,8 @@ mod lineage_query;
 mod namespace_processing;
 #[path = "support/structure_runtime_derived_fixture.rs"]
 mod native;
+#[path = "support/native_pool_rbd_fixture.rs"]
+mod rbd_fixture;
 #[path = "support/resource_admission_log.rs"]
 mod resource_admission_log;
 #[path = "support/structure_runtime_run.rs"]

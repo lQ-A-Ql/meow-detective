@@ -1,6 +1,4 @@
-use crate::catalog_fixture;
-#[path = "../support/native_pool_rbd_fixture.rs"]
-mod rbd_fixture;
+use crate::{catalog_fixture, rbd_fixture};
 
 use std::collections::BTreeSet;
 

@@ -20,39 +20,52 @@ pub fn inputs(fixture: &mut Fixture) -> Vec<NativeCatalogInput> {
                 &format!("ceph-rbd-native/osd-{index}.raw.gz"),
                 &format!("osd-{index}.raw"),
             );
-            let mut config = import_core::pipeline::prepare_import_source_config(
-                path.to_str().unwrap(),
-                DataSourcePlatform::Linux,
-                None,
-            )
-            .unwrap();
-            let capture = freeze_linux(fixture, &path);
-            let source = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
-                .find_by_case(&fixture.case_id)
-                .unwrap()
-                .into_iter()
-                .find(|source| source.id.0 == capture.source.source_id)
-                .unwrap();
-            assert_eq!(
-                source.provenance.canonical_source_path,
-                Some(path.canonicalize().unwrap())
-            );
-            config.existing_data_source_id = Some(DataSourceId(capture.source.source_id.clone()));
-            NativeCatalogInput {
-                capture,
-                import_config: config,
-                job_id: fixture.job_id.clone(),
-                max_import_workers: None,
-            }
+            linux_input(fixture, &path)
         })
         .collect()
 }
 
-fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureRef {
+pub fn linux_input(fixture: &mut Fixture, path: &std::path::Path) -> NativeCatalogInput {
+    let mut config = import_core::pipeline::prepare_import_source_config(
+        path.to_str().unwrap(),
+        DataSourcePlatform::Linux,
+        None,
+    )
+    .unwrap();
+    let capture = freeze_linux(fixture, path, config.kind.clone());
+    let source = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+        .find_by_case(&fixture.case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id.0 == capture.source.source_id)
+        .unwrap();
+    assert_eq!(
+        source.provenance.canonical_source_path,
+        Some(path.canonicalize().unwrap())
+    );
+    config.existing_data_source_id = Some(source.id);
+    NativeCatalogInput {
+        capture,
+        import_config: config,
+        job_id: fixture.job_id.clone(),
+        max_import_workers: None,
+    }
+}
+
+fn freeze_linux(
+    fixture: &mut Fixture,
+    path: &std::path::Path,
+    kind: DataSourceKind,
+) -> SourceCaptureRef {
     use structure_runtime::intake::execute_structure_intake;
     use structure_runtime::intake::prepare_structure_intake;
     use structure_runtime::intake::PrepareStructureIntake;
     use structure_runtime::intake::StructureIntakeExecution;
+    let source_kind = match kind {
+        DataSourceKind::Raw => StructureBootstrapSourceKind::RawFile,
+        DataSourceKind::E01 => StructureBootstrapSourceKind::E01File,
+        _ => panic!("Ceph acceptance requires a RAW or E01 source"),
+    };
     let input = StructureIntakeRef {
         case_id: fixture.case_id.0.clone(),
         ticket_id: uuid::Uuid::new_v4().to_string(),
@@ -74,7 +87,7 @@ fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureR
         import_options: Some(StructureImportOptions {
             sources: vec![StructureSourceImportOptions {
                 source_id: input.source_id.clone(),
-                source_kind: DataSourceKind::Raw,
+                source_kind: kind,
                 platform: DataSourcePlatform::Linux,
                 profile: None,
                 import_set: None,
@@ -89,7 +102,7 @@ fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureR
         active_case_id: &fixture.case_id,
         submission: &submission,
         input: &input,
-        source_kind: StructureBootstrapSourceKind::RawFile,
+        source_kind,
         source_path: path,
     })
     .unwrap();
@@ -105,7 +118,7 @@ fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureR
     })
     .unwrap();
     let StructureBootstrapResult::Observed { receipt } = result else {
-        panic!("native RAW source observation")
+        panic!("native disk source observation")
     };
     receipt.capture
 }

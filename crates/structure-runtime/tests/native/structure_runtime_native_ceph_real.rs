@@ -1,11 +1,8 @@
-use crate::{catalog_fixture, discovery_fixture};
+use crate::{catalog_fixture, rbd_fixture};
 
 use std::{collections::BTreeSet, path::PathBuf};
 
-use domain::{
-    structure::{ActivityState, StructureBootstrapSourceKind},
-    DataSourceId, DataSourceKind, DataSourcePlatform,
-};
+use domain::structure::ActivityState;
 use structure_runtime::structure_runtime::native_source_seed;
 use structure_runtime::structure_runtime::register_native_catalog;
 use structure_runtime::structure_runtime::register_native_ceph;
@@ -235,28 +232,7 @@ fn reconstruct_from_environment(
     assert!(!paths.is_empty());
     let mut inputs = paths
         .iter()
-        .map(|path| {
-            let config = import_core::pipeline::prepare_import_source_config(
-                path.to_str().unwrap(),
-                DataSourcePlatform::Linux,
-                None,
-            )
-            .unwrap();
-            let bootstrap_kind = match config.kind {
-                DataSourceKind::Raw => StructureBootstrapSourceKind::RawFile,
-                DataSourceKind::E01 => StructureBootstrapSourceKind::E01File,
-                _ => panic!("Ceph acceptance requires a real RAW/E01 source"),
-            };
-            let capture = discovery_fixture::freeze(&mut fixture, path, bootstrap_kind);
-            let mut config = config;
-            config.existing_data_source_id = Some(DataSourceId(capture.source.source_id.clone()));
-            NativeCatalogInput {
-                capture,
-                import_config: config,
-                job_id: fixture.job_id.clone(),
-                max_import_workers: None,
-            }
-        })
+        .map(|path| rbd_fixture::linux_input(&mut fixture, path))
         .collect::<Vec<_>>();
     if separate_collections {
         for (index, input) in inputs.iter_mut().enumerate() {
@@ -265,6 +241,7 @@ fn reconstruct_from_environment(
     }
     let mut request = fixture.request(inputs.iter().map(|input| input.capture.clone()).collect());
     request.resource_policy.bytes = 1536 * 1024 * 1024;
+    request.resource_policy.readers = 8;
     request.resource_policy.active_work_items = 1024;
     let scope = source_scope_id(&request).unwrap();
     let seeds = request
