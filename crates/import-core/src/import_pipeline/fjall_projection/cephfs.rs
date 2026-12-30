@@ -1,4 +1,4 @@
-use persistence_source::store::PersistMode;
+use persistence_source::store::{ParserRecord, PersistMode};
 use persistence_source::SourceReadAccess;
 use serde_json::Value;
 
@@ -24,13 +24,13 @@ pub(super) fn mirror_namespace_locators(
     for (entry_id, payload) in payloads {
         super::generation::check_active(cancel, deadline_unix_ms)?;
         let payload = Value::Object(payload);
-        batch.push(persistence_source::store::ParserRecord {
+        batch.push(ParserRecord {
             id: format!("namespace-locator:{entry_id}"),
             data_source_id: source_id.to_owned(),
             family: "cephfs".to_owned(),
             kind: "ceph_fs_namespace_locator".to_owned(),
             status: "ready".to_owned(),
-            summary_sha256: infrastructure::hashing::sha256_bytes(payload.to_string().as_bytes()),
+            summary_blake3: ParserRecord::summary_digest(&payload),
             payload,
         });
         if batch.len() == BATCH_SIZE {

@@ -86,7 +86,7 @@ fn record(
         family: FAMILY.into(),
         kind: kind.into(),
         status: "ready".into(),
-        summary_sha256: infrastructure::hashing::sha256_bytes(payload.to_string().as_bytes()),
+        summary_blake3: ParserRecord::summary_digest(&payload),
         payload,
     })
 }

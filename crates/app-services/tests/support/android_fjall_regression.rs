@@ -256,9 +256,7 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
                     family: "other".into(),
                     kind: kind.into(),
                     status: "ready".into(),
-                    summary_sha256: infrastructure::hashing::sha256_bytes(
-                        payload.to_string().as_bytes(),
-                    ),
+                    summary_blake3: ParserRecord::summary_digest(&payload),
                     payload,
                 },
                 PersistMode::SyncAll,
@@ -282,8 +280,7 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
         .find(|record| record.family == "android")
         .unwrap();
     fact.payload = serde_json::json!({});
-    fact.summary_sha256 =
-        infrastructure::hashing::sha256_bytes(fact.payload.to_string().as_bytes());
+    fact.summary_blake3 = ParserRecord::summary_digest(&fact.payload);
     store.upsert(&fact, PersistMode::SyncAll).unwrap();
     assert!(get_source_android_device_info(
         &fixture.connection,
@@ -309,8 +306,7 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
         .unwrap();
     package.payload = serde_json::json!({"packageName":"org.invalid", "uid":"invalid",
         "sourceFileId":"file", "sourcePath":"system/packages.xml", "parser":"android.system-packages.v1"});
-    package.summary_sha256 =
-        infrastructure::hashing::sha256_bytes(package.payload.to_string().as_bytes());
+    package.summary_blake3 = ParserRecord::summary_digest(&package.payload);
     store.upsert(&package, PersistMode::SyncAll).unwrap();
     assert!(get_source_android_package_summary(
         &fixture.connection,

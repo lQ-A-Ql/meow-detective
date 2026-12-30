@@ -3,7 +3,6 @@ use persistence_fjall::{
     ParserRecordStore, PersistMode, ScanDirection,
 };
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 fn parser(id: &str, source: &str, family: &str, kind: &str) -> ParserRecord {
     let payload = json!({"id": id, "locator": format!("locator-{id}")});
@@ -13,7 +12,7 @@ fn parser(id: &str, source: &str, family: &str, kind: &str) -> ParserRecord {
         family: family.into(),
         kind: kind.into(),
         status: "ready".into(),
-        summary_sha256: hex::encode(Sha256::digest(payload.to_string().as_bytes())),
+        summary_blake3: ParserRecord::summary_digest(&payload),
         payload,
     }
 }
@@ -246,12 +245,12 @@ fn parser_field_index_replaces_old_value_atomically() {
     if let serde_json::Value::Object(fields) = &mut record.payload {
         fields.insert("locator".to_owned(), "old-locator".into());
     }
-    record.summary_sha256 = hex::encode(Sha256::digest(record.payload.to_string().as_bytes()));
+    record.summary_blake3 = ParserRecord::summary_digest(&record.payload);
     store.upsert(&record, PersistMode::SyncData).unwrap();
     if let serde_json::Value::Object(fields) = &mut record.payload {
         fields.insert("locator".to_owned(), "new-locator".into());
     }
-    record.summary_sha256 = hex::encode(Sha256::digest(record.payload.to_string().as_bytes()));
+    record.summary_blake3 = ParserRecord::summary_digest(&record.payload);
     store.upsert(&record, PersistMode::SyncData).unwrap();
     let snapshot = store.read_snapshot();
     assert!(store
@@ -359,7 +358,7 @@ fn parser_records_reject_summary_digest_mismatch() {
     let root = tempfile::tempdir().unwrap();
     let store = ParserRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
     let mut record = parser("bad-digest", "source", "linux", "fact");
-    record.summary_sha256 = "a".repeat(64);
+    record.summary_blake3 = "a".repeat(64);
     assert!(store.upsert(&record, PersistMode::SyncData).is_err());
 }
 

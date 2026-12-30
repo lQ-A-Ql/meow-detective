@@ -8,14 +8,13 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 mod parser_batch;
 mod parser_family;
 
 const RECORD_KIND: &str = "parser_record";
-const SCHEMA_VERSION: u16 = 1;
+const SCHEMA_VERSION: u16 = 2;
 const RECORD_FAMILY: &str = "parser.record";
 const FAMILY_INDEX: &str = "parser.family";
 const KIND_INDEX: &str = "parser.kind";
@@ -28,7 +27,7 @@ pub struct ParserRecord {
     pub family: String,
     pub kind: String,
     pub status: String,
-    pub summary_sha256: String,
+    pub summary_blake3: String,
     pub payload: Value,
 }
 
@@ -224,32 +223,26 @@ impl<S: crate::read_capability::SourceRecordRead> ParserRecordStore<S> {
     }
 }
 
+impl ParserRecord {
+    pub fn summary_digest(payload: &serde_json::Value) -> String {
+        blake3::hash(payload.to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    }
+}
+
 fn validate(record: &ParserRecord) -> Result<()> {
     if record.id.is_empty()
         || record.data_source_id.is_empty()
         || record.family.is_empty()
         || record.kind.is_empty()
         || record.status.is_empty()
-        || record.summary_sha256.is_empty()
     {
         return Err(FjallStorageError::InvalidEnvelope(
             "parser record identity fields are empty".to_owned(),
         ));
     }
-    if record.summary_sha256.len() != 64
-        || !record
-            .summary_sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err(FjallStorageError::InvalidEnvelope(
-            "parser record summary digest is invalid".to_owned(),
-        ));
-    }
-    let payload = serde_json::to_string(&record.payload)
-        .map_err(|error| FjallStorageError::Serialization(error.to_string()))?;
-    let digest = hex::encode(Sha256::digest(payload.as_bytes()));
-    if digest != record.summary_sha256 {
+    if ParserRecord::summary_digest(&record.payload) != record.summary_blake3 {
         return Err(FjallStorageError::EnvelopeDigestMismatch);
     }
     Ok(())

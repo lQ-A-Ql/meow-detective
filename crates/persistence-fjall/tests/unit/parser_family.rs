@@ -24,7 +24,7 @@ fn record(source: &str, family: &str, id: &str, kind: &str) -> ParserRecord {
         family: family.into(),
         kind: kind.into(),
         status: "ready".into(),
-        summary_sha256: hex::encode(crate::digest(payload.to_string().as_bytes())),
+        summary_blake3: ParserRecord::summary_digest(&payload),
         payload,
     }
 }

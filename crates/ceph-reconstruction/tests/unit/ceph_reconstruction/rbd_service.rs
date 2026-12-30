@@ -229,9 +229,7 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
                 family: "ceph".to_owned(),
                 kind: "ceph_bluestore_rbd_headers".to_owned(),
                 status: "ready".to_owned(),
-                summary_sha256: infrastructure::hashing::sha256_bytes(
-                    payload.to_string().as_bytes(),
-                ),
+                summary_blake3: ParserRecord::summary_digest(&payload),
                 payload,
             }],
             PersistMode::SyncAll,

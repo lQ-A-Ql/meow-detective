@@ -5,7 +5,6 @@ use persistence_fjall::{
     FjallStorageError, KeyspaceName, ParserRecord, ParserRecordStore, PartitionRecordStore,
     PersistMode, ScanDirection, SourceReadHandle, SourceStore, TimelineRecord, TimelineRecordStore,
 };
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
 fn fixture() -> (tempfile::TempDir, SourceStore) {
@@ -146,9 +145,7 @@ fn readonly_record_queries_keep_retained_artifacts_timeline_and_parser_records()
         family: "family".into(),
         kind: "kind".into(),
         status: "ready".into(),
-        summary_sha256: hex::encode(Sha256::digest(
-            serde_json::to_string(&payload).unwrap().as_bytes(),
-        )),
+        summary_blake3: ParserRecord::summary_digest(&payload),
         payload,
     };
     parsers.upsert(&parser, PersistMode::SyncAll).unwrap();
