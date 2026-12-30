@@ -94,6 +94,33 @@ fn coverage(verified: bool) -> TargetCoverage {
 }
 
 #[test]
+fn source_retirement_finds_the_run_through_transitive_view_inputs() {
+    let (connection, owner) = setup(&[]);
+    let repository = StructureRunRepo::new(&connection);
+    let run = repository.get(&owner.key).unwrap().unwrap();
+    let submission: StructureSubmission =
+        serde_json::from_value(run.registration.request.payload).unwrap();
+    let parent = source_capture(&connection, "case");
+    let middle = source_capture(&connection, "case");
+    let revisions = SourceRevisionRepo::new(&connection);
+    revisions
+        .bind_inputs("case", &middle.source.source_id, &[parent.source.clone()])
+        .unwrap();
+    revisions
+        .bind_inputs("case", submission.inputs[0].source_id(), &[middle.source])
+        .unwrap();
+    let runs = repository
+        .list_active_runs_for_source("case", &parent.source.source_id, 10)
+        .unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].registration.owner, owner);
+    assert!(repository
+        .list_active_runs_for_source("case", "independent", 10)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
     use domain::structure::StorageMember;
     use persistence_sqlite::repositories::StorageObjectRepo;

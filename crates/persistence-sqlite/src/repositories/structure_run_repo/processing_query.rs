@@ -30,12 +30,19 @@ impl<M: crate::CaseAccessMode> StructureRunRepo<'_, M> {
         let keys = self
             .conn
             .prepare(
-                "SELECT run.run_id FROM structure_runs AS run
+                "WITH RECURSIVE affected(source_id) AS (
+                     VALUES (?2)
+                     UNION
+                     SELECT input.derived_source_id FROM structure_view_inputs input
+                     JOIN affected ON affected.source_id=input.parent_source_id
+                     WHERE input.case_id=?1
+                 )
+                 SELECT run.run_id FROM structure_runs AS run
                  WHERE run.case_id=?1 AND run.state IN ('queued','running')
                    AND EXISTS (
                      SELECT 1 FROM json_each(run.request_json,'$.inputs') AS input
-                     WHERE json_extract(input.value,'$.capture.source.sourceId')=?2
-                        OR json_extract(input.value,'$.sourceId')=?2
+                     WHERE json_extract(input.value,'$.capture.source.sourceId') IN affected
+                        OR json_extract(input.value,'$.intake.sourceId') IN affected
                    )
                  ORDER BY run.rowid LIMIT ?3",
             )?

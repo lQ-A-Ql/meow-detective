@@ -97,6 +97,7 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
         app_services::graph::list_storage_objects(&*conn, &case.meta.id, None, false).unwrap();
     assert_eq!(page.objects.len(), 1);
     let published = &page.objects[0];
+    assert_eq!(published.object_id, version.storage_object_id);
     assert_eq!(published.version_id, version.id.0);
     assert_eq!(published.publication_sources, [derived.id.0.clone()]);
     assert_eq!(published.inventory.members.len(), 2);

@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use domain::structure::{canonical_identity, RunOwner, StorageInventory, StorageMember};
+use domain::structure::{
+    canonical_identity, NativeObjectId, RunOwner, StorageInventory, StorageMember,
+    StorageObjectVersion,
+};
 
 use super::{params, DbError, DbResult, StorageObjectRepo};
 
@@ -88,17 +91,17 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
         owner: &RunOwner,
         inventory: &StorageInventory,
         ids: &[String],
-        published_version: Option<&str>,
+        publication: Option<&StorageObjectVersion>,
     ) -> DbResult<()> {
         let case = &owner.key.case_id;
-        let object = canonical_identity(
-            "storage-inventory-object-v1",
-            &(case, &inventory.kind, &inventory.native_id),
-        )
-        .map_err(|error| DbError::System(error.to_string()))?;
-        let (version, state) = match published_version {
-            Some(version) => (version.to_owned(), "published"),
+        let (object, version, state) = match publication {
+            Some(version) => (
+                version.storage_object_id.clone(),
+                version.id.0.clone(),
+                "published",
+            ),
             None => (
+                candidate_object_id(case, inventory)?,
                 inventory
                     .version_id()
                     .map_err(|error| DbError::System(error.to_string()))?,
@@ -112,7 +115,7 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
         let created = self.conn.execute(
             "INSERT INTO storage_inventory(case_id,object_id,version_id,published_version,name,state)
              VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(case_id,version_id) DO NOTHING",
-            params![case, object, version, published_version, name, state],
+            params![case, object, version, publication.map(|item| &item.id.0), name, state],
         )?;
         let sequence: i64 = self.conn.query_row(
             "SELECT sequence FROM storage_inventory WHERE case_id=?1 AND version_id=?2 AND object_id=?3",
@@ -138,4 +141,18 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
         )?;
         Ok(())
     }
+}
+
+fn candidate_object_id(case: &str, inventory: &StorageInventory) -> DbResult<String> {
+    let (adapter, space) = match inventory.kind.as_str() {
+        "md_raid" => ("fs-lvm", "mdraid.array_uuid"),
+        "lvm_physical_volume" => ("fs-lvm", "lvm.pv_uuid"),
+        "volume_group" => ("fs-lvm", "lvm.vg_uuid"),
+        "btrfs_pool" => ("fs-btrfs", "btrfs.fsid"),
+        "ceph" => return Ok(format!("storage:ceph:{case}:{}", inventory.native_id)),
+        _ => return Err(DbError::System("invalid storage candidate kind".into())),
+    };
+    NativeObjectId::new(adapter, space, &inventory.native_id, case)
+        .map(|object| object.storage_object_id())
+        .map_err(|error| DbError::System(error.to_string()))
 }

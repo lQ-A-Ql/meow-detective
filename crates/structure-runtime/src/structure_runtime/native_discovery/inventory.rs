@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     ByteRange, NativeVersion, ObservationLocation, RunOwner, SourceRevisionRef, StorageInventory,
-    StorageMember,
+    StorageMember, StorageObjectVersion,
 };
+use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
 use evidence_access::storage_pools::{BtrfsDeviceIdentity, MdRaidMemberOrigin, MdRaidSuperblock};
 use persistence_sqlite::repositories::{CephRbdLineageRepo, SourceRevisionRepo, StorageObjectRepo};
 use persistence_sqlite::CaseWriteTx;
@@ -30,7 +31,7 @@ pub(in crate::structure_runtime) fn record_inventory(
         }
         NativeActivityResult::Derived(result) => {
             let inventory = published(tx, result)?;
-            record_publication(tx, owner, receipt, &result.version.id.0, inventory)?;
+            record_publication(tx, owner, receipt, &result.version, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Rbd(result)) => {
             let aggregate = CephRbdLineageRepo::new(tx)
@@ -53,7 +54,7 @@ pub(in crate::structure_runtime) fn record_inventory(
                 native_id: result.version.native_object_id.native_id.clone(),
                 members,
             };
-            record_publication(tx, owner, receipt, &result.version.id.0, inventory)?;
+            record_publication(tx, owner, receipt, &result.version, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. }) => {
             for osd in &evidence.inventories {
@@ -80,7 +81,7 @@ fn record_publication(
     tx: &CaseWriteTx<'_>,
     owner: &RunOwner,
     receipt: &str,
-    version: &str,
+    version: &StorageObjectVersion,
     inventory: StorageInventory,
 ) -> Result<(), RuntimeError> {
     let repo = StorageObjectRepo::new(tx);
@@ -186,12 +187,16 @@ fn observations(
                 let mut input = member(tx, source, id, "pv")?;
                 input.range = range;
                 input.native_version = observation.parser_version.clone();
-                rows.push(("lvm_physical_volume", id.into(), input));
+                rows.push((
+                    "lvm_physical_volume",
+                    normalize_lvm_uuid_for_match(id),
+                    input,
+                ));
             }
             NativeVersion::LvmCommitted { vg_uuid, seqno } => {
                 let mut input = member(tx, source, &source.source_id, "vg")?;
                 input.native_version = seqno.to_string();
-                rows.push(("volume_group", vg_uuid.clone(), input));
+                rows.push(("volume_group", normalize_lvm_uuid_for_match(vg_uuid), input));
             }
             _ => {}
         }
