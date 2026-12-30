@@ -1451,6 +1451,18 @@
     "unproven": "Physical independence unproven",
     "revision": "Source revision",
     "device": "Device identity",
+    "nativeVersion": "Member version",
+    "roles": {
+      "md": "MD array member",
+      "lv": "Logical volume {{id}}",
+      "pv": "Physical volume",
+      "vg": "Volume group",
+      "osd": "Ceph OSD",
+      "bluestore": "BlueStore",
+      "block": "OSD data device",
+      "db": "OSD database device",
+      "wal": "OSD log device"
+    },
     "slot": "Slot or device number",
     "range": "Evidence range",
     "bytes": "Start byte {{start}}, length {{length}}",

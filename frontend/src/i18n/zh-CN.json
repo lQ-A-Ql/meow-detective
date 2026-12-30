@@ -1446,6 +1446,18 @@
     "unproven": "物理独立性未证实",
     "revision": "来源修订",
     "device": "设备标识",
+    "nativeVersion": "成员版本",
+    "roles": {
+      "md": "MD 阵列成员",
+      "lv": "逻辑卷 {{id}}",
+      "pv": "物理卷",
+      "vg": "卷组",
+      "osd": "Ceph OSD",
+      "bluestore": "BlueStore",
+      "block": "OSD 数据设备",
+      "db": "OSD 数据库设备",
+      "wal": "OSD 日志设备"
+    },
     "slot": "槽位或设备编号",
     "range": "证据范围",
     "bytes": "从第 {{start}} 字节开始，长度 {{length}}",

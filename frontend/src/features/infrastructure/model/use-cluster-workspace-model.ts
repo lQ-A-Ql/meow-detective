@@ -23,6 +23,7 @@ export function useClusterWorkspaceModel() {
   const currentCase = useCurrentCase();
   const sources = useDataSources();
   const navigate = useNavigate();
+  const [panel, setPanel] = useState<'graph' | 'storage' | 'snapshots'>('graph');
   const [setId, setSetId] = useState('');
   const [view, setView] = useState<ClusterGraphView>('structure');
   const [query, setQuery] = useState('');
@@ -34,22 +35,26 @@ export function useClusterWorkspaceModel() {
   const sets = useQuery({
     queryKey: ['linux-evidence-sets', caseId ?? null],
     queryFn: () => listLinuxEvidenceSets(caseId!),
-    enabled: Boolean(caseId),
+    enabled: Boolean(caseId) && panel === 'graph',
   });
   const selectedSetId = sets.data?.find((item) => item.importSetId === setId)?.importSetId;
   const summary = useQuery({
     queryKey: ['linux-evidence-set-summary', caseId ?? null, selectedSetId ?? null],
     queryFn: () => getLinuxEvidenceSetSummary(caseId!, selectedSetId!),
-    enabled: Boolean(caseId && selectedSetId),
+    enabled: Boolean(caseId && selectedSetId) && panel === 'graph',
   });
   const graph = useQuery({
     queryKey: ['infrastructure', 'graph', caseId ?? null],
     queryFn: () => getInfrastructureGraph(caseId!),
-    enabled: Boolean(caseId),
+    enabled: Boolean(caseId) && panel === 'graph',
   });
   const allSources = useMemo(() => sources.data ?? [], [sources.data]);
-  const storage = useStorageWorkspace(caseId, allSources);
-  const snapshots = useClusterSnapshots(caseId, allSources);
+  const sourceNames = useMemo(
+    () => new Map(allSources.map((source) => [source.id, dataSourceQualifiedName(source)])),
+    [allSources],
+  );
+  const storage = useStorageWorkspace(caseId, allSources, panel === 'storage');
+  const snapshots = useClusterSnapshots(caseId, panel === 'snapshots');
   const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
   const visible = useMemo(
     () => clusterGraphView(graph.data, sourceIds, view, query, status),
@@ -64,7 +69,7 @@ export function useClusterWorkspaceModel() {
     .filter((source) => sourceIds.has(source.id))
     .map((source) => ({
       id: source.id,
-      name: dataSourceQualifiedName(source),
+      name: sourceNames.get(source.id)!,
       kindLabel: sourceKindLabel(source.kind),
       state: source.importState,
       derived: Boolean(source.derivation),
@@ -73,11 +78,15 @@ export function useClusterWorkspaceModel() {
   const nodeNames = new Map((graph.data?.nodes ?? []).map((node) => [node.id, node.name]));
   const evidence = selected.evidence.map((item) => ({
     ...item,
-    sourceName: allSources.find((source) => source.id === item.dataSourceId)?.name ?? item.dataSourceId,
+    sourceName: sourceNames.get(item.dataSourceId) ?? item.dataSourceId,
   }));
   return {
-    storage,
-    snapshots,
+    panel,
+    selectPanel: (value: string) => {
+      if (value === 'graph' || value === 'storage' || value === 'snapshots') setPanel(value);
+    },
+    storage: { ...storage, names: sourceNames },
+    snapshots: { ...snapshots, names: sourceNames },
     hasCase: Boolean(caseId),
     caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
@@ -119,14 +128,18 @@ export function useClusterWorkspaceModel() {
       if (item.evidenceRef) fileNavigation.jump(item.evidenceRef);
     },
     openTimeline: () =>
-      navigate(selectedSetId ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}` : '/timeline'),
+      navigate(
+        panel === 'graph' && selectedSetId
+          ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}`
+          : '/timeline',
+      ),
     refresh: () => {
-      if (storage.open) return void storage.refresh();
-      if (snapshots.open) return void snapshots.refresh();
+      void sources.refetch();
+      if (panel === 'storage') return void storage.refresh();
+      if (panel === 'snapshots') return void snapshots.refresh();
       void graph.refetch();
       if (selectedSetId) void summary.refetch();
       void sets.refetch();
-      void sources.refetch();
     },
   };
 }

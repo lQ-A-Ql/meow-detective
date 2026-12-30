@@ -8,8 +8,7 @@ import type { DataSourceSummary } from '@/types/models';
 
 const discoverable = new Set(['raw', 'e01', 'md_raid', 'lvm_logical_volume']);
 
-export function useStorageWorkspace(caseId: string | undefined, sources: DataSourceSummary[]) {
-  const [open, setOpen] = useState(false);
+export function useStorageWorkspace(caseId: string | undefined, sources: DataSourceSummary[], open: boolean) {
   const [history, setHistory] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState(new Set<string>());
@@ -39,7 +38,7 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
   const state = run.summary?.state;
   const running = submission.isPending || (!!reference && (!state || state === 'queued' || state === 'running'));
   const page = useInfiniteQuery({
-    queryKey: ['storage-objects', caseId, history],
+    queryKey: ['infrastructure', 'storage-objects', caseId, history],
     queryFn: ({ pageParam }) => listStorageObjects(caseId!, history, pageParam),
     initialPageParam: undefined as bigint | undefined,
     getNextPageParam: (value) => value.nextSequence,
@@ -47,17 +46,13 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
   });
   useEffect(() => {
     if (!reference || !state || running) return;
-    void cache.invalidateQueries({ queryKey: ['storage-objects', caseId] });
+    void cache.invalidateQueries({ queryKey: ['infrastructure'] });
     void cache.invalidateQueries({ queryKey: ['case', 'data-sources', caseId] });
-    void cache.invalidateQueries({ queryKey: ['infrastructure', 'graph', caseId] });
   }, [cache, caseId, reference, state, running, run.summary?.attemptId]);
   const objects = page.data?.pages.flatMap((value) => value.objects) ?? [];
   const error = submission.error ?? page.error;
   return {
-    open,
-    toggle: () => setOpen((value) => !value),
     rows,
-    names: new Map(sources.map((source) => [source.id, dataSourceQualifiedName(source)])),
     selection,
     setChecked: (key: string, checked: boolean) =>
       setSelection((current) => {
@@ -85,5 +80,3 @@ export function useStorageWorkspace(caseId: string | undefined, sources: DataSou
     refresh: page.refetch,
   };
 }
-
-export type StorageWorkspaceModel = ReturnType<typeof useStorageWorkspace>;

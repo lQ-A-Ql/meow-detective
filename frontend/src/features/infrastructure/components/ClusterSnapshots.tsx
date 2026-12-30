@@ -6,10 +6,10 @@ import { Textarea } from '@/app/components/ui/textarea';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState, KeyValueField } from '@/components/data-display';
-import type { ClusterSnapshotModel } from '../model/use-cluster-snapshots';
+import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { kindLabel, stateLabel } from '../logic/labels';
 
-export function ClusterSnapshots({ model }: { model: ClusterSnapshotModel }) {
+export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snapshots'] }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 text-xs">
@@ -72,6 +72,7 @@ export function ClusterSnapshots({ model }: { model: ClusterSnapshotModel }) {
                 <section className="space-y-1 border-t border-forensics-divider pt-3" key={String(event.sequence)}>
                   <h3 className="font-medium">{t(`clusterSnapshots.${event.reviewState}`)}</h3>
                   <div>{model.names.get(event.judgment!.sourceId) ?? event.judgment!.sourceId}</div>
+                  <div>{t(`clusterSnapshots.roles.${event.judgment!.role}`)}</div>
                   <div>
                     {t(`clusterSnapshots.${event.judgment!.decision}`)} · {event.judgment!.actor} · {event.recordedAt}
                   </div>

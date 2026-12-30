@@ -7,10 +7,10 @@ import { EmptyState } from '@/components/data-display';
 import { StatusBadge } from '@/components/status/StatusBadge';
 import { StructureRunStatusView } from '@/features/structure-runs';
 import { kindLabel, stateLabel } from '../logic/labels';
-import type { StorageWorkspaceModel } from '../model/use-storage-workspace';
+import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { StorageVersionDetails } from './StorageVersionDetails';
 
-export function StorageWorkspace({ model }: { model: StorageWorkspaceModel }) {
+export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['storage'] }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 text-xs">

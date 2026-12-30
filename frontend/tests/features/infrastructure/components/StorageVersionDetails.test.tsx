@@ -14,12 +14,14 @@ describe('StorageVersionDetails', () => {
       sharedRoots: ['a'],
       members: [
         { sourceId: 'lv1', slot: 0n, start: 9007199254740993n, length: 1024n, rootIds: ['a'] },
-        { sourceId: 'lv2', slot: 1n, rootIds: ['a'] },
+        { sourceId: 'lv2', slot: 1n, role: 'lv:vol-2', nativeVersion: '1027', rootIds: ['a'] },
       ],
     });
     render(<StorageVersionDetails item={item} names={new Map([['a', 'Disk A']])} />);
     expect(screen.getByText(i18n.t('storageWorkspace.shared', { names: 'Disk A' }))).toBeInTheDocument();
     expect(screen.getByText(i18n.t('storageWorkspace.unknownRange'))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('storageWorkspace.roles.lv', { id: 'vol-2' }))).toBeInTheDocument();
+    expect(screen.getByText('1027')).toBeInTheDocument();
     expect(screen.getByText(/9007199254740993/)).toBeInTheDocument();
     expect(screen.getByText(i18n.t('infrastructure.states.published'))).toBeInTheDocument();
   });

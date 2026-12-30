@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listClusterScopes, recordTopologyJudgment } from '@/lib/api/infrastructure';
-import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import { errorMessage } from '@/lib/errors';
-import type { DataSourceSummary } from '@/types/models';
 import type { ClusterMember } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 
-export function useClusterSnapshots(caseId: string | undefined, sources: DataSourceSummary[]) {
-  const [open, setOpen] = useState(false);
+export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
   const [history, setHistory] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
   const [selection, setSelection] = useState<ClusterMember>();
@@ -15,7 +12,7 @@ export function useClusterSnapshots(caseId: string | undefined, sources: DataSou
   const [reason, setReason] = useState('');
   const cache = useQueryClient();
   const query = useInfiniteQuery({
-    queryKey: ['cluster-snapshots', caseId, history],
+    queryKey: ['infrastructure', 'cluster-snapshots', caseId, history],
     queryFn: ({ pageParam }) => listClusterScopes(caseId!, history, pageParam),
     initialPageParam: undefined as bigint | undefined,
     getNextPageParam: (page) => page.nextSequence,
@@ -41,20 +38,17 @@ export function useClusterSnapshots(caseId: string | undefined, sources: DataSou
         previousEvent: prior?.sequence,
       }),
     onSuccess: () => setReason(''),
-    onSettled: () => cache.invalidateQueries({ queryKey: ['cluster-snapshots', caseId] }),
+    onSettled: () => cache.invalidateQueries({ queryKey: ['infrastructure', 'cluster-snapshots', caseId] }),
     retry: false,
   });
   const error = query.error ?? mutation.error;
   return {
-    open,
-    toggle: () => setOpen((value) => !value),
     history,
     setHistory,
     rows,
     current,
     member,
     prior,
-    names: new Map(sources.map((source) => [source.id, dataSourceQualifiedName(source)])),
     selectSnapshot: (id: string) => {
       setSnapshotId(id);
       setSelection(undefined);
@@ -80,5 +74,3 @@ export function useClusterSnapshots(caseId: string | undefined, sources: DataSou
     loadMore: () => void query.fetchNextPage(),
   };
 }
-
-export type ClusterSnapshotModel = ReturnType<typeof useClusterSnapshots>;

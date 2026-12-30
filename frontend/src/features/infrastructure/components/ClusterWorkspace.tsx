@@ -5,6 +5,7 @@ import { Input } from '@/app/components/ui/input';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { StatusNotice } from '@/app/components/ui/status-notice';
+import { ToggleGroup, ToggleGroupItem } from '@/app/components/ui/toggle-group';
 import { EmptyState } from '@/components/data-display';
 import { StatusBadge } from '@/components/status/StatusBadge';
 import { ContextBar } from '@/components/layout/ContextBar';
@@ -33,21 +34,12 @@ export function ClusterWorkspace({
     <WorkspaceFrame>
       <WorkspaceCard className="flex min-h-0 flex-1 flex-col">
         <ContextBar align="end" className="h-auto min-h-9 flex-wrap border-b border-forensics-divider py-1.5">
-          <Button
-            shape="pill"
-            size="xs"
-            variant="solid"
-            aria-pressed={model.storage.open}
-            onClick={model.storage.toggle}
-          >
-            {t(model.storage.open ? 'clusterWorkspace.title' : 'storageWorkspace.title')}
-          </Button>
-          {!model.storage.open && (
-            <Button shape="pill" size="xs" variant="solid" onClick={model.snapshots.toggle}>
-              {t(model.snapshots.open ? 'clusterSnapshots.graph' : 'clusterSnapshots.title')}
-            </Button>
-          )}
-          {!model.storage.open && !model.snapshots.open && model.sets.length ? (
+          <ToggleGroup type="single" size="sm" value={model.panel} onValueChange={model.selectPanel}>
+            <ToggleGroupItem value="graph">{t('clusterSnapshots.graph')}</ToggleGroupItem>
+            <ToggleGroupItem value="storage">{t('storageWorkspace.title')}</ToggleGroupItem>
+            <ToggleGroupItem value="snapshots">{t('clusterSnapshots.title')}</ToggleGroupItem>
+          </ToggleGroup>
+          {model.panel === 'graph' && model.sets.length ? (
             <Select value={model.selectedSetId ?? 'all'} onValueChange={model.selectSet}>
               <SelectTrigger className="mr-auto w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
                 <SelectValue />
@@ -75,14 +67,14 @@ export function ClusterWorkspace({
             {t('clusterWorkspace.timeline')}
           </Button>
         </ContextBar>
-        {model.storage.open && <StorageWorkspace model={model.storage} />}
-        {!model.storage.open && model.snapshots.open && <ClusterSnapshots model={model.snapshots} />}
-        {!model.storage.open && !model.snapshots.open && model.error ? (
+        {model.panel === 'storage' && <StorageWorkspace model={model.storage} />}
+        {model.panel === 'snapshots' && <ClusterSnapshots model={model.snapshots} />}
+        {model.panel === 'graph' && model.error ? (
           <StatusNotice tone="error" role="alert" className="py-2 text-xs">
             {model.error}
           </StatusNotice>
         ) : null}
-        <div className={model.storage.open || model.snapshots.open ? 'hidden' : 'flex min-h-0 flex-1'}>
+        <div className={model.panel === 'graph' ? 'flex min-h-0 flex-1' : 'hidden'}>
           <aside className="flex w-56 shrink-0 flex-col border-r border-forensics-divider">
             <div className="border-b border-forensics-divider p-3">
               <div className="text-xs text-forensics-text">
@@ -190,7 +182,7 @@ export function ClusterWorkspace({
             <div className="min-h-0 flex-1 overflow-auto">
               {model.loading ? (
                 <EmptyState>{t('common.loading')}</EmptyState>
-              ) : model.storage.open || model.snapshots.open ? null : model.nodes.length ? (
+              ) : model.panel !== 'graph' ? null : model.nodes.length ? (
                 topologyCanvas
               ) : (
                 <EmptyState

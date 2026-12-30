@@ -8,6 +8,11 @@ export function relationLabel(relation: string, t: TFunction) {
   return translatedOrHumanized(`infrastructure.relations.${relation}`, relation, t);
 }
 
+export function storageRoleLabel(role: string, t: TFunction) {
+  if (role.startsWith('lv:')) return t('storageWorkspace.roles.lv', { id: role.slice(3) });
+  return translatedOrHumanized(`storageWorkspace.roles.${role}`, role, t);
+}
+
 export function stateLabel(value: string, t: TFunction) {
   return translatedOrHumanized(`infrastructure.states.${value}`, value, t);
 }

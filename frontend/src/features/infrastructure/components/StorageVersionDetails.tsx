@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { KeyValueField } from '@/components/data-display';
 import type { StorageObject } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import { formatBytes } from '@/lib/format-bytes';
-import { kindLabel, stateLabel } from '../logic/labels';
+import { kindLabel, stateLabel, storageRoleLabel } from '../logic/labels';
 
 export function StorageVersionDetails({ item, names }: { item: StorageObject; names: ReadonlyMap<string, string> }) {
   const { t } = useTranslation();
@@ -30,6 +30,10 @@ export function StorageVersionDetails({ item, names }: { item: StorageObject; na
           <h3 className="font-medium">{names.get(member.sourceId) ?? member.sourceId}</h3>
           <KeyValueField label={t('storageWorkspace.revision')} value={member.revision.toString()} />
           <KeyValueField label={t('storageWorkspace.device')} value={member.deviceId} />
+          {member.role && <KeyValueField label={t('clusterSnapshots.role')} value={storageRoleLabel(member.role, t)} />}
+          {member.nativeVersion && (
+            <KeyValueField label={t('storageWorkspace.nativeVersion')} value={member.nativeVersion} />
+          )}
           {member.slot !== undefined && (
             <KeyValueField label={t('storageWorkspace.slot')} value={member.slot.toString()} />
           )}
