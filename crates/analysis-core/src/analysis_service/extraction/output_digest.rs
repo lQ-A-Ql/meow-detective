@@ -1,7 +1,6 @@
 use domain::{Artifact, TimelineEvent};
-use sha2::{Digest, Sha256};
 
-const DIGEST_DOMAIN: &[u8] = b"analysis-output-v3";
+const DIGEST_DOMAIN: &[u8] = b"analysis-output-blake3-v4";
 const ARTIFACT_ITEM_DOMAIN_A: &[u8] = b"analysis-artifact-item-v3:a";
 const ARTIFACT_ITEM_DOMAIN_B: &[u8] = b"analysis-artifact-item-v3:b";
 const TIMELINE_ITEM_DOMAIN_A: &[u8] = b"analysis-timeline-item-v3:a";
@@ -31,11 +30,11 @@ impl OutputDigestAccumulator {
     }
 
     pub(super) fn finish(&self) -> String {
-        let mut hasher = Sha256::new();
+        let mut hasher = blake3::Hasher::new();
         update_digest_field(&mut hasher, DIGEST_DOMAIN);
         self.artifacts.finish_into(&mut hasher);
         self.timeline_events.finish_into(&mut hasher);
-        hex::encode(hasher.finalize())
+        hasher.finalize().to_hex().to_string()
     }
 }
 
@@ -53,15 +52,15 @@ impl MultisetAccumulator {
         add_digest(&mut self.sum_b, item_digest(domain_b, record));
     }
 
-    fn finish_into(self, hasher: &mut Sha256) {
-        hasher.update(self.count.to_le_bytes());
-        hasher.update(self.sum_a);
-        hasher.update(self.sum_b);
+    fn finish_into(self, hasher: &mut blake3::Hasher) {
+        hasher.update(&self.count.to_le_bytes());
+        hasher.update(&self.sum_a);
+        hasher.update(&self.sum_b);
     }
 }
 
 fn item_digest(domain: &[u8], record: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     update_digest_field(&mut hasher, domain);
     update_digest_field(&mut hasher, record);
     hasher.finalize().into()
@@ -158,7 +157,7 @@ fn append_record_field(record: &mut Vec<u8>, value: &[u8]) {
     record.extend_from_slice(value);
 }
 
-fn update_digest_field(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
+fn update_digest_field(hasher: &mut blake3::Hasher, value: &[u8]) {
+    hasher.update(&(value.len() as u64).to_le_bytes());
     hasher.update(value);
 }

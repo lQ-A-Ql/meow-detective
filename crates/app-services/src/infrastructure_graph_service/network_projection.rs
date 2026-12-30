@@ -7,7 +7,6 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::DbResult;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct NetworkProjection {
@@ -242,7 +241,7 @@ impl NetworkProjection {
 
 pub(super) fn key(scope: &str, kind: &str, identity: &str) -> String {
     let bytes = serde_json::to_vec(&(scope, kind, identity)).expect("network identity serializes");
-    format!("network:{}", hex::encode(Sha256::digest(bytes)))
+    format!("network:{}", blake3::hash(&bytes))
 }
 
 pub(super) fn evidence(fact: &Fact) -> Evidence {

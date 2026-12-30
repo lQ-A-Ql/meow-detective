@@ -1,6 +1,5 @@
 use domain::{DataSourcePlatform, FileEntry};
 use evidence_access::file_service::SourceReadSession;
-use sha2::{Digest, Sha256};
 
 use super::{
     search_policy::{mime_hint_for_entry, search_budget_allows_file, should_read_text_index},
@@ -14,7 +13,7 @@ pub struct SampledSearchContent {
     pub skipped_count: u64,
     pub read_count: u64,
     pub admitted_bytes: u64,
-    pub records_sha256: String,
+    pub records_blake3: String,
 }
 
 pub(super) struct ContentSampler {
@@ -54,7 +53,9 @@ impl ContentSampler {
             return Ok(None);
         }
         for field in [&file.id.0, &file.path, &text.content, &text.encoding] {
-            self.quota.digest.update((field.len() as u64).to_le_bytes());
+            self.quota
+                .digest
+                .update(&(field.len() as u64).to_le_bytes());
             self.quota.digest.update(field.as_bytes());
         }
         self.quota.indexed += 1;
@@ -67,7 +68,7 @@ impl ContentSampler {
             skipped_count: self.quota.skipped,
             read_count: self.quota.files,
             admitted_bytes: self.quota.bytes,
-            records_sha256: hex::encode(self.quota.digest.finalize()),
+            records_blake3: self.quota.digest.finalize().to_hex().to_string(),
         }
     }
 }
@@ -78,7 +79,7 @@ struct ContentQuota {
     bytes: u64,
     indexed: u64,
     skipped: u64,
-    digest: Sha256,
+    digest: blake3::Hasher,
 }
 
 impl ContentQuota {

@@ -7,7 +7,6 @@ use persistence_source::repositories::GraphRepo;
 use persistence_source::repositories::SourceMetaRepo;
 use persistence_source::repositories::ARTIFACT_CURSOR_REVISION_KEY;
 use persistence_source::SourceWriteSession;
-use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn persist(
@@ -106,7 +105,7 @@ fn artifact(
     let id = format!(
         "carved-{}:{}",
         format_name.to_ascii_lowercase(),
-        hex::encode(Sha256::digest(identity))
+        blake3::hash(identity.as_bytes())
     );
     let attrs = serde_json::json!({"dataSourceId":candidate.source_id,"sourceRevision":source_revision,
         "inputFingerprint":candidate.revision,"view":candidate.view,

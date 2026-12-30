@@ -24,13 +24,12 @@ pub(super) fn identity(
     cancel: &AtomicBool,
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<String, TimelineProjectionError> {
-    use sha2::Digest;
     let catalog = persistence_source::runtime::open_source_for_read(conn)?;
     let source = persistence_source::control::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
     let snapshot = catalog.snapshot();
-    let mut hasher = sha2::Sha256::new();
-    hasher.update(platform.as_storage_str());
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(platform.as_storage_str().as_bytes());
     let mut cursor = None;
     let total = catalog.catalog_count(&snapshot, &source)?;
     let mut processed = 0;
@@ -51,18 +50,15 @@ pub(super) fn identity(
             ensure_active(cancel)?;
             let bytes = serde_json::to_vec(&record)
                 .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
-            hasher.update((bytes.len() as u64).to_be_bytes());
-            hasher.update(bytes);
+            hasher.update(&(bytes.len() as u64).to_be_bytes());
+            hasher.update(&bytes);
         }
         if let Some(progress) = progress {
             progress(TimelineWork::TimelineIdentity, processed, Some(total));
         }
         cursor = page.next_cursor;
         if cursor.is_none() {
-            return Ok(format!(
-                "file-activity-v2:{}",
-                hex::encode(hasher.finalize())
-            ));
+            return Ok(format!("file-activity-v2:{}", hasher.finalize()));
         }
     }
 }

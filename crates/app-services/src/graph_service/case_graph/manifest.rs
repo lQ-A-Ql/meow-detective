@@ -7,7 +7,6 @@ use std::{
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::CaseReadAccess;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use source_kernel::source_db;
 
@@ -106,7 +105,7 @@ pub(super) fn collect_case_graph_manifest(
     };
     let bytes = serde_json::to_vec(&payload)?;
     Ok(CaseGraphManifest {
-        digest: hex::encode(Sha256::digest(bytes)),
+        digest: blake3::hash(&bytes).to_hex().to_string(),
         sources,
     })
 }

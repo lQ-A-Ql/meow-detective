@@ -2,7 +2,6 @@ use super::fields::{category, selected, system_fields, text};
 use crate::analysis_service::AnalysisServiceError;
 use domain::report::{ReportEntity, ReportSection, ReportSourceSummary};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const MAX_ENTITIES: usize = 256;
@@ -48,7 +47,7 @@ impl Summary {
         if family == "EmailMessage" {
             increment(&mut section.counts, "attachments", attachments)?;
         }
-        let identity = hex::encode(Sha256::digest(identity.as_bytes()));
+        let identity = blake3::hash(identity.as_bytes()).to_hex().to_string();
         if section.entities.len() >= MAX_ENTITIES && !section.entities.contains_key(&identity) {
             section.partial = true;
             return Ok(true);

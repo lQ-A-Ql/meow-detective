@@ -28,7 +28,7 @@ pub(super) fn policy_for_modules(modules: impl IntoIterator<Item = PluginModuleM
             )
         })
         .collect::<BTreeSet<_>>();
-    domain::structure::canonical_identity_digest(
+    domain::structure::canonical_blake3(
         "plugin-analysis-policy-v1",
         &(
             super::analysis_extraction_policy_identity(),

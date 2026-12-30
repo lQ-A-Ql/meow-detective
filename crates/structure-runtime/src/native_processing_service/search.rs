@@ -54,7 +54,7 @@ pub(super) fn execute(
         output.details["content"] = serde_json::json!({
             "indexedCount": sampled.indexed_count, "skippedCount": sampled.skipped_count,
             "readCount": sampled.read_count, "admittedBytes": sampled.admitted_bytes,
-            "recordsSha256": sampled.records_sha256, "generation": marker.generation,
+            "recordsBlake3": sampled.records_blake3, "generation": marker.generation,
             "analysisMode": request.analysis_mode.as_str(), "producerPolicy": "bounded-search-sampling",
             "coverage": "sampled",
         });

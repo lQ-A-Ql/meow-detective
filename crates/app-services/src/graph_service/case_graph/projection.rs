@@ -13,7 +13,6 @@ use persistence_sqlite::repositories::CaseGraphRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseReadSession;
 use persistence_sqlite::CaseWriteSession;
-use sha2::{Digest, Sha256};
 
 use crate::entity_resolution::EntityMergeEngine;
 
@@ -325,14 +324,14 @@ fn case_entity_id(entity_type: &str, canonical: &str) -> String {
 }
 
 fn case_edge_id(hub_id: &str, source_id: &str) -> String {
-    let digest = Sha256::digest(format!("{hub_id}\0{source_id}").as_bytes());
-    format!("case:edge:correlates:{}", hex::encode(digest))
+    let digest = blake3::hash(format!("{hub_id}\0{source_id}").as_bytes());
+    format!("case:edge:correlates:{digest}")
 }
 
 fn identity_hash(entity_type: &str, canonical: &str) -> String {
-    hex::encode(Sha256::digest(
-        format!("{entity_type}\0{canonical}").as_bytes(),
-    ))
+    blake3::hash(format!("{entity_type}\0{canonical}").as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 fn scope_node(mut node: GraphNode, source_id: &domain::DataSourceId) -> GraphNode {

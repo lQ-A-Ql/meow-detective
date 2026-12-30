@@ -63,9 +63,8 @@ pub fn analysis_extraction_policy_identity() -> &'static str {
 }
 
 fn policy_identity(capabilities: impl IntoIterator<Item = AnalysisCapability>) -> String {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(b"analysis-extraction-policy-v2");
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"analysis-extraction-policy-blake3-v3");
     digest.update(super::ANALYSIS_EXTRACTOR_VERSION.as_bytes());
     for capability in capabilities {
         for value in [
@@ -74,11 +73,11 @@ fn policy_identity(capabilities: impl IntoIterator<Item = AnalysisCapability>) -
             format!("{:?}", capability.platform),
             format!("{:?}", capability.read_policy),
         ] {
-            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(&(value.len() as u64).to_be_bytes());
             digest.update(value.as_bytes());
         }
     }
-    hex::encode(digest.finalize())
+    digest.finalize().to_hex().to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

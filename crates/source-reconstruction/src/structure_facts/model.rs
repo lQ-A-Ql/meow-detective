@@ -6,7 +6,6 @@ use domain::structure::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::StructureFactError;
 
@@ -236,13 +235,13 @@ impl FactProjection {
 }
 
 pub(super) fn key(prefix: &str, values: &[&str]) -> String {
-    let mut digest = Sha256::new();
+    let mut digest = blake3::Hasher::new();
     digest.update(prefix.as_bytes());
     for value in values {
-        digest.update((value.len() as u64).to_le_bytes());
+        digest.update(&(value.len() as u64).to_le_bytes());
         digest.update(value.as_bytes());
     }
-    format!("{prefix}:{}", hex::encode(digest.finalize()))
+    format!("{prefix}:{}", digest.finalize())
 }
 
 pub(super) fn normalized_time(value: Option<&str>) -> Result<Option<String>, StructureFactError> {

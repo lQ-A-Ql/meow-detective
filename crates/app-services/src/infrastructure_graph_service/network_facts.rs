@@ -8,7 +8,6 @@ use persistence_sqlite::repositories::InfrastructureNetworkFactRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseWriteTx;
 use persistence_sqlite::DbResult;
-use sha2::{Digest, Sha256};
 
 use super::network_input::{is_cni_candidate, NetworkFile, NetworkInput};
 use source_reconstruction::cluster_service::parse_cni_config;
@@ -470,10 +469,7 @@ pub(super) fn push_fact_with_parser(
         "{case_id}\0{source_id}\0{}\0{}\0{kind}\0{subject}\0{value}",
         row.file_id, row.line_number
     );
-    let id = format!(
-        "network:{}",
-        hex::encode(Sha256::digest(identity.as_bytes()))
-    );
+    let id = format!("network:{}", blake3::hash(identity.as_bytes()));
     facts.push(Fact {
         id,
         case_id: case_id.to_string(),

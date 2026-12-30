@@ -23,7 +23,6 @@ tracing.workspace = true
 crossbeam-channel.workspace = true
 rayon.workspace = true
 hex.workspace = true
-sha2.workspace = true
 uuid.workspace = true
 
 domain.workspace = true
@@ -39,6 +38,7 @@ evidence-core.workspace = true
 search.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
 import-core = { path = ".", features = ["test-fixtures"] }
 analysis-core.workspace = true
 image-android.workspace = true
