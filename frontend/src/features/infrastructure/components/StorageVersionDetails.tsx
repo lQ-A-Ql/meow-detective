@@ -28,6 +28,9 @@ export function StorageVersionDetails({
       {item.missingSlots.length > 0 && (
         <KeyValueField label={t('storageWorkspace.missing')} value={item.missingSlots.join(', ')} />
       )}
+      {item.missingDevices.length > 0 && (
+        <KeyValueField label={t('storageWorkspace.missingDevices')} value={item.missingDevices.join(', ')} />
+      )}
       <KeyValueField
         label={t('storageWorkspace.faultDomain')}
         value={

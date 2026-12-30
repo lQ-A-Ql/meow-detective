@@ -85,7 +85,17 @@ fn validate_inputs(
                 revisions.require_current(&capture.source)?;
                 let (_, content) =
                     revisions.current(&capture.source.case_id, &capture.source.source_id)?;
-                if content.acquisition_id != capture.acquisition_id {
+                let windows = submission
+                    .version_selection
+                    .storage()
+                    .and_then(|selection| selection.windows.get(&capture.source.source_id));
+                if content.acquisition_id != capture.acquisition_id
+                    || windows.is_some_and(|ranges| {
+                        ranges
+                            .iter()
+                            .any(|range| range.end() > content.logical_size)
+                    })
+                {
                     return Err(StructureRunServiceError::InvalidRequest);
                 }
             }

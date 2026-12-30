@@ -19,15 +19,26 @@ pub fn discover_storage(
             .into_iter()
             .map(codec::capture_input)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok((input.client_request_key, captures, expected, capabilities))
+        let selection = codec::storage_selection(
+            input
+                .selection
+                .ok_or_else(|| CommandError::invalid_input("Missing storage selection"))?,
+        )?;
+        Ok((
+            input.client_request_key,
+            captures,
+            selection,
+            expected,
+            capabilities,
+        ))
     });
     let state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok((key, captures, expected, capabilities)) => {
+            Ok((key, captures, selection, expected, capabilities)) => {
                 super::support::execute(state, expected, move |service, active| {
                     service
-                        .discover_storage(active, captures, key, capabilities)
+                        .discover_storage(active, captures, selection, key, capabilities)
                         .map_err(CommandError::from_typed_service_error)
                 })
                 .await

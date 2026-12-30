@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import { ReadOperationPlanSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
 import { dependencies, storageOperations, storageRange } from '@/features/infrastructure/logic/storage-range';
+import { authorizedRanges } from '@/features/infrastructure/logic/storage-selection';
 import {
   clusterSourceIds,
   clusterGraphView,
@@ -36,6 +37,17 @@ const source = (id: string, parents: string[] = []): DataSourceSummary => ({
 });
 
 describe('storage dependencies', () => {
+  it('keeps disjoint partition windows separate and refuses overlapping or blank selections', () => {
+    const lower = { start: '0x200', length: '512' };
+    const higher = { start: '1024', length: '4096' };
+    expect(authorizedRanges([higher, lower])).toEqual([
+      { start: 512n, length: 512n },
+      { start: 1024n, length: 4096n },
+    ]);
+    expect(authorizedRanges([lower, { ...higher, start: '1023' }])).toBeUndefined();
+    expect(authorizedRanges([{ start: '', length: '' }])).toBeUndefined();
+  });
+
   it('follows only the captured parent revision when a disk is replaced', () => {
     const disk = source('disk');
     const lv = source('lv', ['disk', 'other']);

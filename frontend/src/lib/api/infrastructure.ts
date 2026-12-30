@@ -70,11 +70,30 @@ export async function listStorageObjects(caseId: string, includeHistory: boolean
   return protobufValue(response.result);
 }
 
-export async function discoverStorage(caseId: string, captures: SourceCaptureRef[]) {
+export interface StorageInputSelection {
+  capture: SourceCaptureRef;
+  ranges: { start: bigint; length: bigint }[];
+}
+
+export type StorageSubmission =
+  { mode: 'automatic' | 'inspect'; inputs: StorageInputSelection[] } | { mode: 'selected'; planId: string };
+
+export async function discoverStorage(caseId: string, request: StorageSubmission) {
+  const inputs = request.mode === 'selected' ? [] : request.inputs;
+  const windows = inputs.flatMap(({ capture, ranges }) =>
+    ranges.length ? [{ sourceId: capture.source!.sourceId, ranges }] : [],
+  );
+  const publication =
+    request.mode === 'selected' ? { case: request.mode, value: request.planId } : { case: request.mode, value: {} };
   const response = await apiClient.requestProto(
     COMMANDS.infrastructure.DISCOVER_STORAGE,
     DiscoverStorageRequestSchema,
-    { caseId, captures, clientRequestKey: crypto.randomUUID() },
+    {
+      caseId,
+      captures: inputs.map((input) => input.capture),
+      clientRequestKey: crypto.randomUUID(),
+      selection: { windows, publication },
+    },
     RunReferenceResponseSchema,
   );
   return runReference(protobufValue(response.result));

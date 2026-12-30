@@ -1,11 +1,11 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    RunReference, SourceCaptureRef, StructureGoal, StructureInputRef, StructureSubmission,
-    VersionSelection,
+    RunReference, SourceCaptureRef, StoragePublication, StorageSelection, StructureGoal,
+    StructureInputRef, StructureSubmission, VersionSelection,
 };
 use domain::structure_query::{PlanRunRequest, RunRequest};
-use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::{DataSourceRepo, StorageObjectRepo};
 use source_kernel::source_db::ActiveCase;
 
 use super::{Result, RuntimeCapabilityPort, StructureRunControlError, StructureRunControlService};
@@ -15,10 +15,11 @@ impl StructureRunControlService {
         &self,
         active: &ActiveCase,
         sources: Vec<SourceCaptureRef>,
+        selection: StorageSelection,
         client_request_key: String,
         capabilities: Arc<dyn RuntimeCapabilityPort>,
     ) -> Result<RunReference> {
-        let submission = storage_submission(active, sources)?;
+        let submission = storage_submission(active, sources, selection)?;
         let planned = self.plan(
             active,
             &PlanRunRequest {
@@ -39,24 +40,44 @@ impl StructureRunControlService {
 
 fn storage_submission(
     active: &ActiveCase,
-    sources: Vec<SourceCaptureRef>,
+    mut sources: Vec<SourceCaptureRef>,
+    mut selection: StorageSelection,
 ) -> Result<StructureSubmission> {
+    let case_id = active.meta.id.0.clone();
+    let conn = active.write_session()?;
+    if let StoragePublication::Selected(id) = &selection.publication {
+        if !sources.is_empty() || !selection.windows.is_empty() {
+            return Err(StructureRunControlError::InvalidRequest);
+        }
+        let proposal = StorageObjectRepo::new(&*conn)
+            .proposal(&case_id, id)?
+            .ok_or(StructureRunControlError::InvalidRequest)?;
+        sources = proposal.captures;
+        selection.windows = proposal.windows;
+    }
     if sources.is_empty() || sources.len() > 1024 {
         return Err(StructureRunControlError::InvalidRequest);
     }
-    let case_id = active.meta.id.0.clone();
-    let conn = active.write_session()?;
     let registry = DataSourceRepo::new(&*conn);
     let mut inputs = Vec::new();
     for capture in sources {
         let id = domain::DataSourceId(capture.source.source_id.clone());
+        let kind = registry.source_kind(&id)?;
         if capture.source.case_id != case_id
+            || (matches!(
+                kind,
+                domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
+            ) && !registry
+                .find_storage(&id)?
+                .is_some_and(|record| record.import_state == "ready"))
             || !matches!(
-                registry.source_kind(&id)?,
+                kind,
                 domain::DataSourceKind::Raw
                     | domain::DataSourceKind::E01
                     | domain::DataSourceKind::LvmLogicalVolume
                     | domain::DataSourceKind::MdRaid
+                    | domain::DataSourceKind::CephRbd
+                    | domain::DataSourceKind::NestedRange
             )
         {
             return Err(StructureRunControlError::InvalidRequest);
@@ -67,7 +88,7 @@ fn storage_submission(
         case_id,
         inputs,
         targets: Vec::new(),
-        version_selection: VersionSelection::Current,
+        version_selection: VersionSelection::Storage { selection },
         goals: BTreeSet::from([StructureGoal::Inventory]),
         analysis_profiles: BTreeSet::new(),
         resource_policy: crate::structure_import_service::resource_policy(),

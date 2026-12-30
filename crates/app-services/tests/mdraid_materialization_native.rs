@@ -51,7 +51,16 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
     let service = StructureRunControlService::new(tasks.clone(), port.clone());
     let discover = |selection, request: &str| {
         let run = service
-            .discover_storage(&case, selection, request.into(), port.clone())
+            .discover_storage(
+                &case,
+                selection,
+                domain::structure::StorageSelection {
+                    publication: domain::structure::StoragePublication::Automatic,
+                    windows: Default::default(),
+                },
+                request.into(),
+                port.clone(),
+            )
             .unwrap();
         let key = domain::structure::RunKey {
             case_id: run.case_id,

@@ -9,41 +9,13 @@ import { StructureRunStatusView } from '@/features/structure-runs';
 import { kindLabel, stateLabel } from '../logic/labels';
 import type { ClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { StorageVersionDetails } from './StorageVersionDetails';
+import { StorageInputSelector } from './StorageInputSelector';
 
 export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['storage'] }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 text-xs">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-forensics-divider">
-        <h2 className="p-3 font-medium">{t('storageWorkspace.inputs')}</h2>
-        <ScrollArea className="min-h-0 flex-1">
-          {model.rows.map((row) => (
-            <label key={row.key} className="flex cursor-pointer items-center gap-2 px-3 py-2">
-              <Checkbox
-                checked={model.selection.has(row.key)}
-                disabled={model.running}
-                onCheckedChange={(value) => model.setChecked(row.key, value === true)}
-              />
-              <span className="min-w-0">
-                <span className="block truncate" title={row.name}>
-                  {row.name}
-                </span>
-                <span className="text-[10px] text-forensics-muted">{row.kind}</span>
-              </span>
-            </label>
-          ))}
-          {!model.rows.length && <EmptyState>{t('storageWorkspace.noInputs')}</EmptyState>}
-        </ScrollArea>
-        <Button
-          className="m-3"
-          variant="solid"
-          size="sm"
-          disabled={model.running || !model.selectedCount}
-          onClick={model.discover}
-        >
-          {t('storageWorkspace.discover', { count: model.selectedCount })}
-        </Button>
-      </aside>
+      <StorageInputSelector model={model} />
       <ScrollArea className="min-w-0 flex-1">
         <div className="space-y-3 p-4">
           <div className="flex items-center justify-between">
@@ -96,6 +68,11 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
         </div>
       </ScrollArea>
       <ScrollArea className="w-80 shrink-0 border-l border-forensics-divider">
+        {model.publish && (
+          <Button variant="solid" size="sm" className="m-3" disabled={model.running} onClick={model.publish}>
+            {t('storageWorkspace.publish')}
+          </Button>
+        )}
         {model.current ? (
           <StorageVersionDetails
             item={model.current}
