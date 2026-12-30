@@ -167,7 +167,15 @@ fn evidence_set_manifest_write_is_atomic_and_readable() {
 fn ceph_scope_report_round_trips_and_rejects_path_components() {
     let case_root = tempfile::TempDir::new().unwrap();
     let report = ceph_reconstruction::ceph_reconstruction::InventoryCoverageReport {
-        policy: ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+        policy: ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
+            8,
+            3,
+            2,
+            "osdmap:epoch-17",
+            Some(17),
+            None,
+        )
+        .unwrap(),
         expected_count: 3,
         observed_count: 3,
         state: ceph_reconstruction::ceph_reconstruction::InventoryCoverageState::Complete,

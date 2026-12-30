@@ -20,7 +20,6 @@ mod rbd_reader;
 mod rbd_service;
 mod source_bound_lvm;
 
-pub const STRICT_RBD_REPLICA_COUNT: usize = 3;
 pub use object_version::{
     bind_ceph_object_version_in_tx, cephfs_native_object_id, rbd_native_object_id,
 };

@@ -209,7 +209,15 @@ fn setup_recoverable_catalog(
             CEPH_SCOPE_ID,
             &descriptor(),
             &replicas,
-            &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+            &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
+                8,
+                3,
+                2,
+                "osdmap:epoch-17",
+                Some(17),
+                None,
+            )
+            .unwrap(),
         ))
         .expect("insert derived lineage");
     let revisions = SourceRevisionRepo::new(&connection);
@@ -406,7 +414,15 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
             ceph_scope_id: CEPH_SCOPE_ID,
             replicas: &[],
             replica_records: &replicas,
-            policy: &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+            policy: &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
+                8,
+                3,
+                2,
+                "osdmap:epoch-17",
+                Some(17),
+                None,
+            )
+            .unwrap(),
             cancel_token: &std::sync::atomic::AtomicBool::new(false),
             deadline_unix_ms: None,
             publication_guard: None,
@@ -573,7 +589,8 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
             ceph_scope_id: CEPH_SCOPE_ID,
             replicas: &[],
             replica_records: &replicas,
-            policy: &RbdReplicaPolicy::strict_legacy(),
+            policy: &RbdReplicaPolicy::trusted_pool(8, 3, 2, "osdmap:epoch-17", Some(17), None)
+                .unwrap(),
             cancel_token: &std::sync::atomic::AtomicBool::new(false),
             deadline_unix_ms: None,
             publication_guard: None,

@@ -25,7 +25,11 @@ fn aggregate() -> CephRbdLineageAggregate {
             snapshot_id: None,
             encrypted: false,
             expected_replica_count: 3,
-            replica_policy_fingerprint: RbdReplicaPolicy::strict_legacy().fingerprint(),
+            replica_policy_fingerprint: RbdReplicaPolicy::trusted_pool(
+                8, 3, 2, "osdmap:epoch-17", Some(17), None,
+            )
+            .unwrap()
+            .fingerprint(),
         },
         replicas: (0..3)
             .map(|ordinal| CephRbdReplicaRecord {
@@ -94,7 +98,10 @@ fn runtime_requires_a_complete_coverage_report() {
         super::DerivedRbdReaderError::CoverageNotProven { state } if state == "missing"
     ));
 
-    let report = super::super::assess_inventory_coverage(&[], &RbdReplicaPolicy::strict_legacy());
+    let report = super::super::assess_inventory_coverage(
+        &[],
+        &RbdReplicaPolicy::trusted_pool(8, 3, 2, "osdmap:epoch-17", Some(17), None).unwrap(),
+    );
     crate::cluster_scope::write_ceph_scope_coverage_report(case_root.path(), "cluster-1", &report)
         .expect("write incomplete coverage report");
     let error = load_proven_rbd_policy(

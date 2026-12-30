@@ -204,7 +204,15 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
             inputs.replicas.clone(),
             descriptor.metadata.data_pool_id,
             vec![],
-            ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::strict_legacy(),
+            ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
+                8,
+                3,
+                2,
+                "osdmap:epoch-17",
+                Some(17),
+                None,
+            )
+            .unwrap(),
         )
         .unwrap();
         let error = open_rbd_head_image(&descriptor, Box::new(provider))

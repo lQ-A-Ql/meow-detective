@@ -3,17 +3,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::STRICT_RBD_REPLICA_COUNT;
 
 /// The source of truth used to decide how many RBD replicas must be present.
 ///
-/// A directory containing N OSDs is not evidence that an RBD pool has N
-/// replicas.  The strict legacy policy is therefore the only policy that can
-/// be selected without a parsed pool/OSD map or equivalent trusted artifact.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RbdReplicaPolicy {
-    StrictLegacy,
     TrustedPool(PoolReplicaEvidence),
 }
 
@@ -29,10 +24,6 @@ pub struct PoolReplicaEvidence {
 }
 
 impl RbdReplicaPolicy {
-    pub fn strict_legacy() -> Self {
-        Self::StrictLegacy
-    }
-
     pub fn trusted_pool(
         pool_id: i64,
         size: u32,
@@ -53,47 +44,36 @@ impl RbdReplicaPolicy {
 
     pub fn expected_count(&self) -> usize {
         match self {
-            Self::StrictLegacy => STRICT_RBD_REPLICA_COUNT,
             Self::TrustedPool(evidence) => evidence.size as usize,
         }
     }
 
     pub fn validate(&self) -> Result<(), ReplicaPolicyError> {
         match self {
-            Self::StrictLegacy => Ok(()),
             Self::TrustedPool(evidence) => evidence.validate(),
         }
     }
 
     pub fn validate_for_pool(&self, pool_id: i64) -> Result<(), ReplicaPolicyError> {
         self.validate()?;
-        if let Self::TrustedPool(evidence) = self {
-            if evidence.pool_id != pool_id {
-                return Err(ReplicaPolicyError::PoolMismatch);
-            }
+        let Self::TrustedPool(evidence) = self;
+        if evidence.pool_id != pool_id {
+            return Err(ReplicaPolicyError::PoolMismatch);
         }
         Ok(())
     }
 
     pub fn storage_key(&self) -> &'static str {
-        match self {
-            Self::StrictLegacy => "strict_rbd_replica_count",
-            Self::TrustedPool(_) => "trusted_pool_size",
-        }
+        "trusted_pool_size"
     }
 
     pub fn source(&self) -> &'static str {
-        match self {
-            Self::StrictLegacy => "legacy_default",
-            Self::TrustedPool(_) => "pool_map_or_trusted_artifact",
-        }
+        "pool_map_or_trusted_artifact"
     }
 
     pub fn pool_evidence(&self) -> Option<&PoolReplicaEvidence> {
-        match self {
-            Self::StrictLegacy => None,
-            Self::TrustedPool(evidence) => Some(evidence),
-        }
+        let Self::TrustedPool(evidence) = self;
+        Some(evidence)
     }
 
     /// Return a canonical, content-addressed identity for the policy that was
@@ -104,10 +84,6 @@ impl RbdReplicaPolicy {
         let mut hasher = Sha256::new();
         update_fingerprint_field(&mut hasher, b"meow-detective-rbd-policy-v1");
         match self {
-            Self::StrictLegacy => {
-                update_fingerprint_field(&mut hasher, b"strict_legacy");
-                update_fingerprint_field(&mut hasher, &STRICT_RBD_REPLICA_COUNT.to_le_bytes());
-            }
             Self::TrustedPool(evidence) => {
                 update_fingerprint_field(&mut hasher, b"trusted_pool");
                 update_fingerprint_field(&mut hasher, &evidence.pool_id.to_le_bytes());
@@ -271,7 +247,6 @@ pub struct InventoryEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryCoverageReport {
-    #[serde(default = "RbdReplicaPolicy::strict_legacy")]
     pub policy: RbdReplicaPolicy,
     pub expected_count: usize,
     pub observed_count: usize,

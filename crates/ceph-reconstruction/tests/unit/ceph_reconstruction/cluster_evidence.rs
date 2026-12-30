@@ -18,12 +18,8 @@ fn evidence(
 }
 
 fn policy(expected_count: u32) -> RbdReplicaPolicy {
-    if expected_count == 3 {
-        RbdReplicaPolicy::strict_legacy()
-    } else {
-        RbdReplicaPolicy::trusted_pool(8, expected_count, 1, "unit-test", None, None)
-            .expect("valid pool evidence")
-    }
+    RbdReplicaPolicy::trusted_pool(8, expected_count, 1, "unit-test", None, None)
+        .expect("valid pool evidence")
 }
 
 #[test]
