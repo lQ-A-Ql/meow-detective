@@ -47,7 +47,7 @@ pub(super) fn volume(
     let selected = &metadata.logical_volumes[index];
     if metadata.seqno != plan.vg_seqno
         || selected.size_bytes != plan.logical_size
-        || super::plan::segment_digest(&metadata, selected)? != plan.segment_sha256
+        || super::plan::segment_digest(&metadata, selected)? != plan.segment_blake3
     {
         return Err(LvmPlanError::SourceContentChanged);
     }

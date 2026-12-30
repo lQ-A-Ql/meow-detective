@@ -7,13 +7,8 @@ pub fn lvm_source_fingerprint(source_path: &str) -> String {
         return "<unknown>".to_string();
     }
 
-    let digest = <sha2::Sha256 as sha2::Digest>::digest(source_path.as_bytes());
-    let short_hash = digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("path-sha256:{short_hash}")
+    let digest = blake3::hash(source_path.as_bytes()).to_hex();
+    format!("path-blake3:{}", &digest[..16])
 }
 
 pub fn normalize_lvm_uuid_for_match(uuid: &str) -> String {

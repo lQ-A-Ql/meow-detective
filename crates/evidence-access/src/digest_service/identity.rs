@@ -1,11 +1,11 @@
 //! Evidence revision derived from registered identity and bounded source metadata.
 
 use super::{DigestServiceError, DigestTarget};
+use blake3::Hasher;
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
-use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::{binding_for_scope, SourceReadScope};
 use std::{
     collections::BTreeMap,
@@ -51,7 +51,7 @@ pub fn snapshot(
         capture,
         source_id: source_id.0,
         file_id: None,
-        revision: hex::encode(hasher.finalize()),
+        revision: hasher.finalize().to_hex().to_string(),
         capture_matches_input,
     })
 }
@@ -69,7 +69,7 @@ pub(super) fn validate_source_snapshot(
     let source_id = DataSourceId(source.source_id.clone());
     let (hasher, _, _, capture_matches_input) =
         source_base_with_capture(conn, &case, &source_id, true, Some(&observed.capture))?;
-    if hex::encode(hasher.finalize()) != observed.revision
+    if hasher.finalize().to_hex().as_str() != observed.revision
         || capture_matches_input != observed.capture_matches_input
     {
         return Err(DigestServiceError::EvidenceChanged);
@@ -130,7 +130,7 @@ pub fn snapshot_files(
                 capture: capture.clone(),
                 source_id: source_id.0.clone(),
                 file_id: Some(canonical),
-                revision: hex::encode(hasher.finalize()),
+                revision: hasher.finalize().to_hex().to_string(),
                 capture_matches_input,
             },
         );
@@ -183,7 +183,7 @@ pub(super) fn snapshot_bound_file(
         capture,
         source_id: file.data_source_id.0.clone(),
         file_id: Some(file.encode().0),
-        revision: hex::encode(hasher.finalize()),
+        revision: hasher.finalize().to_hex().to_string(),
         capture_matches_input,
     })
 }
@@ -192,11 +192,11 @@ pub(super) fn scope_error(error: std::io::Error) -> DigestServiceError {
     error.into()
 }
 
-fn hash_file_entry(hasher: &mut Sha256, entry: &domain::FileEntry) {
+fn hash_file_entry(hasher: &mut Hasher, entry: &domain::FileEntry) {
     hasher.update(b"file\0");
     hasher.update(entry.id.0.as_bytes());
     hasher.update(entry.path.as_bytes());
-    hasher.update(entry.size.unwrap_or_default().to_le_bytes());
+    hasher.update(&entry.size.unwrap_or_default().to_le_bytes());
     hasher.update(
         format!(
             "{:?}:{:?}:{:?}",
@@ -211,7 +211,7 @@ fn source_base(
     case: &CaseId,
     source_id: &DataSourceId,
     include_tree: bool,
-) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
+) -> Result<(Hasher, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
     source_base_with_capture(conn, case, source_id, include_tree, None)
 }
 
@@ -221,12 +221,12 @@ fn source_base_with_capture(
     source_id: &DataSourceId,
     include_tree: bool,
     expected: Option<&SourceCaptureRef>,
-) -> Result<(Sha256, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
+) -> Result<(Hasher, DataSourceKind, SourceCaptureRef, bool), DigestServiceError> {
     let (source, storage) = DataSourceRepo::new(conn)
         .find_by_id_with_storage(case, source_id)?
         .ok_or(DigestServiceError::NotFound)?;
-    let mut hasher = Sha256::new();
-    hasher.update(b"evidence-revision-v3\0");
+    let mut hasher = Hasher::new();
+    hasher.update(b"evidence-revision-blake3-v4\0");
     hasher.update(case.0.as_bytes());
     hasher.update(source.id.0.as_bytes());
     hasher.update(format!("{:?}", source.kind).as_bytes());
@@ -237,9 +237,9 @@ fn source_base_with_capture(
             .find_range(source_id)?
             .ok_or(DigestServiceError::NotFound)?;
         hasher.update(locator.revision.as_bytes());
-        hasher.update(locator.length.to_le_bytes());
+        hasher.update(&locator.length.to_le_bytes());
         let (capture, capture_matches_input) = capture(conn, case, source_id, None, expected)?;
-        hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
+        hasher.update(&serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
         return Ok((hasher, source.kind, capture, capture_matches_input));
     }
     hash_metadata(&mut hasher, &source.source_path)?;
@@ -266,7 +266,7 @@ fn source_base_with_capture(
     };
     let (capture, capture_matches_input) =
         capture(conn, case, source_id, physical_paths.as_deref(), expected)?;
-    hasher.update(serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
+    hasher.update(&serde_json::to_vec(&capture).map_err(|_| DigestServiceError::InvalidInput)?);
     Ok((hasher, source.kind, capture, capture_matches_input))
 }
 
@@ -307,20 +307,20 @@ fn capture(
     Ok((capture, capture_matches_input))
 }
 
-fn hash_metadata(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceError> {
+fn hash_metadata(hash: &mut Hasher, path: &Path) -> Result<(), DigestServiceError> {
     let metadata = std::fs::metadata(path).map_err(io_error)?;
     hash.update(path.as_os_str().to_string_lossy().as_bytes());
-    hash.update(metadata.len().to_le_bytes());
+    hash.update(&metadata.len().to_le_bytes());
     let modified = metadata.modified().map_err(io_error)?;
     hash.update(format!("{modified:?}").as_bytes());
     hash_native_identity(hash, path)?;
     Ok(())
 }
 
-fn hash_native_identity(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceError> {
+fn hash_native_identity(hash: &mut Hasher, path: &Path) -> Result<(), DigestServiceError> {
     let identity = source_kernel::source_runtime::physical_file_identity(path).map_err(io_error)?;
-    hash.update((identity.len() as u64).to_le_bytes());
-    hash.update(identity);
+    hash.update(&(identity.len() as u64).to_le_bytes());
+    hash.update(&identity);
     Ok(())
 }
 
@@ -334,7 +334,7 @@ fn io_error(error: std::io::Error) -> DigestServiceError {
 // A directory mtime does not change when an existing child's bytes change.
 // Walk deterministically without following symlinks and fail rather than issue
 // an unverifiable revision if the bounded metadata inventory is exceeded.
-fn hash_tree(hash: &mut Sha256, root: &Path) -> Result<(), DigestServiceError> {
+fn hash_tree(hash: &mut Hasher, root: &Path) -> Result<(), DigestServiceError> {
     let mut pending = vec![root.to_path_buf()];
     let mut count = 0usize;
     while let Some(directory) = pending.pop() {
@@ -351,7 +351,7 @@ fn hash_tree(hash: &mut Sha256, root: &Path) -> Result<(), DigestServiceError> {
             }
             let metadata = std::fs::symlink_metadata(&path).map_err(io_error)?;
             hash.update(path.as_os_str().to_string_lossy().as_bytes());
-            hash.update(metadata.len().to_le_bytes());
+            hash.update(&metadata.len().to_le_bytes());
             hash.update(format!("{:?}", metadata.modified().map_err(io_error)?).as_bytes());
             if !metadata.file_type().is_symlink() {
                 hash_native_identity(hash, &path)?;

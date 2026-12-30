@@ -1,14 +1,13 @@
 use domain::structure::NativeVersion;
 use fs_lvm::{LvMeta, SegmentArea, SegmentType, VolumeGroup};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::source_runtime::collection_input::CollectionInput;
 use crate::source_runtime::snapshot::SourceSnapshot;
 
 pub const LVM_ADAPTER_VERSION: &str = "fs-lvm/lv-v1";
 pub const LVM_POLICY_VERSION: &str = "lvm-lv-policy-v1";
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +20,7 @@ pub struct LvmVolumePlan {
     pub lv_uuid: String,
     pub lv_name: String,
     pub logical_size: u64,
-    pub segment_sha256: String,
+    pub segment_blake3: String,
     pub sources: Vec<LvmVolumeSourcePlan>,
     pub source_snapshot: SourceSnapshot,
     pub adapter_version: String,
@@ -52,7 +51,7 @@ impl LvmVolumePlan {
             || self.sources.is_empty()
             || self.adapter_version != LVM_ADAPTER_VERSION
             || self.policy_version != LVM_POLICY_VERSION
-            || !valid_digest(&self.segment_sha256)
+            || !valid_digest(&self.segment_blake3)
         {
             return Err(LvmPlanError::InvalidContentIdentity);
         }
@@ -75,7 +74,7 @@ impl LvmVolumePlan {
 pub fn lvm_volume_fingerprint(plan: &LvmVolumePlan) -> Result<String, LvmPlanError> {
     plan.validate()?;
     let serialized = serde_json::to_vec(plan)?;
-    Ok(hex::encode(Sha256::digest(serialized)))
+    Ok(blake3::hash(&serialized).to_hex().to_string())
 }
 
 pub fn lvm_native_version(plan: &LvmVolumePlan) -> NativeVersion {
@@ -92,8 +91,8 @@ pub(crate) fn segment_digest(
     if volume.segments.is_empty() {
         return Err(LvmPlanError::InvalidContentIdentity);
     }
-    let mut digest = Sha256::new();
-    digest.update(b"lvm-segments-v1");
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"lvm-segments-v2");
     for value in [
         volume_group.id.as_str(),
         volume_group.name.as_str(),
@@ -103,16 +102,16 @@ pub(crate) fn segment_digest(
     ] {
         digest_value(&mut digest, value.as_bytes());
     }
-    digest.update(volume_group.extent_size.to_le_bytes());
-    digest.update((volume.segments.len() as u64).to_le_bytes());
+    digest.update(&volume_group.extent_size.to_le_bytes());
+    digest.update(&(volume.segments.len() as u64).to_le_bytes());
     for segment in &volume.segments {
-        digest.update(segment.start_extent.to_le_bytes());
-        digest.update(segment.extent_count.to_le_bytes());
+        digest.update(&segment.start_extent.to_le_bytes());
+        digest.update(&segment.extent_count.to_le_bytes());
         digest_value(
             &mut digest,
             segment_type_label(&segment.seg_type).as_bytes(),
         );
-        digest.update((segment.areas.len() as u64).to_le_bytes());
+        digest.update(&(segment.areas.len() as u64).to_le_bytes());
         for area in &segment.areas {
             let (kind, name, start) = match area {
                 SegmentArea::PhysicalVolume { name, start_extent } => {
@@ -125,10 +124,10 @@ pub(crate) fn segment_digest(
             };
             digest_value(&mut digest, kind.as_bytes());
             digest_value(&mut digest, name.as_bytes());
-            digest.update(start.to_le_bytes());
+            digest.update(&start.to_le_bytes());
         }
     }
-    Ok(hex::encode(digest.finalize()))
+    Ok(digest.finalize().to_hex().to_string())
 }
 
 fn segment_type_label(segment: &SegmentType) -> String {
@@ -158,8 +157,8 @@ fn segment_type_label(segment: &SegmentType) -> String {
     }
 }
 
-fn digest_value(digest: &mut Sha256, value: &[u8]) {
-    digest.update((value.len() as u64).to_le_bytes());
+fn digest_value(digest: &mut blake3::Hasher, value: &[u8]) {
+    digest.update(&(value.len() as u64).to_le_bytes());
     digest.update(value);
 }
 

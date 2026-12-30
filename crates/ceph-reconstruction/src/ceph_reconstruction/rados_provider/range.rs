@@ -41,7 +41,7 @@ impl SourceDbRadosObjectProvider {
         }
         let versions: Arc<[String]> = replica_reads
             .iter()
-            .map(|(_, _, plan)| plan.version_sha256.clone())
+            .map(|(_, _, plan)| plan.version_blake3.clone())
             .collect();
         let results = read_replica_pages_in_parallel(replica_reads, first_page_offset, length)?;
         for (_, bytes, elapsed) in &results {

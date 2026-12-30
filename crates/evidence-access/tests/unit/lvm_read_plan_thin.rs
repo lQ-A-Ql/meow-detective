@@ -53,7 +53,7 @@ fn thin_range_plan_continues_with_the_admitted_metadata_device() {
         lv_uuid: volume.uuid.clone(),
         lv_name: volume.name.clone(),
         logical_size: volume.size_bytes,
-        segment_sha256: segment_digest(pool.volume_group(), volume).unwrap(),
+        segment_blake3: segment_digest(pool.volume_group(), volume).unwrap(),
         sources: vec![LvmVolumeSourcePlan {
             source_path: canonical.to_string_lossy().into_owned(),
             source_kind: kind,

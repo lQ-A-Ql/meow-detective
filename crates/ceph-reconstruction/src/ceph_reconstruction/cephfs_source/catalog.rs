@@ -5,7 +5,6 @@ use persistence_sqlite::repositories::ProcessingPhaseClaim;
 use persistence_sqlite::repositories::ProcessingPhaseCompletion;
 use persistence_sqlite::repositories::ProcessingPhaseTransition;
 use persistence_sqlite::CaseWriteAccess;
-use sha2::{Digest, Sha256};
 
 use super::{CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource};
 
@@ -23,16 +22,16 @@ pub(super) enum CatalogClaim {
 }
 
 pub(super) fn catalog_input_fingerprint(lineage_fingerprint: &str) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     for value in [
-        b"meow-detective-cephfs-catalog-v1".as_slice(),
+        b"meow-detective-cephfs-catalog-blake3-v2".as_slice(),
         lineage_fingerprint.as_bytes(),
         persistence_source::control::latest_source_schema_version().as_bytes(),
     ] {
-        hasher.update((value.len() as u64).to_le_bytes());
+        hasher.update(&(value.len() as u64).to_le_bytes());
         hasher.update(value);
     }
-    hex::encode(hasher.finalize())
+    hasher.finalize().to_hex().to_string()
 }
 
 pub(super) fn claim_catalog(

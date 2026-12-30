@@ -577,7 +577,7 @@ fn lvm_expansion_skips_incomplete_high_seqno_vg_but_expands_complete_vg() {
                 && warning.contains("source='<missing>'")
                 && warning.contains("offset=<missing>")
                 && warning.contains("observed PV source(s)")
-                && warning.contains("source='path-sha256:")
+                && warning.contains("source='path-blake3:")
                 && warning.contains("offset=")
                 && warning.contains("LV name='high_root'")),
         "incomplete VG should be reported with VG/LV/PV/source/offset diagnostics; warnings={:?}",
@@ -619,7 +619,7 @@ fn lvm_expansion_reports_metadata_parse_diagnostics() {
         probe.warnings.iter().any(|warning| {
             warning.contains("metadata area 0")
                 && warning.contains("offset=1048576")
-                && warning.contains("source='path-sha256:")
+                && warning.contains("source='path-blake3:")
                 && warning.contains("pv_uuid='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'")
                 && warning.contains("MDA header magic mismatch")
         }),
@@ -679,7 +679,7 @@ fn lvm_expansion_skips_internal_and_thin_logical_volumes() {
                 && warning.contains("role='thin-data'")
                 && warning.contains("VG name='mixed_vg'")
                 && warning.contains("PV name='pv0'")
-                && warning.contains("source='path-sha256:")
+                && warning.contains("source='path-blake3:")
                 && warning.contains("offset=")),
         "internal thin data LV skip should be auditable; warnings={:?}",
         probe.warnings
@@ -692,7 +692,7 @@ fn lvm_expansion_skips_internal_and_thin_logical_volumes() {
                 && warning.contains("role='thin'")
                 && warning.contains("VG name='mixed_vg'")
                 && warning.contains("PV name='pv0'")
-                && warning.contains("source='path-sha256:")
+                && warning.contains("source='path-blake3:")
                 && warning.contains("offset=")),
         "visible thin LV skip should be auditable; warnings={:?}",
         probe.warnings
@@ -752,7 +752,7 @@ thin_root { id="lv-thin-root" status=["READ","WRITE","VISIBLE"] segment_count=1 
             .contains("produced no supported logical volume candidates")
             && warning.contains("VG name='test_vg'")
             && warning.contains("PV name='pv0'")
-            && warning.contains("source='path-sha256:")
+            && warning.contains("source='path-blake3:")
             && warning.contains("offset=")
             && warning.contains("LV name='thin_root'")),
         "unsupported-only VG should retain an actionable warning: {:?}",

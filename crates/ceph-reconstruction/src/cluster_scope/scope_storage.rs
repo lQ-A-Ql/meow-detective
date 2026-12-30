@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
-
 const TOPOLOGY_SCOPE_ROOT: &str = "topology-scopes";
 
 /// Returns the stable, filesystem-safe key for a typed topology scope.
@@ -10,7 +8,7 @@ const TOPOLOGY_SCOPE_ROOT: &str = "topology-scopes";
 /// `:`. They must never be used as path components directly, especially on
 /// Windows where `:` has special meaning.
 pub(crate) fn storage_key(scope_id: &str) -> String {
-    hex::encode(Sha256::digest(scope_id.as_bytes()))
+    blake3::hash(scope_id.as_bytes()).to_hex().to_string()
 }
 
 pub(crate) fn artifact_path(

@@ -93,7 +93,7 @@ pub fn discover_volumes_from_registered_sources(
                 lv_uuid: volume.uuid.clone(),
                 lv_name: volume.name.clone(),
                 logical_size: volume.size_bytes,
-                segment_sha256: segment_digest(group, volume)?,
+                segment_blake3: segment_digest(group, volume)?,
                 sources: sources.clone(),
                 source_snapshot: snapshot.clone(),
                 adapter_version: LVM_ADAPTER_VERSION.into(),

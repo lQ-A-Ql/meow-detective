@@ -6,7 +6,6 @@ use std::sync::{
 use domain::DataSourceKind;
 use evidence_core::reader::ReaderAllocationScope;
 use fs_lvm::mdraid::MdRaidSuperblock;
-use sha2::Digest;
 use thiserror::Error;
 
 use crate::datasource_service::{self, LvmLogicalVolumeIdentity};
@@ -254,7 +253,7 @@ fn validate_source_snapshot(plan: &MdRaidArrayPlan) -> Result<(), MdRaidPlanErro
 pub fn mdraid_array_fingerprint(plan: &MdRaidArrayPlan) -> Result<String, MdRaidPlanError> {
     validate_plan_shape(plan)?;
     let serialized = serde_json::to_vec(plan)?;
-    Ok(hex::encode(sha2::Sha256::digest(serialized)))
+    Ok(blake3::hash(&serialized).to_hex().to_string())
 }
 
 fn open_member_reader(

@@ -1,7 +1,6 @@
 use persistence_source::repositories::SourceMetaRepo;
 use persistence_source::SourceReadAccess;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 pub const PROCESSING_PHASE_VERSION: u32 = 1;
 pub const CATALOG_MATERIALIZER_VERSION: u32 = 7;
@@ -32,14 +31,14 @@ pub fn processing_phase_fingerprint(
     schema_dependency: &str,
     policy_version: &str,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     update_field(&mut hasher, b"derived-rbd-processing-phase");
     update_field(&mut hasher, seed.as_bytes());
     update_field(&mut hasher, schema_dependency.as_bytes());
     update_field(&mut hasher, phase.as_bytes());
     update_field(&mut hasher, &PROCESSING_PHASE_VERSION.to_le_bytes());
     update_field(&mut hasher, policy_version.as_bytes());
-    hex::encode(hasher.finalize())
+    hasher.finalize().to_hex().to_string()
 }
 
 pub fn load_catalog_fingerprint(
@@ -58,8 +57,8 @@ pub fn load_catalog_fingerprint(
     )
 }
 
-fn update_field(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
+fn update_field(hasher: &mut blake3::Hasher, value: &[u8]) {
+    hasher.update(&(value.len() as u64).to_le_bytes());
     hasher.update(value);
 }
 

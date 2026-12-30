@@ -3,7 +3,6 @@ use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FileSyste
 use persistence_source::repositories::FilesystemDirectoryLocatorRecord;
 use persistence_source::repositories::FilesystemFileLocatorRecord;
 use persistence_source::repositories::FilesystemLocatorRepo;
-use sha2::{Digest, Sha256};
 
 use crate::datasource_service::{ImageFilesystemCandidate, ImageFilesystemKind};
 
@@ -254,7 +253,7 @@ pub fn derived_filesystem_locator_scope(
             "Derived filesystem locator candidate could not be serialized: {error}"
         ))
     })?;
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     update_scope_field(&mut hasher, b"derived-rbd-filesystem-locator");
     update_scope_field(&mut hasher, &DERIVED_LOCATOR_SCOPE_VERSION.to_le_bytes());
     update_scope_field(
@@ -263,11 +262,11 @@ pub fn derived_filesystem_locator_scope(
     );
     update_scope_field(&mut hasher, catalog_fingerprint.as_bytes());
     update_scope_field(&mut hasher, &candidate_identity);
-    Ok(hex::encode(hasher.finalize()))
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
-fn update_scope_field(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
+fn update_scope_field(hasher: &mut blake3::Hasher, value: &[u8]) {
+    hasher.update(&(value.len() as u64).to_le_bytes());
     hasher.update(value);
 }
 

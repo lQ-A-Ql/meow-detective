@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::source_runtime::collection_input::CollectionInput;
 
@@ -51,7 +50,9 @@ impl BtrfsPoolPlan {
 
     pub fn fingerprint(&self) -> Result<String, BtrfsSourceError> {
         self.validate()?;
-        Ok(hex::encode(Sha256::digest(serde_json::to_vec(self)?)))
+        Ok(blake3::hash(&serde_json::to_vec(self)?)
+            .to_hex()
+            .to_string())
     }
 }
 

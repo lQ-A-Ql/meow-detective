@@ -2,7 +2,6 @@ use domain::DataSource;
 use persistence_source::repositories::DataSourceRepo;
 use persistence_source::store::{CatalogEntryType, FileEntryRecord};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
 use source_kernel::storage::CATALOG_MATERIALIZER_VERSION;
@@ -73,7 +72,7 @@ struct PartitionSummary {
 
 #[derive(Default)]
 pub(super) struct CatalogAccumulator {
-    hasher: Sha256,
+    hasher: blake3::Hasher,
     record_count: u64,
     directory_count: u64,
     total_size: u64,
@@ -125,7 +124,7 @@ impl CatalogAccumulator {
             modified_count: self.modified_count,
             accessed_count: self.accessed_count,
             changed_count: self.changed_count,
-            catalog_digest: hex::encode(self.hasher.finalize()),
+            catalog_digest: self.hasher.finalize().to_hex().to_string(),
         }
     }
 }
@@ -193,37 +192,31 @@ pub(super) fn catalog_fingerprint_for_source(lineage_fingerprint: &str) -> Strin
     source_kernel::storage::catalog_fingerprint(lineage_fingerprint)
 }
 
-fn update_field(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
+fn update_field(hasher: &mut blake3::Hasher, value: &[u8]) {
+    hasher.update(&(value.len() as u64).to_le_bytes());
     hasher.update(value);
 }
 
-fn update_optional_text(hasher: &mut Sha256, value: Option<&str>) {
-    match value {
-        Some(value) => {
-            hasher.update([1]);
-            update_field(hasher, value.as_bytes());
-        }
-        None => hasher.update([0]),
+fn update_optional_text(hasher: &mut blake3::Hasher, value: Option<&str>) {
+    hasher.update(&[u8::from(value.is_some())]);
+    if let Some(value) = value {
+        update_field(hasher, value.as_bytes());
     }
 }
 
-fn update_optional_u64(hasher: &mut Sha256, value: Option<u64>) {
-    match value {
-        Some(value) => {
-            hasher.update([1]);
-            hasher.update(value.to_le_bytes());
-        }
-        None => hasher.update([0]),
+fn update_optional_u64(hasher: &mut blake3::Hasher, value: Option<u64>) {
+    hasher.update(&[u8::from(value.is_some())]);
+    if let Some(value) = value {
+        update_u64(hasher, value);
     }
 }
 
-fn update_i64(hasher: &mut Sha256, value: i64) {
-    hasher.update(value.to_le_bytes());
+fn update_i64(hasher: &mut blake3::Hasher, value: i64) {
+    hasher.update(&value.to_le_bytes());
 }
 
-fn update_u64(hasher: &mut Sha256, value: u64) {
-    hasher.update(value.to_le_bytes());
+fn update_u64(hasher: &mut blake3::Hasher, value: u64) {
+    hasher.update(&value.to_le_bytes());
 }
 
 pub(super) fn verify_current_source_manifest_deep(
@@ -306,7 +299,7 @@ fn source_partition_records(
 fn summarize_partition_records(
     records: Vec<evidence_access::datasource_service::StoredPartitionRecord>,
 ) -> PartitionSummary {
-    let mut hasher = Sha256::new();
+    let mut hasher = blake3::Hasher::new();
     if let Some(guid) = records
         .iter()
         .find_map(|record| record.gpt_disk_guid.as_deref())
@@ -346,7 +339,7 @@ fn summarize_partition_records(
     }
     PartitionSummary {
         record_count: records.len() as u64,
-        digest: hex::encode(hasher.finalize()),
+        digest: hasher.finalize().to_hex().to_string(),
     }
 }
 

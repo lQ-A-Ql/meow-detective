@@ -27,7 +27,7 @@ pub struct RadosObjectReader {
 }
 
 pub(super) struct RadosObjectLayout {
-    pub(super) version_sha256: String,
+    pub(super) version_blake3: String,
     object_identity: String,
     object_size: u64,
     logical_extents: Vec<LogicalExtent>,
@@ -72,7 +72,7 @@ impl RadosObjectReader {
         let blobs = build_blob_plans(plan)?;
         let logical_extents = build_logical_extents(plan, &blobs)?;
         Ok(Arc::new(RadosObjectLayout {
-            version_sha256: domain::structure::canonical_identity_digest(
+            version_blake3: domain::structure::canonical_blake3(
                 "ceph-native-object-version-v1",
                 &(
                     &plan.inventory_id,
