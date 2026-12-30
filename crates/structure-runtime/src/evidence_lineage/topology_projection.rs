@@ -80,7 +80,14 @@ fn project_source(
         }
         StorageObjectRepo::new(transaction).insert_if_absent(storage)?;
     }
-    environment::source_index(transaction, facts, version_id)
+    if facts
+        .scopes
+        .iter()
+        .any(|scope| scope.scope_kind == "os_instance")
+    {
+        environment::source_index(transaction, facts, version_id)?;
+    }
+    Ok(())
 }
 
 fn provenance(
@@ -97,7 +104,6 @@ fn provenance(
         serde_json::to_value(&facts.capture.source)?,
     );
     object.insert("projection".into(), "native-source-topology".into());
-    object.insert("projectionId".into(), facts.projection_id.clone().into());
     object.insert("assertionVersionId".into(), version_id.into());
     Ok(serde_json::to_string(&value)?)
 }

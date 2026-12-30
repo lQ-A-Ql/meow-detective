@@ -27,7 +27,8 @@ use structure_runtime::structure_runtime::NATIVE_TOPOLOGY_ADAPTER;
 
 use crate::fixture::Fixture;
 
-const FILES: [(&str, &[u8]); 3] = [
+const FILES: [(&str, &[u8]); 4] = [
+    ("etc/os-release", b"ID=debian\n"),
     (
         "etc/pve/qemu-server/100.conf",
         b"name: testvm\nmemory: 1024\ncores: 1\n",

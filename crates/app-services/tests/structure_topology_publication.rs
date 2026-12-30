@@ -25,9 +25,8 @@ fn directory_import_publishes_queryable_topology_versions_and_preserves_every_fi
     let publications = import::topology_outputs(&fixture, &run.owner);
     assert_eq!(publications.len(), 1);
     let (activity, output, facts) = &publications[0];
-    assert_eq!(facts.projection_id, facts.capture.acquisition_id.0);
-    assert_eq!(facts.member_index, 0);
-    assert_eq!(facts.scopes.len(), 5);
+    assert!(facts.memberships.iter().all(|m| m.member_index.is_none()));
+    assert_eq!(facts.scopes.len(), 4);
     assert_eq!(facts.artifacts.len(), 1);
     assert_eq!(
         activity.registration.activity.state,
@@ -54,8 +53,9 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
     assert_eq!(publications.len(), 2);
     let mut projections = BTreeSet::new();
     for (activity, output, facts) in &publications {
-        assert_eq!(facts.projection_id, facts.capture.acquisition_id.0);
-        assert!(projections.insert(facts.projection_id.clone()));
+        for scope in &facts.scopes {
+            assert!(projections.insert(scope.id.clone()));
+        }
         projection::assert_read_models(&fixture, facts);
         projection::assert_lineage(&fixture, &run.owner, activity, output, facts);
         import::assert_catalog_bytes(&fixture, &facts.capture);
@@ -72,7 +72,7 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
         .iter()
         .map(|(_, _, facts)| facts.capture.clone())
         .collect::<Vec<_>>();
-    let shared_set = import::register_shared_set(&fixture, &captures);
+    import::register_shared_set(&fixture, &captures);
     let mut submission = run.submission;
     submission.inputs = captures
         .iter()
@@ -96,49 +96,21 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
     let shared_outputs = import::topology_outputs(&fixture, owner);
     assert_eq!(shared_outputs.len(), 2);
     for (activity, output, facts) in &shared_outputs {
-        let index = captures
+        let original = publications
             .iter()
-            .position(|capture| capture == &facts.capture)
+            .find(|(_, _, previous)| previous.capture == facts.capture)
             .unwrap();
-        assert_eq!(facts.projection_id, shared_set);
-        assert_eq!(facts.member_index, index as u32);
-        assert_eq!(
-            facts
-                .scopes
-                .iter()
-                .map(|scope| scope.id.clone())
-                .collect::<BTreeSet<_>>(),
-            BTreeSet::from([
-                format!("scope:pve:{shared_set}"),
-                format!("scope:kubernetes:{shared_set}"),
-                format!(
-                    "scope:physical-host:{shared_set}:{}",
-                    facts.capture.source.source_id
-                ),
-                format!("scope:os:{shared_set}:{}", facts.capture.source.source_id),
-                format!(
-                    "scope:vm:{shared_set}:{}:100",
-                    facts.capture.source.source_id
-                ),
-            ])
-        );
+        assert_eq!(facts.scopes, original.2.scopes);
+        assert_eq!(facts.memberships, original.2.memberships);
         projection::assert_read_models(&fixture, facts);
         projection::assert_lineage(&fixture, owner, activity, output, facts);
         import::assert_catalog_bytes(&fixture, &facts.capture);
         for scope in &facts.scopes {
-            let expected = if matches!(scope.scope_kind.as_str(), "pve" | "kubernetes") {
-                captures
-                    .iter()
-                    .map(|capture| capture.source.source_id.clone())
-                    .collect()
-            } else {
-                vec![facts.capture.source.source_id.clone()]
-            };
             assert_eq!(
                 LinuxTopologyMembershipRepo::new(&fixture.connection)
                     .find_source_ids(&scope.id)
                     .unwrap(),
-                expected
+                vec![facts.capture.source.source_id.clone()]
             );
         }
     }

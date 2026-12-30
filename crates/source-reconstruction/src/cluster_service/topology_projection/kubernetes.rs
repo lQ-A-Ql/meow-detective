@@ -2,12 +2,12 @@ use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
 
 use super::{
-    helpers::{edge_record, membership_record, scope_record},
+    helpers::{membership_record, scope_record},
     SourceTopologyFacts,
 };
 use crate::cluster_service::{
-    kubernetes_inventory::KubernetesMemberArtifactInventory, Result, TopologyEdgeKind,
-    TopologyMemberRole, TopologyScopeKind,
+    kubernetes_inventory::KubernetesMemberArtifactInventory, Result, TopologyMemberRole,
+    TopologyScopeKind,
 };
 
 pub(super) fn observe(
@@ -19,7 +19,7 @@ pub(super) fn observe(
         return Ok(());
     }
     let source = &facts.capture.source;
-    let scope_id = format!("scope:kubernetes:{}", facts.projection_id);
+    let scope_id = format!("scope:kubernetes:{}", source.source_id);
     let ids = inventory
         .artifacts
         .iter()
@@ -42,14 +42,7 @@ pub(super) fn observe(
         &scope_id,
         &source.source_id,
         role,
-        facts.member_index,
         "Kubernetes artifact paths",
-    ));
-    facts.edges.push(edge_record(
-        &format!("scope:os:{}:{}", facts.projection_id, source.source_id),
-        &scope_id,
-        TopologyEdgeKind::Runs,
-        "kubernetes artifact paths",
     ));
     let mut evidence = Vec::with_capacity(inventory.artifacts.len());
     for artifact in inventory.artifacts {

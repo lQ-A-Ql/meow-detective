@@ -136,7 +136,6 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
             version.version.identity().version_id()
         );
         assert_eq!(member["sourceRevision"], provenance["sourceRevision"]);
-        assert_eq!(member["projectionId"], facts.projection_id);
     }
     for artifact in &facts.artifacts {
         let present = fixture_queries::artifact_present(&fixture.connection, artifact).unwrap();

@@ -94,13 +94,12 @@ impl<'a> LinuxClusterQueryRepo<'a> {
         let mut statement = self.conn.prepare(
             "SELECT id, scope_kind, name, identity_state, status,
                 evidence_completeness, diagnostics_json
-         FROM linux_topology_scopes
-         WHERE case_id = ?1
-           AND substr(id, 1, 6) = 'scope:'
-           AND (
-               substr(id, 7 + instr(substr(id, 7), ':')) = ?2
-               OR substr(id, 7 + instr(substr(id, 7), ':'), length(?2) + 1) = ?2 || ':'
-           )
+         FROM linux_topology_scopes AS scope
+         WHERE scope.case_id = ?1 AND EXISTS (
+            SELECT 1 FROM linux_topology_memberships m
+            JOIN linux_import_set_members b ON b.data_source_id=m.data_source_id
+            WHERE m.scope_id=scope.id AND b.import_set_id=?2
+         )
          ORDER BY id",
         )?;
         let rows = statement.query_map(params![case_id.0, import_set_id], |row| {

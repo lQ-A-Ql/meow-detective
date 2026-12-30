@@ -13,32 +13,38 @@ pub(super) fn observe(
 ) -> Result<()> {
     let source = &facts.capture.source;
     facts.ceph_osds = CephOsdRepo::new(connection).find_by_data_source(&source.source_id)?;
-    if facts.ceph_osds.is_empty() {
-        return Ok(());
+    let clusters = facts
+        .ceph_osds
+        .iter()
+        .filter_map(|osd| osd.ceph_fsid.as_deref())
+        .filter(|fsid| !fsid.trim().is_empty())
+        .collect::<std::collections::BTreeSet<_>>();
+    for fsid in clusters {
+        let scope_id = format!("scope:ceph:{}:{fsid}", source.case_id);
+        let mut scope = scope_record(
+            &scope_id,
+            &source.case_id,
+            TopologyScopeKind::Ceph,
+            format!("Ceph {fsid}"),
+            "partial",
+        );
+        scope.identity_fingerprint = Some(fsid.into());
+        facts.scopes.push(scope);
+        facts.memberships.push(membership_record(
+            &scope_id,
+            &source.source_id,
+            TopologyMemberRole::StorageNode,
+            "Ceph OSD FSID",
+        ));
+        facts.storage_objects.push(StorageObjectRecord {
+            id: format!("storage:ceph:{}:{fsid}", source.case_id),
+            case_id: source.case_id.clone(),
+            object_kind: "ceph_cluster".to_string(),
+            name: format!("Ceph {fsid}"),
+            identity_state: "candidate".to_string(),
+            status: "discovered".to_string(),
+            provenance_json: serde_json::json!({"scopeId": scope_id, "fsid": fsid}).to_string(),
+        });
     }
-    let scope_id = format!("scope:ceph:{}", facts.projection_id);
-    facts.scopes.push(scope_record(
-        &scope_id,
-        &source.case_id,
-        TopologyScopeKind::Ceph,
-        "Ceph candidate scope".to_string(),
-        "partial",
-    ));
-    facts.memberships.push(membership_record(
-        &scope_id,
-        &source.source_id,
-        TopologyMemberRole::StorageNode,
-        facts.member_index,
-        "source-local artifact projection",
-    ));
-    facts.storage_objects.push(StorageObjectRecord {
-        id: format!("storage:ceph:{}", facts.projection_id),
-        case_id: source.case_id.clone(),
-        object_kind: "ceph_cluster".to_string(),
-        name: "Ceph storage cluster".to_string(),
-        identity_state: "candidate".to_string(),
-        status: "discovered".to_string(),
-        provenance_json: serde_json::json!({"scopeId": scope_id}).to_string(),
-    });
     Ok(())
 }

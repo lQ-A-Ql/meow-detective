@@ -11,7 +11,7 @@ use persistence_source::repositories::DataSourceRepo;
 use persistence_source::repositories::FileRepo;
 
 #[test]
-fn observation_collects_original_scope_ids_and_source_file_evidence() {
+fn observation_uses_native_ceph_identity_and_source_local_configuration_evidence() {
     let fixture = SourceFixture::new(
         "node-a",
         &[
@@ -24,10 +24,8 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
     );
     let osd = insert_osd(&fixture.connection, &fixture.capture.source.source_id);
     let connection = fixture.read_only();
-    let facts = observe_source_topology(&connection, &fixture.capture, "projection-a", 3).unwrap();
+    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
     assert_eq!(facts.capture, fixture.capture);
-    assert_eq!(facts.projection_id, "projection-a");
-    assert_eq!(facts.member_index, 3);
     let ids = facts
         .scopes
         .iter()
@@ -36,17 +34,16 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
     assert_eq!(
         ids,
         std::collections::BTreeSet::from([
-            "scope:physical-host:projection-a:node-a",
-            "scope:os:projection-a:node-a",
-            "scope:pve:projection-a",
-            "scope:vm:projection-a:node-a:100",
-            "scope:kubernetes:projection-a",
-            "scope:ceph:projection-a",
+            "scope:os:node-a:",
+            "scope:pve:node-a",
+            "scope:vm:node-a:100",
+            "scope:kubernetes:node-a",
+            "scope:ceph:case-topology-facts:22222222-2222-2222-2222-222222222222",
         ])
     );
-    assert_eq!(facts.scopes.len(), 6);
-    assert_eq!(facts.memberships.len(), 6);
-    assert_eq!(facts.edges.len(), 4);
+    assert_eq!(facts.scopes.len(), 5);
+    assert_eq!(facts.memberships.len(), 5);
+    assert_eq!(facts.edges.len(), 1);
     assert!(facts.scopes.iter().all(|scope| {
         scope.status == "partial"
             && scope.evidence_completeness == "partial"
@@ -54,10 +51,13 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
     }));
     assert!(facts.memberships.iter().all(|member| {
         member.data_source_id == "node-a"
-            && member.member_index == Some(3)
+            && member.member_index.is_none()
             && member.confidence == "candidate"
     }));
-    assert_eq!(facts.storage_objects[0].id, "storage:ceph:projection-a");
+    assert_eq!(
+        facts.storage_objects[0].id,
+        "storage:ceph:case-topology-facts:22222222-2222-2222-2222-222222222222"
+    );
     assert_eq!(facts.storage_objects[0].object_kind, "ceph_cluster");
     assert_eq!(facts.storage_objects[0].status, "discovered");
     assert_eq!(facts.ceph_osds, vec![osd]);
@@ -65,31 +65,22 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
     assert_eq!(facts.artifacts[0].artifact_kind, "static_pod_manifest");
     assert_eq!(facts.artifacts[0].file_id.as_deref(), Some("node-a-file-3"));
     assert_eq!(facts.artifacts[0].status, "candidate_found");
-    assert_eq!(facts.scope_file_basis["scope:pve:projection-a"].len(), 3);
+    assert_eq!(facts.scope_file_basis["scope:pve:node-a"].len(), 3);
+    assert_eq!(facts.scope_file_basis["scope:vm:node-a:100"].len(), 2);
     assert_eq!(
-        facts.scope_file_basis["scope:vm:projection-a:node-a:100"].len(),
-        2
-    );
-    assert_eq!(
-        facts.scope_file_basis["scope:kubernetes:projection-a"][0]
-            .id
-            .0,
+        facts.scope_file_basis["scope:kubernetes:node-a"][0].id.0,
         "node-a-file-3"
     );
     assert_source_assertions(&facts);
     let value = serde_json::to_value(&facts).unwrap();
-    assert_eq!(value["projectionId"], "projection-a");
-    assert_eq!(value["memberIndex"], 3);
     assert!(value["scopeFileBasis"].is_object());
     assert!(value["assertions"].is_array());
     assert_eq!(value["cephOsds"][0]["data_source_id"], "node-a");
     let restored: SourceTopologyFacts = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(restored).unwrap(), value);
     assert_eq!(
-        serde_json::to_value(
-            observe_source_topology(&connection, &fixture.capture, "projection-a", 3).unwrap()
-        )
-        .unwrap(),
+        serde_json::to_value(observe_source_topology(&connection, &fixture.capture).unwrap())
+            .unwrap(),
         value
     );
     assert_eq!(
@@ -111,19 +102,16 @@ fn observation_needs_only_one_source_catalog_and_does_not_create_unobserved_scop
         ],
     );
     let connection = fixture.read_only();
-    let facts =
-        observe_source_topology(&connection, &fixture.capture, "plain-projection", 0).unwrap();
-    assert_eq!(facts.scopes.len(), 2);
-    assert_eq!(facts.scopes[0].scope_kind, "physical_host");
-    assert_eq!(facts.scopes[0].identity_state, "unproven");
-    assert_eq!(facts.scopes[1].scope_kind, "os_instance");
-    assert_eq!(facts.memberships.len(), 2);
-    assert_eq!(facts.edges.len(), 1);
+    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
+    assert_eq!(facts.scopes.len(), 1);
+    assert_eq!(facts.scopes[0].scope_kind, "os_instance");
+    assert_eq!(facts.memberships.len(), 1);
+    assert!(facts.edges.is_empty());
     assert!(facts.artifacts.is_empty());
     assert!(facts.storage_objects.is_empty());
-    assert!(facts.scope_file_basis.is_empty());
+    assert_eq!(facts.scope_file_basis.len(), 1);
     assert!(facts.ceph_osds.is_empty());
-    assert_eq!(facts.assertions.len(), 3);
+    assert_eq!(facts.assertions.len(), 2);
     assert_source_assertions(&facts);
     assert!(!fixture.root.path().join("app.db").exists());
     assert_eq!(
@@ -133,7 +121,7 @@ fn observation_needs_only_one_source_catalog_and_does_not_create_unobserved_scop
 }
 
 #[test]
-fn independent_sources_keep_shared_projection_scope_ids_and_separate_members() {
+fn matching_paths_and_vm_numbers_do_not_establish_shared_cluster_identity() {
     let paths = [
         "etc/pve/qemu-server/100.conf",
         "/etc/kubernetes/manifests/kube-apiserver.yaml",
@@ -142,41 +130,15 @@ fn independent_sources_keep_shared_projection_scope_ids_and_separate_members() {
     let second = SourceFixture::new("node-b", &paths);
     let first_connection = first.read_only();
     let second_connection = second.read_only();
-    let a = observe_source_topology(&first_connection, &first.capture, "shared", 2).unwrap();
-    let b = observe_source_topology(&second_connection, &second.capture, "shared", 9).unwrap();
-    assert_eq!(a.scopes.len(), 5);
-    assert_eq!(b.scopes.len(), 5);
-    for scope_id in ["scope:pve:shared", "scope:kubernetes:shared"] {
-        let a_scope = a.scopes.iter().find(|scope| scope.id == scope_id).unwrap();
-        let b_scope = b.scopes.iter().find(|scope| scope.id == scope_id).unwrap();
-        assert_eq!(a_scope, b_scope);
-        let a_member = a
-            .memberships
-            .iter()
-            .find(|member| member.scope_id == scope_id)
-            .unwrap();
-        let b_member = b
-            .memberships
-            .iter()
-            .find(|member| member.scope_id == scope_id)
-            .unwrap();
-        assert_eq!(a_member.data_source_id, "node-a");
-        assert_eq!(b_member.data_source_id, "node-b");
-        assert_eq!(a_member.member_index, Some(2));
-        assert_eq!(b_member.member_index, Some(9));
-    }
-    assert!(a
-        .scopes
-        .iter()
-        .any(|scope| scope.id == "scope:vm:shared:node-a:100"));
-    assert!(b
-        .scopes
-        .iter()
-        .any(|scope| scope.id == "scope:vm:shared:node-b:100"));
-    assert_eq!(
-        a.scope_file_basis["scope:vm:shared:node-a:100"][0].path,
-        paths[0]
-    );
+    let a = observe_source_topology(&first_connection, &first.capture).unwrap();
+    let b = observe_source_topology(&second_connection, &second.capture).unwrap();
+    assert_eq!(a.scopes.len(), 3);
+    assert_eq!(b.scopes.len(), 3);
+    assert!(a.scopes.iter().all(|left| {
+        b.scopes.iter().all(|right| right.id != left.id)
+            && !matches!(left.scope_kind.as_str(), "physical_host" | "os_instance")
+    }));
+    assert_eq!(a.scope_file_basis["scope:vm:node-a:100"][0].path, paths[0]);
     assert_source_assertions(&a);
     assert_source_assertions(&b);
     assert_eq!(
@@ -200,18 +162,18 @@ fn observation_reuses_pve_path_and_kubernetes_member_role_detection() {
         ],
     );
     let connection = fixture.read_only();
-    let facts = observe_source_topology(&connection, &fixture.capture, "projection", 0).unwrap();
+    let facts = observe_source_topology(&connection, &fixture.capture).unwrap();
     let virtual_machines = facts
         .scopes
         .iter()
         .filter(|scope| scope.scope_kind == "virtual_machine")
         .collect::<Vec<_>>();
     assert_eq!(virtual_machines.len(), 1);
-    assert_eq!(virtual_machines[0].id, "scope:vm:projection:source-a:200");
+    assert_eq!(virtual_machines[0].id, "scope:vm:source-a:200");
     let member = facts
         .memberships
         .iter()
-        .find(|member| member.scope_id == "scope:kubernetes:projection")
+        .find(|member| member.scope_id == "scope:kubernetes:source-a")
         .unwrap();
     assert_eq!(member.role, "unknown");
     assert_eq!(facts.artifacts[0].artifact_kind, "kubelet_config");

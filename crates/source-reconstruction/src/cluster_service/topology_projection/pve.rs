@@ -14,7 +14,7 @@ pub(super) fn observe(facts: &mut SourceTopologyFacts, mut files: Vec<FileEntry>
     }
     files.sort_by(|left, right| left.path.cmp(&right.path).then(left.id.0.cmp(&right.id.0)));
     let source = &facts.capture.source;
-    let scope_id = format!("scope:pve:{}", facts.projection_id);
+    let scope_id = format!("scope:pve:{}", source.source_id);
     facts.scopes.push(scope_record(
         &scope_id,
         &source.case_id,
@@ -25,18 +25,8 @@ pub(super) fn observe(facts: &mut SourceTopologyFacts, mut files: Vec<FileEntry>
     facts.memberships.push(membership_record(
         &scope_id,
         &source.source_id,
-        TopologyMemberRole::Host,
-        facts.member_index,
+        TopologyMemberRole::Unknown,
         "source-local artifact projection",
-    ));
-    facts.edges.push(edge_record(
-        &scope_id,
-        &format!(
-            "scope:physical-host:{}:{}",
-            facts.projection_id, source.source_id
-        ),
-        TopologyEdgeKind::Manages,
-        "PVE configuration evidence",
     ));
     let mut virtual_machines = BTreeMap::<String, Vec<FileEntry>>::new();
     for file in &files {
@@ -60,10 +50,7 @@ fn observe_virtual_machine(
     files: Vec<FileEntry>,
 ) {
     let source = &facts.capture.source;
-    let scope_id = format!(
-        "scope:vm:{}:{}:{vm_id}",
-        facts.projection_id, source.source_id
-    );
+    let scope_id = format!("scope:vm:{}:{vm_id}", source.source_id);
     facts.scopes.push(scope_record(
         &scope_id,
         &source.case_id,
@@ -75,7 +62,6 @@ fn observe_virtual_machine(
         &scope_id,
         &source.source_id,
         TopologyMemberRole::VirtualMachine,
-        facts.member_index,
         &format!("PVE VM configuration: {}", files[0].path),
     ));
     facts.edges.push(edge_record(

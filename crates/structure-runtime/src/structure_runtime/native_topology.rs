@@ -1,10 +1,9 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::{
-    canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, SourceCaptureRef,
-    StructureStage, WorkIdentity,
+    canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, StructureStage,
+    WorkIdentity,
 };
-use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -14,7 +13,7 @@ use super::{
 };
 
 pub const NATIVE_TOPOLOGY_ADAPTER: &str = "native-topology";
-pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/2";
+pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/3";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -114,20 +113,15 @@ impl StructureOperation for TopologyOperation {
         )
         .map_err(super::proof_state::classify)?;
         let session = context.snapshot_session(activity, scope)?;
-        let (projection, member_index) = projection_scope(context, capture)?;
         let source = persistence_source::control::open_registered_source_db_read_only(
             &context.connection,
             context.case_root,
             &domain::DataSourceId(capture.source.source_id.clone()),
         )
         .map_err(super::native_catalog::catalog_database_error)?;
-        let facts = source_reconstruction::cluster_service::observe_source_topology(
-            &source,
-            capture,
-            &projection,
-            member_index,
-        )
-        .map_err(topology_error)?;
+        let facts =
+            source_reconstruction::cluster_service::observe_source_topology(&source, capture)
+                .map_err(topology_error)?;
         let details = serde_json::to_value(facts)?;
         super::analysis::validate_output_budget(
             &details,
@@ -190,37 +184,6 @@ fn definition(
         parameters: serde_json::to_value(Parameters { input })
             .map_err(|_| RuntimeError::InvalidDefinition)?,
     })
-}
-
-fn projection_scope(
-    context: &ExecutionContext<'_>,
-    capture: &SourceCaptureRef,
-) -> Result<(String, u32), RuntimeError> {
-    let revisions = SourceRevisionRepo::new(&context.connection)
-        .dependency_revisions(&capture.source)
-        .map_err(super::native_catalog::catalog_database_error)?;
-    let mut selected: Option<(String, u32)> = None;
-    for source in &revisions {
-        let members =
-            persistence_sqlite::repositories::LinuxImportSetRepo::new(&context.connection)
-                .topology_members(&source.case_id, &source.source_id)?;
-        for (projection, index) in members {
-            match &mut selected {
-                Some((existing, member_index)) if existing == &projection => {
-                    *member_index = (*member_index).min(index);
-                }
-                Some(_) => {
-                    return Err(RuntimeError::Target(
-                        domain::structure::TargetFailure::Conflicted {
-                            reason: domain::structure::ConflictReason::NativeVersion,
-                        },
-                    ));
-                }
-                None => selected = Some((projection, index)),
-            }
-        }
-    }
-    Ok(selected.unwrap_or_else(|| (capture.acquisition_id.0.clone(), 0)))
 }
 
 fn topology_error(

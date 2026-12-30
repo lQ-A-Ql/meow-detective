@@ -5,10 +5,10 @@ use persistence_source::repositories::FileRepo;
 mod ceph;
 mod facts;
 mod helpers;
-mod host;
 mod kubernetes;
 mod provenance;
 mod pve;
+mod system;
 
 pub use facts::{SourceTopologyFacts, TopologyAssertionRecord};
 
@@ -19,13 +19,11 @@ pub use facts::{SourceTopologyFacts, TopologyAssertionRecord};
 pub fn observe_source_topology(
     source_connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     capture: &SourceCaptureRef,
-    projection_id: &str,
-    member_index: u32,
 ) -> Result<SourceTopologyFacts> {
     let source = DataSourceId(capture.source.source_id.clone());
-    let mut facts = SourceTopologyFacts::new(capture.clone(), projection_id, member_index);
-    host::observe(&mut facts);
-    let (pve_files, kubernetes_inventory) = observe_catalog(source_connection, &source)?;
+    let mut facts = SourceTopologyFacts::new(capture.clone());
+    let (pve_files, kubernetes_inventory) =
+        observe_catalog(source_connection, &source, &mut facts)?;
     pve::observe(&mut facts, pve_files);
     kubernetes::observe(&mut facts, source_connection, kubernetes_inventory)?;
     ceph::observe(&mut facts, source_connection)?;
@@ -36,6 +34,7 @@ pub fn observe_source_topology(
 fn observe_catalog(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     source: &DataSourceId,
+    facts: &mut SourceTopologyFacts,
 ) -> Result<(
     Vec<domain::FileEntry>,
     super::kubernetes_inventory::KubernetesMemberArtifactInventory,
@@ -43,6 +42,7 @@ fn observe_catalog(
     let mut pve_files = Vec::new();
     let mut kubernetes = super::kubernetes_inventory::MemberArtifactCollector::new(source.clone());
     FileRepo::new(connection).visit_all(Some(&source.0), |entry| {
+        system::observe(facts, &entry);
         if helpers::is_pve_path(&entry.path) {
             pve_files.push(entry.clone());
         }

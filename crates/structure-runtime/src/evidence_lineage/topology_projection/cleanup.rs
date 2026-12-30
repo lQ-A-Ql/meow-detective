@@ -9,10 +9,6 @@ pub(super) fn source(
     facts: &SourceTopologyFacts,
 ) -> LineagePublicationResult<()> {
     let source = &facts.capture.source;
-    TopologyProjectionRepo::new(transaction).cleanup_source(
-        &source.case_id,
-        &source.source_id,
-        &facts.projection_id,
-    )?;
+    TopologyProjectionRepo::new(transaction).cleanup_source(&source.case_id, &source.source_id)?;
     Ok(())
 }

@@ -27,16 +27,10 @@ pub struct TopologyAssertionRecord {
 }
 
 /// Serializable observations belonging exclusively to one source capture.
-///
-/// Scope IDs retain the projection namespace. File-backed candidates reference
-/// their catalog records through `scope_file_basis`; host/OS candidates use the
-/// source catalog, and Ceph candidates use the native `ceph_osds` inventory.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceTopologyFacts {
     pub capture: SourceCaptureRef,
-    pub projection_id: String,
-    pub member_index: u32,
     pub scopes: Vec<LinuxTopologyScopeRecord>,
     pub memberships: Vec<LinuxTopologyMembershipRecord>,
     pub edges: Vec<LinuxTopologyEdgeRecord>,
@@ -48,11 +42,9 @@ pub struct SourceTopologyFacts {
 }
 
 impl SourceTopologyFacts {
-    pub(super) fn new(capture: SourceCaptureRef, projection_id: &str, member_index: u32) -> Self {
+    pub(super) fn new(capture: SourceCaptureRef) -> Self {
         Self {
             capture,
-            projection_id: projection_id.to_string(),
-            member_index,
             scopes: Vec::new(),
             memberships: Vec::new(),
             edges: Vec::new(),

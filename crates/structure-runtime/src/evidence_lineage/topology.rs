@@ -22,7 +22,7 @@ pub(super) fn prepare(
         Fact {
             subject: EvidenceRef::source_revision(facts.capture.source.clone())?,
             predicate: "native-source-topology",
-            native_identity: Some(facts.projection_id.clone()),
+            native_identity: Some(facts.capture.source.source_id.clone()),
             scope: EvidenceScope::subject(),
             inputs: vec![],
             support_groups: vec![],

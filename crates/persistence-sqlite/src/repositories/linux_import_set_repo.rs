@@ -44,18 +44,6 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
             .map_err(Into::into)
     }
 
-    pub fn topology_members(&self, case_id: &str, source_id: &str) -> DbResult<Vec<(String, u32)>> {
-        let mut statement = self.conn.prepare(
-            "SELECT member.import_set_id,member.member_index FROM linux_import_set_members AS member
-             JOIN linux_import_sets AS import_set ON import_set.id=member.import_set_id
-             WHERE import_set.case_id=?1 AND member.data_source_id=?2 ORDER BY member.import_set_id,member.member_index",
-        )?;
-        let rows = statement.query_map(params![case_id, source_id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
-
     pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
         Self::from_conn(crate::session::read_conn(session))
     }

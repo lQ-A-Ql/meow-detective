@@ -388,6 +388,21 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
                     diagnostics_json: "[]".into(),
                 })
                 .unwrap();
+            if set == import_set_id {
+                use persistence_sqlite::repositories::{
+                    LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
+                };
+                LinuxTopologyMembershipRepo::new(&*conn)
+                    .insert(&LinuxTopologyMembershipRecord {
+                        scope_id: format!("scope:{prefix}:{set}{suffix}"),
+                        data_source_id: parent.id.0.clone(),
+                        role: "unknown".into(),
+                        member_index: None,
+                        confidence: "candidate".into(),
+                        provenance_json: "{}".into(),
+                    })
+                    .unwrap();
+            }
         }
     }
     let summary =
@@ -397,7 +412,7 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
     assert_eq!(summary.derived_sources.len(), 1);
     let other =
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
-    assert_eq!(other.scopes.len(), 2);
+    assert!(other.scopes.is_empty());
     assert!(other.derived_sources.is_empty());
     assert_eq!(other.capability_level, "metadata_only");
 

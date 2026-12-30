@@ -40,14 +40,13 @@ pub(super) fn membership_record(
     scope_id: &str,
     data_source_id: &str,
     role: TopologyMemberRole,
-    member_index: u32,
     basis: &str,
 ) -> LinuxTopologyMembershipRecord {
     LinuxTopologyMembershipRecord {
         scope_id: scope_id.to_string(),
         data_source_id: data_source_id.to_string(),
         role: role.as_str().to_string(),
-        member_index: Some(member_index),
+        member_index: None,
         confidence: "candidate".to_string(),
         provenance_json: serde_json::json!({ "basis": basis }).to_string(),
     }
