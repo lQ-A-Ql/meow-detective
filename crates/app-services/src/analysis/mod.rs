@@ -1,5 +1,5 @@
 mod error;
-mod query;
+mod external_evidence;
 mod submission;
 
 use std::sync::Arc;
@@ -16,9 +16,12 @@ use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 pub use crate::case_overview::{get_case_overview_snapshot_for_case_read_only, CaseOverviewError};
 pub use analysis_core::analysis_service::{
-    get_source_browser_summary, get_source_email_summary, get_source_evtx_summary,
-    get_source_linux_summary, get_source_plugin_family_entries, get_source_plugin_modules,
-    get_source_registry_structured_summary, get_source_registry_summary,
+    get_file_classification_board, get_source_android_device_info,
+    get_source_android_package_summary, get_source_browser_summary, get_source_email_summary,
+    get_source_evidence_summary, get_source_evtx_summary, get_source_linux_summary,
+    get_source_plugin_family_entries, get_source_plugin_modules,
+    get_source_registry_structured_summary, get_source_registry_summary, get_source_system_info,
+    AnalysisSourceReadRuntime,
 };
 pub use analysis_core::registry_browser_service::{
     close_hive, list_hives, list_subkeys, list_values, locate_search_hit, open_hive,
@@ -26,13 +29,13 @@ pub use analysis_core::registry_browser_service::{
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
 pub use error::AnalysisError;
-pub use query::{
-    get_file_classification_board, get_linux_evidence_events, get_linux_evidence_set_summary,
-    get_source_android_device_info, get_source_android_package_summary,
-    get_source_evidence_summary, get_source_kubernetes_cluster_summary, get_source_system_info,
-    list_external_evidence_sets, list_linux_evidence_sets, register_external_evidence_manifest,
-    AnalysisSourceReadRuntime,
+pub use external_evidence::{
+    list_external_evidence_sets, register_external_evidence_manifest, ExternalEvidenceServiceError,
 };
+pub use source_reconstruction::cluster_service::{
+    get_linux_evidence_events, get_source_kubernetes_cluster_summary,
+};
+pub use structure_runtime::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 
 #[derive(Default)]
 pub struct AnalysisService;

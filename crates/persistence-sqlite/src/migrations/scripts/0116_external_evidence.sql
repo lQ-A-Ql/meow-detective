@@ -21,7 +21,7 @@ CREATE TABLE external_evidence_sets (
     original_timezone TEXT,
     manifest_blake3 TEXT NOT NULL CHECK(length(manifest_blake3)=64),
     manifest_json TEXT NOT NULL CHECK(json_valid(manifest_json)),
-    state TEXT NOT NULL CHECK(state IN ('registered','partial','verified')),
+    state TEXT NOT NULL CHECK(state IN ('registered','partial')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY(case_id,id)
 );
@@ -43,7 +43,5 @@ CREATE TABLE external_evidence_members (
     PRIMARY KEY(case_id,set_id,ordinal),
     FOREIGN KEY(case_id,set_id) REFERENCES external_evidence_sets(case_id,id) ON DELETE CASCADE
 );
-CREATE INDEX external_evidence_members_locator
-ON external_evidence_members(case_id,locator);
 CREATE TRIGGER external_evidence_members_immutable BEFORE UPDATE ON external_evidence_members
 BEGIN SELECT RAISE(ABORT,'external evidence members are immutable'); END;

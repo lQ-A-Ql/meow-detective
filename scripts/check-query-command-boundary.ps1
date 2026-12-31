@@ -70,6 +70,7 @@ $policies = [ordered]@{
     "get_linux_evidence_set_summary",
     "list_linux_evidence_sets"
   )
+  "analysis_commands/external_evidence.rs" = @("list_external_evidence_sets")
   "analysis_commands/classification.rs" = @(
     "get_file_classification_board"
   )

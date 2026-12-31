@@ -13,19 +13,6 @@ pub struct LinuxEvidenceSetListItemDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ExternalEvidenceSetSummaryDto {
-    pub case_id: String,
-    pub set_id: String,
-    pub provider: String,
-    pub kind: String,
-    pub state: String,
-    pub manifest_blake3: String,
-    pub member_count: u32,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LinuxEvidenceSetSummaryDto {
     pub import_set_id: String,
     pub name: String,

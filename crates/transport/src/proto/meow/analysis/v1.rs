@@ -834,11 +834,6 @@ pub mod register_external_evidence_response {
         Error(super::super::super::common::v1::RpcError),
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ListExternalEvidenceRequest {
-    #[prost(string, tag = "1")]
-    pub case_id: ::prost::alloc::string::String,
-}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ExternalEvidenceSets {
     #[prost(message, repeated, tag = "1")]

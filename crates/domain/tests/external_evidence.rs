@@ -44,14 +44,20 @@ fn make_manifest() -> ExternalEvidenceManifest {
 
 #[test]
 fn sealed_manifest_is_content_addressed_and_preserves_provider_context() {
-    let manifest = make_manifest().sealed_for_case("case-1").unwrap();
-    manifest.validate_for_case("case-1").unwrap();
+    let mut manifest = make_manifest().seal().unwrap().validate().unwrap();
+    assert_eq!(manifest.registration_state(), "registered");
     assert_eq!(manifest.provider, ExternalEvidenceProvider::Aws);
     assert_eq!(
         manifest.members[0].object_version.as_deref(),
         Some("version-1")
     );
     assert_ne!(manifest.manifest_blake3, "b".repeat(64));
+    manifest.members[0].object_version = None;
+    assert_eq!(manifest.registration_state(), "partial");
+    assert_eq!(
+        manifest.validate(),
+        Err(ExternalEvidenceError::DigestMismatch)
+    );
 }
 
 #[test]
@@ -59,13 +65,13 @@ fn online_connector_and_host_path_are_rejected() {
     let mut manifest = make_manifest();
     manifest.mode = ExternalEvidenceMode::OnlineConnector;
     assert_eq!(
-        manifest.sealed_for_case("case-1").unwrap_err(),
+        manifest.seal().unwrap_err(),
         ExternalEvidenceError::OnlineConnectorUnsupported
     );
     let mut invalid_manifest = make_manifest();
     invalid_manifest.members[0].locator = r"C:\evidence\cloudtrail.json".into();
     assert_eq!(
-        invalid_manifest.sealed_for_case("case-1").unwrap_err(),
+        invalid_manifest.seal().unwrap_err(),
         ExternalEvidenceError::InvalidField("locator")
     );
 }

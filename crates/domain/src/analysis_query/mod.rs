@@ -15,6 +15,7 @@ mod analysis_registry;
 mod analysis_system;
 mod case_overview;
 mod correlation;
+pub use crate::external_evidence::ExternalEvidenceSetSummary;
 pub use case_overview::{
     BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto, PlatformCoverageDto,
 };

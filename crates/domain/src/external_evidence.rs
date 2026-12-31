@@ -138,31 +138,55 @@ pub enum ExternalEvidenceError {
     InvalidField(&'static str),
     #[error("external evidence manifest digest does not match its content")]
     DigestMismatch,
-    #[error("external evidence manifest belongs to another case")]
-    CaseMismatch,
 }
 
 impl ExternalEvidenceManifest {
-    pub fn sealed_for_case(mut self, case_id: &str) -> Result<Self, ExternalEvidenceError> {
-        self.validate_fields(case_id)?;
-        self.manifest_blake3 = String::new();
-        self.manifest_blake3 = self.compute_digest()?;
+    pub fn seal(mut self) -> Result<Self, ExternalEvidenceError> {
+        self.validate_fields()?;
+        self.manifest_blake3.clear();
+        self.manifest_blake3 = self.digest()?;
         Ok(self)
     }
 
-    pub fn validate_for_case(&self, case_id: &str) -> Result<(), ExternalEvidenceError> {
-        self.validate_fields(case_id)?;
-        if self.manifest_blake3.is_empty() {
-            return Err(ExternalEvidenceError::InvalidField("manifest_blake3"));
-        }
-        validate_digest(&self.manifest_blake3, "manifest blake3")?;
-        if self.compute_digest()? != self.manifest_blake3 {
+    pub fn validate(mut self) -> Result<Self, ExternalEvidenceError> {
+        let expected = std::mem::take(&mut self.manifest_blake3);
+        let sealed = self.seal()?;
+        if sealed.manifest_blake3 != expected {
             return Err(ExternalEvidenceError::DigestMismatch);
         }
-        Ok(())
+        Ok(sealed)
     }
 
-    fn validate_fields(&self, case_id: &str) -> Result<(), ExternalEvidenceError> {
+    /// The manifest declares digests. Registration does not read the member bytes.
+    pub fn registration_state(&self) -> &'static str {
+        let context = &self.context;
+        let identified = match self.provider {
+            ExternalEvidenceProvider::Aws => context.account.is_some(),
+            ExternalEvidenceProvider::Azure => {
+                context.tenant.is_some() && context.subscription.is_some()
+            }
+            ExternalEvidenceProvider::Gcp => context.project.is_some(),
+            ExternalEvidenceProvider::Kubernetes | ExternalEvidenceProvider::Generic => {
+                context.tenant.is_some()
+            }
+        };
+        if identified
+            && context.export_id.is_some()
+            && self.members.iter().all(|member| {
+                (member.sha256.is_some() || member.blake3.is_some())
+                    && [&member.object_version, &member.generation]
+                        .into_iter()
+                        .flatten()
+                        .any(|version| !version.trim().is_empty())
+            })
+        {
+            "registered"
+        } else {
+            "partial"
+        }
+    }
+
+    fn validate_fields(&self) -> Result<(), ExternalEvidenceError> {
         if self.schema_version != EXTERNAL_EVIDENCE_SCHEMA_VERSION {
             return Err(ExternalEvidenceError::UnsupportedSchema);
         }
@@ -170,9 +194,6 @@ impl ExternalEvidenceManifest {
             return Err(ExternalEvidenceError::OnlineConnectorUnsupported);
         }
         validate_token(&self.set_id, "set_id", 256)?;
-        if case_id.trim().is_empty() {
-            return Err(ExternalEvidenceError::CaseMismatch);
-        }
         validate_context(&self.context)?;
         if self.members.is_empty() || self.members.len() > 65_536 {
             return Err(ExternalEvidenceError::InvalidField("members"));
@@ -203,10 +224,8 @@ impl ExternalEvidenceManifest {
         Ok(())
     }
 
-    pub fn compute_digest(&self) -> Result<String, ExternalEvidenceError> {
-        let mut unsigned = self.clone();
-        unsigned.manifest_blake3.clear();
-        canonical_blake3("external-evidence-manifest-v1", &unsigned)
+    fn digest(&self) -> Result<String, ExternalEvidenceError> {
+        canonical_blake3("external-evidence-manifest-v1", self)
             .map_err(|_| ExternalEvidenceError::InvalidField("manifest"))
     }
 }
@@ -256,42 +275,17 @@ fn validate_locator(value: &str) -> Result<(), ExternalEvidenceError> {
 }
 
 fn provider_accepts_kind(provider: ExternalEvidenceProvider, kind: ExternalEvidenceKind) -> bool {
-    match provider {
-        ExternalEvidenceProvider::Aws => {
-            matches!(
-                kind,
-                ExternalEvidenceKind::CloudTrail
-                    | ExternalEvidenceKind::VolumeSnapshot
-                    | ExternalEvidenceKind::ObjectVersion
-            )
-        }
-        ExternalEvidenceProvider::Azure => {
-            matches!(
-                kind,
-                ExternalEvidenceKind::AzureActivity
-                    | ExternalEvidenceKind::VolumeSnapshot
-                    | ExternalEvidenceKind::ObjectVersion
-            )
-        }
-        ExternalEvidenceProvider::Gcp => {
-            matches!(
-                kind,
-                ExternalEvidenceKind::GcpAudit
-                    | ExternalEvidenceKind::VolumeSnapshot
-                    | ExternalEvidenceKind::ObjectVersion
-            )
-        }
-        ExternalEvidenceProvider::Kubernetes => {
-            matches!(
-                kind,
-                ExternalEvidenceKind::KubernetesAudit
-                    | ExternalEvidenceKind::EtcdSnapshot
-                    | ExternalEvidenceKind::VolumeSnapshot
-                    | ExternalEvidenceKind::ObjectVersion
-            )
-        }
-        ExternalEvidenceProvider::Generic => true,
-    }
+    use ExternalEvidenceKind::*;
+    use ExternalEvidenceProvider::*;
+    matches!(
+        (provider, kind),
+        (Generic, _)
+            | (_, VolumeSnapshot | ObjectVersion)
+            | (Aws, CloudTrail)
+            | (Azure, AzureActivity)
+            | (Gcp, GcpAudit)
+            | (Kubernetes, KubernetesAudit | EtcdSnapshot)
+    )
 }
 
 fn validate_token(

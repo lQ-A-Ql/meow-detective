@@ -24,13 +24,6 @@ response!(
     SystemInfo
 );
 response!(
-    external_evidence_sets,
-    Vec<model::ExternalEvidenceSetSummaryDto>,
-    ListExternalEvidenceResponse,
-    list_external_evidence_response,
-    ExternalEvidenceSets
-);
-response!(
     android_device,
     model::AndroidDeviceInfoDto,
     AndroidDeviceInfoResponse,
@@ -123,10 +116,17 @@ response!(
 );
 response!(
     external_evidence,
-    model::ExternalEvidenceSetSummaryDto,
+    model::ExternalEvidenceSetSummary,
     RegisterExternalEvidenceResponse,
     register_external_evidence_response,
     ExternalEvidenceSetSummary
+);
+response!(
+    external_evidence_sets,
+    Vec<model::ExternalEvidenceSetSummary>,
+    ListExternalEvidenceResponse,
+    list_external_evidence_response,
+    ExternalEvidenceSets
 );
 response!(
     plugin_modules,

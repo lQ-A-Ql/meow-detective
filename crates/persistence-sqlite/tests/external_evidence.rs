@@ -44,7 +44,7 @@ fn manifest() -> ExternalEvidenceManifest {
         signature: None,
         manifest_blake3: String::new(),
     }
-    .sealed_for_case("case")
+    .seal()
     .unwrap()
 }
 
@@ -54,20 +54,22 @@ fn external_evidence_manifest_is_stored_with_immutable_context_and_audit_entry()
     connection.run_migrations().unwrap();
     insert_case(&connection, "case", "Case").unwrap();
     let manifest = manifest();
-    let (summary, listed) = connection
-        .with_immediate_tx(|transaction| {
-            let repo = ExternalEvidenceRepo::new(transaction);
-            let summary = repo.insert("case", &manifest)?;
-            let listed = repo.list("case")?;
-            Ok::<_, persistence_sqlite::DbError>((summary, listed))
-        })
+    let summary = connection
+        .with_immediate_tx(|tx| ExternalEvidenceRepo::insert(tx, "case", &manifest))
         .unwrap();
+    let listed = ExternalEvidenceRepo::list(&connection, "case").unwrap();
+    assert!(ExternalEvidenceRepo::list(&connection, "other")
+        .unwrap()
+        .is_empty());
+    assert!(connection
+        .with_immediate_tx(|tx| ExternalEvidenceRepo::insert(tx, "case", &manifest))
+        .is_err());
     let audit = AuditRepo::new(&connection)
         .query(Some("case"), Some("external_evidence.register"), 10, 0)
         .unwrap();
     assert_eq!(summary.provider, ExternalEvidenceProvider::Gcp);
     assert_eq!(summary.member_count, 1);
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].manifest_blake3, summary.manifest_blake3);
+    assert_eq!(summary.state, "registered");
+    assert_eq!(listed, [summary]);
     assert_eq!(audit.len(), 1);
 }

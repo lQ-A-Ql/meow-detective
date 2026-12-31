@@ -193,7 +193,7 @@ export async function registerExternalEvidenceManifest(caseId: string, manifestJ
 export async function listExternalEvidenceSets(caseId: string) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.LIST_EXTERNAL_EVIDENCE_SETS,
-    Cluster.ListExternalEvidenceRequestSchema,
+    CaseRequestSchema,
     { caseId },
     Cluster.ListExternalEvidenceResponseSchema,
   );

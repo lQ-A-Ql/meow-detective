@@ -40,9 +40,9 @@ message!(KubernetesClusterArtifactDto => KubernetesClusterArtifact {
     data_source_id: direct, file_id: direct, path: direct, kind: direct, size: direct, deleted: direct,
     encrypted: direct, status: status, detail: direct, diagnostics: direct,
 });
-message!(ExternalEvidenceSetSummaryDto => ExternalEvidenceSetSummary {
-    case_id: direct, set_id: direct, provider: direct, kind: direct, state: direct,
+message!(ExternalEvidenceSetSummary => ExternalEvidenceSetSummary {
+    case_id: direct, set_id: direct, provider: label, kind: label, state: direct,
     manifest_blake3: direct, member_count: direct, created_at: direct,
 });
 collection!(LinuxEvidenceSetListItemDto => LinuxEvidenceSets);
-collection!(ExternalEvidenceSetSummaryDto => ExternalEvidenceSets);
+collection!(ExternalEvidenceSetSummary => ExternalEvidenceSets);

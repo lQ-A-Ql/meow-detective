@@ -9,6 +9,9 @@ macro_rules! field {
     (direct, $value:expr) => {
         $value.into()
     };
+    (label, $value:expr) => {
+        $value.as_str().into()
+    };
     (list, $value:expr) => {
         $value
             .into_iter()
