@@ -22,10 +22,7 @@ pub(super) fn ensure_registration(
     storage: &DataSourceStorage,
     lineage: &CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<DataSource> {
-    let existing = DataSourceRepo::new(case_conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|candidate| candidate.id == source.id);
+    let existing = DataSourceRepo::new(case_conn).find_by_id(case_id, &source.id)?;
     match existing {
         Some(existing) => {
             validate_existing(case_conn, &existing, source, storage, lineage)?;
@@ -35,9 +32,7 @@ pub(super) fn ensure_registration(
         None => {
             insert_registration(case_conn, case_id, source, storage, lineage)?;
             DataSourceRepo::new(case_conn)
-                .find_by_case(case_id)?
-                .into_iter()
-                .find(|candidate| candidate.id == source.id)
+                .find_by_id(case_id, &source.id)?
                 .ok_or_else(|| {
                     CephFsSourceError::InconsistentState(
                         "CephFS registration disappeared after commit".to_string(),

@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::{
     structure::{SourceCaptureRef, StructureBootstrapDefinition, StructureBootstrapSourceKind},
-    DataSource,
+    DataSource, DataSourceId,
 };
 use evidence_core::SharedReaderFactory;
 use persistence_sqlite::repositories::StructureIntakeRepo;
@@ -130,9 +130,10 @@ pub fn begin_structure_intake_observation(
         observe_input(&locator, factory.as_ref(), execution.cancel)?;
     let control = registration::open(&mut execution, &locator)?;
     let source = persistence_sqlite::repositories::DataSourceRepo::new(&*execution.connection)
-        .find_by_case(execution.active_case_id)?
-        .into_iter()
-        .find(|source| source.id.0 == input.source_id)
+        .find_by_id(
+            execution.active_case_id,
+            &DataSourceId(input.source_id.clone()),
+        )?
         .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
     let observed = StructureIntakeObservation {
         definition: execution.definition.clone(),

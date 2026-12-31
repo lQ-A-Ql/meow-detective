@@ -233,9 +233,10 @@ fn require_presence(
     let control =
         persistence_source::control::open_registered_source_db_read_only(connection, root, &id)?;
     let source = persistence_source::repositories::DataSourceRepo::new(&control)
-        .find_by_case(&domain::CaseId(evidence.capture.source.case_id.clone()))?
-        .into_iter()
-        .find(|source| source.id == id)
+        .find_by_id(
+            &domain::CaseId(evidence.capture.source.case_id.clone()),
+            &id,
+        )?
         .ok_or(RuntimeError::InvalidOutput)?;
     ceph_reconstruction::ceph_reconstruction::verify_cephfs_published_source_for_presence(
         connection, root, &source, presence,

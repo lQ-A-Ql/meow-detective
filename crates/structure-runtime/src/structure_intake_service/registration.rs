@@ -46,9 +46,7 @@ pub(super) fn open(
     let existed = destination.exists();
     let source = if locator.nested.is_some() {
         DataSourceRepo::new(&*execution.connection)
-            .find_by_case(execution.active_case_id)?
-            .into_iter()
-            .find(|source| source.id == id)
+            .find_by_id(execution.active_case_id, &id)?
             .ok_or(StructureIntakeServiceError::InvalidAuthorization)?
     } else {
         data_source(locator)?

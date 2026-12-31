@@ -82,10 +82,8 @@ fn prepare_derived_source(
     descriptor: &RbdImageDescriptor,
 ) -> DerivedSourceResult<PreparedDerivedSource> {
     let desired_source = build_data_source(context.ceph_scope_id, data_source_id, descriptor);
-    let existing_source = DataSourceRepo::new(context.case_conn)
-        .find_by_case(context.case_id)?
-        .into_iter()
-        .find(|source| source.id == *data_source_id);
+    let existing_source =
+        DataSourceRepo::new(context.case_conn).find_by_id(context.case_id, data_source_id)?;
     let (data_source, fingerprint) = match existing_source {
         Some(existing_source) => {
             let fingerprint = validate_existing_registration(

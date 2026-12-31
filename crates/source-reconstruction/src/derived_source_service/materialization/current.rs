@@ -75,11 +75,8 @@ pub fn verify_derived_source_catalog(
     data_source_id: &domain::DataSourceId,
 ) -> DerivedSourceResult<bool> {
     let source = DataSourceRepo::new(case_conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| {
-            source.id == *data_source_id && source.kind == domain::DataSourceKind::CephRbd
-        })
+        .find_by_id(case_id, data_source_id)?
+        .filter(|source| source.kind == domain::DataSourceKind::CephRbd)
         .ok_or_else(|| {
             DerivedSourceError::InconsistentState(format!(
                 "derived source {} does not belong to case {}",

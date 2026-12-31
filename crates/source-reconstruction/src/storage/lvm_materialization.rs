@@ -74,9 +74,7 @@ fn materialize_lvm_source_catalog_guarded(
     let repo = DataSourceRepo::new(conn);
     let case_id = repo.case_id(source_id)?;
     let source = repo
-        .find_by_case(&case_id)?
-        .into_iter()
-        .find(|source| source.id == *source_id)
+        .find_by_id(&case_id, source_id)?
         .ok_or(LvmPlanError::InvalidPublication)?;
     if source.kind != domain::DataSourceKind::LvmLogicalVolume {
         return Err(LvmPlanError::InvalidPublication);

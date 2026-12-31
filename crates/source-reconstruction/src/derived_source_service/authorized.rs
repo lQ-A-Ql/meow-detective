@@ -114,9 +114,7 @@ pub fn validate_rbd_registration(
     let case_id =
         persistence_sqlite::repositories::DataSourceRepo::new(connection).case_id(source_id)?;
     let source = persistence_source::repositories::DataSourceRepo::new(&control)
-        .find_by_case(&case_id)?
-        .into_iter()
-        .find(|source| source.id == *source_id)
+        .find_by_id(&case_id, source_id)?
         .ok_or_else(|| {
             DerivedSourceError::InconsistentState("RBD source metadata is missing".into())
         })?;

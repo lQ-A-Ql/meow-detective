@@ -113,9 +113,10 @@ fn namespace(
         return Ok(None);
     }
     let source = persistence_source::repositories::DataSourceRepo::new(control)
-        .find_by_case(&CaseId(capture.source.case_id.clone()))?
-        .into_iter()
-        .find(|source| source.id.0 == capture.source.source_id)
+        .find_by_id(
+            &CaseId(capture.source.case_id.clone()),
+            &DataSourceId(capture.source.source_id.clone()),
+        )?
         .ok_or(RuntimeError::InvalidOutput)?;
     ceph_reconstruction::ceph_reconstruction::verify_cephfs_published_source(
         connection, root, &source,

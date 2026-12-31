@@ -37,11 +37,7 @@ pub(super) fn register_lvm_volume(
     let fingerprint = lvm_volume_fingerprint(plan)?;
     let id = source_id(plan, &fingerprint, inputs);
     let repo = DataSourceRepo::new(conn);
-    if let Some(existing) = repo
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == id)
-    {
+    if let Some(existing) = repo.find_by_id(case_id, &id)? {
         if repo.case_id(&id)? != *case_id || existing.kind != DataSourceKind::LvmLogicalVolume {
             return Err(LvmPlanError::InvalidPublication);
         }

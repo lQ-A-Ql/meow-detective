@@ -35,11 +35,7 @@ pub(super) fn register(
         &payload,
     ));
     let id = DataSourceId(format!("btrfs-{identity}"));
-    let existing = DataSourceRepo::new(conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == id);
-    if let Some(existing) = existing {
+    if let Some(existing) = DataSourceRepo::new(conn).find_by_id(case_id, &id)? {
         if existing.kind != DataSourceKind::BtrfsPool
             || btrfs_pool::read_btrfs_pool_descriptor(&existing.source_path)? != *plan
         {

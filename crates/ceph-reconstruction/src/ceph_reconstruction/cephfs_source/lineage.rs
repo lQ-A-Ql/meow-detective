@@ -211,11 +211,7 @@ pub(super) fn load_runtime(
     data_source_id: &DataSourceId,
     requested_pool_id: i64,
 ) -> CephFsSourceResult<LoadedCephFsRuntime> {
-    let source = DataSourceRepo::new(case_conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == *data_source_id);
-    let Some(source) = source else {
+    let Some(source) = DataSourceRepo::new(case_conn).find_by_id(case_id, data_source_id)? else {
         return Err(CephFsSourceError::InconsistentState(
             "derived source does not belong to the active case".to_string(),
         ));
@@ -329,14 +325,13 @@ fn load_parent_object_sources(
     case_id: &CaseId,
     bindings: &[CephFsDerivedPoolSourceRecord],
 ) -> CephFsSourceResult<Vec<CephFsObjectSource>> {
-    let case_sources = DataSourceRepo::new(case_conn).find_by_case(case_id)?;
+    let sources = DataSourceRepo::new(case_conn);
     bindings
         .iter()
         .map(|binding| {
             let source_id = DataSourceId(binding.source_data_source_id.clone());
-            let source = case_sources
-                .iter()
-                .find(|candidate| candidate.id == source_id)
+            let (source, storage) = sources
+                .find_by_id_with_storage(case_id, &source_id)?
                 .ok_or_else(|| {
                     CephFsSourceError::InconsistentState(format!(
                         "CephFS parent source {} is not in the active case",
@@ -351,14 +346,6 @@ fn load_parent_object_sources(
                     "CephFS object replicas cannot be backed by a derived source".to_string(),
                 ));
             }
-            let storage = DataSourceRepo::new(case_conn)
-                .find_storage(&source_id)?
-                .ok_or_else(|| {
-                    CephFsSourceError::InconsistentState(format!(
-                        "CephFS parent source {} has no storage metadata",
-                        source_id.0
-                    ))
-                })?;
             if !storage
                 .platform
                 .eq_ignore_ascii_case(DataSourcePlatform::Linux.as_storage_str())

@@ -32,15 +32,12 @@ pub(super) fn reuse_existing_catalog(
     if let Some(guard) = publication_guard {
         guard(case_conn.read())?;
     }
-    let Some(existing) = DataSourceRepo::new(case_conn)
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == *data_source_id)
+    let Some((existing, storage)) =
+        DataSourceRepo::new(case_conn).find_by_id_with_storage(case_id, data_source_id)?
     else {
         return Ok(None);
     };
-    let storage = DataSourceRepo::new(case_conn).find_storage(data_source_id)?;
-    if storage.is_some_and(|value| value.import_state == "ready") {
+    if storage.import_state == "ready" {
         if let Some(summary) =
             ready_source_summary_if_current(case_conn, case_root, existing.clone())?
         {

@@ -38,11 +38,7 @@ pub(super) fn register_mdraid_array(
     let fingerprint = mdraid_array_fingerprint(plan)?;
     let id = source_id(plan, &fingerprint, inputs);
     let repo = DataSourceRepo::new(conn);
-    if let Some(existing) = repo
-        .find_by_case(case_id)?
-        .into_iter()
-        .find(|source| source.id == id)
-    {
+    if let Some(existing) = repo.find_by_id(case_id, &id)? {
         if repo.case_id(&id)? != *case_id || existing.kind != DataSourceKind::MdRaid {
             return Err(MdRaidPlanError::InvalidPublication);
         }
