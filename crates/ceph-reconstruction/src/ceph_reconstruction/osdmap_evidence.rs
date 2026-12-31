@@ -12,7 +12,9 @@ use uuid::Uuid;
 use super::{RbdReplicaPolicy, ReplicaIdentity};
 use crate::cluster_scope::artifact_path;
 
+mod native;
 mod placement;
+pub use native::load_native;
 pub use placement::PoolPlacement;
 
 const EVIDENCE_FILE: &str = "osdmap-evidence.json";
@@ -29,6 +31,14 @@ const MAX_EPOCH_HISTORY: usize = 4_096;
 pub enum OsdMapEvidenceError {
     #[error("OSDMap evidence could not be read")]
     Read,
+    #[error("OSDMap payloads disagree across authorized OSDs")]
+    InconsistentMaps,
+    #[error("OSDMap object checksum is invalid")]
+    Checksum,
+    #[error("OSDMap decoding failed: {0}")]
+    Decode(String),
+    #[error("OSDMap read cancelled")]
+    Cancelled,
     #[error("OSDMap evidence is not valid JSON")]
     Json,
     #[error("OSDMap evidence has an invalid {0}")]

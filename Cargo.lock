@@ -1035,6 +1035,7 @@ dependencies = [
  "infrastructure",
  "persistence-source",
  "persistence-sqlite",
+ "rados",
  "rayon",
  "reader-budget",
  "rocksdb-wire",
@@ -5618,6 +5619,35 @@ dependencies = [
  "log",
  "parking_lot",
  "scheduled-thread-pool",
+]
+
+[[package]]
+name = "rados"
+version = "0.1.4"
+dependencies = [
+ "bitflags 2.13.0",
+ "bytes",
+ "chrono",
+ "crc32c",
+ "lru 0.19.0",
+ "num_enum",
+ "pastey",
+ "rados-denc-macros",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "zerocopy",
+]
+
+[[package]]
+name = "rados-denc-macros"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4be4da6bb662ac36cadd7f6c809c4cf1090d5d0816f0588357caf6ca15598406"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
 ]
 
 [[package]]

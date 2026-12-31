@@ -63,8 +63,8 @@ pub use derived_runtime::{
     RevisionGuard,
 };
 pub use osdmap_evidence::{
-    load_verified as load_verified_osdmap, OsdMapEvidenceError, PoolPlacement,
-    VerifiedOsdMapDocument,
+    load_native as load_native_osdmap, load_verified as load_verified_osdmap, OsdMapEvidenceError,
+    PoolPlacement, VerifiedOsdMapDocument,
 };
 pub use rados_provider::SharedRadosObjectProvider;
 pub use rados_provider::{

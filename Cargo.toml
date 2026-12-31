@@ -79,6 +79,7 @@ exclude = [
   "vendor/jpeg-decoder-0.3.2",
   "vendor/skia-jpeg-scanner",
   "vendor/tar-0.4.46",
+  "vendor/rados-0.1.4",
 ]
 
 [workspace.package]
@@ -96,6 +97,7 @@ dbg_macro = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+rados = { path = "vendor/rados-0.1.4" }
 serde = { version = "~1.0", features = ["derive"] }
 serde_bytes = "~0.11"
 serde_json = "~1.0"

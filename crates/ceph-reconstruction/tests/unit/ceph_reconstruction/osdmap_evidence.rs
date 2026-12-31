@@ -2,6 +2,111 @@ use std::path::Path;
 
 use super::*;
 
+#[test]
+fn native_map_matches_monitor_dump_and_rejects_modified_or_stale_bytes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/ceph-rbd-native");
+    let mut bytes = std::fs::read(root.join("osdmap.bin")).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("osdmap.json")).unwrap()).unwrap();
+    let epoch = expected["epoch"].as_u64().unwrap() as u32;
+    let map = native::decode(&bytes, epoch).unwrap();
+    assert_eq!(map.ceph_fsid, expected["fsid"]);
+    let osds = expected["osds"].as_array().unwrap();
+    assert_eq!(map.osds_by_id.len(), osds.len());
+    for device in osds {
+        let id = device["osd"].as_u64().unwrap() as u32;
+        assert_eq!(map.osds_by_id[&id].to_string(), device["uuid"]);
+    }
+    for pool in expected["pools"].as_array().unwrap() {
+        let id = pool["pool"].as_i64().unwrap();
+        let placement = map.pool_placement(id).unwrap();
+        assert_eq!(map.pools[&id].min_size, pool["min_size"]);
+        assert_eq!(map.pools[&id].crush_rule.unwrap(), pool["crush_rule"]);
+        assert_eq!(placement.groups.len() as u64, pool["pg_num"]);
+        assert_eq!(
+            placement.replica_policy().unwrap().expected_count() as u64,
+            pool["size"]
+        );
+        for group in placement.groups {
+            assert_eq!(group.epoch, Some(u64::from(epoch)));
+            assert_eq!(group.slots.len(), osds.len());
+            assert_eq!(group.placement_domains.len(), group.slots.len());
+        }
+    }
+    let mut other = native::decode(&bytes, epoch).unwrap();
+    map.require_same_placement(&other).unwrap();
+    other.pools.values_mut().next().unwrap().size -= 1;
+    assert_eq!(
+        map.require_same_placement(&other),
+        Err(OsdMapEvidenceError::InconsistentMaps)
+    );
+    assert!(native::decode(&bytes[..bytes.len() - 1], epoch).is_err());
+    assert!(native::decode(&bytes, epoch + 1).is_err());
+    bytes[24] ^= 1;
+    assert!(matches!(
+        native::decode(&bytes, epoch),
+        Err(OsdMapEvidenceError::Checksum)
+    ));
+}
+
+#[test]
+#[ignore = "requires a PVE BlueStore diagnostic source database"]
+fn real_pve_map_is_bound_to_bluestore_membership() {
+    use crate::ceph_reconstruction::RadosReplicaSource;
+    use persistence_source::repositories::CephOsdRepo;
+
+    let path = PathBuf::from(std::env::var_os("FORENSICS_PVE_OSD_FIXTURE").unwrap());
+    let source_id = path
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let conn = persistence_source::SourceReadSession::open_at_path(&path).unwrap();
+    let devices = CephOsdRepo::new(&conn)
+        .find_by_data_source(source_id)
+        .unwrap();
+    let [device] = devices.as_slice() else {
+        panic!("expected one OSD")
+    };
+    let replica = RadosReplicaSource::with_identity(
+        domain::DataSourceId(source_id.to_owned()),
+        &device.id,
+        &path,
+        ReplicaIdentity::from_inventory(device.whoami, &device.osd_uuid, device.ceph_fsid.clone()),
+    )
+    .unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let map = load_native(std::slice::from_ref(&replica), &cancel)
+        .unwrap()
+        .unwrap();
+    let mut wrong = replica.identity.clone();
+    wrong.osd_id = Some(1);
+    assert_eq!(
+        map.validate_membership([&wrong]),
+        Err(OsdMapEvidenceError::ReplicaIdentityMismatch)
+    );
+    let placement = map.pool_placement(2).unwrap();
+    assert_eq!(map.epoch, 522);
+    assert_eq!(placement.groups.len(), 32);
+    for group in placement.groups {
+        assert_eq!(
+            group.slots.into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([0, 1, 2])
+        );
+        assert_eq!(
+            group
+                .placement_domains
+                .into_iter()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            3
+        );
+    }
+}
+
 fn validate_inventory_membership(
     case_root: &Path,
     cluster_id: &str,

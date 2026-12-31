@@ -85,6 +85,31 @@ impl CephBluestoreReadPlanSession {
         &self.context.scan.semantic_sha256
     }
 
+    /// Full and incremental OSD maps are OSD-local metadata in pool -1.
+    pub fn latest_osdmap_epoch(&self) -> DbResult<Option<u32>> {
+        let conn = crate::session::read_conn(&self.conn);
+        let mut statement = conn.prepare_cached(
+            "SELECT CAST(object_name AS TEXT) FROM ceph_bluestore_objects
+             WHERE inventory_id=?1 AND decoded_pool=-1 AND decoded_shard=-1
+               AND object_namespace=X'' AND object_key IS NULL
+               AND snap_hex='0000000000000000' AND generation_hex='ffffffffffffffff'
+               AND (CAST(object_name AS TEXT) GLOB 'osdmap.*'
+                 OR CAST(object_name AS TEXT) GLOB 'inc_osdmap.*')",
+        )?;
+        let mut rows = statement.query([&self.context.scan.inventory_id])?;
+        let mut latest = None;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            let epoch = name
+                .split_once('.')
+                .and_then(|(_, epoch)| epoch.parse::<u32>().ok())
+                .filter(|epoch| *epoch > 0)
+                .ok_or_else(|| DbError::System("invalid OSDMap object epoch".into()))?;
+            latest = latest.max(Some(epoch));
+        }
+        Ok(latest)
+    }
+
     pub fn find_object_read_plan(
         &self,
         object_identity_sha256: &str,
