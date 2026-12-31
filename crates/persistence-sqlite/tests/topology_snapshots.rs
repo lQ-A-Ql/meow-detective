@@ -167,6 +167,54 @@ fn snapshot_review_is_case_scoped_versioned_and_audited() {
 }
 
 #[test]
+fn host_versions_ignore_absent_values_and_preserve_conflicts_across_duplicate_proofs() {
+    let connection = CaseWriteSession::open_in_memory().unwrap();
+    connection.run_migrations().unwrap();
+    insert_case(&connection, "case", "Case").unwrap();
+    let scope = cluster();
+    let repo = TopologyProjectionRepo::new(&connection);
+    repo.project_scope(&scope).unwrap();
+    let proof = |id: usize, version: Option<&str>| RelationObservation {
+        source_id: "host".into(),
+        target_id: "vm".into(),
+        role: "hosts".into(),
+        source_label: "Host".into(),
+        target_label: "VM".into(),
+        confidence: "proven".into(),
+        file_id: Some(format!("config-{id}")),
+        version: version.map(str::to_owned),
+        observed_at: None,
+        storage: None,
+    };
+    let mut observations = vec![proof(0, None)];
+    observations.extend((1..=512).map(|i| proof(i, Some("same"))));
+    observations.push(proof(1, Some("same")));
+    member_with_relations(&connection, "one", "proven", &observations);
+    let hosts = || {
+        repo.snapshot_scope(&scope).unwrap();
+        repo.list_snapshots("case", None, false)
+            .unwrap()
+            .remove(0)
+            .relations
+            .into_iter()
+            .find(|item| item.role == "hosts")
+            .unwrap()
+    };
+    let same = hosts();
+    assert_eq!(same.confidence, "proven");
+    assert_eq!(same.evidence.len(), 513);
+    member_with_relations(
+        &connection,
+        "two",
+        "proven",
+        &[proof(513, Some("different"))],
+    );
+    let conflict = hosts();
+    assert_eq!(conflict.confidence, "conflicted");
+    assert_eq!(conflict.evidence.len(), 514);
+}
+
+#[test]
 fn snapshot_review_preserves_proofs_periods_and_unmatched_endpoints() {
     let connection = CaseWriteSession::open_in_memory().unwrap();
     connection.run_migrations().unwrap();

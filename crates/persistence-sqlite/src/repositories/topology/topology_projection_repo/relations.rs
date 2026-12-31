@@ -67,6 +67,18 @@ impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
                 }
             }
         }
+        // Compare distinct known versions once per edge, after deduplicating proofs.
+        for edge in edges.values_mut().filter(|edge| edge.role == "hosts") {
+            let mut versions = edge
+                .evidence
+                .iter()
+                .filter_map(|proof| proof.version.as_ref());
+            if let Some(first) = versions.next() {
+                if versions.any(|version| version != first) {
+                    edge.confidence = "conflicted".into();
+                }
+            }
+        }
         Ok(edges.into_values().collect())
     }
 }
@@ -114,13 +126,7 @@ fn merge(
         storage_version: version,
         evidence: Default::default(),
     });
-    let version_conflict = observation.role == "hosts"
-        && observation.version.is_some()
-        && edge
-            .evidence
-            .iter()
-            .any(|proof| proof.version.is_some() && proof.version != observation.version);
-    if ambiguous || version_conflict || observation.confidence == "conflicted" {
+    if ambiguous || observation.confidence == "conflicted" {
         edge.confidence = "conflicted".into();
     } else if edge.confidence == "candidate"
         && observation.confidence == "proven"
