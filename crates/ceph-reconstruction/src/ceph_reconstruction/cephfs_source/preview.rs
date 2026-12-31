@@ -31,6 +31,32 @@ pub struct CephFsFileReadRequest {
     pub projection_sha256: String,
 }
 
+impl CephFsFileReadRequest {
+    fn data_descriptor(&self, pool_id: i64) -> CephFsSourceResult<CephFsFileDataDescriptor> {
+        let layout = CephFsFileLayout::new(
+            self.stripe_unit,
+            self.stripe_count,
+            self.object_size,
+            pool_id,
+            self.pool_namespace.clone(),
+        )
+        .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
+        CephFsFileDataDescriptor::with_content(
+            self.filesystem_identity.clone(),
+            self.filesystem_id,
+            self.fsmap_epoch,
+            self.inode,
+            self.size,
+            layout,
+            CephFsFileDataContent {
+                inline_data: self.inline_data.clone(),
+                sparse_extents: self.sparse_extents.clone(),
+            },
+        )
+        .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))
+    }
+}
+
 pub struct PreparedCephFsFileReader {
     reader: CephFsDataRangeReader<SourceDbCephFsObjectReader>,
     size: u64,
@@ -137,27 +163,7 @@ pub fn open_cephfs_file_reader(
             actual: capability.as_str().to_string(),
         });
     }
-    let layout = CephFsFileLayout::new(
-        request.stripe_unit,
-        request.stripe_count,
-        request.object_size,
-        runtime.resolved_pool_id,
-        request.pool_namespace.clone(),
-    )
-    .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
-    let data_descriptor = CephFsFileDataDescriptor::with_content(
-        request.filesystem_identity.clone(),
-        request.filesystem_id,
-        request.fsmap_epoch,
-        request.inode,
-        request.size,
-        layout,
-        CephFsFileDataContent {
-            inline_data: request.inline_data.clone(),
-            sparse_extents: request.sparse_extents.clone(),
-        },
-    )
-    .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
+    let data_descriptor = request.data_descriptor(runtime.resolved_pool_id)?;
     let object_reader = SourceDbCephFsObjectReader::for_data_pool(
         runtime.descriptor,
         runtime.sources,

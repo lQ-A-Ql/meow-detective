@@ -50,7 +50,7 @@ fn registration_and_list_keep_the_same_case_scoped_manifest_summary() {
         register_external_evidence_manifest(&mut db, &case, &input.to_string()).unwrap();
     assert_eq!(registered.state, "partial");
     let rows = list_external_evidence_sets(&db, &case).unwrap();
-    assert_eq!(rows, [registered.clone()]);
+    assert_eq!(rows.as_slice(), std::slice::from_ref(&registered));
     assert!(list_external_evidence_sets(&db, &CaseId("case-b".into()))
         .unwrap()
         .is_empty());

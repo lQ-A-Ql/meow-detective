@@ -51,15 +51,7 @@ impl AnalysisBaseline {
     ) -> Result<Self, AnalysisServiceError> {
         crate::analysis_service::ensure_not_cancelled(cancel)?;
         scope.validate_cached()?;
-        let case_root = root.canonicalize()?;
-        let database = connection.database_path().ok_or_else(|| {
-            AnalysisServiceError::InvalidInput("analysis baseline requires a case database".into())
-        })?;
-        if database.canonicalize()? != case_root.join("app.db").canonicalize()? {
-            return Err(AnalysisServiceError::InvalidInput(
-                "analysis baseline case connection differs from its workspace".into(),
-            ));
-        }
+        let case_root = verified_case_root(connection, root)?;
         let binding = source_kernel::source_runtime::binding_for_scope(scope);
         let capture = binding.capture();
         let revisions = SourceRevisionRepo::new(connection);
@@ -230,6 +222,22 @@ impl AnalysisBaseline {
         }
         Ok(false)
     }
+}
+
+fn verified_case_root(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+) -> Result<PathBuf, AnalysisServiceError> {
+    let case_root = root.canonicalize()?;
+    let database = connection.database_path().ok_or_else(|| {
+        AnalysisServiceError::InvalidInput("analysis baseline requires a case database".into())
+    })?;
+    if database.canonicalize()? != case_root.join("app.db").canonicalize()? {
+        return Err(AnalysisServiceError::InvalidInput(
+            "analysis baseline case connection differs from its workspace".into(),
+        ));
+    }
+    Ok(case_root)
 }
 
 fn verify_confirmed_generation(

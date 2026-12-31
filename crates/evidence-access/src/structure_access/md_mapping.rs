@@ -99,17 +99,7 @@ pub(super) fn plan_registered_md_mapping_cached(
                     && member.superblock.device_uuid == leaf.device_uuid
             })
             .ok_or(RegisteredMappingError::MissingInput)?;
-        let range = ByteRange::new(leaf.source_offset, leaf.length)?;
-        let member_mapping = member_spans(&plan, member, range, &bound, cancel)?;
-        members.push(MdMemberMapping {
-            slot: leaf.slot,
-            requested: range,
-            layer_view_id: member_mapping.layer_view_id,
-            spans: member_mapping.spans,
-            thin_witness: member_mapping.thin_witness,
-            metadata_spans: member_mapping.metadata_spans,
-            native_version: member_mapping.native_version,
-        });
+        members.push(member_spans(&plan, member, leaf, &bound, cancel)?);
     }
     source_kernel::source_runtime::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
@@ -157,10 +147,12 @@ fn collect_leaves(plan: &MdReadPlan) -> Result<Vec<MdReadLeaf>, RegisteredMappin
 fn member_spans(
     plan: &crate::mdraid::MdRaidArrayPlan,
     member: &crate::mdraid::MdRaidMemberPlan,
-    range: ByteRange,
+    leaf: MdReadLeaf,
     bound: &BTreeMap<PathBuf, super::BoundMappingSource>,
     cancel: &AtomicBool,
 ) -> Result<MdMemberMapping, RegisteredMappingError> {
+    let range = ByteRange::new(leaf.source_offset, leaf.length)?;
+    let slot = leaf.slot;
     match &member.origin {
         crate::mdraid::MdRaidMemberOrigin::Direct {
             source_path,
@@ -184,10 +176,6 @@ fn member_spans(
             {
                 return Err(RegisteredMappingError::Changed);
             }
-            let slot = member
-                .superblock
-                .slot_index()
-                .ok_or(RegisteredMappingError::MissingInput)?;
             Ok(MdMemberMapping {
                 slot,
                 requested: range,
@@ -218,46 +206,50 @@ fn member_spans(
         crate::mdraid::MdRaidMemberOrigin::Lvm { identity, .. } => {
             let native =
                 crate::lvm::plan_lvm_identity_range(identity, &plan.source_content, range, cancel)?;
-            let mut inputs = native
-                .sources
-                .iter()
-                .map(|input| {
-                    let source = bound
-                        .get(&PathBuf::from(&input.source_path).canonicalize()?)
-                        .ok_or(RegisteredMappingError::MissingInput)?;
-                    Ok((&input.pv_uuid, input.offset, source))
-                })
-                .collect::<Result<Vec<_>, RegisteredMappingError>>()?;
-            inputs.sort_by(|left, right| left.0.cmp(right.0).then(left.1.cmp(&right.1)));
-            let layer = canonical_identity(
-                "md-member-lv-view-v1",
-                &(
-                    &native.native.vg_uuid,
-                    native.native.vg_seqno,
-                    &native.native.lv_uuid,
-                    &inputs,
-                ),
-            )?;
-            let thin_witness = native.native.thin_witness.clone();
+            let layer = lvm_member_view_id(&native, bound)?;
+            let thin_witness = native.native.thin_witness;
             let metadata_spans = match &thin_witness {
                 Some(witness) => bind_lvm_spans(&witness.metadata_spans, &native.sources, bound)?,
                 None => vec![],
             };
             Ok(MdMemberMapping {
-                slot: member
-                    .superblock
-                    .slot_index()
-                    .ok_or(RegisteredMappingError::MissingInput)?,
+                slot,
                 requested: range,
                 layer_view_id: layer,
                 spans: bind_lvm_spans(&native.native.spans, &native.sources, bound)?,
                 thin_witness,
                 metadata_spans,
                 native_version: Some(domain::structure::NativeVersion::LvmCommitted {
-                    vg_uuid: native.native.vg_uuid.clone(),
+                    vg_uuid: native.native.vg_uuid,
                     seqno: native.native.vg_seqno,
                 }),
             })
         }
     }
+}
+
+fn lvm_member_view_id(
+    native: &crate::lvm::LvmRangePlan,
+    bound: &BTreeMap<PathBuf, super::BoundMappingSource>,
+) -> Result<String, RegisteredMappingError> {
+    let mut inputs = native
+        .sources
+        .iter()
+        .map(|input| {
+            let source = bound
+                .get(&PathBuf::from(&input.source_path).canonicalize()?)
+                .ok_or(RegisteredMappingError::MissingInput)?;
+            Ok((&input.pv_uuid, input.offset, source))
+        })
+        .collect::<Result<Vec<_>, RegisteredMappingError>>()?;
+    inputs.sort_by(|left, right| left.0.cmp(right.0).then(left.1.cmp(&right.1)));
+    Ok(canonical_identity(
+        "md-member-lv-view-v1",
+        &(
+            &native.native.vg_uuid,
+            native.native.vg_seqno,
+            &native.native.lv_uuid,
+            &inputs,
+        ),
+    )?)
 }

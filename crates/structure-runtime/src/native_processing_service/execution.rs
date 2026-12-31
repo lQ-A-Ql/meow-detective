@@ -94,18 +94,12 @@ fn finish_result(
         &snapshot,
         plugin_policy.as_deref(),
     )?;
-    let selected_categories = super::artifact_categories::selected(request.kind, input.platform)?
-        .iter()
-        .map(|category| (*category).to_owned())
-        .collect::<std::collections::BTreeSet<_>>();
-    let mut covered_categories = baseline
-        .as_ref()
-        .map(|baseline| baseline.covered_categories().clone())
-        .unwrap_or_default();
-    covered_categories.retain(|category| !selected_categories.contains(category));
-    if output.counts.failed_inputs == 0 && output.counts.retryable_failures == 0 {
-        covered_categories.extend(selected_categories.iter().cloned());
-    }
+    let (selected_categories, covered_categories) = super::artifact_categories::coverage(
+        request.kind,
+        input.platform,
+        baseline.as_ref(),
+        &output.counts,
+    )?;
     if request.kind == NativeProcessingKind::Android {
         output.counts.parser_records = record_sets[0].record_count;
     }

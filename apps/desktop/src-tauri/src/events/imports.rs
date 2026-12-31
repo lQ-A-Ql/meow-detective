@@ -1,6 +1,6 @@
 use domain::import::{
-    CancellationState, ImportPhase, ImportPhaseProgress, ImportPhaseState,
-    JobCancellation, PartialResult, PartialResultKind, PerformanceReport, ResultFreshness,
+    CancellationState, ImportPhase, ImportPhaseProgress, ImportPhaseState, JobCancellation,
+    PartialResult, PartialResultKind, PerformanceReport, ResultFreshness,
 };
 use transport::proto::meow::events::imports::v1 as wire;
 

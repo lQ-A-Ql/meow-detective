@@ -379,14 +379,7 @@ fn commit_success(
         |connection| {
             connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
                 require_owner(owner, &request.case_id, output)?;
-                crate::postprocess_timing::measure("validateProofsInTx", || {
-                    for input in inputs {
-                        input.validate().map_err(proof_state::classify)?;
-                    }
-                    output.proof.validate().map_err(proof_state::classify)
-                })?;
-                SourceRevisionRepo::new(transaction)
-                    .require_current(output.proof.source_revision())?;
+                validate_publication_proofs(transaction, inputs, &output.proof)?;
                 control.guard_publication(
                     transaction,
                     owner,
@@ -455,6 +448,21 @@ fn commit_success(
             error => error,
         });
     }
+    Ok(())
+}
+
+fn validate_publication_proofs(
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
+    inputs: &[std::sync::Arc<ActivityProof>],
+    output: &ActivityProof,
+) -> Result<(), RuntimeError> {
+    crate::postprocess_timing::measure("validateProofsInTx", || {
+        for input in inputs {
+            input.validate().map_err(proof_state::classify)?;
+        }
+        output.validate().map_err(proof_state::classify)
+    })?;
+    SourceRevisionRepo::new(transaction).require_current(output.source_revision())?;
     Ok(())
 }
 
