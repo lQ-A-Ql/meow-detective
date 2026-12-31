@@ -49,6 +49,11 @@ impl StructureOperation for CephRbdOperation {
             && plan.coverage.state
                 == ceph_reconstruction::ceph_reconstruction::InventoryCoverageState::Incomplete
         {
+            // Automatic intake records missing slots in the pool inventory.
+            // An explicit reconstruction request must report the missing target.
+            if context.request.analysis_profiles.contains("native-import") {
+                return Ok(BindingDecision::NotMatched);
+            }
             if !context
                 .source_queries
                 .as_ref()

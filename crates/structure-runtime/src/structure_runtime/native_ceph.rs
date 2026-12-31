@@ -30,7 +30,7 @@ pub use payload::{
 };
 pub use rbd::rbd_plan_target;
 
-pub const NATIVE_CEPH_VERSION: &str = "native-ceph/4";
+pub const NATIVE_CEPH_VERSION: &str = "native-ceph/5";
 pub const NATIVE_CEPH_PUBLISHED_ROLE: &str = "native-ceph-published";
 pub const NATIVE_CEPH_SOURCE_ROLE: &str = "native-ceph-source";
 pub const NATIVE_CEPH_RBD_PLAN_ROLE: &str = "native-ceph-rbd-plan";

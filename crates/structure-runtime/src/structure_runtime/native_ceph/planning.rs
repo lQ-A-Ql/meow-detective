@@ -1,8 +1,9 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{
-    assess_cephfs_presence, assess_inventory_coverage, load_verified_osdmap, InventoryEvidence,
-    PoolPlacement, RbdImageDescriptor, ReplicaIdentity, VerifiedOsdMapDocument,
+    assess_cephfs_presence, assess_inventory_coverage, load_native_osdmap, load_verified_osdmap,
+    InventoryEvidence, PoolPlacement, RadosReplicaSource, RbdImageDescriptor, ReplicaIdentity,
+    VerifiedOsdMapDocument,
 };
 use domain::{structure::canonical_blake3, CaseId, DataSourceId};
 
@@ -52,8 +53,11 @@ pub(super) fn discover_from_sources(
         presence,
         rbd: Vec::new(),
     };
-    let map =
-        load_verified_osdmap(root, &discovery.ceph_scope_id).map_err(super::errors::native)?;
+    let (parents, authorized) = authorized_inputs(connection, root, &discovery, cancel)?;
+    let replicas = authorized
+        .as_ref()
+        .map_or(&[][..], |input| input.replicas.as_slice());
+    let map = resolve_map(root, &discovery.ceph_scope_id, replicas, cancel)?;
     if let Some(map) = &map {
         let identities = discovery
             .sources
@@ -65,11 +69,32 @@ pub(super) fn discover_from_sources(
             })
             .collect::<Vec<_>>();
         map.validate_membership(&identities)
-            .map_err(super::errors::native)?;
-        discovery.placements = map.pool_placements().map_err(super::errors::native)?;
+            .map_err(super::errors::osdmap)?;
+        discovery.placements = map.pool_placements().map_err(super::errors::osdmap)?;
     }
-    discovery.rbd = plans(connection, root, &discovery, map.as_ref(), cancel)?;
+    if let Some(inputs) = authorized.filter(|inputs| !inputs.descriptors.is_empty()) {
+        let map = map.as_ref().ok_or_else(|| {
+            super::errors::missing(domain::structure::EvidenceRequirement::NativeVersionWitness)
+        })?;
+        discovery.rbd = plans(&discovery, map, &parents, &inputs)?;
+    }
     Ok(discovery)
+}
+
+fn resolve_map(
+    root: &Path,
+    scope: &str,
+    replicas: &[RadosReplicaSource],
+    cancel: &AtomicBool,
+) -> Result<Option<VerifiedOsdMapDocument>, RuntimeError> {
+    let external = load_verified_osdmap(root, scope).map_err(super::errors::osdmap)?;
+    let native = load_native_osdmap(replicas, cancel).map_err(super::errors::osdmap)?;
+    if let (Some(external), Some(native)) = (&external, &native) {
+        external
+            .require_same_placement(native)
+            .map_err(super::errors::osdmap)?;
+    }
+    Ok(native.or(external))
 }
 
 pub(super) fn cluster_identity(
@@ -124,13 +149,12 @@ pub(super) fn scope_id(
     ))
 }
 
-fn plans(
+fn authorized_inputs(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     discovery: &NativeCephDiscovery,
-    map: Option<&VerifiedOsdMapDocument>,
     cancel: &AtomicBool,
-) -> Result<Vec<NativeRbdPlan>, RuntimeError> {
+) -> Result<(Vec<NativeInputBinding>, Option<AuthorizedRbdInputs>), RuntimeError> {
     let selected = discovery
         .sources
         .iter()
@@ -143,7 +167,7 @@ fn plans(
         .map(|source| source.capture.source.source_id.as_str())
         .collect::<BTreeSet<_>>();
     if selected.is_empty() {
-        return Ok(vec![]);
+        return Ok((Vec::new(), None));
     }
     let parents = discovery
         .inputs
@@ -158,13 +182,18 @@ fn plans(
         .collect::<Vec<_>>();
     let inputs = load_rbd_inputs(connection, root, &case_id, &ids, None, cancel)
         .map_err(super::errors::derived)?;
-    if inputs.descriptors.is_empty() {
-        return Ok(Vec::new());
-    }
+    Ok((parents, Some(inputs)))
+}
+
+fn plans(
+    discovery: &NativeCephDiscovery,
+    map: &VerifiedOsdMapDocument,
+    parents: &[NativeInputBinding],
+    inputs: &AuthorizedRbdInputs,
+) -> Result<Vec<NativeRbdPlan>, RuntimeError> {
     let missing_map =
         || super::errors::missing(domain::structure::EvidenceRequirement::NativeVersionWitness);
-    let map = map.ok_or_else(missing_map)?;
-    let evidence = Inventory::bind(map, &inputs)?;
+    let evidence = Inventory::bind(map, inputs)?;
     let mut plans = Vec::new();
     for descriptor in &inputs.descriptors {
         let index = discovery
@@ -174,7 +203,7 @@ fn plans(
         if let Some(plan) = evidence.plan(
             &discovery.placements[index],
             &discovery.ceph_scope_id,
-            &parents,
+            parents,
             descriptor,
         )? {
             plans.push(plan);
@@ -213,12 +242,11 @@ pub(super) fn reopen(
     let [descriptor] = inputs.descriptors.as_slice() else {
         return Err(RuntimeError::InvalidOutput);
     };
-    let map = load_verified_osdmap(root, &plan.ceph_scope_id)
-        .map_err(super::errors::native)?
+    let map = resolve_map(root, &plan.ceph_scope_id, &inputs.replicas, cancel)?
         .ok_or_else(super::errors::changed)?;
     let pool = map
         .pool_placement(descriptor.metadata.data_pool_id)
-        .map_err(super::errors::native)?;
+        .map_err(super::errors::osdmap)?;
     let actual = Inventory::bind(&map, &inputs)?.plan(
         &pool,
         &plan.ceph_scope_id,
@@ -238,7 +266,7 @@ impl Inventory {
     ) -> Result<Self, RuntimeError> {
         let osd_count = map
             .validate_membership(inputs.replicas.iter().map(|item| &item.identity))
-            .map_err(super::errors::native)?;
+            .map_err(super::errors::osdmap)?;
         Ok(Self {
             replicas: inputs.replicas.iter().map(|item| item.evidence()).collect(),
             slots: inputs
@@ -260,14 +288,19 @@ impl Inventory {
         let Ok(policy) = pool.replica_policy() else {
             return Ok(None);
         };
-        // A single replica reader needs the same acting set for every PG.
-        if pool.groups.iter().any(|group| {
-            group.slots.len() != self.slots.len()
-                || group.slots.iter().any(|id| !self.slots.contains(id))
-        }) {
+        // Each PG must use the same replica set. Partial input sets still
+        // describe candidates, but only complete coverage can publish a view.
+        let first = pool.groups.first().ok_or(RuntimeError::InvalidOutput)?;
+        let expected = first.slots.iter().copied().collect::<BTreeSet<_>>();
+        if !self.slots.is_subset(&expected)
+            || pool.groups.iter().any(|group| {
+                group.slots.len() != expected.len()
+                    || group.slots.iter().any(|id| !expected.contains(id))
+            })
+        {
             return Ok(None);
         }
-        if policy.expected_count() != self.replicas.len() {
+        if policy.expected_count() != expected.len() {
             return Err(super::errors::changed());
         }
         let mut coverage = assess_inventory_coverage(&self.replicas, policy);

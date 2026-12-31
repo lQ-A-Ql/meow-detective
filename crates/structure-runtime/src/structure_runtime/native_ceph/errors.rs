@@ -14,6 +14,22 @@ pub(super) fn native(error: impl std::error::Error + Send + Sync + 'static) -> R
     RuntimeError::Io(std::io::Error::other(error))
 }
 
+pub(super) fn osdmap(
+    error: ceph_reconstruction::ceph_reconstruction::OsdMapEvidenceError,
+) -> RuntimeError {
+    use ceph_reconstruction::ceph_reconstruction::OsdMapEvidenceError as Error;
+    match error {
+        Error::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
+        Error::ReplicaIdentityMismatch | Error::ReplicaNotInMap | Error::InconsistentMaps => {
+            changed()
+        }
+        Error::PlacementNotProven | Error::PoolNotFound => {
+            missing(EvidenceRequirement::NativeVersionWitness)
+        }
+        other => native(other),
+    }
+}
+
 pub(super) fn cephfs(
     error: ceph_reconstruction::ceph_reconstruction::CephFsSourceError,
 ) -> RuntimeError {
