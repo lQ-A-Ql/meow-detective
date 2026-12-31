@@ -1,11 +1,34 @@
 import { create } from '@bufbuild/protobuf';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { StorageVersionDetails } from '@/features/infrastructure/components/StorageVersionDetails';
+import type { ComponentProps } from 'react';
+import { StorageVersionDetails as Details } from '@/features/infrastructure/components/StorageVersionDetails';
+import { useProtectionGroups } from '@/features/infrastructure/model/use-protection-groups';
 import { StorageObjectSchema } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import i18n from '@/i18n';
 
+function StorageVersionDetails(props: Omit<ComponentProps<typeof Details>, 'protection'>) {
+  const protection = useProtectionGroups(props.item);
+  return <Details {...props} protection={protection} />;
+}
+
 describe('StorageVersionDetails', () => {
+  it('starts each selected version on its first protection page', () => {
+    const first = create(StorageObjectSchema, {
+      versionId: 'first',
+      protection: Array.from({ length: 17 }, (_, pg) => ({ pg })),
+    });
+    const second = create(StorageObjectSchema, { versionId: 'second', protection: [{ pg: 42 }] });
+    const { result, rerender } = renderHook(useProtectionGroups, { initialProps: first });
+    act(() => result.current.next!());
+    expect(result.current.page[0].pg).toBe(16);
+    rerender(second);
+    expect(result.current.page[0].pg).toBe(42);
+    expect(result.current.previous).toBeUndefined();
+    rerender(first);
+    expect(result.current.page[0].pg).toBe(0);
+  });
+
   it('shows a shared root independently of read availability and preserves large byte positions', () => {
     const item = create(StorageObjectSchema, {
       kind: 'md_raid',

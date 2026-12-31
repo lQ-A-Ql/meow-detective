@@ -1,18 +1,21 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { KeyValueField } from '@/components/data-display';
-import type { StorageObject } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
+import type { StorageObject } from '@/types/infrastructure';
+import type { ProtectionGroupsModel } from '../model/use-protection-groups';
 import { formatBytes } from '@/lib/format-bytes';
 import { faultLabel, kindLabel, stateLabel, storageRoleLabel } from '../logic/labels';
 import { ProtectionGroups } from './ProtectionGroups';
 
 export function StorageVersionDetails({
   item,
+  protection,
   names,
   traceSource,
   available,
 }: {
   item: StorageObject;
+  protection: ProtectionGroupsModel;
   names: ReadonlyMap<string, string>;
   traceSource: (id: string, revision: bigint) => void;
   available: (id: string, revision: bigint) => boolean;
@@ -44,7 +47,7 @@ export function StorageVersionDetails({
       {item.faultStatus === 'DEGRADED' && item.faultReasons.includes('FAULT_DOMAIN_UNPROVEN') && (
         <div>{t('storageWorkspace.unproven')}</div>
       )}
-      <ProtectionGroups key={item.versionId} groups={item.protection} names={names} />
+      <ProtectionGroups model={protection} names={names} />
       {item.members.map((member, ordinal) => (
         <section key={ordinal} className="space-y-1 border-t border-forensics-divider pt-3">
           <h3 className="font-medium">{names.get(member.sourceId) ?? member.sourceId}</h3>
@@ -70,7 +73,12 @@ export function StorageVersionDetails({
             value={member.rootIds.map((id) => names.get(id) ?? id).join(', ')}
           />
           {available(member.sourceId, member.revision) && (
-            <Button size="xs" variant="forensicsOutline" onClick={() => traceSource(member.sourceId, member.revision)}>
+            <Button
+              shape="pill"
+              size="xs"
+              variant="forensicsOutline"
+              onClick={() => traceSource(member.sourceId, member.revision)}
+            >
               {t('storageTrace.title')}
             </Button>
           )}

@@ -6,6 +6,7 @@ import { changeSelection, selectedInputs } from '../logic/storage-selection';
 import { sourceKindLabel } from '@/lib/data-source-utils';
 import { errorMessage } from '@/lib/errors';
 import type { DataSourceSummary } from '@/types/models';
+import { useProtectionGroups } from './use-protection-groups';
 
 const discoverable = new Set(['raw', 'e01', 'md_raid', 'lvm_logical_volume', 'ceph_rbd', 'nested_range']);
 
@@ -63,6 +64,7 @@ export function useStorageWorkspace(
   }, [cache, caseId, reference, state, running, run.summary?.attemptId]);
   const objects = useMemo(() => page.data?.pages.flatMap((value) => value.objects) ?? [], [page.data]);
   const current = objects.find((item) => item.versionId === selectedVersion);
+  const protection = useProtectionGroups(current);
   const error = submission.error ?? page.error;
   return {
     rows,
@@ -86,6 +88,7 @@ export function useStorageWorkspace(
     setHistory,
     objects,
     current,
+    protection,
     versionFilter,
     openVersion: (id: string) => {
       setSelectedVersion(id);

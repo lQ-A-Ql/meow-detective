@@ -62,7 +62,13 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
           <div className="flex min-w-0 flex-1 items-center justify-between gap-3 overflow-x-auto scrollbar-none">
             <div className="flex items-center gap-4 whitespace-nowrap">
               {model.batchScoped && (
-                <Button type="button" size="compact" variant="forensicsOutline" onClick={model.showAllSources}>
+                <Button
+                  shape="pill"
+                  type="button"
+                  size="compact"
+                  variant="forensicsOutline"
+                  onClick={model.showAllSources}
+                >
                   {t('timeline.showAllSources')}
                 </Button>
               )}

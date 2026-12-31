@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Checkbox } from '@/app/components/ui/checkbox';
+import { Label } from '@/app/components/ui/label';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState } from '@/components/data-display';
@@ -21,14 +22,14 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
           <div className="flex items-center justify-between">
             <h2 className="font-medium">{t('storageWorkspace.title')}</h2>
             {model.versionFilter && (
-              <Button size="xs" variant="forensicsGhost" onClick={model.clearFilter}>
+              <Button shape="pill" size="xs" variant="forensicsGhost" onClick={model.clearFilter}>
                 {t('storageWorkspace.allVersions')}
               </Button>
             )}
-            <label className="flex items-center gap-2">
+            <Label className="text-xs">
               <Checkbox checked={model.history} onCheckedChange={(value) => model.setHistory(value === true)} />
               {t('storageWorkspace.history')}
-            </label>
+            </Label>
           </div>
           {model.error && (
             <StatusNotice tone="error" role="alert">
@@ -66,7 +67,13 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
             <EmptyState>{t(model.loading ? 'common.loading' : 'storageWorkspace.empty')}</EmptyState>
           )}
           {model.hasMore && (
-            <Button size="xs" variant="forensicsGhost" disabled={model.fetchingMore} onClick={model.loadMore}>
+            <Button
+              shape="pill"
+              size="xs"
+              variant="forensicsGhost"
+              disabled={model.fetchingMore}
+              onClick={model.loadMore}
+            >
               {t('storageWorkspace.more')}
             </Button>
           )}
@@ -74,13 +81,21 @@ export function StorageWorkspace({ model }: { model: ClusterWorkspaceModel['stor
       </ScrollArea>
       <ScrollArea className="w-80 shrink-0 border-l border-forensics-divider">
         {model.publish && (
-          <Button variant="solid" size="sm" className="m-3" disabled={model.running} onClick={model.publish}>
+          <Button
+            shape="pill"
+            variant="solid"
+            size="sm"
+            className="m-3"
+            disabled={model.running}
+            onClick={model.publish}
+          >
             {t('storageWorkspace.publish')}
           </Button>
         )}
         {model.current ? (
           <StorageVersionDetails
             item={model.current}
+            protection={model.protection}
             names={model.names}
             traceSource={model.traceSource}
             available={model.available}

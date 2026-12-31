@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState, KeyValueField } from '@/components/data-display';
@@ -59,6 +60,7 @@ export function StorageDependencies({ model }: { model: StorageDependencyModel }
                 current.source.partitions.map((partition) => (
                   <Button
                     key={partition.index}
+                    shape="pill"
                     variant="forensicsOutline"
                     size="xs"
                     className="w-full justify-start"
@@ -86,15 +88,15 @@ function RangePlan({ model }: { model: StorageDependencyModel }) {
     <div className="space-y-3 p-4">
       <h2 className="font-medium">{t('storageTrace.plan')}</h2>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-32 flex-1 space-y-1">
+        <Label className="block min-w-32 flex-1 space-y-1 text-xs">
           {t('storageTrace.start')}
           <Input value={model.start} maxLength={22} onChange={(e) => model.change(e.target.value, model.length)} />
-        </label>
-        <label className="min-w-32 flex-1 space-y-1">
+        </Label>
+        <Label className="block min-w-32 flex-1 space-y-1 text-xs">
           {t('storageTrace.length')}
           <Input value={model.length} maxLength={22} onChange={(e) => model.change(model.start, e.target.value)} />
-        </label>
-        <Button variant="solid" size="sm" disabled={!model.canSubmit} onClick={model.submit}>
+        </Label>
+        <Button shape="pill" variant="solid" size="sm" disabled={!model.canSubmit} onClick={model.submit}>
           {t(model.loading ? 'common.loading' : 'storageTrace.lookup')}
         </Button>
       </div>
@@ -131,7 +133,7 @@ function RangePlan({ model }: { model: StorageDependencyModel }) {
         </section>
       ))}
       {model.more && (
-        <Button variant="forensicsGhost" size="xs" onClick={model.loadMore}>
+        <Button shape="pill" variant="forensicsGhost" size="xs" onClick={model.loadMore}>
           {t('storageTrace.more')}
         </Button>
       )}

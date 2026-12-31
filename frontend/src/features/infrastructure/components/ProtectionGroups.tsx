@@ -1,14 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { KeyValueField } from '@/components/data-display';
-import type { ProtectionGroup } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
-import { useProtectionGroups } from '../model/use-protection-groups';
+import type { ProtectionGroup } from '@/types/infrastructure';
+import type { ProtectionGroupsModel } from '../model/use-protection-groups';
 
 type Names = ReadonlyMap<string, string>;
 
-export function ProtectionGroups({ groups, names }: { groups: ProtectionGroup[]; names: Names }) {
+export function ProtectionGroups({ model, names }: { model: ProtectionGroupsModel; names: Names }) {
   const { t } = useTranslation();
-  const { page, previous, next } = useProtectionGroups(groups);
+  const { page, previous, next } = model;
   return (
     <>
       {page.map((group, index) => (
@@ -16,10 +16,10 @@ export function ProtectionGroups({ groups, names }: { groups: ProtectionGroup[];
       ))}
       {(previous || next) && (
         <div className="flex gap-2">
-          <Button variant="forensicsOutline" size="xs" disabled={!previous} onClick={previous}>
+          <Button shape="pill" variant="forensicsOutline" size="xs" disabled={!previous} onClick={previous}>
             {t('storageWorkspace.previousGroups')}
           </Button>
-          <Button variant="forensicsOutline" size="xs" disabled={!next} onClick={next}>
+          <Button shape="pill" variant="forensicsOutline" size="xs" disabled={!next} onClick={next}>
             {t('storageWorkspace.nextGroups')}
           </Button>
         </div>

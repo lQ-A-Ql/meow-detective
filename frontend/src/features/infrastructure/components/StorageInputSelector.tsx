@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { StatusNotice } from '@/app/components/ui/status-notice';
 import { EmptyState } from '@/components/data-display';
@@ -24,6 +25,7 @@ export function StorageInputSelector({ model }: { model: Model }) {
       <div className="grid gap-2 p-3">
         {model.invalid && <StatusNotice tone="error">{t('storageWorkspace.invalidRanges')}</StatusNotice>}
         <Button
+          shape="pill"
           variant="forensicsOutline"
           size="sm"
           disabled={!model.canDiscover}
@@ -31,7 +33,13 @@ export function StorageInputSelector({ model }: { model: Model }) {
         >
           {t('storageWorkspace.inspect')}
         </Button>
-        <Button variant="solid" size="sm" disabled={!model.canDiscover} onClick={() => model.discover('automatic')}>
+        <Button
+          shape="pill"
+          variant="solid"
+          size="sm"
+          disabled={!model.canDiscover}
+          onClick={() => model.discover('automatic')}
+        >
           {t('storageWorkspace.discover', { count: model.selectedCount })}
         </Button>
       </div>
@@ -44,7 +52,7 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
   const ranges = model.selection.get(row.key);
   return (
     <div className="space-y-2 px-3 py-2">
-      <label className="flex cursor-pointer items-center gap-2">
+      <Label className="cursor-pointer text-xs">
         <Checkbox
           checked={!!ranges}
           disabled={model.running}
@@ -56,7 +64,7 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
           </span>
           <span className="text-[10px] text-forensics-muted">{row.kind}</span>
         </span>
-      </label>
+      </Label>
       {ranges && (
         <fieldset disabled={model.running} className="space-y-2 pl-5">
           <legend>{t(ranges.length ? 'storageWorkspace.selectedRanges' : 'storageWorkspace.whole')}</legend>
@@ -76,6 +84,7 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
                 />
               ))}
               <Button
+                shape="pill"
                 size="xs"
                 variant="forensicsGhost"
                 onClick={() => model.change({ type: 'remove', key: row.key, index })}
@@ -88,6 +97,7 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
             {row.partitions.map((part) => (
               <Button
                 key={part.index}
+                shape="pill"
                 size="xs"
                 variant="forensicsOutline"
                 onClick={() => model.change({ type: 'add', key: row.key, partition: part })}
@@ -95,7 +105,12 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
                 {t('storageTrace.partition', { index: part.index, size: formatBytes(part.length) })}
               </Button>
             ))}
-            <Button size="xs" variant="forensicsOutline" onClick={() => model.change({ type: 'add', key: row.key })}>
+            <Button
+              shape="pill"
+              size="xs"
+              variant="forensicsOutline"
+              onClick={() => model.change({ type: 'add', key: row.key })}
+            >
               {t('storageWorkspace.addRange')}
             </Button>
           </div>

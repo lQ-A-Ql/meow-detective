@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { Input } from '@/app/components/ui/input';
+import { Label } from '@/app/components/ui/label';
 import { Textarea } from '@/app/components/ui/textarea';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { StatusNotice } from '@/app/components/ui/status-notice';
@@ -15,10 +16,10 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
   return (
     <div className="flex min-h-0 flex-1 text-xs">
       <ScrollArea className="w-64 shrink-0 border-r border-forensics-divider">
-        <label className="flex items-center gap-2 p-3">
+        <Label className="p-3 text-xs">
           <Checkbox checked={model.history} onCheckedChange={(value) => model.setHistory(value === true)} />
           {t('storageWorkspace.history')}
-        </label>
+        </Label>
         {model.rows.map((row) => (
           <Button
             key={row.id}
@@ -48,7 +49,13 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
           </Button>
         ))}
         {model.hasMore && (
-          <Button variant="forensicsGhost" size="xs" disabled={model.fetchingMore} onClick={model.loadMore}>
+          <Button
+            shape="pill"
+            variant="forensicsGhost"
+            size="xs"
+            disabled={model.fetchingMore}
+            onClick={model.loadMore}
+          >
             {t('storageWorkspace.more')}
           </Button>
         )}
@@ -83,7 +90,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                 </Button>
               ))}
               {model.moreRelations && (
-                <Button variant="forensicsGhost" size="xs" onClick={model.showMore}>
+                <Button shape="pill" variant="forensicsGhost" size="xs" onClick={model.showMore}>
                   {t('storageWorkspace.more')}
                 </Button>
               )}
@@ -110,7 +117,12 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                   <div className="whitespace-pre-wrap break-words">{event.judgment!.reason}</div>
                   <div className="break-all font-mono text-[10px]">{event.judgment!.snapshotId}</div>
                   {model.current?.current && event.judgment?.snapshotId !== model.current.id && (
-                    <Button variant="forensicsOutline" size="xs" onClick={() => model.selectMember(event.judgment)}>
+                    <Button
+                      shape="pill"
+                      variant="forensicsOutline"
+                      size="xs"
+                      onClick={() => model.selectMember(event.judgment)}
+                    >
                       {t('clusterSnapshots.review')}
                     </Button>
                   )}
@@ -138,6 +150,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
             />
             {model.member?.storageVersion && (
               <Button
+                shape="pill"
                 variant="forensicsOutline"
                 size="xs"
                 onClick={() => model.openStorage(model.member!.storageVersion!)}
@@ -173,7 +186,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                   maxLength={4096}
                   onChange={(event) => model.setReason(event.target.value)}
                 />
-                <label className="block">
+                <Label className="block text-xs">
                   {t('clusterSnapshots.from')}
                   <Input
                     type="datetime-local"
@@ -181,8 +194,8 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                     value={model.from}
                     onChange={(e) => model.setFrom(e.target.value)}
                   />
-                </label>
-                <label className="block">
+                </Label>
+                <Label className="block text-xs">
                   {t('clusterSnapshots.until')}
                   <Input
                     type="datetime-local"
@@ -190,7 +203,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                     value={model.until}
                     onChange={(e) => model.setUntil(e.target.value)}
                   />
-                </label>
+                </Label>
                 {model.invalidPeriod && <StatusNotice tone="error">{t('clusterSnapshots.invalidPeriod')}</StatusNotice>}
                 {model.stale && <StatusNotice tone="error">{t('clusterSnapshots.stale')}</StatusNotice>}
                 <div className="flex flex-wrap gap-2">
@@ -198,6 +211,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                     (['confirm', 'reject', 'revoke'] as const).map((decision) => (
                       <Button
                         key={decision}
+                        shape="pill"
                         variant="solid"
                         size="xs"
                         disabled={!model.canSubmit || (decision === 'revoke' && !model.canRevoke)}
@@ -208,6 +222,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
                     ))}
                   {model.canDismiss && (
                     <Button
+                      shape="pill"
                       variant="forensicsOutline"
                       size="xs"
                       disabled={!model.canSubmit}
