@@ -174,7 +174,10 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         members,
     };
     assert!(inventory.missing_slots().is_empty());
-    assert_eq!(inventory.shared_roots(), [disk.source_id.clone()].into());
+    assert_eq!(
+        inventory.assess_domains().shared_roots,
+        [disk.source_id.clone()].into()
+    );
     for (member, id) in inventory.members.iter_mut().zip(["disk-b", "disk-c"]) {
         insert_source(&conn, "case-a", id, id, "raw", id).unwrap();
         let source = repo.bind("case-a", id, &content(), true).unwrap();
@@ -185,16 +188,10 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         required: 1,
         ..Default::default()
     };
-    let risk = inventory.assess(&copies);
-    assert_eq!(risk.shared_roots, [disk.source_id.clone()].into());
-    assert_eq!(risk.lost_on_failure, risk.shared_roots);
     let dup = domain::structure::ProtectionGroup {
         slots: vec![1, 1],
         ..copies.clone()
     };
-    let risk = inventory.assess(&dup);
-    assert_eq!(risk.shared_roots, [disk.source_id, "disk-c".into()].into());
-    assert_eq!(risk.lost_on_failure, risk.shared_roots);
     let mut third = inventory.members[0].clone();
     third.slot = Some(2);
     third
@@ -207,17 +204,29 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         placement_domains: vec!["rack-a".into(), "rack-b".into(), "rack-a".into()],
         ..Default::default()
     };
-    let risk = inventory.assess(&parity);
+    inventory.protection = vec![copies, dup, parity];
+    let domains = inventory.assess_domains();
+    assert_eq!(domains.groups.len(), 3);
+    assert_eq!(
+        domains.shared_roots,
+        ["source-a".into(), "disk-b".into(), "disk-c".into()].into()
+    );
+    let risk = &domains.groups[0];
+    assert_eq!(risk.shared_roots, [disk.source_id.clone()].into());
+    assert_eq!(risk.lost_on_failure, risk.shared_roots);
+    let risk = &domains.groups[1];
+    assert_eq!(risk.available, 2);
+    assert_eq!(risk.shared_roots, [disk.source_id, "disk-c".into()].into());
+    assert_eq!(risk.lost_on_failure, risk.shared_roots);
+    let risk = &domains.groups[2];
     assert_eq!(risk.shared_placement, ["rack-a".into()].into());
     assert_eq!(
         risk.lost_on_failure,
         ["source-a".into(), "disk-b".into()].into()
     );
-    inventory.protection = vec![domain::structure::ProtectionGroup {
-        slots: vec![1, 2],
-        ..copies
-    }];
-    assert!(inventory.shared_roots().is_empty());
+    inventory.protection.truncate(1);
+    inventory.protection[0].slots = vec![1, 2];
+    assert!(inventory.assess_domains().shared_roots.is_empty());
     inventory.members.pop();
     inventory.protection.clear();
     inventory.members[0].role = "lv:left".into();
@@ -228,7 +237,17 @@ fn sibling_logical_volumes_share_the_same_physical_root_across_multiple_layers()
         .retain(|r| r.capture.source.source_id == "disk-b");
     inventory.members.push(second_extent);
     assert_eq!(inventory.state(), "candidate");
-    assert!(!inventory.shared_roots().contains("disk-b"));
+    assert!(!inventory.assess_domains().shared_roots.contains("disk-b"));
+    inventory
+        .protection
+        .push(domain::structure::ProtectionGroup {
+            slots: vec![0, 1],
+            required: 1,
+            ..Default::default()
+        });
+    let domains = inventory.assess_domains();
+    assert_eq!(domains.groups[0].available, 2);
+    assert!(!domains.shared_roots.contains("disk-b"));
     inventory.members[2].role = "lv:another".into();
     assert_eq!(inventory.state(), "conflict");
 }
@@ -279,7 +298,7 @@ fn only_verified_container_copies_share_a_root_across_acquisitions() {
         });
     }
     assert_eq!(
-        inventory.shared_roots(),
+        inventory.assess_domains().shared_roots,
         ["original".into(), "copy".into()].into()
     );
 }

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::StorageInventory;
+use super::{StorageInventory, StorageRoot};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,40 +29,81 @@ pub struct DomainAssessment {
     pub shared_placement: BTreeSet<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct StorageDomains {
+    pub shared_roots: BTreeSet<String>,
+    pub groups: Vec<DomainAssessment>,
+}
+
 impl StorageInventory {
-    pub fn assess(&self, group: &ProtectionGroup) -> DomainAssessment {
-        let mut result = DomainAssessment::default();
-        let mut roots = BTreeMap::new();
-        for (index, slot) in group.slots.iter().enumerate() {
-            let mut found = false;
-            for member in self.members.iter().filter(|m| m.slot == Some(*slot)) {
-                found = true;
-                for root in &member.roots {
-                    let (copies, sources) = roots
-                        .entry(root.identity())
-                        .or_insert_with(|| (BTreeSet::new(), BTreeSet::new()));
-                    copies.insert(index);
-                    sources.insert(root.capture.source.source_id.clone());
+    pub fn assess_domains(&self) -> StorageDomains {
+        let mut result = StorageDomains::default();
+        if self.protection.is_empty() {
+            let mut devices = BTreeMap::new();
+            for member in &self.members {
+                if self.kind == "md_raid" && member.slot.is_none() {
+                    continue;
+                }
+                devices
+                    .entry((&member.device_id, member.slot))
+                    .or_insert_with(Vec::new)
+                    .extend(&member.roots);
+            }
+            result.shared_roots = assess(devices.values(), 0).shared_roots;
+            return result;
+        }
+
+        let mut slots = BTreeMap::new();
+        for member in &self.members {
+            if let Some(slot) = member.slot {
+                slots
+                    .entry(slot)
+                    .or_insert_with(Vec::new)
+                    .extend(&member.roots);
+            }
+        }
+        for group in &self.protection {
+            // DUP counts both copies even when they occupy the same device slot.
+            let copies = group.slots.iter().filter_map(|slot| slots.get(slot));
+            let mut risk = assess(copies, group.required);
+            let mut seen = BTreeSet::new();
+            for domain in &group.placement_domains {
+                if !seen.insert(domain) {
+                    risk.shared_placement.insert(domain.clone());
                 }
             }
-            result.available += u32::from(found);
-        }
-        for (copies, sources) in roots.into_values() {
-            if copies.len() > 1 {
-                result.shared_roots.extend(sources.iter().cloned());
-            }
-            if result.available >= group.required
-                && result.available - (copies.len() as u32) < group.required
-            {
-                result.lost_on_failure.extend(sources);
-            }
-        }
-        let mut seen = BTreeSet::new();
-        for domain in &group.placement_domains {
-            if !seen.insert(domain) {
-                result.shared_placement.insert(domain.clone());
-            }
+            result
+                .shared_roots
+                .extend(risk.shared_roots.iter().cloned());
+            result.groups.push(risk);
         }
         result
     }
+}
+
+fn assess<'a>(
+    copies: impl Iterator<Item = &'a Vec<&'a StorageRoot>>,
+    required: u32,
+) -> DomainAssessment {
+    let mut result = DomainAssessment::default();
+    let mut roots = BTreeMap::new();
+    for (index, copy) in copies.enumerate() {
+        result.available += 1;
+        for root in copy {
+            let (affected, sources) = roots
+                .entry(root.identity())
+                .or_insert_with(|| (BTreeSet::new(), BTreeSet::new()));
+            affected.insert(index);
+            sources.insert(&root.capture.source.source_id);
+        }
+    }
+    for (affected, sources) in roots.into_values() {
+        if affected.len() > 1 {
+            result.shared_roots.extend(sources.iter().copied().cloned());
+        }
+        if result.available >= required && result.available - (affected.len() as u32) < required {
+            result.lost_on_failure.extend(sources.into_iter().cloned());
+        }
+    }
+    result
 }

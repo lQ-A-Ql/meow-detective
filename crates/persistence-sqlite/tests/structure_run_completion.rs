@@ -466,7 +466,8 @@ fn ceph_pool_preserves_shard_placement_without_duplicate_candidates_or_false_los
     let row = &page.objects[0];
     assert_eq!(row.inventory, inventory);
     assert_eq!(row.state, "missing");
-    let risk = row.inventory.assess(&row.inventory.protection[0]);
+    let domains = row.inventory.assess_domains();
+    let risk = &domains.groups[0];
     assert_eq!(risk.available, 1);
     assert_eq!(risk.shared_placement, ["a".into()].into());
     assert!(risk.lost_on_failure.is_empty());

@@ -138,7 +138,7 @@ pub use relation::{
     MAX_GRAPH_RECOVERY_RELATIONS,
 };
 pub use stage::StructureStage;
-pub use storage_domains::{DomainAssessment, ProtectionGroup};
+pub use storage_domains::{DomainAssessment, ProtectionGroup, StorageDomains};
 pub use storage_inventory::{
     StorageInventory, StorageMember, StorageObjectPage, StorageObjectRow, StorageRoot,
 };

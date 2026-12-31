@@ -135,7 +135,7 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
     assert_eq!(published.publication_sources, [derived.id.0.clone()]);
     assert_eq!(published.inventory.members.len(), 2);
     assert!(published.inventory.missing_slots().is_empty());
-    assert!(published.inventory.shared_roots().is_empty());
+    assert!(published.inventory.assess_domains().shared_roots.is_empty());
     assert!(published.inventory.members.iter().all(|member| {
         member.range.is_some()
             && member.slot.is_some()

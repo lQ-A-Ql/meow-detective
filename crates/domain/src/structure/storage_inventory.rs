@@ -59,35 +59,6 @@ impl StorageInventory {
         canonical_identity("storage-candidate-v1", self)
     }
 
-    pub fn shared_roots(&self) -> BTreeSet<String> {
-        if !self.protection.is_empty() {
-            return self
-                .protection
-                .iter()
-                .flat_map(|group| self.assess(group).shared_roots)
-                .collect();
-        }
-        let mut roots = BTreeMap::new();
-        for member in &self.members {
-            if self.kind == "md_raid" && member.slot.is_none() {
-                continue;
-            }
-            for root in &member.roots {
-                let (owners, sources) = roots
-                    .entry(root.identity())
-                    .or_insert_with(|| (BTreeSet::new(), BTreeSet::new()));
-                owners.insert((&member.device_id, member.slot));
-                sources.insert(&root.capture.source.source_id);
-            }
-        }
-        roots
-            .into_values()
-            .filter(|(owners, _)| owners.len() > 1)
-            .flat_map(|(_, sources)| sources)
-            .cloned()
-            .collect()
-    }
-
     pub fn missing_slots(&self) -> Vec<u64> {
         if self.kind != "md_raid" {
             return Vec::new();
@@ -143,8 +114,8 @@ impl StorageInventory {
             }
         }
         if !self.missing_devices.is_empty()
-            || (expected > 0 && devices.len() < expected as usize)
-            || !self.missing_slots().is_empty()
+            || (devices.len() as u64) < expected
+            || (self.kind == "md_raid" && slots.range(..expected).count() as u64 != expected)
         {
             return "missing";
         }
