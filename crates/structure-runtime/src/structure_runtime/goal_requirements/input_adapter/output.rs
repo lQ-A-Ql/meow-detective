@@ -28,12 +28,13 @@ pub(super) fn execute(
     let parameters = parameters(activity, context)?;
     context.require_running_activity(&context.connection, activity)?;
     let entries = entries(activity, context, &parameters)?;
-    let payload = serde_json::to_value(Payload {
-        capture: parameters.capture.clone(),
+    let output = Payload {
+        capture: parameters.capture,
         input: parameters.input,
-        entries: entries.clone(),
+        entries,
         guest_page: parameters.guest_page,
-    })?;
+    };
+    let payload = serde_json::to_value(&output)?;
     super::super::super::analysis::validate_output_budget(
         &payload,
         context.request.resource_policy.page_bytes,
@@ -43,7 +44,7 @@ pub(super) fn execute(
             activity,
             context
                 .resources
-                .analysis_scope(context.case_root, &parameters.capture.source)
+                .analysis_scope(context.case_root, &output.capture.source)
                 .map_err(super::super::super::proof_state::classify)?,
         )?
         .seal(&payload)
@@ -57,13 +58,13 @@ pub(super) fn execute(
     Ok(ActivityOutput {
         analysis: Some(LayerAnalysisResult {
             profile_id: super::ADAPTER.into(),
-            source_revision: parameters.capture.source,
+            source_revision: output.capture.source,
             details: payload,
             receipt: proof.receipt().clone(),
             storage,
         }),
         proof: Arc::new(ActivityProof::Snapshot(Box::new(proof))),
-        capabilities: entries,
+        capabilities: output.entries,
         target_results: vec![],
         native: None,
         read_plan: None,
