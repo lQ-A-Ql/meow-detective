@@ -52,6 +52,43 @@ fn replace_raw_bytes(path: &std::path::Path) {
 }
 
 #[test]
+fn registered_collection_binds_the_acquisition_and_rejects_a_replaced_revision() {
+    use domain::structure::{AcquisitionId, SourceCaptureRef};
+    use evidence_access::datasource_service::{CollectionPlanError, FrozenCollectionSource};
+    use persistence_sqlite::repositories::SourceRevisionRepo;
+
+    let fixture = Fixture::new();
+    let source = fixture.source("collection", &bytes(), &[]);
+    let revision = SourceRevisionRepo::new(&fixture.conn)
+        .current_content(&source)
+        .unwrap();
+    let capture = SourceCaptureRef::new(source, revision.acquisition_id).unwrap();
+    let open = |capture: &SourceCaptureRef| {
+        FrozenCollectionSource::registered(
+            &fixture.conn,
+            fixture.root.path(),
+            capture,
+            &AtomicBool::new(false),
+        )
+    };
+    let frozen = open(&capture).unwrap();
+    assert_eq!(
+        frozen.source().source_path,
+        fixture.path("collection").canonicalize().unwrap()
+    );
+    assert_eq!(frozen.identity().logical_size(), revision.logical_size);
+    drop(frozen);
+    let foreign =
+        SourceCaptureRef::new(capture.source.clone(), AcquisitionId("other".into())).unwrap();
+    assert!(matches!(
+        open(&foreign),
+        Err(CollectionPlanError::MemberMismatch)
+    ));
+    fixture.revise(&capture.source);
+    assert!(open(&capture).is_err());
+}
+
+#[test]
 fn registered_raw_view_rejects_content_changes_with_unchanged_length_and_mtime() {
     let fixture = Fixture::new();
     let original = bytes();

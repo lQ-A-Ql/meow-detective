@@ -1,6 +1,6 @@
 use std::{ops::Deref, path::Path};
 
-use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
+use domain::structure::{AcquisitionId, PhysicalContentBinding, SourceRevisionRef};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
@@ -8,6 +8,7 @@ use super::SourceContent;
 
 pub(crate) struct PreparedContent {
     pub content: SourceContent,
+    pub acquisition_id: AcquisitionId,
     pub binding: PhysicalContentBinding,
     pub permit: source_kernel::resources::ResourcePermit,
     pub _store: persistence_source::store::SourceReadHandle,
@@ -29,7 +30,7 @@ pub fn persist_registered_content(
     content.validate().map_err(error)?;
     content.snapshot.validate().map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
-    let manifest_blake3 = physical_manifest_blake3(content).map_err(error)?;
+    let manifest_blake3 = blake3::hash(&payload).to_string();
     persistence_source::repositories::write_physical_content(
         conn,
         &PhysicalContentBinding {
@@ -62,9 +63,7 @@ pub(crate) fn prepare_registered_content(
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<PreparedContent> {
-    SourceRevisionRepo::new(conn).require_current(source)?;
-    let (_, revision) =
-        SourceRevisionRepo::new(conn).current(&source.case_id, &source.source_id)?;
+    let revision = SourceRevisionRepo::new(conn).current_content(source)?;
     let bytes = SourceContent::estimated_bytes();
     let permit = source_kernel::resources::global_pool()
         .try_acquire(
@@ -76,21 +75,19 @@ pub(crate) fn prepare_registered_content(
             None,
         )
         .map_err(|error| persistence_sqlite::DbError::Io(error.into_io()))?;
-    let control = persistence_source::control::open_registered_source_db_read_only(
-        conn,
-        root,
-        &domain::DataSourceId(source.source_id.clone()),
-    )?;
+    let id = domain::DataSourceId(source.source_id.clone());
+    let control =
+        persistence_source::control::open_registered_source_db_read_only(conn, root, &id)?;
     let physical = persistence_source::repositories::read_physical_content(&control, source)?;
     let binding = physical.binding;
     let content: SourceContent = serde_json::from_slice(&physical.manifest).map_err(error)?;
     content.validate().map_err(error)?;
     let sources = DataSourceRepo::new(conn);
-    let id = domain::DataSourceId(source.source_id.clone());
+    let metadata_identity = content.metadata_identity();
     if content.logical_size != revision.logical_size
-        || revision.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
+        || revision.metadata_identity.as_deref() != Some(&metadata_identity)
         || binding.logical_size != content.logical_size
-        || binding.metadata_identity != content.metadata_identity()
+        || binding.metadata_identity != metadata_identity
         || binding.manifest_blake3 != physical_manifest_blake3(&content).map_err(error)?
         || sources.source_kind(&id)? != content.source_kind
         || Path::new(&sources.source_path(&id)?)
@@ -106,6 +103,7 @@ pub(crate) fn prepare_registered_content(
     }
     Ok(PreparedContent {
         content,
+        acquisition_id: revision.acquisition_id,
         binding,
         permit,
         _store: physical.store,
@@ -130,8 +128,7 @@ pub(crate) fn physical_backing_paths(
             persistence_source::control::open_registered_source_db_read_only(conn, root, &id)?;
         let binding =
             persistence_source::repositories::read_physical_content_binding(&control, &dependency)?;
-        let (_, revision) =
-            SourceRevisionRepo::new(conn).current(&dependency.case_id, &dependency.source_id)?;
+        let revision = SourceRevisionRepo::new(conn).current_content(&dependency)?;
         if binding.logical_size != revision.logical_size
             || revision.metadata_identity.as_deref() != Some(binding.metadata_identity.as_str())
         {

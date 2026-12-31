@@ -6,8 +6,6 @@ use std::{
 
 use domain::structure::SourceCaptureRef;
 use evidence_core::SharedReaderFactory;
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     collection::{self, CollectionPlanError, ImageCollectionPlan},
@@ -158,27 +156,17 @@ impl FrozenCollectionSource {
         capture
             .validate()
             .map_err(|_| CollectionPlanError::MemberMismatch)?;
-        let revision = SourceRevisionRepo::new(connection)
-            .current_content(&capture.source)
-            .map_err(database)?;
-        if revision.acquisition_id != capture.acquisition_id {
-            return Err(CollectionPlanError::MemberMismatch);
-        }
         collection::check_cancel(cancel)?;
-        let (content, permit) = crate::source_runtime::content::load_registered_content(
+        let prepared = crate::source_runtime::content::prepare_registered_content(
             connection,
             root,
             &capture.source,
         )
         .map_err(database)?;
+        if prepared.acquisition_id != capture.acquisition_id {
+            return Err(CollectionPlanError::MemberMismatch);
+        }
         collection::check_cancel(cancel)?;
-        let id = domain::DataSourceId(capture.source.source_id.clone());
-        let kind = DataSourceRepo::new(connection)
-            .source_kind(&id)
-            .map_err(database)?;
-        let path = DataSourceRepo::new(connection)
-            .source_path(&id)
-            .map_err(database)?;
         let paths = crate::source_runtime::content::physical_backing_paths(
             connection,
             root,
@@ -186,28 +174,16 @@ impl FrozenCollectionSource {
         )
         .map_err(database)?;
         let snapshot = SourceSnapshot::capture(&paths)?;
-        let metadata_identity = snapshot.metadata_identity();
-        if content.logical_size != revision.logical_size
-            || revision.metadata_identity.as_deref() != Some(metadata_identity.as_str())
-            || content.metadata_identity() != metadata_identity
-        {
+        if snapshot.metadata_identity() != prepared.binding.metadata_identity {
             return Err(CollectionPlanError::MemberMismatch);
         }
         let factory = crate::source_runtime::factory::open_collection_factory_for_case(
-            Path::new(&path),
-            &kind,
+            Path::new(&prepared.source_path),
+            &prepared.source_kind,
             cancel,
             &capture.source.case_id,
         )?;
-        Self::from_verified(content, factory, permit)
-    }
-
-    pub(crate) fn from_verified(
-        content: SourceContent,
-        factory: SharedReaderFactory,
-        permit: source_kernel::resources::ResourcePermit,
-    ) -> Result<Self, CollectionPlanError> {
-        Self::from_identity(content.into(), factory, Arc::new(permit))
+        Self::from_identity(prepared.content.into(), factory, Arc::new(prepared.permit))
     }
 
     fn from_identity(
