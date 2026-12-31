@@ -1,6 +1,6 @@
 use crate::repositories::{
-    LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo, LinuxTopologyMembershipRecord,
-    LinuxTopologyMembershipRepo, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
+    TopologyEdgeRecord, TopologyEdgeRepo, TopologyMembershipRecord, TopologyMembershipRepo,
+    TopologyScopeRecord, TopologyScopeRepo,
 };
 use crate::session::{read_conn, write_conn};
 
@@ -26,11 +26,11 @@ fn setup() -> crate::CaseWriteSession {
 #[test]
 fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
     let conn = setup();
-    let scope_repo = LinuxTopologyScopeRepo::new(&conn);
-    let membership_repo = LinuxTopologyMembershipRepo::new(&conn);
-    let edge_repo = LinuxTopologyEdgeRepo::new(&conn);
+    let scope_repo = TopologyScopeRepo::new(&conn);
+    let membership_repo = TopologyMembershipRepo::new(&conn);
+    let edge_repo = TopologyEdgeRepo::new(&conn);
     scope_repo
-        .insert(&LinuxTopologyScopeRecord {
+        .insert(&TopologyScopeRecord {
             id: "pve-1".to_string(),
             case_id: "case-topology".to_string(),
             scope_kind: "pve".to_string(),
@@ -43,7 +43,7 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
         })
         .unwrap();
     scope_repo
-        .insert(&LinuxTopologyScopeRecord {
+        .insert(&TopologyScopeRecord {
             id: "ceph-1".to_string(),
             case_id: "case-topology".to_string(),
             scope_kind: "ceph".to_string(),
@@ -56,7 +56,7 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
         })
         .unwrap();
     membership_repo
-        .insert(&LinuxTopologyMembershipRecord {
+        .insert(&TopologyMembershipRecord {
             scope_id: "pve-1".to_string(),
             data_source_id: "source-topology".to_string(),
             role: "host".to_string(),
@@ -66,7 +66,7 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
         })
         .unwrap();
     edge_repo
-        .insert(&LinuxTopologyEdgeRecord {
+        .insert(&TopologyEdgeRecord {
             source_scope_id: "ceph-1".to_string(),
             target_scope_id: "pve-1".to_string(),
             edge_kind: "provides_storage".to_string(),
@@ -88,8 +88,8 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
 #[test]
 fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
     let conn = setup();
-    let scopes = LinuxTopologyScopeRepo::new(&conn);
-    let memberships = LinuxTopologyMembershipRepo::new(&conn);
+    let scopes = TopologyScopeRepo::new(&conn);
+    let memberships = TopologyMembershipRepo::new(&conn);
     let case = "case-topology";
     let source = "source-topology";
     crate::test_fixtures::insert_source(&conn, case, "second", "node", "raw", "second.raw")
@@ -102,7 +102,7 @@ fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
     ] {
         let id = format!("{kind}-{status}");
         scopes
-            .insert(&LinuxTopologyScopeRecord {
+            .insert(&TopologyScopeRecord {
                 id: id.clone(),
                 case_id: case.into(),
                 scope_kind: kind.into(),
@@ -116,7 +116,7 @@ fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
             .unwrap();
         for (index, member) in [source, "second"].into_iter().enumerate() {
             memberships
-                .insert(&LinuxTopologyMembershipRecord {
+                .insert(&TopologyMembershipRecord {
                     scope_id: id.clone(),
                     data_source_id: member.into(),
                     role: "unknown".into(),
@@ -142,7 +142,7 @@ fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
         .unwrap()
         .is_none());
     let empty = crate::CaseWriteSession::open_in_memory().unwrap();
-    assert!(LinuxTopologyScopeRepo::new(&empty)
+    assert!(TopologyScopeRepo::new(&empty)
         .find_summary(case, "missing")
         .is_err());
 }
@@ -150,8 +150,8 @@ fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
 #[test]
 fn topology_rejects_unknown_scope_kind_and_self_edges() {
     let conn = setup();
-    let scope_repo = LinuxTopologyScopeRepo::new(&conn);
-    let unknown = scope_repo.insert(&LinuxTopologyScopeRecord {
+    let scope_repo = TopologyScopeRepo::new(&conn);
+    let unknown = scope_repo.insert(&TopologyScopeRecord {
         id: "unknown".to_string(),
         case_id: "case-topology".to_string(),
         scope_kind: "container_runtime".to_string(),
@@ -181,10 +181,10 @@ fn topology_rejects_cross_case_memberships_and_unproven_relationships_without_pr
         [],
     )
     .unwrap();
-    let scope_repo = LinuxTopologyScopeRepo::new(&conn);
-    let membership_repo = LinuxTopologyMembershipRepo::new(&conn);
+    let scope_repo = TopologyScopeRepo::new(&conn);
+    let membership_repo = TopologyMembershipRepo::new(&conn);
     scope_repo
-        .insert(&LinuxTopologyScopeRecord {
+        .insert(&TopologyScopeRecord {
             id: "ceph-1".to_string(),
             case_id: "case-topology".to_string(),
             scope_kind: "ceph".to_string(),
@@ -197,7 +197,7 @@ fn topology_rejects_cross_case_memberships_and_unproven_relationships_without_pr
         })
         .unwrap();
     assert!(membership_repo
-        .insert(&LinuxTopologyMembershipRecord {
+        .insert(&TopologyMembershipRecord {
             scope_id: "ceph-1".to_string(),
             data_source_id: "other-source".to_string(),
             role: "storage_node".to_string(),
@@ -207,7 +207,7 @@ fn topology_rejects_cross_case_memberships_and_unproven_relationships_without_pr
         })
         .is_err());
     assert!(membership_repo
-        .insert(&LinuxTopologyMembershipRecord {
+        .insert(&TopologyMembershipRecord {
             scope_id: "ceph-1".to_string(),
             data_source_id: "source-topology".to_string(),
             role: "invalid".to_string(),
@@ -217,7 +217,7 @@ fn topology_rejects_cross_case_memberships_and_unproven_relationships_without_pr
         })
         .is_err());
     assert!(membership_repo
-        .insert(&LinuxTopologyMembershipRecord {
+        .insert(&TopologyMembershipRecord {
             scope_id: "ceph-1".to_string(),
             data_source_id: "source-topology".to_string(),
             role: "storage_node".to_string(),

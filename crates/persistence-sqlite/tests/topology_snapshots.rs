@@ -4,8 +4,8 @@ use domain::{
 };
 use persistence_sqlite::{
     repositories::{
-        LedgerRepo, LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-        LinuxTopologyScopeRecord, SourceRevisionRepo, TopologyProjectionRepo,
+        LedgerRepo, SourceRevisionRepo, TopologyMembershipRecord, TopologyMembershipRepo,
+        TopologyProjectionRepo, TopologyScopeRecord,
     },
     test_fixtures::{delete_source_record, insert_case, insert_source},
     CaseWriteSession,
@@ -30,8 +30,8 @@ fn member_with_relations(
             true,
         )
         .unwrap();
-    LinuxTopologyMembershipRepo::new(connection)
-        .insert(&LinuxTopologyMembershipRecord {
+    TopologyMembershipRepo::new(connection)
+        .insert(&TopologyMembershipRecord {
             scope_id: "ceph-cluster".into(),
             data_source_id: id.into(),
             role: "storage_node".into(),
@@ -48,8 +48,8 @@ fn member_with_relations(
         .unwrap();
 }
 
-fn cluster() -> LinuxTopologyScopeRecord {
-    LinuxTopologyScopeRecord {
+fn cluster() -> TopologyScopeRecord {
+    TopologyScopeRecord {
         id: "ceph-cluster".into(),
         case_id: "case".into(),
         scope_kind: "ceph".into(),

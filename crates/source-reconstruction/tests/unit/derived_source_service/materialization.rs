@@ -15,15 +15,14 @@ use persistence_sqlite::repositories::CatalogPublicationRepo;
 use persistence_sqlite::repositories::CephRbdLineageRepo;
 use persistence_sqlite::repositories::CephRbdReplicaRecord;
 use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::repositories::ProcessingPhase;
 use persistence_sqlite::repositories::ProcessingPhaseState;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
 use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::{
+    TopologyMembershipRecord, TopologyMembershipRepo, TopologyScopeRecord, TopologyScopeRepo,
+};
 use persistence_sqlite::test_fixtures as reconstruction;
 use persistence_sqlite::test_fixtures::insert_case;
 use persistence_sqlite::test_fixtures::CatalogCorruption;
@@ -141,8 +140,8 @@ fn setup_recoverable_catalog(
             .expect("open case database");
     connection.run_migrations().expect("run case migrations");
     insert_case(&connection, "case-1", "Atomic Catalog Recovery").expect("insert case");
-    LinuxTopologyScopeRepo::new(&connection)
-        .insert(&LinuxTopologyScopeRecord {
+    TopologyScopeRepo::new(&connection)
+        .insert(&TopologyScopeRecord {
             id: CEPH_SCOPE_ID.into(),
             case_id: "case-1".into(),
             scope_kind: "ceph".into(),
@@ -169,8 +168,8 @@ fn setup_recoverable_catalog(
         DataSourceRepo::new(&connection)
             .insert_with_storage(&CaseId("case-1".into()), &source, &storage)
             .expect("insert parent source");
-        LinuxTopologyMembershipRepo::new(&connection)
-            .insert(&LinuxTopologyMembershipRecord {
+        TopologyMembershipRepo::new(&connection)
+            .insert(&TopologyMembershipRecord {
                 scope_id: CEPH_SCOPE_ID.into(),
                 data_source_id: source_id.into(),
                 role: "storage_node".into(),

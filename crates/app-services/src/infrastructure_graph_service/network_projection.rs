@@ -4,7 +4,7 @@ use domain::infrastructure_graph::{
 };
 use domain::CaseId;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::TopologyScopeRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::DbResult;
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,7 +35,7 @@ pub(super) fn append(
         scopes: BTreeMap::new(),
         memberships: BTreeMap::new(),
     };
-    let memberships = LinuxTopologyScopeRepo::new(conn).case_memberships(&case.0)?;
+    let memberships = TopologyScopeRepo::new(conn).case_memberships(&case.0)?;
     for member in &memberships {
         graph
             .memberships

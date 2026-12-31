@@ -1,9 +1,8 @@
 use domain::CaseId;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::{
+    TopologyMembershipRecord, TopologyMembershipRepo, TopologyScopeRecord, TopologyScopeRepo,
+};
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
 use super::NativeRbdPlan;
@@ -20,7 +19,7 @@ pub(super) fn register(
             super::evidence::require_capture(transaction, &parent.capture)?;
         }
         let case_id = CaseId(context.request.case_id.clone());
-        let scopes = LinuxTopologyScopeRepo::new(transaction);
+        let scopes = TopologyScopeRepo::new(transaction);
         if let Some(existing) = scopes.find_summary(&case_id.0, &plan.ceph_scope_id)? {
             let expected = plan
                 .inputs
@@ -36,7 +35,7 @@ pub(super) fn register(
                 return Err(RuntimeError::InvalidOutput);
             }
         } else {
-            scopes.insert(&LinuxTopologyScopeRecord {
+            scopes.insert(&TopologyScopeRecord {
                 id: plan.ceph_scope_id.clone(),
                 case_id: case_id.0,
                 scope_kind: "ceph".into(),
@@ -51,9 +50,9 @@ pub(super) fn register(
                 diagnostics_json: serde_json::to_string(&plan.coverage.diagnostics)
                     .map_err(|_| RuntimeError::InvalidOutput)?,
             })?;
-            let memberships = LinuxTopologyMembershipRepo::new(transaction);
+            let memberships = TopologyMembershipRepo::new(transaction);
             for (index, input) in plan.inputs.iter().enumerate() {
-                memberships.insert(&LinuxTopologyMembershipRecord {
+                memberships.insert(&TopologyMembershipRecord {
                     scope_id: plan.ceph_scope_id.clone(),
                     data_source_id: input.capture.source.source_id.clone(),
                     role: "storage_node".into(),

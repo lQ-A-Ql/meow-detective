@@ -133,11 +133,10 @@ pub use structure_run_repo::{
     MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES, MAX_REGISTRATION_DEPENDENCIES,
 };
 pub use structure_view_attempt_repo::StructureViewAttemptRepo;
-pub use topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo};
-pub use topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo};
-pub use topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo};
+pub use topology_artifact_repo::{TopologyArtifactRecord, TopologyArtifactRepo};
+pub use topology_edge_repo::{TopologyEdgeRecord, TopologyEdgeRepo};
+pub use topology_membership_repo::{TopologyMembershipRecord, TopologyMembershipRepo};
 pub use topology_projection_repo::TopologyProjectionRepo;
 pub use topology_scope_repo::{
-    LinuxTopologyScopeMembership, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
-    LinuxTopologyScopeSummary,
+    TopologyScopeMembership, TopologyScopeRecord, TopologyScopeRepo, TopologyScopeSummary,
 };

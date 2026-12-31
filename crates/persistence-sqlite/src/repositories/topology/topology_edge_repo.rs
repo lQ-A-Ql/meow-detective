@@ -2,7 +2,7 @@ use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LinuxTopologyEdgeRecord {
+pub struct TopologyEdgeRecord {
     pub source_scope_id: String,
     pub target_scope_id: String,
     pub edge_kind: String,
@@ -10,12 +10,12 @@ pub struct LinuxTopologyEdgeRecord {
     pub provenance_json: String,
 }
 
-pub struct LinuxTopologyEdgeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+pub struct TopologyEdgeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<'a, M: crate::CaseAccessMode> LinuxTopologyEdgeRepo<'a, M> {
+impl<'a, M: crate::CaseAccessMode> TopologyEdgeRepo<'a, M> {
     pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
         Self::from_conn(crate::session::read_conn(session))
     }
@@ -27,7 +27,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyEdgeRepo<'a, M> {
         }
     }
 
-    pub fn insert(&self, record: &LinuxTopologyEdgeRecord) -> DbResult<()>
+    pub fn insert(&self, record: &TopologyEdgeRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {

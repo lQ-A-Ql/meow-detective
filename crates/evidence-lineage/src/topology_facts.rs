@@ -2,11 +2,10 @@ use std::collections::BTreeMap;
 
 use domain::{structure::SourceCaptureRef, FileEntry};
 use persistence_source::repositories::CephOsdInventoryRecord;
-use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
-use persistence_sqlite::repositories::LinuxTopologyEdgeRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::{
+    StorageObjectRecord, TopologyArtifactRecord, TopologyEdgeRecord, TopologyMembershipRecord,
+    TopologyScopeRecord,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,10 +30,10 @@ pub struct TopologyAssertionRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SourceTopologyFacts {
     pub capture: SourceCaptureRef,
-    pub scopes: Vec<LinuxTopologyScopeRecord>,
-    pub memberships: Vec<LinuxTopologyMembershipRecord>,
-    pub edges: Vec<LinuxTopologyEdgeRecord>,
-    pub artifacts: Vec<LinuxTopologyArtifactRecord>,
+    pub scopes: Vec<TopologyScopeRecord>,
+    pub memberships: Vec<TopologyMembershipRecord>,
+    pub edges: Vec<TopologyEdgeRecord>,
+    pub artifacts: Vec<TopologyArtifactRecord>,
     pub storage_objects: Vec<StorageObjectRecord>,
     pub assertions: Vec<TopologyAssertionRecord>,
     pub scope_file_basis: BTreeMap<String, Vec<FileEntry>>,

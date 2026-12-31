@@ -1,11 +1,7 @@
-use persistence_sqlite::repositories::CatalogPublicationRepo;
-use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
-use persistence_sqlite::repositories::LinuxTopologyArtifactRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
-use persistence_sqlite::repositories::StorageObjectRecord;
-use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::{
+    CatalogPublicationRepo, CephFsDerivedLineageAggregate, DataSourceRepo, StorageObjectRecord,
+    StorageObjectRepo, TopologyArtifactRecord, TopologyArtifactRepo, TopologyScopeRepo,
+};
 
 use super::{
     capability::derive_source_capability,
@@ -139,7 +135,7 @@ fn register_cephfs_artifact(
     request: &CephFsSourceMaterializationRequest<'_>,
     source: &domain::DataSource,
 ) -> CephFsSourceResult<()> {
-    LinuxTopologyArtifactRepo::new(request.case_conn).insert(&LinuxTopologyArtifactRecord {
+    TopologyArtifactRepo::new(request.case_conn).insert(&TopologyArtifactRecord {
         scope_id: request.ceph_scope_id.0.clone(),
         data_source_id: source.id.0.clone(),
         file_id: Some(request.descriptor.identity.clone()),
@@ -426,7 +422,7 @@ pub(super) fn read_capability_record(
 }
 
 fn validate_ceph_scope(request: &CephFsSourceMaterializationRequest<'_>) -> CephFsSourceResult<()> {
-    let scope = LinuxTopologyScopeRepo::new(&*request.case_conn)
+    let scope = TopologyScopeRepo::new(&*request.case_conn)
         .find_summary(&request.case_id.0, &request.ceph_scope_id.0)?;
     if !scope.is_some_and(|scope| scope.is_ready_ceph()) {
         return Err(CephFsSourceError::InvalidInput(

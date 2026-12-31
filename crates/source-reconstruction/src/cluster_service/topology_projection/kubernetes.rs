@@ -1,5 +1,5 @@
 use persistence_source::repositories::FileRepo;
-use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
+use persistence_sqlite::repositories::TopologyArtifactRecord;
 
 use super::{
     helpers::{membership_record, scope_record},
@@ -70,7 +70,7 @@ pub(super) fn observe(
                 "Kubernetes topology catalog entry is missing".to_string(),
             )
         })?;
-        facts.artifacts.push(LinuxTopologyArtifactRecord {
+        facts.artifacts.push(TopologyArtifactRecord {
             scope_id: scope_id.clone(),
             data_source_id: artifact.data_source_id.0,
             file_id: Some(artifact.file_id.0),

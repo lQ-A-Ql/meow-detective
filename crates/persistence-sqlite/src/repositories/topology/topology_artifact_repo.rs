@@ -2,7 +2,7 @@ use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LinuxTopologyArtifactRecord {
+pub struct TopologyArtifactRecord {
     pub scope_id: String,
     pub data_source_id: String,
     pub file_id: Option<String>,
@@ -14,12 +14,12 @@ pub struct LinuxTopologyArtifactRecord {
     pub content_digest: Option<String>,
 }
 
-pub struct LinuxTopologyArtifactRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+pub struct TopologyArtifactRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<'a, M: crate::CaseAccessMode> LinuxTopologyArtifactRepo<'a, M> {
+impl<'a, M: crate::CaseAccessMode> TopologyArtifactRepo<'a, M> {
     pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
         Self::from_conn(crate::session::read_conn(session))
     }
@@ -31,7 +31,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyArtifactRepo<'a, M> {
         }
     }
 
-    pub fn insert(&self, record: &LinuxTopologyArtifactRecord) -> DbResult<()>
+    pub fn insert(&self, record: &TopologyArtifactRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {

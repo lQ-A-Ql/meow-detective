@@ -25,17 +25,11 @@ use evidence_access::file_service::{
     read_preview_bytes_for_source_case, read_preview_session_bytes_for_case,
     PreviewRuntimeRegistry,
 };
-use persistence_sqlite::repositories::CaseRepo;
-use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
-use persistence_sqlite::repositories::ProcessingPhase;
-use persistence_sqlite::repositories::ProcessingPhaseClaim;
-use persistence_sqlite::repositories::SourceRevisionRepo;
-use persistence_sqlite::repositories::StructureViewAttemptRepo;
+use persistence_sqlite::repositories::{
+    CaseRepo, DataSourceProcessingPhaseRepo, DataSourceRepo, ProcessingPhase, ProcessingPhaseClaim,
+    SourceRevisionRepo, StructureViewAttemptRepo, TopologyMembershipRecord, TopologyMembershipRepo,
+    TopologyScopeRecord, TopologyScopeRepo,
+};
 use sha2::Digest;
 
 const CASE_ID: &str = "case-cephfs-materialization";
@@ -89,10 +83,10 @@ fn fixture_with_parents(
             updated_at: Utc::now(),
         })
         .expect("insert case");
-    let scope_repo = LinuxTopologyScopeRepo::new(&case_conn);
-    let membership_repo = LinuxTopologyMembershipRepo::new(&case_conn);
+    let scope_repo = TopologyScopeRepo::new(&case_conn);
+    let membership_repo = TopologyMembershipRepo::new(&case_conn);
     scope_repo
-        .insert(&LinuxTopologyScopeRecord {
+        .insert(&TopologyScopeRecord {
             id: CEPH_SCOPE_ID.to_string(),
             case_id: case_id.0.clone(),
             scope_kind: "ceph".to_string(),
@@ -132,7 +126,7 @@ fn fixture_with_parents(
             .insert_with_storage(&case_id, &source, &storage)
             .expect("register cluster member");
         membership_repo
-            .insert(&LinuxTopologyMembershipRecord {
+            .insert(&TopologyMembershipRecord {
                 scope_id: CEPH_SCOPE_ID.to_string(),
                 data_source_id: id.0.clone(),
                 role: "storage_node".to_string(),

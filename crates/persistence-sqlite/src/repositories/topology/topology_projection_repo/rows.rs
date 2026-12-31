@@ -3,12 +3,12 @@ use rusqlite::{params, OptionalExtension};
 
 use super::TopologyProjectionRepo;
 use crate::{
-    repositories::{LinuxTopologyArtifactRecord, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
+    repositories::{TopologyArtifactRecord, TopologyScopeRecord, TopologyScopeRepo},
     CaseWriteMode, DbResult,
 };
 
 impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
-    pub fn project_scope(&self, record: &LinuxTopologyScopeRecord) -> DbResult<bool> {
+    pub fn project_scope(&self, record: &TopologyScopeRecord) -> DbResult<bool> {
         let existing: Option<(String, String)> = self
             .conn
             .query_row(
@@ -18,7 +18,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
             )
             .optional()?;
         match existing {
-            None => LinuxTopologyScopeRepo::<M>::from_conn(self.conn).insert(record)?,
+            None => TopologyScopeRepo::<M>::from_conn(self.conn).insert(record)?,
             Some((case, kind)) => {
                 if case != record.case_id || kind != record.scope_kind {
                     return Ok(false);
@@ -44,7 +44,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
         Ok(true)
     }
 
-    pub fn upsert_artifact(&self, record: &LinuxTopologyArtifactRecord) -> DbResult<()> {
+    pub fn upsert_artifact(&self, record: &TopologyArtifactRecord) -> DbResult<()> {
         self.conn.execute(
             "INSERT INTO topology_artifacts (
                 scope_id,data_source_id,file_id,layer,artifact_kind,parser,

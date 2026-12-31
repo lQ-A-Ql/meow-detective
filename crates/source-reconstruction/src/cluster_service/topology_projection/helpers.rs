@@ -1,6 +1,6 @@
 use domain::{InfrastructureRelationKind, TopologyMemberRole, TopologyScopeKind};
 use persistence_sqlite::repositories::{
-    LinuxTopologyEdgeRecord, LinuxTopologyMembershipRecord, LinuxTopologyScopeRecord,
+    TopologyEdgeRecord, TopologyMembershipRecord, TopologyScopeRecord,
 };
 
 pub(super) fn system_root(path: &str) -> &str {
@@ -36,8 +36,8 @@ pub(super) fn scope_record(
     kind: TopologyScopeKind,
     name: String,
     completeness: &str,
-) -> LinuxTopologyScopeRecord {
-    LinuxTopologyScopeRecord {
+) -> TopologyScopeRecord {
+    TopologyScopeRecord {
         id: id.to_string(),
         case_id: case_id.to_string(),
         scope_kind: kind.as_str().to_string(),
@@ -67,8 +67,8 @@ pub(super) fn membership_record(
     data_source_id: &str,
     role: TopologyMemberRole,
     basis: &str,
-) -> LinuxTopologyMembershipRecord {
-    LinuxTopologyMembershipRecord {
+) -> TopologyMembershipRecord {
+    TopologyMembershipRecord {
         scope_id: scope_id.to_string(),
         data_source_id: data_source_id.to_string(),
         role: role.as_str().to_string(),
@@ -83,8 +83,8 @@ pub(super) fn edge_record(
     target_scope_id: &str,
     edge_kind: InfrastructureRelationKind,
     basis: &str,
-) -> LinuxTopologyEdgeRecord {
-    LinuxTopologyEdgeRecord {
+) -> TopologyEdgeRecord {
+    TopologyEdgeRecord {
         source_scope_id: source_scope_id.to_string(),
         target_scope_id: target_scope_id.to_string(),
         edge_kind: edge_kind.as_str().to_string(),

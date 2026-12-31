@@ -16,8 +16,8 @@ use domain::analysis_query::AnalysisParseStatusDto;
 use domain::structure::{ActivityState, StructureGoal, StructureSubmission};
 use domain::DataSourceId;
 use persistence_sqlite::repositories::{
-    LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo, LinuxTopologyScopeRecord,
-    LinuxTopologyScopeRepo, SourceRevisionRepo,
+    SourceRevisionRepo, TopologyMembershipRecord, TopologyMembershipRepo, TopologyScopeRecord,
+    TopologyScopeRepo,
 };
 use source_reconstruction::cluster_service::{self, TopologyMemberRole, TopologyScopeKind};
 use structure_runtime::structure_runtime as runtime;
@@ -97,8 +97,8 @@ fn wal_frame(prev_crc: u32, record_type: u8, payload: &[u8]) -> (Vec<u8>, u32) {
 
 fn register_k8s_scope(fixture: &Fixture, source_id: &str) {
     let scope_id = format!("scope:kubernetes:{source_id}");
-    LinuxTopologyScopeRepo::new(&fixture.connection)
-        .insert(&LinuxTopologyScopeRecord {
+    TopologyScopeRepo::new(&fixture.connection)
+        .insert(&TopologyScopeRecord {
             id: scope_id.clone(),
             case_id: fixture.case_id.0.clone(),
             scope_kind: TopologyScopeKind::Kubernetes.as_str().into(),
@@ -110,8 +110,8 @@ fn register_k8s_scope(fixture: &Fixture, source_id: &str) {
             diagnostics_json: "[]".into(),
         })
         .unwrap();
-    LinuxTopologyMembershipRepo::new(&fixture.connection)
-        .insert(&LinuxTopologyMembershipRecord {
+    TopologyMembershipRepo::new(&fixture.connection)
+        .insert(&TopologyMembershipRecord {
             scope_id,
             data_source_id: source_id.into(),
             role: TopologyMemberRole::ControlPlane.as_str().into(),

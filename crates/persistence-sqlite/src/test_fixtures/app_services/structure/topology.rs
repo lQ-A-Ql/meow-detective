@@ -112,7 +112,7 @@ pub fn verified_range_link_count(session: &(impl CaseReadAccess + ?Sized)) -> Db
 
 pub fn artifact_present(
     session: &(impl CaseReadAccess + ?Sized),
-    artifact: &crate::repositories::LinuxTopologyArtifactRecord,
+    artifact: &crate::repositories::TopologyArtifactRecord,
 ) -> DbResult<bool> {
     Ok(read_conn(session).query_row(
         "SELECT EXISTS(SELECT 1 FROM topology_artifacts WHERE scope_id=?1 AND data_source_id=?2 AND file_id=?3

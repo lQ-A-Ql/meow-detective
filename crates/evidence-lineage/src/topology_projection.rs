@@ -2,7 +2,7 @@ mod environment;
 
 use crate::SourceTopologyFacts;
 use persistence_sqlite::repositories::{
-    LinuxTopologyEdgeRepo, LinuxTopologyMembershipRepo, StorageObjectRepo, TopologyProjectionRepo,
+    StorageObjectRepo, TopologyEdgeRepo, TopologyMembershipRepo, TopologyProjectionRepo,
 };
 use persistence_sqlite::CaseWriteTx;
 use serde::Deserialize;
@@ -35,7 +35,7 @@ pub(super) fn project(
             return Err(LineagePublicationError::Binding);
         }
     }
-    let memberships = LinuxTopologyMembershipRepo::new(transaction);
+    let memberships = TopologyMembershipRepo::new(transaction);
     for member in &mut facts.memberships {
         if member.data_source_id != source.source_id
             || !scope_ids.contains(member.scope_id.as_str())
@@ -60,7 +60,7 @@ pub(super) fn project(
         }
         topology.upsert_artifact(artifact)?;
     }
-    let edges = LinuxTopologyEdgeRepo::new(transaction);
+    let edges = TopologyEdgeRepo::new(transaction);
     for edge in &mut facts.edges {
         if !scope_ids.contains(edge.source_scope_id.as_str())
             || !scope_ids.contains(edge.target_scope_id.as_str())

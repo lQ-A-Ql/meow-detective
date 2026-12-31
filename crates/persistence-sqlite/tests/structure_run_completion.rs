@@ -254,14 +254,14 @@ fn storage_relation_rebinds_on_publication_and_keeps_historical_version_after_re
         StorageObjectVersion, StorageObjectVersionKind,
     };
     use persistence_sqlite::repositories::{
-        DataSourceRepo, LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-        LinuxTopologyScopeRecord, StorageObjectRecord, StorageObjectRepo, TopologyProjectionRepo,
+        DataSourceRepo, StorageObjectRecord, StorageObjectRepo, TopologyMembershipRecord,
+        TopologyMembershipRepo, TopologyProjectionRepo, TopologyScopeRecord,
     };
     let (connection, owner) = setup(&[]);
     let source = source_capture(&connection, "case");
     let revisions = SourceRevisionRepo::new(&connection);
     let topology = TopologyProjectionRepo::new(&connection);
-    let scope = LinuxTopologyScopeRecord {
+    let scope = TopologyScopeRecord {
         id: "ceph".into(),
         case_id: "case".into(),
         scope_kind: "ceph".into(),
@@ -288,8 +288,8 @@ fn storage_relation_rebinds_on_publication_and_keeps_historical_version_after_re
             lv: "lv".into(),
         }),
     };
-    LinuxTopologyMembershipRepo::new(&connection)
-        .insert(&LinuxTopologyMembershipRecord {
+    TopologyMembershipRepo::new(&connection)
+        .insert(&TopologyMembershipRecord {
             scope_id: scope.id.clone(),
             data_source_id: source.source.source_id.clone(),
             role: "storage_node".into(),

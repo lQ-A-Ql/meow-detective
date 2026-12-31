@@ -7,7 +7,7 @@ use domain::analysis_query::{
 use domain::{CaseId, DataSourceId};
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultError};
 use persistence_sqlite::repositories::{
-    DataSourceRepo, LinuxTopologyScopeRepo, SourceRevisionRepo, StructureReceiptRepo,
+    DataSourceRepo, SourceRevisionRepo, StructureReceiptRepo, TopologyScopeRepo,
 };
 use serde_json::Value;
 
@@ -22,7 +22,7 @@ pub fn get_source_kubernetes_cluster_summary(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> Result<KubernetesClusterSummaryDto> {
-    let scope_repo = LinuxTopologyScopeRepo::new(case_connection);
+    let scope_repo = TopologyScopeRepo::new(case_connection);
     let Some(scope) = scope_repo.find_for_source(
         &case_id.0,
         &data_source_id.0,

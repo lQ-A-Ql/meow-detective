@@ -5,14 +5,14 @@ use domain::investigation::{
 };
 
 use super::TopologyProjectionRepo;
-use crate::{repositories::LinuxTopologyScopeRecord, CaseAccessMode, DbError, DbResult};
+use crate::{repositories::TopologyScopeRecord, CaseAccessMode, DbError, DbResult};
 
 type Edges = BTreeMap<(String, String, String), ClusterRelation>;
 
 impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
     pub(super) fn snapshot_relations(
         &self,
-        scope: &LinuxTopologyScopeRecord,
+        scope: &TopologyScopeRecord,
         members: &[ClusterMember],
         observations: Vec<Option<String>>,
     ) -> DbResult<Vec<ClusterRelation>> {

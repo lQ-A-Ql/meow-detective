@@ -327,13 +327,13 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
         })
         .unwrap();
     use persistence_sqlite::repositories::{
-        LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo, LinuxTopologyScopeRecord,
-        LinuxTopologyScopeRepo,
+        TopologyEdgeRecord, TopologyEdgeRepo, TopologyMembershipRecord, TopologyMembershipRepo,
+        TopologyScopeRecord, TopologyScopeRepo,
     };
     for set in [import_set_id, sibling.as_str()] {
         for (prefix, kind, suffix) in [("pve", "pve", ""), ("os", "os_instance", ":0")] {
-            LinuxTopologyScopeRepo::new(&*conn)
-                .insert(&LinuxTopologyScopeRecord {
+            TopologyScopeRepo::new(&*conn)
+                .insert(&TopologyScopeRecord {
                     id: format!("scope:{prefix}:{set}{suffix}"),
                     case_id: case.meta.id.0.clone(),
                     scope_kind: kind.into(),
@@ -346,11 +346,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
                 })
                 .unwrap();
             if set == import_set_id {
-                use persistence_sqlite::repositories::{
-                    LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-                };
-                LinuxTopologyMembershipRepo::new(&*conn)
-                    .insert(&LinuxTopologyMembershipRecord {
+                TopologyMembershipRepo::new(&*conn)
+                    .insert(&TopologyMembershipRecord {
                         scope_id: format!("scope:{prefix}:{set}{suffix}"),
                         data_source_id: parent.id.0.clone(),
                         role: "unknown".into(),
@@ -363,8 +360,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
         }
     }
     for target in [import_set_id, sibling.as_str()] {
-        LinuxTopologyEdgeRepo::new(&*conn)
-            .insert(&LinuxTopologyEdgeRecord {
+        TopologyEdgeRepo::new(&*conn)
+            .insert(&TopologyEdgeRecord {
                 source_scope_id: format!("scope:pve:{import_set_id}"),
                 target_scope_id: format!("scope:os:{target}:0"),
                 edge_kind: "hosts".into(),

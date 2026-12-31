@@ -4,11 +4,11 @@ use domain::investigation::{
 use rusqlite::{params, OptionalExtension};
 
 use super::TopologyProjectionRepo;
-use crate::repositories::{AuditAction, AuditRepo, LinuxTopologyScopeRecord};
+use crate::repositories::{AuditAction, AuditRepo, TopologyScopeRecord};
 use crate::{CaseAccessMode, CaseWriteMode, DbError, DbResult};
 
 impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
-    pub(crate) fn affected_scopes(&self, source: &str) -> DbResult<Vec<LinuxTopologyScopeRecord>> {
+    pub(crate) fn affected_scopes(&self, source: &str) -> DbResult<Vec<TopologyScopeRecord>> {
         let mut query = self.conn.prepare_cached(
             "WITH RECURSIVE affected(id) AS (
                  SELECT ?1 UNION SELECT i.derived_source_id FROM structure_view_inputs i
@@ -58,7 +58,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
         Ok(())
     }
 
-    pub fn snapshot_scope(&self, scope: &LinuxTopologyScopeRecord) -> DbResult<()> {
+    pub fn snapshot_scope(&self, scope: &TopologyScopeRecord) -> DbResult<()> {
         if !matches!(scope.scope_kind.as_str(), "pve" | "ceph" | "kubernetes") {
             return Ok(());
         }
@@ -182,8 +182,8 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
     }
 }
 
-fn scope_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinuxTopologyScopeRecord> {
-    Ok(LinuxTopologyScopeRecord {
+fn scope_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<TopologyScopeRecord> {
+    Ok(TopologyScopeRecord {
         id: row.get(0)?,
         case_id: row.get(1)?,
         scope_kind: row.get(2)?,

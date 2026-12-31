@@ -2,7 +2,7 @@ use crate::connection::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LinuxTopologyScopeRecord {
+pub struct TopologyScopeRecord {
     pub id: String,
     pub case_id: String,
     pub scope_kind: String,
@@ -15,7 +15,7 @@ pub struct LinuxTopologyScopeRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinuxTopologyScopeSummary {
+pub struct TopologyScopeSummary {
     pub id: String,
     pub scope_kind: String,
     pub name: String,
@@ -23,7 +23,7 @@ pub struct LinuxTopologyScopeSummary {
     pub member_count: u32,
 }
 
-impl LinuxTopologyScopeSummary {
+impl TopologyScopeSummary {
     pub fn is_ready_ceph(&self) -> bool {
         self.scope_kind == domain::TopologyScopeKind::Ceph.as_str() && self.status == "ready"
     }
@@ -33,8 +33,8 @@ const SUMMARY: &str = "SELECT s.id, s.scope_kind, s.name, s.status,
     (SELECT COUNT(*) FROM topology_memberships m WHERE m.scope_id=s.id)
     FROM topology_scopes s WHERE s.case_id=?1";
 
-fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinuxTopologyScopeSummary> {
-    Ok(LinuxTopologyScopeSummary {
+fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<TopologyScopeSummary> {
+    Ok(TopologyScopeSummary {
         id: row.get(0)?,
         scope_kind: row.get(1)?,
         name: row.get(2)?,
@@ -43,12 +43,12 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinuxTopologyScopeSummar
     })
 }
 
-pub struct LinuxTopologyScopeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+pub struct TopologyScopeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
+impl<'a, M: crate::CaseAccessMode> TopologyScopeRepo<'a, M> {
     pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
         Self::from_conn(crate::session::read_conn(session))
     }
@@ -60,7 +60,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         }
     }
 
-    pub fn case_memberships(&self, case_id: &str) -> DbResult<Vec<LinuxTopologyScopeMembership>> {
+    pub fn case_memberships(&self, case_id: &str) -> DbResult<Vec<TopologyScopeMembership>> {
         let mut statement = self.conn.prepare(
             "SELECT scope.id, scope.scope_kind, scope.name, member.data_source_id,
                     member.confidence, member.provenance_json
@@ -69,7 +69,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
              WHERE scope.case_id = ?1 ORDER BY scope.id, member.data_source_id",
         )?;
         let rows = statement.query_map([case_id], |row| {
-            Ok(LinuxTopologyScopeMembership {
+            Ok(TopologyScopeMembership {
                 scope_id: row.get(0)?,
                 scope_kind: row.get(1)?,
                 scope_name: row.get(2)?,
@@ -81,7 +81,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn insert(&self, record: &LinuxTopologyScopeRecord) -> DbResult<()>
+    pub fn insert(&self, record: &TopologyScopeRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
@@ -118,7 +118,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         &self,
         case_id: &str,
         scope_id: &str,
-    ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
+    ) -> DbResult<Option<TopologyScopeSummary>> {
         Ok(self
             .conn
             .prepare_cached(&format!("{SUMMARY} AND s.id=?2"))?
@@ -131,7 +131,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         case_id: &str,
         data_source_id: &str,
         scope_kind: &str,
-    ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
+    ) -> DbResult<Option<TopologyScopeSummary>> {
         Ok(self
             .conn
             .prepare_cached(&format!(
@@ -144,7 +144,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
     }
 }
 
-pub struct LinuxTopologyScopeMembership {
+pub struct TopologyScopeMembership {
     pub scope_id: String,
     pub scope_kind: String,
     pub scope_name: String,

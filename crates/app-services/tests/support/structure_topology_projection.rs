@@ -7,10 +7,10 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::EnvironmentObjectRepo;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::LineagePageRequest;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::TopologyScopeRepo;
 use persistence_sqlite::repositories::{RunPageRequest, StructureRunRepo};
 use persistence_sqlite::test_fixtures as fixture_queries;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
@@ -112,7 +112,7 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
         version.version.definition().payload,
         serde_json::to_value(facts).unwrap()
     );
-    let scopes = LinuxTopologyScopeRepo::new(&fixture.connection);
+    let scopes = TopologyScopeRepo::new(&fixture.connection);
     let sources = DataSourceRepo::new(&fixture.connection);
     for scope in &facts.scopes {
         let stored = scopes

@@ -2,7 +2,7 @@ use crate::connection::{DbError, DbResult};
 use rusqlite::{params, Connection};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LinuxTopologyMembershipRecord {
+pub struct TopologyMembershipRecord {
     pub scope_id: String,
     pub data_source_id: String,
     pub role: String,
@@ -11,12 +11,12 @@ pub struct LinuxTopologyMembershipRecord {
     pub provenance_json: String,
 }
 
-pub struct LinuxTopologyMembershipRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+pub struct TopologyMembershipRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
+impl<'a, M: crate::CaseAccessMode> TopologyMembershipRepo<'a, M> {
     pub fn new(session: &'a (impl crate::CaseReadAccess<Mode = M> + ?Sized)) -> Self {
         Self::from_conn(crate::session::read_conn(session))
     }
@@ -28,7 +28,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
         }
     }
 
-    pub fn insert(&self, record: &LinuxTopologyMembershipRecord) -> DbResult<()>
+    pub fn insert(&self, record: &TopologyMembershipRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
