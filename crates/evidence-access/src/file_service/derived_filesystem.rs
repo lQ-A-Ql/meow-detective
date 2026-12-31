@@ -1,6 +1,6 @@
 use evidence_core::FileSystemReader;
 
-use ::ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime;
+use crate::ceph::DerivedRbdRuntime;
 
 use crate::file_service::{
     viewer::PreviewPartitionCandidate, FileServiceError, XfsScratchAllowance,

@@ -1,11 +1,12 @@
 use std::{path::PathBuf, sync::Arc};
 
-use ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime;
 use domain::DataSourceKind;
+use evidence_access::ceph::build_derived_rbd_runtime;
 use evidence_access::file_service::{SourceReadContext, SourceReadSession};
 use persistence_source::control as source_db;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::source_runtime::SourceReadScope;
 
 #[test]
 #[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
@@ -195,10 +196,11 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
     assert!(expected.windows(5).any(|bytes| bytes == b"root:"));
     let runtime =
         Arc::new(build_derived_rbd_runtime(&case_conn, &root, &case.id, &source.id).unwrap());
-    let mut session = SourceReadSession::open_bound(&root, runtime.read_scope().clone())
-        .unwrap()
-        .configured(|context| context.with_derived_rbd_runtime(runtime.clone()))
-        .unwrap();
+    let mut session =
+        SourceReadSession::open_bound(&root, SourceReadScope::clone(runtime.read_scope()))
+            .unwrap()
+            .configured(|context| context.with_derived_rbd_runtime(runtime.clone()))
+            .unwrap();
     for _ in 0..4 {
         assert_eq!(
             session
@@ -227,7 +229,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
         &foreign,
         &case_conn,
         &root,
-        runtime.read_scope().clone(),
+        SourceReadScope::clone(runtime.read_scope()),
     )
     .is_err());
     assert!(runtime.read_metrics().read_plan_session_initializations <= 3);
@@ -254,10 +256,11 @@ fn retained_rbd_systemd_inputs_read_at_catalog_lengths() {
             .unwrap();
     let runtime =
         Arc::new(build_derived_rbd_runtime(&case_conn, &root, &case.id, &source.id).unwrap());
-    let mut session = SourceReadSession::open_bound(&root, runtime.read_scope().clone())
-        .unwrap()
-        .configured(|context| context.with_derived_rbd_runtime(runtime))
-        .unwrap();
+    let mut session =
+        SourceReadSession::open_bound(&root, SourceReadScope::clone(runtime.read_scope()))
+            .unwrap()
+            .configured(|context| context.with_derived_rbd_runtime(runtime))
+            .unwrap();
     let repo = SystemdUnitRepo::new(&catalog);
     let mut cursor = String::new();
     let mut checked = 0;

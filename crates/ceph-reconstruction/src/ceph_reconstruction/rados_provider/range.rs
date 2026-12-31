@@ -122,7 +122,7 @@ fn read_replica_pages_in_parallel(
             )?])
         }
         _ => {
-            let pool = source_kernel::resources::current_pool();
+            let pool = reader_budget::resource_budget::current_pool();
             replicas
                 .into_par_iter()
                 .map_with(pool, |pool, (inventory_id, device, plan)| {

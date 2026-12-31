@@ -11,10 +11,7 @@ use evidence_core::{reader::NativeReadLog, EvidenceReader};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 
-use super::{
-    source_bound_lvm::CaseScopedFilesystemEvidenceOpener, BoundEvidenceOpenError,
-    SourceBoundEvidenceOpener,
-};
+use super::{BoundEvidenceOpenError, SourceBoundEvidenceOpener};
 
 #[derive(Clone)]
 pub(super) struct CephReadObservations {
@@ -73,7 +70,7 @@ impl CephReadObservations {
 }
 
 pub(super) struct ObservedEvidenceOpener<'a> {
-    pub base: CaseScopedFilesystemEvidenceOpener<'a>,
+    pub base: &'a dyn SourceBoundEvidenceOpener,
     pub observations: &'a CephReadObservations,
     pub inventory_id: &'a str,
 }

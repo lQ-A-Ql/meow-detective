@@ -4,10 +4,8 @@ use domain::{CaseId, DataSourceId, FileEntryId};
 use persistence_source::repositories::FileRepo;
 use serde_json::Value;
 
-use ::ceph_reconstruction::ceph_reconstruction::{
-    build_derived_rbd_runtime_bound, open_cephfs_file_reader, DerivedRbdRuntime,
-    PreparedCephFsFileReader,
-};
+use crate::ceph::{build_derived_rbd_runtime_bound, open_cephfs_file_reader, DerivedRbdRuntime};
+use ceph_reconstruction::ceph_reconstruction::PreparedCephFsFileReader;
 
 use crate::file_service::{
     viewer::{

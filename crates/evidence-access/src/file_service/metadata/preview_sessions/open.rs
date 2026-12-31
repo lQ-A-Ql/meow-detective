@@ -3,7 +3,7 @@ use std::{path::Path, sync::Arc};
 use domain::evidence_io::FileHandleInfo;
 use domain::CaseId;
 
-use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
+use crate::ceph::open_cephfs_file_reader;
 
 use crate::file_service::{
     metadata::source_routing::{

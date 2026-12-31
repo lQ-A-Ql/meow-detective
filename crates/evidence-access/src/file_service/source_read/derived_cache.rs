@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use evidence_core::FileSystemReader;
 
-use ::ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime;
+use crate::ceph::DerivedRbdRuntime;
 
 use crate::file_service::{
     derived_filesystem::open_derived_filesystem,

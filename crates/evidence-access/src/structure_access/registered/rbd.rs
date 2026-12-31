@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use domain::{structure::ReadOperationPlan, CaseId, DataSourceId};
+use domain::structure::ReadOperationPlan;
 use evidence_core::EvidenceReader;
 use source_kernel::source_runtime::native_observation_log as observation_log;
 use source_kernel::source_runtime::NativeProofReader;
@@ -15,13 +15,13 @@ pub(super) fn open(
     plan: Arc<ReadOperationPlan>,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
     let observations = observation_log()?;
-    let reader = ceph_reconstruction::ceph_reconstruction::open_observed_derived_rbd_reader(
+    let reader = crate::ceph::build_derived_rbd_runtime_bound(
         connection,
         root,
-        &CaseId(scope.source().case_id.clone()),
-        &DataSourceId(scope.source().source_id.clone()),
-        observations.clone(),
+        scope.clone(),
+        Some(observations.clone()),
     )
+    .and_then(|runtime| runtime.open_reader())
     .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?;
     Ok(Box::new(NativeProofReader::new(
         reader,

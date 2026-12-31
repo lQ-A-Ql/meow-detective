@@ -10,12 +10,11 @@
 //! enumeration and import. It sits above `source-kernel` and
 //! `ceph-reconstruction` and must never depend on `app-services`.
 
-pub(crate) use ::ceph_reconstruction::ceph_reconstruction;
-
 pub mod bitlocker_runtime;
 pub mod bolt_reader_service;
 mod btrfs_pool;
 mod catalog_projection;
+pub mod ceph;
 pub mod datasource_service;
 pub mod digest_service;
 pub mod file_service;

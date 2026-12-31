@@ -30,8 +30,8 @@ fs-lvm.workspace = true
 infrastructure.workspace = true
 ceph-wire.workspace = true
 rocksdb-wire.workspace = true
-source-kernel.workspace = true
-image-access.workspace = true
+reader-budget.workspace = true
 
 [dev-dependencies]
+image-access.workspace = true
 persistence-source = { workspace = true, features = ["test-fixtures"] }

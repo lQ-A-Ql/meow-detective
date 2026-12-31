@@ -3,7 +3,6 @@ use std::io::SeekFrom;
 use std::sync::atomic::AtomicBool;
 
 use ceph_reconstruction::import_pipeline::build_bluefs_aggregate;
-use ceph_reconstruction::import_pipeline::build_device_binding;
 use ceph_reconstruction::import_pipeline::build_omap_aggregate;
 use ceph_reconstruction::import_pipeline::inventory_rocksdb_manifest;
 use ceph_reconstruction::import_pipeline::replay_bluefs_log;
@@ -23,6 +22,7 @@ use evidence_access::datasource_service::{
 };
 
 use super::ceph_metadata_audit::{audit_bluefs_inventory, CephMetadataAggregate};
+mod device_binding;
 use super::context::ImportJobContext;
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
@@ -85,7 +85,7 @@ pub(crate) fn persist_bluestore_probe(
         selection.label.osd_uuid,
         &selection.valid_positions,
     );
-    let device_binding = build_device_binding(data_source, volume, &inventory)?;
+    let device_binding = device_binding::build_device_binding(data_source, volume, &inventory)?;
     let metadata = inventory
         .bluefs_enabled
         .is_some_and(|enabled| enabled)

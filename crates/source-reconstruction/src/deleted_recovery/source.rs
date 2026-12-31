@@ -83,12 +83,13 @@ pub(super) fn open_target_reader(
     target: &RecoveryTarget,
 ) -> Result<(Box<dyn EvidenceReader>, u64), DeletedRecoveryError> {
     if source.kind == DataSourceKind::CephRbd {
-        let reader = ceph_reconstruction::ceph_reconstruction::open_derived_rbd_reader(
+        let reader = evidence_access::ceph::build_derived_rbd_runtime(
             &context.case_conn,
             context.case_root,
             context.case_id,
             context.data_source_id,
         )
+        .and_then(|runtime| runtime.open_reader())
         .map_err(|error| DeletedRecoveryError::Unsupported(error.to_string()))?;
         return Ok((reader, target.partition.offset));
     }

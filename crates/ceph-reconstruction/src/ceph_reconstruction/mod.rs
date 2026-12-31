@@ -57,11 +57,10 @@ pub use cluster_evidence::{
     assess_inventory_coverage, InventoryCoverageReport, InventoryCoverageState, InventoryEvidence,
     RbdReplicaPolicy, ReplicaIdentity, ReplicaPolicyError,
 };
-pub use derived_reader::{open_derived_rbd_reader, DerivedRbdReaderError};
-pub use derived_runtime::open_observed_derived_rbd_reader;
+pub use derived_reader::DerivedRbdReaderError;
 pub use derived_runtime::{
-    build_derived_rbd_runtime, build_derived_rbd_runtime_bound, load_lineage_fingerprint,
-    DerivedRbdRuntime,
+    build_runtime as build_rbd_runtime, load_lineage_fingerprint, DerivedRbdRuntime, RbdReadScope,
+    RevisionGuard,
 };
 pub use osdmap_evidence::{
     load_verified as load_verified_osdmap, OsdMapEvidenceError, PoolPlacement,

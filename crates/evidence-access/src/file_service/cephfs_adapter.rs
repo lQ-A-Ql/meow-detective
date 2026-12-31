@@ -71,9 +71,8 @@ pub(crate) fn open_evidence_file_with_control(
         ));
     }
     let request = file_read_request(&descriptor)?;
-    let reader = ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader(
-        case_conn, case_root, &case_id, &source_id, &request,
-    )?;
+    let reader =
+        crate::ceph::open_cephfs_file_reader(case_conn, case_root, &case_id, &source_id, &request)?;
     scope
         .wrap(Box::new(
             ceph_reconstruction::ceph_reconstruction::CephFsEvidenceReader::new(

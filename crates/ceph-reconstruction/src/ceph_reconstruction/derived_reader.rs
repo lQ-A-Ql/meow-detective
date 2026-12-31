@@ -1,13 +1,13 @@
 use std::path::Path;
 
-use domain::{CaseId, DataSourceId};
+use domain::DataSourceId;
 use persistence_source::repositories::CephOsdRepo;
 use persistence_sqlite::repositories::CephRbdLineageAggregate;
 use persistence_sqlite::repositories::CephRbdLineageRepo;
 use persistence_sqlite::CaseReadAccess;
 use thiserror::Error;
 
-use super::{build_derived_rbd_runtime, RadosReplicaSource, RbdImageDescriptor, ReplicaIdentity};
+use super::{RadosReplicaSource, RbdImageDescriptor, ReplicaIdentity};
 
 #[derive(Debug, Error)]
 pub enum DerivedRbdReaderError {
@@ -16,7 +16,7 @@ pub enum DerivedRbdReaderError {
     #[error("derived RBD lineage is invalid: {0}")]
     Lineage(#[from] persistence_sqlite::DbError),
     #[error("RBD parent source route failed: {0}")]
-    ParentSourceRoute(#[from] source_kernel::source_db::ReadySourceError),
+    ParentSourceRoute(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("RBD replica inventory {inventory_id} is not registered by source {data_source_id}")]
     InventoryMismatch {
         data_source_id: String,
@@ -28,15 +28,6 @@ pub enum DerivedRbdReaderError {
     CoverageNotProven { state: String },
     #[error("RBD image could not be opened: {0}")]
     Open(String),
-}
-
-pub fn open_derived_rbd_reader(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    derived_data_source_id: &DataSourceId,
-) -> Result<Box<dyn evidence_core::EvidenceReader>, DerivedRbdReaderError> {
-    build_derived_rbd_runtime(case_conn, case_root, case_id, derived_data_source_id)?.open_reader()
 }
 
 pub(super) fn load_lineage(
@@ -51,22 +42,22 @@ pub(super) fn load_lineage(
 pub(super) fn build_replica_bindings(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
-    case_id: &CaseId,
     aggregate: &CephRbdLineageAggregate,
+    open_parent: impl Fn(
+        &DataSourceId,
+    ) -> Result<persistence_source::SourceReadSession, DerivedRbdReaderError>,
 ) -> Result<Vec<RadosReplicaSource>, DerivedRbdReaderError> {
     aggregate
         .replicas
         .iter()
         .map(|replica| {
             let source_id = DataSourceId(replica.source_data_source_id.clone());
-            let source = source_kernel::source_db::open_reconstruction_source_by_id(
-                case_conn, case_root, case_id, &source_id,
-            )?;
+            let source = open_parent(&source_id)?;
             let source_db_path = persistence_source::control::registered_source_db_path(
                 case_conn, case_root, &source_id,
             )
             .map_err(DerivedRbdReaderError::Lineage)?;
-            let inventories = CephOsdRepo::new(&source.connection)
+            let inventories = CephOsdRepo::new(&source)
                 .find_by_data_source(&source_id.0)
                 .map_err(DerivedRbdReaderError::Lineage)?;
             let inventory = inventories.iter().find(|inventory| {

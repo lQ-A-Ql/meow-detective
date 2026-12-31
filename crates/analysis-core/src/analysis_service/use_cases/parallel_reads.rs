@@ -44,7 +44,7 @@ pub(super) struct ParallelArtifactReads {
     metrics: Arc<Metrics>,
     independent: bool,
     prepared_lvm: Option<Arc<evidence_access::storage_pools::PreparedLvmFilesystem>>,
-    prepared_rbd: Option<Arc<ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime>>,
+    prepared_rbd: Option<Arc<evidence_access::ceph::DerivedRbdRuntime>>,
     sessions: Arc<Mutex<Vec<SourceReadSession>>>,
 }
 
@@ -74,10 +74,11 @@ impl ParallelArtifactReads {
             .transpose()?;
         let prepared_rbd = (kind == DataSourceKind::CephRbd)
             .then(|| {
-                ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime_bound(
+                evidence_access::ceph::build_derived_rbd_runtime_bound(
                     conn,
                     root,
                     scope.clone(),
+                    None,
                 )
                 .map(Arc::new)
                 .map_err(derived_rbd_error)
@@ -287,7 +288,7 @@ impl ParallelArtifactReads {
                     .map(|runtime| runtime.for_worker().map(Arc::new))
                     .transpose()?;
                 let scope = match &rbd {
-                    Some(runtime) => runtime.read_scope().clone(),
+                    Some(runtime) => SourceReadScope::clone(runtime.read_scope()),
                     None => self.scope.fork()?,
                 };
                 let session =

@@ -6,9 +6,9 @@ use persistence_source::repositories::CephOsdDeviceBindingRecord;
 use persistence_source::repositories::CephOsdInventoryRecord;
 use persistence_source::repositories::CephOsdPvBindingRecord;
 
-use image_access::partition_probe::UnsupportedImageVolume;
+use evidence_access::datasource_service::UnsupportedImageVolume;
 
-pub fn build_device_binding(
+pub(super) fn build_device_binding(
     data_source: &domain::DataSource,
     volume: &UnsupportedImageVolume,
     inventory: &CephOsdInventoryRecord,
@@ -75,7 +75,7 @@ pub fn build_device_binding(
 fn build_pv_binding(
     inventory_id: &str,
     index: usize,
-    source: &image_access::partition_probe::LvmPhysicalVolumeSource,
+    source: &evidence_access::datasource_service::LvmPhysicalVolumeSource,
     expected_offset: u64,
 ) -> Result<CephOsdPvBindingRecord, CephMetadataError> {
     if source.offset != expected_offset {
@@ -108,7 +108,7 @@ fn build_pv_binding(
 }
 
 fn validate_identity_shape(
-    identity: &image_access::partition_probe::LvmLogicalVolumeIdentity,
+    identity: &evidence_access::datasource_service::LvmLogicalVolumeIdentity,
 ) -> Result<(), CephMetadataError> {
     if identity.vg_uuid.is_empty()
         || identity.vg_name.is_empty()

@@ -12,12 +12,13 @@ use std::{
 use domain::{CaseId, DataSourceId};
 
 use crate::{
-    ceph_reconstruction::{build_derived_rbd_runtime, load_lineage_fingerprint, DerivedRbdRuntime},
+    ceph::{build_derived_rbd_runtime, DerivedRbdRuntime},
     file_service::{
         preview_runtime::{prepared_ceph::SharedPreparedFilesystem, session::PreviewSession},
         FileServiceError,
     },
 };
+use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
 
 mod filesystem;
 mod lifecycle;

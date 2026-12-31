@@ -1,5 +1,5 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use source_kernel::resources::ResourceError;
+use reader_budget::resource_budget::ResourceError;
 
 use super::BlueStoreOmapError;
 
@@ -104,9 +104,9 @@ impl ServiceErrorCategory for CephMetadataError {
         match self {
             Self::Database(error) => ServiceErrorCategory::code(error),
             Self::Io(error)
-                if error.get_ref().is_some_and(|cause| {
-                    cause.is::<source_kernel::source_runtime::SourceInvalidated>()
-                }) =>
+                if error
+                    .get_ref()
+                    .is_some_and(|cause| cause.is::<reader_budget::SourceInvalidated>()) =>
             {
                 Some("EVIDENCE_BINDING_CHANGED")
             }
@@ -144,7 +144,7 @@ impl ServiceErrorCategory for CephMetadataError {
 fn io_category(error: &std::io::Error) -> ErrorCategory {
     if error
         .get_ref()
-        .is_some_and(|cause| cause.is::<source_kernel::source_runtime::SourceInvalidated>())
+        .is_some_and(|cause| cause.is::<reader_budget::SourceInvalidated>())
     {
         return ErrorCategory::Validation;
     }

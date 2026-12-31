@@ -83,7 +83,8 @@ pub fn open_for_scope(
     scope.validate_full()?;
     let reader = match source.kind {
         DataSourceKind::CephRbd => {
-            crate::ceph_reconstruction::open_derived_rbd_reader(conn, root, case, &source.id)
+            crate::ceph::build_derived_rbd_runtime(conn, root, case, &source.id)
+                .and_then(|runtime| runtime.open_reader())
                 .map_err(|error| SourceMediaError::Reader(error.to_string()))?
         }
         DataSourceKind::NestedRange => {

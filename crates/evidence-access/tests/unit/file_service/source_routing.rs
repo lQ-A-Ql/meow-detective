@@ -182,12 +182,12 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     let expected_sha256 = "be6b8d46d8cdb839b738efda17b7b5841a990786cc6ecc869386c266de25582d";
     assert_eq!(hex::encode(Sha256::digest(&bytes)), expected_sha256);
 
-    let runtime = ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime(
-        &case_conn, &case_root, &case_id, &source.id,
-    )
-    .map(Arc::new)
-    .expect("build shared derived runtime");
-    let mut prepared = SourceReadSession::open_bound(&case_root, runtime.read_scope().clone())
+    let runtime =
+        crate::ceph::build_derived_rbd_runtime(&case_conn, &case_root, &case_id, &source.id)
+            .map(Arc::new)
+            .expect("build shared derived runtime");
+    let scope = source_kernel::source_runtime::SourceReadScope::clone(runtime.read_scope());
+    let mut prepared = SourceReadSession::open_bound(&case_root, scope)
         .unwrap()
         .configured(|context| context.with_derived_rbd_runtime(runtime))
         .unwrap();

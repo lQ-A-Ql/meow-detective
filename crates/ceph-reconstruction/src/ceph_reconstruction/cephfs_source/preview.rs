@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ceph_reconstruction::{
     CephFsDataRangeReader, CephFsFileDataContent, CephFsFileDataDescriptor,
-    CephFsSparseExtentProof, SourceDbCephFsObjectReader,
+    CephFsSparseExtentProof, RevisionGuard, SourceDbCephFsObjectReader,
 };
 
 pub struct CephFsFileReadRequest {
@@ -36,15 +36,15 @@ pub struct PreparedCephFsFileReader {
     size: u64,
     projection_sha256: String,
     lineage_fingerprint: String,
-    scope: source_kernel::source_runtime::SourceReadScope,
+    scope: Box<dyn RevisionGuard>,
 }
 
 impl PreparedCephFsFileReader {
     pub fn validate_scope(&self) -> CephFsSourceResult<()> {
-        Ok(self.scope.validate_cached()?)
+        Ok(self.scope.validate()?)
     }
     pub fn read_range(&mut self, offset: u64, length: usize) -> CephFsSourceResult<Vec<u8>> {
-        self.scope.validate_cached()?;
+        self.validate_scope()?;
         if offset > self.size {
             return Err(CephFsSourceError::InvalidInput(
                 "preview offset exceeds file size",
@@ -57,9 +57,9 @@ impl PreparedCephFsFileReader {
             .read_range(offset, length)
             .map(|range| range.bytes)
             .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
-        if let Err(error) = self.scope.validate_cached() {
+        if let Err(error) = self.validate_scope() {
             bytes.fill(0);
-            return Err(error.into());
+            return Err(error);
         }
         Ok(bytes)
     }
@@ -79,8 +79,17 @@ pub fn open_cephfs_file_reader(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     request: &CephFsFileReadRequest,
+    scope: impl RevisionGuard + 'static,
 ) -> CephFsSourceResult<PreparedCephFsFileReader> {
-    let scope = read_scope(case_conn, case_root, case_id, data_source_id, request)?;
+    if request.data_source_id != *data_source_id
+        || scope.source().source_id != data_source_id.0
+        || scope.source().case_id != case_id.0
+    {
+        return Err(CephFsSourceError::InvalidInput(
+            "file-read request is not bound to this CephFS source",
+        ));
+    }
+    scope.validate()?;
     let runtime = load_runtime(
         case_conn,
         case_root,
@@ -163,25 +172,6 @@ pub fn open_cephfs_file_reader(
         size: request.size,
         projection_sha256: request.projection_sha256.clone(),
         lineage_fingerprint: runtime.lineage_fingerprint,
-        scope,
+        scope: Box::new(scope),
     })
-}
-
-fn read_scope(
-    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    request: &CephFsFileReadRequest,
-) -> CephFsSourceResult<source_kernel::source_runtime::SourceReadScope> {
-    if request.data_source_id != *source_id {
-        return Err(CephFsSourceError::InvalidInput(
-            "file-read request is not bound to this CephFS source",
-        ));
-    }
-    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
-        .current(&case_id.0, &source_id.0)?;
-    Ok(source_kernel::source_runtime::SourceReadScope::acquire(
-        root, &reference,
-    )?)
 }

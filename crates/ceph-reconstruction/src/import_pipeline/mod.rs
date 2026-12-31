@@ -9,7 +9,6 @@ mod ceph_bluefs_replay;
 mod ceph_bluestore_omap;
 mod ceph_bluestore_omap_records;
 mod ceph_bluestore_semantic;
-mod ceph_device_binding;
 mod ceph_rocksdb_control_files;
 mod ceph_rocksdb_digest;
 mod ceph_rocksdb_inventory;
@@ -37,5 +36,4 @@ pub use ceph_bluestore_omap::{
     BlueStoreOmapSnapshot, BlueStoreRbdDirectoryMapping, BlueStoreRbdHeader,
 };
 pub use ceph_bluestore_omap_records::build_omap_aggregate;
-pub use ceph_device_binding::build_device_binding;
 pub use ceph_rocksdb_inventory::{inventory_rocksdb_manifest, RocksdbInventoryAggregate};

@@ -141,13 +141,19 @@ pub fn verify_cached_versions(fixture: &Fixture, capture: &SourceCaptureRef, exp
     use domain::structure::{NativeObjectReadState, NativeReadObservation};
     use std::io::{Seek, SeekFrom};
     let log = source_kernel::source_runtime::native_observation_log().unwrap();
-    let mut reader = ceph_reconstruction::ceph_reconstruction::open_observed_derived_rbd_reader(
+    let scope = source_kernel::source_runtime::SourceReadScope::acquire(
+        fixture.root.path(),
+        &capture.source,
+    )
+    .unwrap();
+    let mut reader = evidence_access::ceph::build_derived_rbd_runtime_bound(
         &fixture.connection,
         fixture.root.path(),
-        &fixture.case_id,
-        &DataSourceId(capture.source.source_id.clone()),
-        log.clone(),
+        scope,
+        Some(log.clone()),
     )
+    .unwrap()
+    .open_reader()
     .unwrap();
     let offsets = expected
         .as_chunks::<4096>()
@@ -254,7 +260,7 @@ pub fn verify_lineage_change(fixture: &Fixture, capture: &SourceCaptureRef) {
     let mut changed = original.clone();
     changed.lineage.object_prefix.push_str(".changed");
     repo.replace_aggregate(&changed).unwrap();
-    let error = ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime(
+    let error = evidence_access::ceph::build_derived_rbd_runtime(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
@@ -312,13 +318,19 @@ pub fn verify_corrupt_native_data(
         .unwrap();
     drop(file);
     let log = source_kernel::source_runtime::native_observation_log().unwrap();
-    let mut reader = ceph_reconstruction::ceph_reconstruction::open_observed_derived_rbd_reader(
+    let scope = source_kernel::source_runtime::SourceReadScope::acquire(
+        fixture.root.path(),
+        &capture.source,
+    )
+    .unwrap();
+    let mut reader = evidence_access::ceph::build_derived_rbd_runtime_bound(
         &fixture.connection,
         fixture.root.path(),
-        &fixture.case_id,
-        &DataSourceId(capture.source.source_id.clone()),
-        log,
+        scope,
+        Some(log),
     )
+    .unwrap()
+    .open_reader()
     .unwrap();
     reader.seek(SeekFrom::Start(logical as u64)).unwrap();
     let mut output = [0xa5; 64];

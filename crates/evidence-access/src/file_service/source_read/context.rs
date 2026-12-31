@@ -159,6 +159,7 @@ impl<'a> SourceReadContext<'a> {
                 &self.case_conn,
                 self.case_root,
                 self.read_scope.clone(),
+                None,
             )
             .map(Arc::new)
             .map_err(crate::file_service::derived_filesystem::map_derived_rbd_error)?;

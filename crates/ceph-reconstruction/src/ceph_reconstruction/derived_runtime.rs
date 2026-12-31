@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use domain::{CaseId, DataSourceId};
+use domain::{structure::SourceRevisionRef, DataSourceId};
 use persistence_source::SourceReadRef;
 use persistence_sqlite::repositories::CephRbdLineageAggregate;
 use persistence_sqlite::CaseReadAccess;
@@ -12,18 +12,33 @@ use super::{
     RbdReplicaPolicy, SharedRadosObjectProvider, SourceBoundLvmError, SourceDbRadosObjectProvider,
 };
 
+pub trait RevisionGuard: Send + Sync {
+    fn source(&self) -> &SourceRevisionRef;
+    fn validate(&self) -> std::io::Result<()>;
+}
+
+pub trait RbdReadScope: RevisionGuard + Clone {
+    fn image_opener(&self) -> Box<dyn super::SourceBoundEvidenceOpener + Send>;
+    fn fork(&self) -> std::io::Result<Self>;
+    fn dependencies(&self) -> &[SourceRevisionRef];
+    fn wrap(
+        &self,
+        reader: Box<dyn evidence_core::EvidenceReader>,
+    ) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>>;
+}
+
 #[derive(Clone)]
-pub struct DerivedRbdRuntime {
+pub struct DerivedRbdRuntime<S> {
+    scope: S,
     data_source_id: DataSourceId,
     lineage_fingerprint: String,
     descriptor: RbdImageDescriptor,
     provider: SharedRadosObjectProvider,
     cache_capacity_bytes: usize,
-    scope: source_kernel::source_runtime::SourceReadScope,
 }
 
 struct PreviewBluestoreDeviceOpener {
-    case_id: String,
+    images: Box<dyn super::SourceBoundEvidenceOpener + Send>,
     observations: Option<super::native_observations::CephReadObservations>,
 }
 
@@ -40,24 +55,22 @@ impl BluestoreDeviceOpener for PreviewBluestoreDeviceOpener {
                 data_source_id,
                 inventory_id,
                 &super::native_observations::ObservedEvidenceOpener {
-                    base: super::source_bound_lvm::CaseScopedFilesystemEvidenceOpener {
-                        case_id: &self.case_id,
-                    },
+                    base: self.images.as_ref(),
                     observations,
                     inventory_id,
                 },
             );
         }
-        super::source_bound_lvm::open_source_bound_bluestore_lvm_for_case(
+        super::source_bound_lvm::open_source_bound_bluestore_lvm_with_opener(
             &source_connection,
             data_source_id,
             inventory_id,
-            &self.case_id,
+            self.images.as_ref(),
         )
     }
 }
 
-impl DerivedRbdRuntime {
+impl<S: RbdReadScope> DerivedRbdRuntime<S> {
     pub fn for_worker(&self) -> std::io::Result<Self> {
         Ok(Self {
             scope: self.scope.fork()?,
@@ -65,13 +78,14 @@ impl DerivedRbdRuntime {
         })
     }
 
-    pub fn read_scope(&self) -> &source_kernel::source_runtime::SourceReadScope {
+    pub fn read_scope(&self) -> &S {
         &self.scope
     }
 
     pub fn validate(&self) -> std::io::Result<()> {
-        self.scope.validate_cached()
+        self.scope.validate()
     }
+
     pub fn data_source_id(&self) -> &DataSourceId {
         &self.data_source_id
     }
@@ -103,67 +117,26 @@ impl DerivedRbdRuntime {
     }
 }
 
-pub fn build_derived_rbd_runtime(
+pub fn build_runtime<S: RbdReadScope>(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
-    case_id: &CaseId,
-    derived_data_source_id: &DataSourceId,
-) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
-    let scope = acquire_scope(case_conn, case_root, case_id, derived_data_source_id)?;
-    build_derived_rbd_runtime_bound(case_conn, case_root, scope)
-}
-
-pub fn build_derived_rbd_runtime_bound(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    scope: source_kernel::source_runtime::SourceReadScope,
-) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
-    build_runtime(case_conn, case_root, scope, None)
-}
-
-pub fn open_observed_derived_rbd_reader(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    derived_data_source_id: &DataSourceId,
-    observations: evidence_core::reader::NativeReadLog,
-) -> Result<Box<dyn evidence_core::EvidenceReader>, DerivedRbdReaderError> {
-    let scope = acquire_scope(case_conn, case_root, case_id, derived_data_source_id)?;
-    build_runtime(case_conn, case_root, scope, Some(observations))?.open_reader()
-}
-
-fn acquire_scope(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    case_id: &CaseId,
-    derived_data_source_id: &DataSourceId,
-) -> Result<source_kernel::source_runtime::SourceReadScope, DerivedRbdReaderError> {
-    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
-        .current(&case_id.0, &derived_data_source_id.0)?;
-    source_kernel::source_runtime::SourceReadScope::acquire(case_root, &reference)
-        .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))
-}
-
-fn build_runtime(
-    case_conn: &(impl CaseReadAccess + ?Sized),
-    case_root: &Path,
-    scope: source_kernel::source_runtime::SourceReadScope,
+    scope: S,
+    mapping_digest: &str,
+    open_parent: impl Fn(
+        &DataSourceId,
+    ) -> Result<persistence_source::SourceReadSession, DerivedRbdReaderError>,
     observations: Option<evidence_core::reader::NativeReadLog>,
-) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
+) -> Result<DerivedRbdRuntime<S>, DerivedRbdReaderError> {
     scope
-        .validate_cached()
+        .validate()
         .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))?;
     let reference = scope.source();
     persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
         .require_current(reference)?;
-    let case_id = CaseId(reference.case_id.clone());
     let derived_data_source_id = DataSourceId(reference.source_id.clone());
     let aggregate = load_lineage(case_conn, &derived_data_source_id)?;
-    let version = source_kernel::source_runtime::object_version_for_revision(case_conn, reference)?
-        .ok_or_else(|| {
-            DerivedRbdReaderError::Provider("RBD public object version is missing".into())
-        })?;
-    if version.mapping_digest != lineage_fingerprint(&aggregate) {
+    let fingerprint = lineage_fingerprint(&aggregate);
+    if mapping_digest != fingerprint {
         return Err(DerivedRbdReaderError::Provider(
             "RBD public object version differs from lineage".into(),
         ));
@@ -186,7 +159,7 @@ fn build_runtime(
             "RBD lineage replica policy requires {expected_replica_count} replicas"
         )));
     }
-    let replicas = build_replica_bindings(case_conn, case_root, &case_id, &aggregate)?;
+    let replicas = build_replica_bindings(case_conn, case_root, &aggregate, open_parent)?;
     let descriptor = descriptor_from_lineage(&aggregate);
     let observations = observations
         .map(|log| {
@@ -205,7 +178,7 @@ fn build_runtime(
         Vec::new(),
         policy,
         Box::new(PreviewBluestoreDeviceOpener {
-            case_id: case_id.0.clone(),
+            images: scope.image_opener(),
             observations: observations.clone(),
         }),
     )
@@ -214,12 +187,12 @@ fn build_runtime(
     let cache_capacity_bytes = provider.cache_capacity_bytes();
 
     Ok(DerivedRbdRuntime {
-        data_source_id: derived_data_source_id.clone(),
-        lineage_fingerprint: lineage_fingerprint(&aggregate),
+        scope,
+        data_source_id: derived_data_source_id,
+        lineage_fingerprint: fingerprint,
         descriptor,
         provider: SharedRadosObjectProvider::new(provider),
         cache_capacity_bytes,
-        scope,
     })
 }
 

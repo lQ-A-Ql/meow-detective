@@ -1,8 +1,6 @@
 use ceph_reconstruction::import_pipeline::CephMetadataError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use source_kernel::resources::ResourceError;
-use source_kernel::resources::ResourcePool;
-use source_kernel::resources::Resources;
+use reader_budget::resource_budget::{ResourceError, ResourcePool, Resources};
 
 fn sst_source(error: impl std::error::Error + Send + Sync + 'static) -> CephMetadataError {
     CephMetadataError::from(rocksdb_wire::RocksDbWireError::SstSourceRead {
@@ -69,7 +67,7 @@ fn source_io_control_categories_do_not_depend_on_diagnostic_words() {
 #[test]
 fn source_invalidation_keeps_its_identity_and_validation_code() {
     let error = sst_source(CephMetadataError::Io(std::io::Error::other(
-        source_kernel::source_runtime::SourceInvalidated,
+        reader_budget::SourceInvalidated,
     )));
     assert_eq!(error.category(), ErrorCategory::Validation);
     assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
@@ -83,7 +81,7 @@ fn source_invalidation_keeps_its_identity_and_validation_code() {
     assert!(source
         .get_ref()
         .unwrap()
-        .is::<source_kernel::source_runtime::SourceInvalidated>());
+        .is::<reader_budget::SourceInvalidated>());
 }
 
 #[test]
