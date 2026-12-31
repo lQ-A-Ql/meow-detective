@@ -74,6 +74,15 @@ pub(super) fn access_error(error: inspection::TargetAccessError) -> RuntimeError
     }
 }
 
+pub(super) fn content_error(error: evidence_access::source_runtime::ContentError) -> RuntimeError {
+    use evidence_access::source_runtime::ContentError;
+    match error {
+        ContentError::Changed | ContentError::InvalidIdentity => conflict(),
+        ContentError::Cancelled => cancelled(),
+        ContentError::Io(error) => super::super::proof_state::classify(error),
+    }
+}
+
 pub(super) fn collection_error(
     error: evidence_access::datasource_service::CollectionPlanError,
 ) -> RuntimeError {
@@ -83,7 +92,7 @@ pub(super) fn collection_error(
             super::super::proof_state::classify(error)
         }
         CollectionPlanError::Cancelled => cancelled(),
-        CollectionPlanError::Content(error) => super::inputs::identity_error(error),
+        CollectionPlanError::Content(error) => content_error(error),
         CollectionPlanError::Lvm(pools::LvmError::Io(error)) => {
             super::super::proof_state::classify(error)
         }
@@ -141,6 +150,7 @@ pub(super) fn btrfs_error(error: pools::BtrfsSourceError) -> RuntimeError {
             conflict()
         }
         BtrfsSourceError::Cancelled => cancelled(),
+        BtrfsSourceError::Content(error) => content_error(error),
         BtrfsSourceError::Io(error) => super::super::proof_state::classify(error),
         BtrfsSourceError::Database(error) => {
             super::super::native_catalog::catalog_database_error(error)

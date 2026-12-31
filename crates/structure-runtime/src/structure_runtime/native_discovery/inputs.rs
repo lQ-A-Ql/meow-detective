@@ -1,29 +1,32 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use evidence_access::source_runtime::CollectionInput;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
 use super::{NativeInputBinding, NativePlanReference, NativeStoragePlan};
 
-pub(super) fn plan_contents(plan: &NativeStoragePlan) -> Vec<&CollectionInput> {
-    match plan {
-        NativeStoragePlan::Md(plan) => plan.source_content.iter().collect(),
-        NativeStoragePlan::Lvm(plan) => plan.sources.iter().map(|source| &source.content).collect(),
-        NativeStoragePlan::Btrfs(plan) => {
-            plan.members.iter().map(|member| &member.content).collect()
-        }
-    }
-}
-
-pub(super) fn distinct_inputs(
-    plan: &NativeStoragePlan,
-) -> Result<Vec<&CollectionInput>, RuntimeError> {
-    let mut seen = BTreeSet::new();
+pub(super) fn distinct_inputs<'a>(
+    plan: &'a NativeStoragePlan,
+) -> Result<Vec<&'a CollectionInput>, RuntimeError> {
+    let mut seen = BTreeMap::new();
     let mut inputs = Vec::new();
-    for content in plan_contents(plan) {
-        if seen.insert(content.identity_blake3().map_err(identity_error)?) {
-            inputs.push(content);
+    let mut add = |content: &'a CollectionInput| {
+        match seen.insert(content.source_path(), content) {
+            Some(previous) if previous != content => return Err(RuntimeError::InvalidDefinition),
+            Some(_) => {}
+            None => {
+                content
+                    .validate()
+                    .map_err(super::validation::content_error)?;
+                inputs.push(content);
+            }
         }
+        Ok(())
+    };
+    match plan {
+        NativeStoragePlan::Md(plan) => plan.source_content.iter().try_for_each(add)?,
+        NativeStoragePlan::Lvm(plan) => plan.sources.iter().try_for_each(|pv| add(&pv.content))?,
+        NativeStoragePlan::Btrfs(plan) => plan.members.iter().try_for_each(|m| add(&m.content))?,
     }
     if inputs.is_empty() {
         return Err(RuntimeError::InvalidDefinition);
@@ -31,26 +34,34 @@ pub(super) fn distinct_inputs(
     Ok(inputs)
 }
 
-pub(super) fn bind_plan(
-    plan: NativeStoragePlan,
+pub(super) fn bind_plans(
+    plans: impl Iterator<Item = NativeStoragePlan>,
     inputs: &[super::PreparedInput],
-) -> Result<NativePlanReference, RuntimeError> {
-    let mut parents = Vec::new();
-    for content in distinct_inputs(&plan)? {
-        let mut matching = inputs
-            .iter()
-            .filter(|input| input.frozen.identity() == content);
-        let input = matching.next().ok_or(RuntimeError::InvalidDefinition)?;
-        if matching.next().is_some() {
+) -> Result<Vec<NativePlanReference>, RuntimeError> {
+    let mut by_path = BTreeMap::new();
+    for input in inputs {
+        let path = input.frozen.identity().source_path();
+        if by_path.insert(path, input).is_some() {
             return Err(RuntimeError::InvalidDefinition);
         }
-        parents.push(input.binding.clone());
     }
-    Ok(NativePlanReference {
-        fingerprint: plan.fingerprint()?,
-        plan,
-        parents,
-    })
+    plans
+        .map(|plan| {
+            let mut parents = Vec::new();
+            for content in distinct_inputs(&plan)? {
+                let input = by_path
+                    .get(content.source_path())
+                    .filter(|input| input.frozen.identity() == content)
+                    .ok_or(RuntimeError::InvalidDefinition)?;
+                parents.push(input.binding.clone());
+            }
+            Ok(NativePlanReference {
+                fingerprint: plan.fingerprint()?,
+                plan,
+                parents,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn validate_plan_parents(
@@ -67,17 +78,9 @@ pub(super) fn validate_plan_parents(
         super::validation::current_capture(connection, &parent.capture)?;
         content
             .validate_revision(connection, &parent.capture.source)
-            .map_err(identity_error)?;
+            .map_err(super::validation::content_error)?;
     }
     Ok(())
-}
-
-pub(super) fn identity_error(error: evidence_access::source_runtime::ContentError) -> RuntimeError {
-    use evidence_access::source_runtime::ContentError;
-    match error {
-        ContentError::Changed | ContentError::InvalidIdentity => super::validation::conflict(),
-        error => super::validation::collection_error(error.into()),
-    }
 }
 
 pub(super) fn validate_proofs(

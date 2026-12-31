@@ -9,6 +9,70 @@ use super::{
 };
 
 #[test]
+fn plan_inputs_preserve_first_use_order_and_require_identical_authorized_windows() {
+    use evidence_access::source_runtime::{CollectionInput, SourceContent, SourceSnapshot};
+    use evidence_access::storage_pools::{
+        LvmVolumePlan, LvmVolumeSourcePlan, LVM_ADAPTER_VERSION, LVM_POLICY_VERSION,
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let physical = |name: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, name.as_bytes()).unwrap();
+        let path = path.canonicalize().unwrap();
+        let snapshot = SourceSnapshot::capture(std::slice::from_ref(&path)).unwrap();
+        SourceContent {
+            source_path: path.to_str().unwrap().into(),
+            source_kind: domain::DataSourceKind::Raw,
+            logical_size: name.len() as u64,
+            snapshot,
+        }
+    };
+    let first = physical("z-member");
+    let second = physical("a-member");
+    let volume = |disk: &SourceContent, id: &str, start| LvmVolumeSourcePlan {
+        source_path: disk.source_path.clone(),
+        source_kind: disk.source_kind.clone(),
+        pv_uuid: id.into(),
+        offset: start,
+        content: CollectionInput::Window {
+            input: Box::new(disk.clone().into()),
+            windows: vec![ByteRange::new(start, 4).unwrap()],
+        },
+    };
+    let plan = |last| {
+        super::NativeStoragePlan::Lvm(LvmVolumePlan {
+            schema_version: LvmVolumePlan::schema_version(),
+            vg_uuid: "vg".into(),
+            vg_name: "group".into(),
+            vg_seqno: 1,
+            vg_extent_size_sectors: 8,
+            lv_uuid: "lv".into(),
+            lv_name: "volume".into(),
+            logical_size: 8,
+            segment_blake3: blake3::hash(b"segments").to_string(),
+            sources: vec![
+                volume(&first, "pv1", 0),
+                volume(&second, "pv2", 0),
+                volume(&first, "pv3", last),
+            ],
+            source_snapshot: SourceSnapshot::merged(&[
+                first.snapshot.clone(),
+                second.snapshot.clone(),
+            ]),
+            adapter_version: LVM_ADAPTER_VERSION.into(),
+            policy_version: LVM_POLICY_VERSION.into(),
+        })
+    };
+    let valid = plan(0);
+    let inputs = super::inputs::distinct_inputs(&valid).unwrap();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[0].source_path(), first.source_path);
+    assert_eq!(inputs[1].source_path(), second.source_path);
+    assert!(super::inputs::distinct_inputs(&plan(4)).is_err());
+}
+
+#[test]
 fn probe_capabilities_preserve_input_coverage_and_distinguish_catalog_roles() {
     let capture = SourceCaptureRef::new(
         SourceRevisionRef {

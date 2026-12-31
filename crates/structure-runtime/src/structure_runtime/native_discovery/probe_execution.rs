@@ -193,7 +193,7 @@ pub(super) fn validate_input_result(
     let identity = CollectionInput::deserialize(&result.probe["collectionInput"])?;
     identity
         .validate_revision(connection, &result.capture.source)
-        .map_err(super::inputs::identity_error)?;
+        .map_err(super::validation::content_error)?;
     let ranges =
         Option::<domain::structure::ByteRangeSet>::deserialize(&result.probe["readRanges"])?;
     if ranges.as_ref().is_some_and(|ranges| {

@@ -3,6 +3,32 @@ use source_kernel::resources::ResourcePool;
 use source_kernel::resources::Resources;
 
 #[test]
+fn collection_and_btrfs_keep_content_conflicts_and_cancellation() {
+    use domain::structure::{CancellationScope, TargetFailure};
+    use evidence_access::datasource_service::CollectionPlanError;
+    use evidence_access::source_runtime::ContentError;
+    use pools::BtrfsSourceError;
+
+    for error in [
+        CollectionPlanError::Content(ContentError::Changed),
+        CollectionPlanError::Btrfs(BtrfsSourceError::Content(ContentError::InvalidIdentity)),
+    ] {
+        assert!(matches!(
+            collection_error(error),
+            RuntimeError::Target(TargetFailure::Conflicted {
+                reason: ConflictReason::InputChanged
+            })
+        ));
+    }
+    assert!(matches!(
+        btrfs_error(BtrfsSourceError::Content(ContentError::Cancelled)),
+        RuntimeError::Target(TargetFailure::Cancelled {
+            scope: CancellationScope::Target
+        })
+    ));
+}
+
+#[test]
 fn collection_lvm_contention_returns_to_runtime_admission() {
     let pool = ResourcePool::new(Resources {
         bytes: 4096,

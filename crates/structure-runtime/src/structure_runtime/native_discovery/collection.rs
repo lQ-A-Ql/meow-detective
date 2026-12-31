@@ -170,28 +170,20 @@ fn collection_result(
     {
         return Err(RuntimeError::InvalidDefinition);
     }
-    let mut plans = evidence_access::storage_pools::discover_mdraid_from_collection(native, cancel)
+    let arrays = evidence_access::storage_pools::discover_mdraid_from_collection(native, cancel)
         .map_err(super::validation::md_error)?
         .into_iter()
-        .map(NativeStoragePlan::Md)
-        .collect::<Vec<_>>();
-    plans.extend(
-        evidence_access::storage_pools::discover_volumes_from_collection(native, cancel)
-            .map_err(super::validation::lvm_error)?
-            .into_iter()
-            .map(NativeStoragePlan::Lvm),
-    );
-    plans.extend(
-        native
-            .btrfs_pools()
-            .iter()
-            .cloned()
-            .map(NativeStoragePlan::Btrfs),
-    );
-    let references = plans
+        .map(NativeStoragePlan::Md);
+    let volumes = evidence_access::storage_pools::discover_volumes_from_collection(native, cancel)
+        .map_err(super::validation::lvm_error)?
         .into_iter()
-        .map(|plan| super::inputs::bind_plan(plan, prepared))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(NativeStoragePlan::Lvm);
+    let pools = native
+        .btrfs_pools()
+        .iter()
+        .cloned()
+        .map(NativeStoragePlan::Btrfs);
+    let plans = super::inputs::bind_plans(arrays.chain(volumes).chain(pools), prepared)?;
     Ok(NativeObservationResult {
         kind: super::NativeObservationKind::Collection,
         capture,
@@ -201,7 +193,7 @@ fn collection_result(
             "nativeCollection": native.catalog_snapshot().map_err(super::validation::collection_error)?,
         }),
         observations: Vec::new(),
-        plans: references,
+        plans,
     })
 }
 

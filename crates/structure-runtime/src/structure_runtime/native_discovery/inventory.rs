@@ -313,12 +313,18 @@ fn planned(
     result: &NativePlanReference,
 ) -> Result<StorageInventory, RuntimeError> {
     let contents = super::inputs::distinct_inputs(&result.plan)?;
+    if contents.len() != result.parents.len() {
+        return Err(RuntimeError::InvalidOutput);
+    }
+    let sources = contents
+        .into_iter()
+        .zip(&result.parents)
+        .map(|(content, binding)| (content.source_path(), &binding.capture.source))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let source = |path: &str| {
-        contents
-            .iter()
-            .position(|content| content.source_path() == path)
-            .and_then(|index| result.parents.get(index))
-            .map(|binding| &binding.capture.source)
+        sources
+            .get(path)
+            .copied()
             .ok_or(RuntimeError::InvalidOutput)
     };
     let mut members = Vec::new();
