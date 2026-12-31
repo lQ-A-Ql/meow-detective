@@ -1,8 +1,7 @@
-use persistence_sqlite::repositories::LinuxTopologyEdgeRecord;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-
-use crate::cluster_service::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
+use domain::{InfrastructureRelationKind, TopologyMemberRole, TopologyScopeKind};
+use persistence_sqlite::repositories::{
+    LinuxTopologyEdgeRecord, LinuxTopologyMembershipRecord, LinuxTopologyScopeRecord,
+};
 
 pub(super) fn system_root(path: &str) -> &str {
     match infrastructure::paths::strip_partition_marker_prefix(path) {
@@ -82,7 +81,7 @@ pub(super) fn membership_record(
 pub(super) fn edge_record(
     source_scope_id: &str,
     target_scope_id: &str,
-    edge_kind: TopologyEdgeKind,
+    edge_kind: InfrastructureRelationKind,
     basis: &str,
 ) -> LinuxTopologyEdgeRecord {
     LinuxTopologyEdgeRecord {

@@ -17,12 +17,30 @@ pub struct LinuxTopologyScopeRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxTopologyScopeSummary {
     pub id: String,
-    pub case_id: String,
     pub scope_kind: String,
     pub name: String,
     pub status: String,
-    pub evidence_completeness: String,
     pub member_count: u32,
+}
+
+impl LinuxTopologyScopeSummary {
+    pub fn is_ready_ceph(&self) -> bool {
+        self.scope_kind == domain::TopologyScopeKind::Ceph.as_str() && self.status == "ready"
+    }
+}
+
+const SUMMARY: &str = "SELECT s.id, s.scope_kind, s.name, s.status,
+    (SELECT COUNT(*) FROM linux_topology_memberships m WHERE m.scope_id=s.id)
+    FROM linux_topology_scopes s WHERE s.case_id=?1";
+
+fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinuxTopologyScopeSummary> {
+    Ok(LinuxTopologyScopeSummary {
+        id: row.get(0)?,
+        scope_kind: row.get(1)?,
+        name: row.get(2)?,
+        status: row.get(3)?,
+        member_count: row.get(4)?,
+    })
 }
 
 pub struct LinuxTopologyScopeRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
@@ -98,66 +116,16 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         Ok(())
     }
 
-    pub fn find_kind(&self, scope_id: &str) -> DbResult<Option<String>> {
-        self.conn
-            .query_row(
-                "SELECT scope_kind FROM linux_topology_scopes WHERE id = ?1",
-                [scope_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(Into::into)
-    }
-
-    pub fn find_summary_by_id(
-        &self,
-        scope_id: &str,
-    ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
-        let case_id: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT case_id FROM linux_topology_scopes WHERE id=?1",
-                [scope_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match case_id {
-            Some(case_id) => self.find_summary(&case_id, scope_id),
-            None => Ok(None),
-        }
-    }
-
     pub fn find_summary(
         &self,
         case_id: &str,
         scope_id: &str,
     ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
-        self.conn
-            .query_row(
-                "SELECT scope.id, scope.case_id, scope.scope_kind, scope.name,
-                    scope.status, scope.evidence_completeness,
-                    COUNT(membership.data_source_id)
-             FROM linux_topology_scopes AS scope
-             LEFT JOIN linux_topology_memberships AS membership
-               ON membership.scope_id = scope.id
-             WHERE scope.id = ?1 AND scope.case_id = ?2
-             GROUP BY scope.id, scope.case_id, scope.scope_kind, scope.name,
-                      scope.status, scope.evidence_completeness",
-                params![scope_id, case_id],
-                |row| {
-                    Ok(LinuxTopologyScopeSummary {
-                        id: row.get(0)?,
-                        case_id: row.get(1)?,
-                        scope_kind: row.get(2)?,
-                        name: row.get(3)?,
-                        status: row.get(4)?,
-                        evidence_completeness: row.get(5)?,
-                        member_count: row.get::<_, i64>(6)?.max(0) as u32,
-                    })
-                },
-            )
-            .optional()
-            .map_err(Into::into)
+        Ok(self
+            .conn
+            .prepare_cached(&format!("{SUMMARY} AND s.id=?2"))?
+            .query_row(params![case_id, scope_id], summary)
+            .optional()?)
     }
 
     pub fn find_for_source(
@@ -166,36 +134,15 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         data_source_id: &str,
         scope_kind: &str,
     ) -> DbResult<Option<LinuxTopologyScopeSummary>> {
-        self.conn
-            .query_row(
-                "SELECT scope.id, scope.case_id, scope.scope_kind, scope.name,
-                        scope.status, scope.evidence_completeness,
-                        COUNT(membership.data_source_id)
-                 FROM linux_topology_scopes AS scope
-                 JOIN linux_topology_memberships AS membership
-                   ON membership.scope_id = scope.id
-                 WHERE scope.case_id = ?1
-                   AND scope.scope_kind = ?2
-                   AND membership.data_source_id = ?3
-                 GROUP BY scope.id, scope.case_id, scope.scope_kind, scope.name,
-                          scope.status, scope.evidence_completeness
-                 ORDER BY scope.id ASC
-                 LIMIT 1",
-                params![case_id, scope_kind, data_source_id],
-                |row| {
-                    Ok(LinuxTopologyScopeSummary {
-                        id: row.get(0)?,
-                        case_id: row.get(1)?,
-                        scope_kind: row.get(2)?,
-                        name: row.get(3)?,
-                        status: row.get(4)?,
-                        evidence_completeness: row.get(5)?,
-                        member_count: row.get::<_, i64>(6)?.max(0) as u32,
-                    })
-                },
-            )
-            .optional()
-            .map_err(Into::into)
+        Ok(self
+            .conn
+            .prepare_cached(&format!(
+                "{SUMMARY} AND s.scope_kind=?2 AND s.id IN (
+                    SELECT scope_id FROM linux_topology_memberships WHERE data_source_id=?3
+                 ) ORDER BY s.id LIMIT 1"
+            ))?
+            .query_row(params![case_id, scope_kind, data_source_id], summary)
+            .optional()?)
     }
 }
 

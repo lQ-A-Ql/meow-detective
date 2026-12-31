@@ -1,20 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-macro_rules! scope_id {
-    ($name:ident) => {
-        #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-        pub struct $name(pub String);
-    };
-}
-
-scope_id!(TopologyScopeId);
-scope_id!(PveScopeId);
-scope_id!(CephScopeId);
-scope_id!(KubernetesScopeId);
-scope_id!(OsInstanceId);
-
-scope_id!(StorageObjectId);
-scope_id!(AnalysisObjectId);
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct CephScopeId(pub String);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -219,8 +206,6 @@ impl InfrastructureRelationKind {
         }
     }
 }
-
-pub type TopologyEdgeKind = InfrastructureRelationKind;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

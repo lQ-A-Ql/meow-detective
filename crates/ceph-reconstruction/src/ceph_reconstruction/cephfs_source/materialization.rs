@@ -427,10 +427,8 @@ pub(super) fn read_capability_record(
 
 fn validate_ceph_scope(request: &CephFsSourceMaterializationRequest<'_>) -> CephFsSourceResult<()> {
     let scope = LinuxTopologyScopeRepo::new(&*request.case_conn)
-        .find_summary_by_id(&request.ceph_scope_id.0)?;
-    if !matches!(scope, Some(ref scope) if scope.scope_kind == "ceph"
-        && scope.case_id == request.case_id.0 && scope.status == "ready")
-    {
+        .find_summary(&request.case_id.0, &request.ceph_scope_id.0)?;
+    if !scope.is_some_and(|scope| scope.is_ready_ceph()) {
         return Err(CephFsSourceError::InvalidInput(
             "parent Ceph scope does not belong to the case or is not ready",
         ));

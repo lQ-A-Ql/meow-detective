@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 
-use domain::{investigation::RelationObservation, FileEntry};
+use domain::{
+    investigation::RelationObservation, FileEntry, InfrastructureRelationKind, TopologyMemberRole,
+    TopologyScopeKind,
+};
 
 use super::{
     configuration::Configuration,
     helpers::{edge_record, membership_record, pve_qemu_vm_id, scope_record, source_storage},
     SourceTopologyFacts,
 };
-use crate::cluster_service::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 
 pub(super) fn observe(
     facts: &mut SourceTopologyFacts,
@@ -222,7 +224,7 @@ fn observe_virtual_machine(
     facts.edges.push(edge_record(
         pve_scope_id,
         &scope_id,
-        TopologyEdgeKind::Hosts,
+        InfrastructureRelationKind::Hosts,
         "PVE QEMU virtual-machine configuration",
     ));
     facts

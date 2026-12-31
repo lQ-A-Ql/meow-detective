@@ -64,16 +64,6 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
         )?;
         Ok(())
     }
-
-    pub fn find_source_ids(&self, scope_id: &str) -> DbResult<Vec<String>> {
-        let mut statement = self.conn.prepare(
-            "SELECT data_source_id FROM linux_topology_memberships
-             WHERE scope_id = ?1 ORDER BY member_index ASC, data_source_id ASC",
-        )?;
-        let rows = statement.query_map([scope_id], |row| row.get(0))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
-    }
 }
 
 fn valid_role(role: &str) -> bool {

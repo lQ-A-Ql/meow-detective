@@ -10,9 +10,7 @@ use std::collections::BTreeSet;
 use domain::structure::{
     ActivityState, ResourceKind, RunState, StructureGoal, StructureInputRef, TargetFailure,
 };
-use persistence_sqlite::repositories::LedgerRepo;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
-use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::{DataSourceRepo, LedgerRepo, StructureRunRepo};
 use structure_runtime::runs::submit_structure_run;
 
 use fixture::Fixture;
@@ -74,10 +72,10 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
         import::assert_catalog_bytes(&fixture, &facts.capture);
         for scope in &facts.scopes {
             assert_eq!(
-                LinuxTopologyMembershipRepo::new(&fixture.connection)
-                    .find_source_ids(&scope.id)
+                DataSourceRepo::new(&fixture.connection)
+                    .find_ids_by_topology_scope(&fixture.case_id, &scope.id)
                     .unwrap(),
-                vec![facts.capture.source.source_id.clone()]
+                vec![domain::DataSourceId(facts.capture.source.source_id.clone())]
             );
         }
     }
@@ -120,10 +118,10 @@ fn two_sources_in_one_run_retain_both_topology_scope_memberships() {
         import::assert_catalog_bytes(&fixture, &facts.capture);
         for scope in &facts.scopes {
             assert_eq!(
-                LinuxTopologyMembershipRepo::new(&fixture.connection)
-                    .find_source_ids(&scope.id)
+                DataSourceRepo::new(&fixture.connection)
+                    .find_ids_by_topology_scope(&fixture.case_id, &scope.id)
                     .unwrap(),
-                vec![facts.capture.source.source_id.clone()]
+                vec![domain::DataSourceId(facts.capture.source.source_id.clone())]
             );
         }
     }

@@ -1,4 +1,5 @@
 use domain::CaseId;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
 use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
 use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
@@ -20,16 +21,17 @@ pub(super) fn register(
         }
         let case_id = CaseId(context.request.case_id.clone());
         let scopes = LinuxTopologyScopeRepo::new(transaction);
-        let memberships = LinuxTopologyMembershipRepo::new(transaction);
-        let expected = plan
-            .inputs
-            .iter()
-            .map(|input| input.capture.source.source_id.clone())
-            .collect::<Vec<_>>();
         if let Some(existing) = scopes.find_summary(&case_id.0, &plan.ceph_scope_id)? {
-            if existing.status != "ready"
-                || scopes.find_kind(&plan.ceph_scope_id)?.as_deref() != Some("ceph")
-                || memberships.find_source_ids(&plan.ceph_scope_id)? != expected
+            let expected = plan
+                .inputs
+                .iter()
+                .map(|input| &input.capture.source.source_id);
+            if !existing.is_ready_ceph()
+                || DataSourceRepo::new(transaction)
+                    .find_ids_by_topology_scope(&case_id, &plan.ceph_scope_id)?
+                    .iter()
+                    .map(|id| &id.0)
+                    .ne(expected)
             {
                 return Err(RuntimeError::InvalidOutput);
             }
@@ -49,6 +51,7 @@ pub(super) fn register(
                 diagnostics_json: serde_json::to_string(&plan.coverage.diagnostics)
                     .map_err(|_| RuntimeError::InvalidOutput)?,
             })?;
+            let memberships = LinuxTopologyMembershipRepo::new(transaction);
             for (index, input) in plan.inputs.iter().enumerate() {
                 memberships.insert(&LinuxTopologyMembershipRecord {
                     scope_id: plan.ceph_scope_id.clone(),

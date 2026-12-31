@@ -4,8 +4,6 @@ use evidence_access::datasource_service;
 
 mod audit_parser;
 #[cfg(feature = "test-fixtures")]
-mod capability;
-#[cfg(feature = "test-fixtures")]
 mod collection_publication;
 #[cfg(feature = "test-fixtures")]
 pub use collection_publication::validate_collection_publication;
@@ -33,7 +31,7 @@ mod topology_projection;
 
 mod kubernetes_paths;
 
-pub use domain::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
+pub use domain::{TopologyMemberRole, TopologyScopeKind};
 pub use kubernetes_paths::{classify_kubernetes_path, KubernetesArtifactKind};
 pub use topology_projection::{
     observe_source_topology, SourceTopologyFacts, TopologyAssertionRecord,
@@ -43,8 +41,6 @@ pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,
 };
-#[cfg(feature = "test-fixtures")]
-pub use capability::{require_ceph_scope, require_kubernetes_scope};
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
@@ -77,8 +73,6 @@ pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
 pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
-#[cfg(feature = "test-fixtures")]
-pub use member_binding::get_linux_import_member_source_id;
 pub use network_parser::{
     parse_cni_config, parse_kubernetes_network_resources, CniNetworkSummary,
     KubernetesEndpointSliceSummary, KubernetesIngressSummary, KubernetesNetworkPolicySummary,
@@ -105,8 +99,6 @@ pub enum ClusterServiceError {
     InvalidClusterRoot,
     #[error("cluster id is invalid")]
     InvalidClusterId,
-    #[error("Linux import member index is out of range")]
-    InvalidMemberIndex,
     #[error("the selected folder contains no supported E01/RAW images")]
     NoSupportedImages,
     #[error("I/O error: {0}")]
@@ -136,7 +128,6 @@ impl domain::error::ServiceErrorCategory for ClusterServiceError {
             Self::IncompleteImportSet
             | Self::InvalidClusterRoot
             | Self::InvalidClusterId
-            | Self::InvalidMemberIndex
             | Self::NoSupportedImages => domain::error::ErrorCategory::Validation,
             Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::Classification(e) => e.category(),

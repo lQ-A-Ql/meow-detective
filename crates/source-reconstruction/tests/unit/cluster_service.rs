@@ -1,5 +1,5 @@
 use super::*;
-use domain::DataSourcePlatform;
+use domain::{DataSourcePlatform, InfrastructureRelationKind};
 
 #[test]
 fn topology_scope_and_edge_kinds_have_stable_storage_keys() {
@@ -13,10 +13,10 @@ fn topology_scope_and_edge_kinds_have_stable_storage_keys() {
     assert_eq!(TopologyScopeKind::OsInstance.as_str(), "os_instance");
     assert_eq!(TopologyScopeKind::Kubernetes.as_str(), "kubernetes");
     assert_eq!(
-        TopologyEdgeKind::ProvidesStorage.as_str(),
+        InfrastructureRelationKind::ProvidesStorage.as_str(),
         "provides_storage"
     );
-    assert_eq!(TopologyEdgeKind::Runs.as_str(), "runs");
+    assert_eq!(InfrastructureRelationKind::Runs.as_str(), "runs");
 }
 
 #[test]
@@ -233,9 +233,6 @@ mod kubernetes;
 
 #[path = "cluster_service/topology_projection.rs"]
 mod topology_projection;
-
-#[path = "cluster_service/capability.rs"]
-mod capability;
 
 #[path = "cluster_service/kubernetes_parsers.rs"]
 mod kubernetes_parsers;

@@ -156,30 +156,17 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
     }
     import_set(&*conn, &first.meta.id.0, "set-a", "source-a");
     import_set(&*conn, &second.meta.id.0, "set-b", "source-b");
-    let lookup = |case, set, index| {
-        cluster_service::get_linux_import_member_source_id(&*conn, case, set, index).unwrap()
+    let members = LinuxImportSetRepo::new(&*conn);
+    let lookup = |case: &domain::CaseId, set, index| {
+        members.find_member_source_id(&case.0, set, index).unwrap()
     };
-    assert_eq!(
-        lookup(&first.meta.id, "set-a", 0),
-        Some(DataSourceId("source-a".into()))
-    );
-    assert_eq!(
-        lookup(&second.meta.id, "set-b", 0),
-        Some(DataSourceId("source-b".into()))
-    );
+    assert_eq!(lookup(&first.meta.id, "set-a", 0), Some("source-a".into()));
+    assert_eq!(lookup(&second.meta.id, "set-b", 0), Some("source-b".into()));
     assert_eq!(lookup(&second.meta.id, "set-a", 0), None);
     assert_eq!(lookup(&first.meta.id, "set-a", 1), None);
     assert_eq!(lookup(&first.meta.id, "set-a", 2), None);
     assert_eq!(lookup(&first.meta.id, "set-a' OR 1=1 --", 0), None);
-    assert!(matches!(
-        cluster_service::get_linux_import_member_source_id(
-            &*conn,
-            &first.meta.id,
-            "set-a",
-            usize::MAX
-        ),
-        Err(ClusterServiceError::InvalidMemberIndex)
-    ));
+    assert_eq!(lookup(&first.meta.id, "set-a", u32::MAX), None);
     persistence_sqlite::test_fixtures::replace_import_member_source(&*conn, "set-a", 0, "source-b")
         .unwrap();
     assert_eq!(
@@ -187,13 +174,10 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
         None,
         "A member cannot expose a source from another case"
     );
-    assert!(cluster_service::get_linux_import_member_source_id(
-        &persistence_sqlite::CaseWriteSession::open_in_memory().unwrap(),
-        &first.meta.id,
-        "set-a",
-        0
-    )
-    .is_err());
+    let empty = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
+    assert!(LinuxImportSetRepo::new(&empty)
+        .find_member_source_id(&first.meta.id.0, "set-a", 0)
+        .is_err());
 }
 
 #[test]
@@ -371,8 +355,10 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             last_error: None,
         })
         .unwrap();
-    use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-    use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+    use persistence_sqlite::repositories::{
+        LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo, LinuxTopologyScopeRecord,
+        LinuxTopologyScopeRepo,
+    };
     for set in [import_set_id, sibling.as_str()] {
         for (prefix, kind, suffix) in [("pve", "pve", ""), ("os", "os_instance", ":0")] {
             LinuxTopologyScopeRepo::new(&*conn)
@@ -405,14 +391,32 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             }
         }
     }
+    for target in [import_set_id, sibling.as_str()] {
+        LinuxTopologyEdgeRepo::new(&*conn)
+            .insert(&LinuxTopologyEdgeRecord {
+                source_scope_id: format!("scope:pve:{import_set_id}"),
+                target_scope_id: format!("scope:os:{target}:0"),
+                edge_kind: "hosts".into(),
+                confidence: "candidate".into(),
+                provenance_json: "{}".into(),
+            })
+            .unwrap();
+    }
     let summary =
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
             .unwrap();
     assert_eq!(summary.scopes.len(), 2);
+    assert_eq!(summary.edges.len(), 1);
+    assert_eq!(
+        summary.edges[0].target_scope_id,
+        format!("scope:os:{import_set_id}:0")
+    );
+    assert!(summary.scopes.iter().all(|scope| scope.member_count == 1));
     assert_eq!(summary.derived_sources.len(), 1);
     let other =
         get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
     assert!(other.scopes.is_empty());
+    assert!(other.edges.is_empty());
     assert!(other.derived_sources.is_empty());
     assert_eq!(other.capability_level, "metadata_only");
 

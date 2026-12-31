@@ -14,11 +14,15 @@ pub fn get_linux_evidence_events(
     offset: u64,
     limit: u32,
 ) -> Result<Vec<LinuxEvidenceEventDto>> {
-    let source_ids = source_ids(case_connection, case_id, import_set_id)?;
+    let members =
+        super::member_binding::ready_import_members(case_connection, case_id, import_set_id)?;
     if limit == 0 {
         return Ok(Vec::new());
     }
-    let mut sources = source_ids
+    let mut sources = members
+        .into_iter()
+        .map(|(_, source)| source)
+        .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .map(|source_id| EventSource::open(case_root, source_id))
         .collect::<Result<Vec<_>>>()?;
@@ -181,27 +185,6 @@ fn event_from_fjall_record(
         title: record.title,
         description: record.description,
     }
-}
-
-fn source_ids(
-    conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    case_id: &CaseId,
-    import_set_id: &str,
-) -> Result<Vec<String>> {
-    if persistence_sqlite::repositories::LinuxClusterQueryRepo::new(conn)
-        .import_set(case_id, import_set_id)?
-        .is_none()
-    {
-        return Err(ClusterServiceError::InvalidClusterId);
-    }
-    Ok(
-        super::member_binding::ready_import_members(conn, case_id, import_set_id)?
-            .into_iter()
-            .map(|(_, source)| source)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-    )
 }
 
 fn string_attr(attrs: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {

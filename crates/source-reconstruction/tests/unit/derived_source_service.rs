@@ -2,38 +2,11 @@ use super::*;
 crate::native_source_test_support!();
 use domain::{CaseId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind};
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
-use persistence_sqlite::test_fixtures::insert_case;
-use persistence_sqlite::test_fixtures::registered_source_count;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 use test_support::NativeSourceFixture;
-
-fn insert_scope(
-    connection: &impl persistence_sqlite::CaseWriteAccess,
-    case_id: &str,
-    scope_id: &str,
-    kind: &str,
-    name: &str,
-    identity_state: &str,
-) {
-    LinuxTopologyScopeRepo::new(connection)
-        .insert(&LinuxTopologyScopeRecord {
-            id: scope_id.into(),
-            case_id: case_id.into(),
-            scope_kind: kind.into(),
-            name: name.into(),
-            identity_state: identity_state.into(),
-            identity_fingerprint: None,
-            status: "ready".into(),
-            evidence_completeness: "complete".into(),
-            diagnostics_json: "[]".into(),
-        })
-        .unwrap();
-}
 
 #[path = "derived_source_service/catalog_streaming.rs"]
 mod catalog_streaming;
@@ -100,133 +73,6 @@ fn pre_cancelled_materialization_stops_before_database_access() {
     .expect("pre-cancelled materialization must stop before querying the database");
 
     assert!(matches!(error, DerivedSourceError::ProcessingCancelled));
-}
-
-#[test]
-fn rbd_materialization_rejects_a_non_ceph_scope() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    insert_case(&connection, "case-topology-kind", "case").unwrap();
-    insert_scope(
-        &connection,
-        "case-topology-kind",
-        "scope:pve:1",
-        "pve",
-        "PVE",
-        "candidate",
-    );
-    let error = crate::cluster_service::require_ceph_scope(
-        &connection,
-        "case-topology-kind",
-        &domain::CephScopeId("scope:pve:1".to_string()),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::Unsupported
-    ));
-}
-
-#[test]
-fn rbd_materialization_rejects_a_kubernetes_scope() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    insert_case(&connection, "case-kubernetes-kind", "case").unwrap();
-    insert_scope(
-        &connection,
-        "case-kubernetes-kind",
-        "scope:kubernetes:1",
-        "kubernetes",
-        "Kubernetes",
-        "candidate",
-    );
-    let error = crate::cluster_service::require_ceph_scope(
-        &connection,
-        "case-kubernetes-kind",
-        &domain::CephScopeId("scope:kubernetes:1".to_string()),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::Unsupported
-    ));
-}
-
-#[test]
-fn rbd_materialization_rejects_a_missing_scope_before_creating_output() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-workspaces/rbd-scope");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let directory = tempfile::tempdir_in(scratch).unwrap();
-    let output = directory.path().join("derived-must-not-exist");
-
-    let error = crate::cluster_service::require_ceph_scope(
-        &connection,
-        "case-missing-scope",
-        &domain::CephScopeId("scope:ceph:missing".into()),
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::InvalidClusterId
-    ));
-    assert!(!output.exists());
-    let sources = registered_source_count(&connection).unwrap();
-    assert_eq!(sources, 0);
-}
-
-#[test]
-fn rbd_materialization_rejects_a_foreign_case_scope_before_creating_output() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    insert_case(&connection, "case-owner", "owner").unwrap();
-    insert_scope(
-        &connection,
-        "case-owner",
-        "scope:ceph:foreign",
-        "ceph",
-        "Ceph",
-        "proven",
-    );
-    let scratch = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-workspaces/rbd-scope");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let directory = tempfile::tempdir_in(scratch).unwrap();
-    let output = directory.path().join("derived-must-not-exist");
-
-    let error = crate::cluster_service::require_ceph_scope(
-        &connection,
-        "case-other",
-        &domain::CephScopeId("scope:ceph:foreign".into()),
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::InvalidClusterId
-    ));
-    assert!(!output.exists());
-    let sources = registered_source_count(&connection).unwrap();
-    assert_eq!(sources, 0);
-}
-
-#[test]
-fn rbd_materialization_preserves_database_failure_in_scope_validation() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    let error = crate::cluster_service::require_ceph_scope(
-        &connection,
-        "case-database-failure",
-        &domain::CephScopeId("scope:ceph:database-failure".into()),
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::Db(_)
-    ));
 }
 
 #[test]

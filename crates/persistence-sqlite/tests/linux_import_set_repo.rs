@@ -52,6 +52,28 @@ fn member_readiness_tracks_source_import_terminal_state() {
         .unwrap();
     let member = repo.find_members("set-1").unwrap().pop().unwrap();
     assert_eq!(member.import_state, "ready_metadata");
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(&conn);
+    let id = domain::DataSourceId("source-1".into());
+    sources.update_import_state(&id, "importing", None).unwrap();
+    assert!(repo
+        .ready_member_sources("case-set", "set-1")
+        .unwrap()
+        .is_empty());
+    sources.update_import_state(&id, "ready", None).unwrap();
+    assert_eq!(
+        repo.ready_member_sources("case-set", "set-1").unwrap(),
+        vec![(0, "source-1".into())]
+    );
+    assert!(repo
+        .ready_member_sources("other", "set-1")
+        .unwrap()
+        .is_empty());
+    repo.update_member_state_by_source("source-1", "failed", None)
+        .unwrap();
+    assert!(repo
+        .ready_member_sources("case-set", "set-1")
+        .unwrap()
+        .is_empty());
 }
 
 #[test]

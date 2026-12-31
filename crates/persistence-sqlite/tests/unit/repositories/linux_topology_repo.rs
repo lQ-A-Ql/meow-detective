@@ -91,6 +91,68 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
 }
 
 #[test]
+fn topology_summary_checks_case_kind_and_readiness_and_counts_all_members() {
+    let conn = setup();
+    let scopes = LinuxTopologyScopeRepo::new(&conn);
+    let memberships = LinuxTopologyMembershipRepo::new(&conn);
+    let case = "case-topology";
+    let source = "source-topology";
+    crate::test_fixtures::insert_source(&conn, case, "second", "node", "raw", "second.raw")
+        .unwrap();
+    for (kind, status) in [
+        ("pve", "ready"),
+        ("kubernetes", "ready"),
+        ("ceph", "partial"),
+        ("ceph", "ready"),
+    ] {
+        let id = format!("{kind}-{status}");
+        scopes
+            .insert(&LinuxTopologyScopeRecord {
+                id: id.clone(),
+                case_id: case.into(),
+                scope_kind: kind.into(),
+                name: kind.into(),
+                identity_state: "candidate".into(),
+                identity_fingerprint: None,
+                status: status.into(),
+                evidence_completeness: "partial".into(),
+                diagnostics_json: "[]".into(),
+            })
+            .unwrap();
+        for (index, member) in [source, "second"].into_iter().enumerate() {
+            memberships
+                .insert(&LinuxTopologyMembershipRecord {
+                    scope_id: id.clone(),
+                    data_source_id: member.into(),
+                    role: "unknown".into(),
+                    member_index: Some(index as u32),
+                    confidence: "candidate".into(),
+                    provenance_json: "{}".into(),
+                })
+                .unwrap();
+        }
+        let summary = scopes.find_summary(case, &id).unwrap().unwrap();
+        assert_eq!(summary.is_ready_ceph(), id == "ceph-ready");
+        assert!(scopes.find_summary("other", &id).unwrap().is_none());
+    }
+    assert!(scopes.find_summary(case, "missing").unwrap().is_none());
+    let cluster = scopes
+        .find_for_source(case, source, "kubernetes")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cluster.id, "kubernetes-ready");
+    assert_eq!(cluster.member_count, 2);
+    assert!(scopes
+        .find_for_source("other", source, "kubernetes")
+        .unwrap()
+        .is_none());
+    let empty = crate::CaseWriteSession::open_in_memory().unwrap();
+    assert!(LinuxTopologyScopeRepo::new(&empty)
+        .find_summary(case, "missing")
+        .is_err());
+}
+
+#[test]
 fn topology_rejects_unknown_scope_kind_and_self_edges() {
     let conn = setup();
     let scope_repo = LinuxTopologyScopeRepo::new(&conn);

@@ -72,8 +72,6 @@ pub use ledger::{ForensicLedgerEvent, LedgerScope, LEDGER_GENESIS_HASH, LEDGER_S
 pub use query_page::QueryPage;
 pub use timeline::{TimelineEvent, TimelineEventId};
 pub use topology::{
-    AnalysisObjectId, AnalysisObjectKind, CephScopeId, EnvironmentObjectKind,
-    InfrastructureRelationKind, KubernetesScopeId, OsInstanceId, PveScopeId, StorageObjectId,
-    StorageObjectKind, TopologyEdgeKind, TopologyMemberRole, TopologyObjectKind, TopologyScopeId,
-    TopologyScopeKind,
+    AnalysisObjectKind, CephScopeId, EnvironmentObjectKind, InfrastructureRelationKind,
+    StorageObjectKind, TopologyMemberRole, TopologyObjectKind, TopologyScopeKind,
 };

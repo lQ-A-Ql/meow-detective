@@ -117,7 +117,7 @@ pub use investigation_step_repo::StepFilters;
 pub use investigation_step_repo::{InvestigationStep, InvestigationStepRepo};
 pub use job_repo::{JobRepo, JobSummaryRow};
 pub use ledger_repo::{LedgerEntry, LedgerEventInput, LedgerRepo, LedgerVerification};
-pub use linux_cluster_query_repo::{LinuxClusterQueryRepo, LinuxImportSetSummaryRecord};
+pub use linux_cluster_query_repo::LinuxClusterQueryRepo;
 pub use linux_import_set_repo::{
     LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
 };

@@ -1,9 +1,6 @@
 use crate::cluster_service::kubernetes_inventory::discover_kubernetes_member_artifacts;
-use crate::cluster_service::{require_kubernetes_scope, TopologyScopeKind};
-use domain::{DataSourceId, EntryType, FileEntry, FileEntryId, KubernetesScopeId};
+use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::FileRepo;
-use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
-use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 #[test]
 fn member_inventory_reads_source_catalog_without_writing_it() {
@@ -54,37 +51,6 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
     assert_eq!(inventory.scanned_entries, 513);
     assert_eq!(inventory.artifacts.len(), 1);
     assert_eq!(inventory.artifacts[0].file_id.0, "file-manifest");
-}
-
-#[test]
-fn cluster_inventory_rejects_a_non_kubernetes_topology_scope() {
-    let connection = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    connection.run_migrations().unwrap();
-    persistence_sqlite::test_fixtures::insert_case(&connection, "case-k8s", "case").unwrap();
-    LinuxTopologyScopeRepo::new(&connection)
-        .insert(&LinuxTopologyScopeRecord {
-            id: "scope:pve:1".to_string(),
-            case_id: "case-k8s".to_string(),
-            scope_kind: TopologyScopeKind::Pve.as_str().to_string(),
-            name: "PVE".to_string(),
-            identity_state: "unproven".to_string(),
-            identity_fingerprint: None,
-            status: "ready".to_string(),
-            evidence_completeness: "complete".to_string(),
-            diagnostics_json: "[]".to_string(),
-        })
-        .unwrap();
-
-    let error = require_kubernetes_scope(
-        &connection,
-        "case-k8s",
-        &KubernetesScopeId("scope:pve:1".to_string()),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        crate::cluster_service::ClusterServiceError::Unsupported
-    ));
 }
 
 #[test]

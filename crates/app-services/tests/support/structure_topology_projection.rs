@@ -3,10 +3,10 @@ use domain::structure::RunOwner;
 use persistence_source::{
     analysis_results::AnalysisResult, runtime::open_source_read_only, store::ScanDirection::Forward,
 };
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::EnvironmentObjectRepo;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::LineagePageRequest;
-use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
 use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::StoredStructureReceipt;
@@ -113,17 +113,18 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
         serde_json::to_value(facts).unwrap()
     );
     let scopes = LinuxTopologyScopeRepo::new(&fixture.connection);
-    let memberships = LinuxTopologyMembershipRepo::new(&fixture.connection);
+    let sources = DataSourceRepo::new(&fixture.connection);
     for scope in &facts.scopes {
         let stored = scopes
             .find_summary(&fixture.case_id.0, &scope.id)
             .unwrap()
             .unwrap();
         assert_eq!(stored.scope_kind, scope.scope_kind);
-        assert!(memberships
-            .find_source_ids(&scope.id)
+        assert!(sources
+            .find_ids_by_topology_scope(&fixture.case_id, &scope.id)
             .unwrap()
-            .contains(&facts.capture.source.source_id));
+            .iter()
+            .any(|id| id.0 == facts.capture.source.source_id));
         let member_json = fixture_queries::membership_provenance(
             &fixture.connection,
             &scope.id,

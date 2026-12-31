@@ -5,13 +5,12 @@ use domain::analysis_query::{
     LinuxEvidenceSetSummaryDto,
 };
 use domain::CaseId;
-use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxClusterQueryRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
-use persistence_sqlite::repositories::LinuxImportSetSummaryRecord as ImportSetRow;
+use persistence_sqlite::repositories::{DataSourceRepo, LinuxClusterQueryRepo, LinuxImportSetRepo};
 
 use analysis_core::linux_evidence_facts::collect_linux_evidence_facts;
 use source_reconstruction::cluster_service::{read_manifest_summary, ClusterServiceError, Result};
+
+type BatchSources = BTreeMap<String, (domain::DataSource, String)>;
 
 pub fn get_linux_evidence_set_summary(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -20,29 +19,25 @@ pub fn get_linux_evidence_set_summary(
     import_set_id: &str,
 ) -> Result<LinuxEvidenceSetSummaryDto> {
     let query = LinuxClusterQueryRepo::new(conn);
-    let import_set = query
+    let (import_set, root_path) = query
         .import_set(case_id, import_set_id)?
         .ok_or(ClusterServiceError::InvalidClusterId)?;
     let manifest = read_manifest_summary(case_root, import_set_id).ok();
     let sources = DataSourceRepo::new(conn)
-        .find_by_case(case_id)?
+        .find_by_case_with_storage(case_id)?
         .into_iter()
-        .map(|source| (source.id.0.clone(), source))
-        .collect::<BTreeMap<_, _>>();
+        .map(|(source, storage)| (source.id.0.clone(), (source, storage.import_state)))
+        .collect();
     let members = load_members(
         conn,
         case_root,
         case_id,
         import_set_id,
-        &import_set.root_path,
+        &root_path,
         &sources,
     )?;
     let scopes = query.scopes(case_id, import_set_id)?;
-    let scope_ids = scopes
-        .iter()
-        .map(|scope| scope.id.clone())
-        .collect::<BTreeSet<_>>();
-    let edges = query.edges(&scope_ids)?;
+    let edges = query.edges(&scopes)?;
     let derived_sources = load_derived_sources(conn, case_id, &members, &sources)?;
     let mut diagnostics = Vec::new();
     if import_set.state != "ready" {
@@ -65,7 +60,7 @@ pub fn get_linux_evidence_set_summary(
     }
     let capability_level = capability_level(&import_set, &derived_sources);
     Ok(LinuxEvidenceSetSummaryDto {
-        import_set_id: import_set.id,
+        import_set_id: import_set.import_set_id,
         name: import_set.name,
         state: import_set.state,
         member_count: import_set.member_count,
@@ -96,14 +91,17 @@ fn load_members(
     case_id: &CaseId,
     import_set_id: &str,
     root_path: &str,
-    sources: &BTreeMap<String, domain::DataSource>,
+    sources: &BatchSources,
 ) -> Result<Vec<LinuxEvidenceSetMemberSummaryDto>> {
     let rows = LinuxImportSetRepo::new(conn).find_members(import_set_id)?;
     rows.into_iter()
         .map(|member| {
             let member_index = member.member_index;
             let source_id = member.data_source_id;
-            let source = source_id.as_ref().and_then(|id| sources.get(id));
+            let source = source_id
+                .as_ref()
+                .and_then(|id| sources.get(id))
+                .map(|(source, _)| source);
             let facts = source
                 .map(|source| collect_linux_evidence_facts(conn, case_root, case_id, &source.id))
                 .unwrap_or_default();
@@ -158,9 +156,8 @@ fn load_derived_sources(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case: &CaseId,
     members: &[LinuxEvidenceSetMemberSummaryDto],
-    sources: &BTreeMap<String, domain::DataSource>,
+    sources: &BatchSources,
 ) -> Result<Vec<LinuxDerivedSourceSummaryDto>> {
-    let repo = DataSourceRepo::new(conn);
     let inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
         .derivation_parents(&case.0)?;
     let mut parents = BTreeMap::<String, Vec<String>>::new();
@@ -189,17 +186,14 @@ fn load_derived_sources(
         owned.extend(next);
     }
     let mut derived = Vec::new();
-    for source in sources.values() {
+    for (source, import_state) in sources.values() {
         if !parents.contains_key(&source.id.0) || !owned.contains(source.id.0.as_str()) {
             continue;
         }
         derived.push(LinuxDerivedSourceSummaryDto {
             data_source_id: source.id.0.clone(),
             kind: source.kind.to_string(),
-            import_state: repo
-                .find_storage(&source.id)?
-                .map(|storage| storage.import_state)
-                .unwrap_or_else(|| "unknown".to_string()),
+            import_state: import_state.clone(),
             provenance_status: format!("{:?}", source.provenance.provenance_status)
                 .to_ascii_lowercase(),
             source_path: source.source_path.display().to_string(),
@@ -209,7 +203,7 @@ fn load_derived_sources(
 }
 
 fn capability_level(
-    import_set: &ImportSetRow,
+    import_set: &LinuxEvidenceSetListItemDto,
     derived_sources: &[LinuxDerivedSourceSummaryDto],
 ) -> String {
     if derived_sources
