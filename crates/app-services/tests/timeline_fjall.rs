@@ -100,6 +100,7 @@ fn page_through(
     let mut pages = 0;
     loop {
         let query = TimelineQuery {
+            batch_id: None,
             offset: 0,
             limit: page_size,
             time_start: None,
@@ -247,6 +248,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
                 &case.case_root,
                 &case.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 2,
                     time_start: None,
@@ -278,6 +280,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
                 &case.case_root,
                 &case.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 2,
                     time_start: None,
@@ -323,6 +326,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
                 &case.case_root,
                 &case.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 2,
                     time_start: None,

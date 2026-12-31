@@ -30,6 +30,7 @@ message GetTimelineFacetsRequest {
   optional string event_type = 3;
   optional uint32 bucket_count = 4;
   string case_id = 5;
+  optional string batch_id = 6;
 }
 
 message GetTimelineFacetsResponse {

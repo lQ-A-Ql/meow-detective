@@ -11,10 +11,18 @@ pub fn ready_data_sources(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
 ) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
+    matching_ready_sources(case_conn, case_id, |_| true)
+}
+
+fn matching_ready_sources(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    case_id: &domain::CaseId,
+    include: impl Fn(&domain::DataSourceId) -> bool,
+) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
     let repo = DataSourceRepo::new(case_conn);
     let mut ready = Vec::new();
     for (source, storage) in repo.find_by_case_with_storage(case_id)? {
-        if storage.import_state.trim().eq_ignore_ascii_case("ready") {
+        if include(&source.id) && storage.import_state.trim().eq_ignore_ascii_case("ready") {
             validate_ready_storage(&source.id, &storage)?;
             ready.push((source, storage));
         }
@@ -28,8 +36,9 @@ pub fn verified_ready_sources(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &domain::CaseId,
+    include: impl Fn(&domain::DataSourceId) -> bool,
 ) -> Result<Vec<(DataSource, DataSourceStorage)>, ReadySourceError> {
-    let ready = ready_data_sources(case_conn, case_id)?;
+    let ready = matching_ready_sources(case_conn, case_id, include)?;
     for (source, _) in &ready {
         if persistence_source::publication::CatalogProjection::for_kind(&source.kind).is_some() {
             persistence_source::publication::verify_registered_catalog(

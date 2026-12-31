@@ -191,10 +191,7 @@ fn native_case_queries_reject_a_derived_catalog_without_its_publication() {
                     connection,
                     &active.case_root,
                     case,
-                    None,
-                    None,
-                    None,
-                    10,
+                    &domain::timeline::query::TimelineFacetRequest::unfiltered(10),
                 )
                 .unwrap_err()
                 .to_string(),

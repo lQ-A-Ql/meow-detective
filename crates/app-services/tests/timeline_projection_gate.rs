@@ -155,6 +155,7 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
             &case.case_root,
             &case.meta.id,
             TimelineQuery {
+                batch_id: None,
                 offset: 0,
                 limit: 100,
                 time_start: None,
@@ -187,7 +188,12 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
         .unwrap());
 
     let facets = run_with_conn(&case, |conn| {
-        get_timeline_facets_for_case(conn, &case.case_root, &case.meta.id, None, None, None, 60)
+        get_timeline_facets_for_case(
+            conn,
+            &case.case_root,
+            &case.meta.id,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(60),
+        )
     });
     assert_eq!(facets.total_events, 0);
 
@@ -229,6 +235,7 @@ fn building_source_is_skipped_by_cross_source_readers_but_blocks_explicit_querie
             &case.case_root,
             &case.meta.id,
             TimelineQuery {
+                batch_id: None,
                 offset: 0,
                 limit: 100,
                 time_start: None,
@@ -250,7 +257,12 @@ fn building_source_is_skipped_by_cross_source_readers_but_blocks_explicit_querie
     assert_eq!(total, 1, "building source must be excluded from count");
 
     let facets = run_with_conn(&case, |conn| {
-        get_timeline_facets_for_case(conn, &case.case_root, &case.meta.id, None, None, None, 60)
+        get_timeline_facets_for_case(
+            conn,
+            &case.case_root,
+            &case.meta.id,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(60),
+        )
     });
     assert_eq!(
         facets.total_events, 1,
@@ -297,6 +309,7 @@ fn deferred_source_is_skipped_by_cross_source_readers() {
             &case.case_root,
             &case.meta.id,
             TimelineQuery {
+                batch_id: None,
                 offset: 0,
                 limit: 100,
                 time_start: None,
@@ -314,7 +327,12 @@ fn deferred_source_is_skipped_by_cross_source_readers() {
     assert_eq!(total, 1);
 
     let facets = run_with_conn(&case, |conn| {
-        get_timeline_facets_for_case(conn, &case.case_root, &case.meta.id, None, None, None, 60)
+        get_timeline_facets_for_case(
+            conn,
+            &case.case_root,
+            &case.meta.id,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(60),
+        )
     });
     assert_eq!(facets.total_events, 1);
 }

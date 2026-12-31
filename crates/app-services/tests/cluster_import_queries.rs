@@ -40,8 +40,7 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
             last_error: None,
         })
         .unwrap();
-    let query =
-        || import_batch::get_import_batch_events(&*conn, &case.case_root, id, "events", 0, 0);
+    let query = || import_batch::ready_import_members(&*conn, id, "events");
     for (index, name) in [(0, "first"), (1, "second")] {
         assert!(matches!(query(), Err(ImportBatchError::Incomplete)));
         sources
@@ -59,7 +58,10 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
             })
             .unwrap();
     }
-    assert!(query().unwrap().is_empty());
+    assert_eq!(
+        query().unwrap(),
+        [(0, "first".into()), (1, "second".into())]
+    );
     sources
         .update_import_state(&DataSourceId("first".into()), "failed", None)
         .unwrap();
@@ -512,14 +514,7 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
         .iter()
         .any(|value| value.contains("manifest")));
     assert!(matches!(
-        analysis::get_import_batch_events(
-            &reader,
-            &first.case_root,
-            &first.meta.id,
-            "set-a",
-            u64::MAX,
-            500,
-        ),
+        import_batch::ready_import_members(&reader, &first.meta.id, "set-a"),
         Err(ImportBatchError::Incomplete)
     ));
     for set in ["set-b", "missing"] {
@@ -528,7 +523,7 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
             Err(ImportBatchError::InvalidBatch)
         ));
         assert!(matches!(
-            analysis::get_import_batch_events(&reader, &first.case_root, &first.meta.id, set, 0, 0),
+            import_batch::ready_import_members(&reader, &first.meta.id, set),
             Err(ImportBatchError::InvalidBatch)
         ));
     }

@@ -39,6 +39,7 @@ pub fn get_timeline_events(
                             &active.case_root,
                             &active.meta.id,
                             app_services::analysis::TimelineQuery {
+                                batch_id: request.batch_id.as_deref(),
                                 offset: request.offset,
                                 limit: request.limit,
                                 time_start: request.time_start.as_deref(),
@@ -80,10 +81,7 @@ pub fn get_timeline_facets(
                         connection,
                         &active.case_root,
                         &active.meta.id,
-                        request.time_start.as_deref(),
-                        request.time_end.as_deref(),
-                        request.event_type.as_deref(),
-                        request.bucket_count,
+                        &request,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })

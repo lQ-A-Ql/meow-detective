@@ -22,6 +22,7 @@ pub(super) fn cursor(config: &RunConfig, scenario: &str, page_size: u32) -> serd
                     let page = timeline_service::query_timeline_filtered_for_case(
                         connection, &fixture.active.case_root, &fixture.active.meta.id,
                         timeline_service::TimelineQuery {
+                            batch_id: None,
                             offset: 0, limit: page_size, time_start: None, time_end: None,
                             event_type: Some(TIMELINE_TYPE), cursor: cursor.as_deref(),
                         },
@@ -60,7 +61,10 @@ pub(super) fn facets(config: &RunConfig, scenario: &str, narrow: bool) -> serde_
             || {
                 let result = timeline_service::get_timeline_facets_for_case(
                     connection, &fixture.active.case_root, &fixture.active.meta.id,
-                    Some(&from), Some(&until), Some(TIMELINE_TYPE), 64,
+                    &domain::timeline::query::TimelineFacetRequest {
+                        batch_id: None, time_start: Some(from.clone()), time_end: Some(until.clone()),
+                        event_type: Some(TIMELINE_TYPE.into()), bucket_count: 64,
+                    },
                 ).unwrap();
                 assert_eq!(result.total_events, (until_index - from_index + 1) as u64);
                 assert_eq!(result.histogram.iter().map(|bucket| bucket.count).sum::<u64>(), result.total_events);

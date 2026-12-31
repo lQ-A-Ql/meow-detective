@@ -12,6 +12,7 @@ use source_kernel::source_db;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TimelineQuery<'a> {
+    pub batch_id: Option<&'a str>,
     pub offset: u64,
     pub limit: u32,
     pub time_start: Option<&'a str>,
@@ -23,6 +24,7 @@ pub struct TimelineQuery<'a> {
 impl TimelineQuery<'_> {
     pub const fn unfiltered(offset: u64, limit: u32) -> Self {
         Self {
+            batch_id: None,
             offset,
             limit,
             time_start: None,

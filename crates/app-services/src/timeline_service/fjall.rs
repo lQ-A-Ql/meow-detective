@@ -9,19 +9,19 @@ use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_source::store::{ScanDirection, SourceReadSnapshot, TimelineRecord};
 use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
-use source_kernel::source_db;
 mod context;
 mod identity;
 pub(crate) use context::timeline_record_to_domain;
 use context::{context_from_query, matches_context, parse_time_bound};
 
-const CURSOR_VERSION: u8 = 5;
+const CURSOR_VERSION: u8 = 6;
 const CURSOR_KIND: &str = "timeline-fjall";
 const FETCH_LIMIT: usize = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FjallContext {
+    batch_id: Option<String>,
     time_start: Option<String>,
     time_end: Option<String>,
     event_type: Option<String>,
@@ -69,26 +69,18 @@ pub(super) fn query(
     case_id: &CaseId,
     query: TimelineQuery<'_>,
 ) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
-    let ready = source_db::verified_ready_sources(case_conn, case_root, case_id)?;
-    if ready.is_empty() {
-        return Ok(QueryPage {
-            total: 0,
-            items: Vec::new(),
-            next_cursor: None,
-        });
-    }
+    let ready = super::sources::source_ids(case_conn, case_root, case_id, query.batch_id)?;
     let mut sources = Vec::with_capacity(ready.len());
-    for (source, _) in ready {
-        let handle = persistence_source::runtime::open_source_read_only(case_root, &source.id.0)?;
+    for id in ready {
+        let handle = persistence_source::runtime::open_source_read_only(case_root, &id.0)?;
         let snapshot = handle.snapshot();
-        handle.require_projection_complete(&snapshot, &source.id.0)?;
-        if let Err(error) = handle.require_timeline_projection_complete(&snapshot, &source.id.0) {
-            gate::skip_if_not_ready(error, &source.id.0)?;
+        handle.require_projection_complete(&snapshot, &id.0)?;
+        if let Err(error) = handle.require_timeline_projection_complete(&snapshot, &id.0) {
+            gate::skip_if_not_ready(error, &id.0)?;
             continue;
         }
-        sources.push((source.id, handle));
+        sources.push((id, handle));
     }
-    sources.sort_by(|left, right| left.0 .0.cmp(&right.0 .0));
     let context = context_from_query(query)?;
     let (mut state, mut pages) = match query.cursor {
         Some(cursor) => resume_cursor(case_conn, case_id, &context, cursor, sources)?,

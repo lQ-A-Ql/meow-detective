@@ -193,7 +193,13 @@ fn timeline(
 ) -> Value {
     let expected = states.iter().map(|state| state.3).sum::<u64>();
     let full = measured("timelineFacetsFull", measurements, || {
-        query_facets(connection, root, case, None, None, None, 64).unwrap()
+        query_facets(
+            connection,
+            root,
+            case,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(64),
+        )
+        .unwrap()
     });
     assert_eq!(full.total_events, expected);
     assert_eq!(
@@ -256,10 +262,11 @@ fn timeline(
             connection,
             root,
             case,
-            Some(&begin.to_rfc3339()),
-            Some(&end.to_rfc3339()),
-            None,
-            64,
+            &domain::timeline::query::TimelineFacetRequest {
+                time_start: Some(begin.to_rfc3339()),
+                time_end: Some(end.to_rfc3339()),
+                ..domain::timeline::query::TimelineFacetRequest::unfiltered(64)
+            },
         )
         .unwrap()
     });

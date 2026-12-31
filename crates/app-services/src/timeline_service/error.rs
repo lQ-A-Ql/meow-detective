@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum TimelineServiceError {
+    #[error(transparent)]
+    Batch(#[from] source_reconstruction::import_batch::ImportBatchError),
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("source storage error: {0}")]
@@ -31,6 +33,7 @@ pub enum TimelineServiceError {
 impl domain::error::ServiceErrorCategory for TimelineServiceError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
+            Self::Batch(error) => error.category(),
             Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
                 domain::error::ErrorCategory::Validation
             }

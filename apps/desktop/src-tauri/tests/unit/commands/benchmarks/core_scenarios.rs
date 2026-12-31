@@ -83,6 +83,7 @@ pub(super) fn run(config: &RunConfig, scenario: &str) -> serde_json::Value {
                             &fixture.active.case_root,
                             &fixture.active.meta.id,
                             app_services::analysis::TimelineQuery {
+                                batch_id: None,
                                 offset: 0,
                                 limit: 20,
                                 time_start: None,

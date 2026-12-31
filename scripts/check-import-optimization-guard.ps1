@@ -9,10 +9,6 @@ $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 # The real import profile test lives under the crate's physical tests tree and
 # is linked by the test-only bridge in app-services.
 $e01PipelineTestPath = Join-Path $repoRoot "crates/app-services/tests/unit/import_pipeline/mod.rs"
-# Staging DB pragmas and merge logic moved from app-services/src/staging.rs
-# to persistence-sqlite/src/repositories/staging_repo.rs during the
-# engineering refactor (commit c24a989 + 1b1a7e3), then to
-# persistence-source/src/repositories/staging_repo.rs in S4b.
 $stagingPath = Join-Path $repoRoot "crates/persistence-source/src/repositories/staging_repo.rs"
 $stagingMergePath = Join-Path $repoRoot "crates/import-core/src/staging/merge.rs"
 $catalogMergePath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog.rs"

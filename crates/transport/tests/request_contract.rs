@@ -139,12 +139,34 @@ fn timeline_requests_normalize_rfc3339_boundaries_and_bound_facets() {
 
     let facets = GetTimelineFacetsRequest {
         case_id: "case".into(),
+        batch_id: None,
         time_start: Some("2026-02-02T00:00:00Z".to_string()),
         time_end: None,
         event_type: None,
         bucket_count: Some(1),
     };
     assert!(transport::timeline::facets_request(facets).is_err());
+}
+
+#[test]
+fn timeline_rows_and_facets_preserve_the_same_explicit_batch() {
+    for id in ["batch-a", "  "] {
+        let rows = transport::timeline::rows_request(GetTimelineEventsRequest {
+            batch_id: Some(id.into()),
+            ..Default::default()
+        });
+        let facets = transport::timeline::facets_request(GetTimelineFacetsRequest {
+            batch_id: Some(id.into()),
+            ..Default::default()
+        });
+        if id.trim().is_empty() {
+            assert!(rows.is_err());
+            assert!(facets.is_err());
+        } else {
+            assert_eq!(rows.unwrap().batch_id.as_deref(), Some(id));
+            assert_eq!(facets.unwrap().batch_id.as_deref(), Some(id));
+        }
+    }
 }
 
 #[test]

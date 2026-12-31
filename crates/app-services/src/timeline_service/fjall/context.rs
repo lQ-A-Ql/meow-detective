@@ -30,6 +30,7 @@ pub(super) fn context_from_query(
     query: TimelineQuery<'_>,
 ) -> Result<FjallContext, TimelineServiceError> {
     let context = FjallContext {
+        batch_id: query.batch_id.map(str::to_owned),
         time_start: query.time_start.map(str::to_owned),
         time_end: query.time_end.map(str::to_owned),
         event_type: query.event_type.map(str::to_owned),

@@ -59,12 +59,25 @@
         },
         "caseId": {
           "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.case_id"
+        },
+        "batchId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.batch_id"
+            }
+          ]
         }
       },
       "additionalProperties": {
         "not": {}
       },
       "type": "object"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.batch_id": {
+      "type": "string"
     },
     ".meow.timeline.v1.GetTimelineEventsRequest.case_id": {
       "type": "string"

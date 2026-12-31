@@ -55,7 +55,9 @@ pub(crate) fn get_source_attributed_artifact_family_counts_for_case(
     case_id: &CaseId,
 ) -> Result<Vec<SourceArtifactFamilyCount>, ArtifactServiceError> {
     let mut counts = Vec::new();
-    for (source, storage) in source_db::verified_ready_sources(case_conn, case_root, case_id)? {
+    for (source, storage) in
+        source_db::verified_ready_sources(case_conn, case_root, case_id, |_| true)?
+    {
         let platform = DataSourcePlatform::parse_explicit(&storage.platform)
             .map_err(|error| ArtifactServiceError::Unsupported(error.to_string()))?;
         let handle = persistence_source::runtime::open_source_read_only(case_root, &source.id.0)

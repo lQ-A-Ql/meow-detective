@@ -61,6 +61,8 @@ pub struct GetTimelineEventsRequest {
     pub cursor: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, tag = "7")]
     pub case_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "8")]
+    pub batch_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetTimelineEventByIdRequest {

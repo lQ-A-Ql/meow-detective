@@ -28,6 +28,7 @@ pub fn rows_request(
     }
     let (time_start, time_end) = boundaries(value.time_start, value.time_end)?;
     Ok(TimelineRequest {
+        batch_id: batch_id(value.batch_id)?,
         offset: value.offset,
         limit,
         time_start,
@@ -48,11 +49,19 @@ pub fn facets_request(
     }
     let (time_start, time_end) = boundaries(value.time_start, value.time_end)?;
     Ok(TimelineFacetRequest {
+        batch_id: batch_id(value.batch_id)?,
         time_start,
         time_end,
         event_type: value.event_type,
         bucket_count,
     })
+}
+
+fn batch_id(value: Option<String>) -> Result<Option<String>, CommandError> {
+    if value.as_ref().is_some_and(|id| id.trim().is_empty()) {
+        return Err(CommandError::invalid_input("batchId must not be empty"));
+    }
+    Ok(value)
 }
 
 fn boundaries(

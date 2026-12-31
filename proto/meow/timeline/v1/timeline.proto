@@ -39,6 +39,7 @@ message GetTimelineEventsRequest {
   optional string event_type = 5;
   optional string cursor = 6;
   string case_id = 7;
+  optional string batch_id = 8;
 }
 
 message GetTimelineEventByIdRequest {

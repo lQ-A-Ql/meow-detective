@@ -43,6 +43,8 @@ pub struct GetTimelineFacetsRequest {
     pub bucket_count: ::core::option::Option<u32>,
     #[prost(string, tag = "5")]
     pub case_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "6")]
+    pub batch_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTimelineFacetsResponse {

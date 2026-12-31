@@ -1,18 +1,25 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
-use app_services::analysis as cluster_service;
+use app_services::analysis::{
+    get_timeline_facets_for_case, query_timeline_filtered_for_case, TimelineQuery,
+    TimelineServiceError,
+};
 use app_services::cases as case_service;
 use chrono::{Duration, TimeZone, Utc};
+use domain::timeline::query::TimelineFacetRequest;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::{
     ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo,
 };
+use source_reconstruction::import_batch::ImportBatchError;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -57,6 +64,7 @@ fn publish_source(
     DataSourceRepo::new(conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
+    query_identity::register(conn, &case.meta.id, &source.id).unwrap();
     ImportBatchRepo::new(conn)
         .insert_member(&ImportBatchMemberRecord {
             import_set_id: set.into(),
@@ -114,7 +122,7 @@ fn records(set: &str, source: u32, count: usize) -> Vec<TimelineRecord> {
 }
 
 #[test]
-fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_ownership() {
+fn event_merge_reaches_beyond_two_thousand_records_and_keeps_batch_and_case_ownership() {
     let root = tempfile::tempdir().unwrap();
     let case = case_service::create_case(root.path(), "Event merge", None).unwrap();
     let conn = case.write_session().unwrap();
@@ -134,47 +142,78 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
             .then_with(|| left.id.cmp(&right.id))
             .then_with(|| left.data_source_id.cmp(&right.data_source_id))
     });
-    for (offset, limit) in [
-        (0, 0),
-        (0, 7),
-        (2001, 201),
-        (4200, 300),
-        (4595, 10),
-        (4600, 8),
-        (u64::MAX, 5),
-    ] {
-        let actual = cluster_service::get_import_batch_events(
+    let query = |id: &CaseId, batch_id: Option<&str>, offset, limit, cursor: Option<&str>| {
+        query_timeline_filtered_for_case(
             &*conn,
             &case.case_root,
-            &case.meta.id,
-            "set-a",
-            offset,
-            limit,
+            id,
+            TimelineQuery {
+                batch_id,
+                cursor,
+                ..TimelineQuery::unfiltered(offset, limit)
+            },
         )
-        .unwrap();
+    };
+    let id = &case.meta.id;
+    for (offset, limit) in [(0, 7), (2001, 201), (4200, 300), (4595, 10), (4600, 8)] {
+        let actual = query(id, Some("set-a"), offset, limit, None).unwrap();
+        assert_eq!(actual.total, 4600);
         let expected = expected
             .iter()
             .skip(offset as usize)
             .take(limit as usize)
-            .map(|record| (record.data_source_id.clone(), record.id.clone()))
+            .map(|record| {
+                persistence_source::control::encode_source_scoped_id(
+                    &DataSourceId(record.data_source_id.clone()),
+                    &record.id,
+                )
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             actual
+                .items
                 .iter()
-                .map(|record| (record.data_source_id.clone(), record.event_id.clone()))
+                .map(|record| record.id.clone())
                 .collect::<Vec<_>>(),
             expected
         );
     }
-    assert!(cluster_service::get_import_batch_events(
-        &*conn,
-        &case.case_root,
-        &CaseId("other-case".into()),
-        "set-a",
-        0,
-        10,
-    )
-    .is_err());
+    assert_eq!(query(id, None, 0, 10, None).unwrap().total, 4606);
+    let page = query(id, Some("set-ab"), 0, 2, None).unwrap();
+    assert_eq!(page.total, 6);
+    assert!(page.items.iter().all(|event| event.evidence_ref.is_some()));
+    let cursor = page.next_cursor.as_deref().unwrap();
+    assert_eq!(
+        query(id, Some("set-ab"), 0, 5, Some(cursor))
+            .unwrap()
+            .items
+            .len(),
+        4
+    );
+    assert!(query(id, Some("set-a"), 0, 2, Some(cursor)).is_err());
+    assert!(query(id, None, 0, 2, Some(cursor)).is_err());
+    assert!(matches!(
+        query(&CaseId("other-case".into()), Some("set-a"), 0, 10, None),
+        Err(TimelineServiceError::Batch(ImportBatchError::InvalidBatch))
+    ));
+    let facets = || {
+        get_timeline_facets_for_case(
+            &*conn,
+            &case.case_root,
+            id,
+            &TimelineFacetRequest {
+                batch_id: Some("set-a".into()),
+                ..TimelineFacetRequest::unfiltered(60)
+            },
+        )
+    };
+    let totals = facets().unwrap();
+    assert_eq!(totals.total_events, 4600);
+    assert_eq!(totals.data_sources.len(), 2);
+    assert!(totals
+        .data_sources
+        .iter()
+        .all(|row| matches!(row.value.as_str(), "set-a-0" | "set-a-1")));
     DataSourceRepo::new(&*conn)
         .update_import_state(
             &DataSourceId("set-a-0".into()),
@@ -182,26 +221,18 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
             Some("injected source failure"),
         )
         .unwrap();
-    assert!(cluster_service::get_import_batch_events(
-        &*conn,
-        &case.case_root,
-        &case.meta.id,
-        "set-a",
-        0,
-        10,
-    )
-    .is_err());
+    assert!(matches!(
+        query(id, Some("set-a"), 0, 10, None),
+        Err(TimelineServiceError::Batch(ImportBatchError::Incomplete))
+    ));
+    assert!(facets().is_err());
     DataSourceRepo::new(&*conn)
         .update_import_state(&DataSourceId("set-a-0".into()), "ready", None)
         .unwrap();
     persistence_sqlite::test_fixtures::fail_import_set_member(&*conn, "set-a", 1).unwrap();
-    assert!(cluster_service::get_import_batch_events(
-        &*conn,
-        &case.case_root,
-        &case.meta.id,
-        "set-a",
-        0,
-        10,
-    )
-    .is_err());
+    assert!(matches!(
+        query(id, Some("set-a"), 0, 10, None),
+        Err(TimelineServiceError::Batch(ImportBatchError::Incomplete))
+    ));
+    assert!(facets().is_err());
 }

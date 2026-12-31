@@ -3,25 +3,20 @@ mod native;
 mod source;
 
 use chrono::{DateTime, Utc};
-use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
-use domain::DataSourceId;
+use domain::timeline::query::{TimelineFacetCount, TimelineFacetRequest, TimelineFacets};
 use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeMap, path::Path};
 
 use super::TimelineServiceError;
-use source_kernel::source_db;
 
 pub fn get_timeline_facets_for_case(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &domain::CaseId,
-    time_start: Option<&str>,
-    time_end: Option<&str>,
-    event_type: Option<&str>,
-    bucket_count: u32,
+    request: &TimelineFacetRequest,
 ) -> Result<TimelineFacets, TimelineServiceError> {
-    let time_start = parse_boundary("timeStart", time_start)?;
-    let time_end = parse_boundary("timeEnd", time_end)?;
+    let time_start = parse_boundary("timeStart", request.time_start.as_deref())?;
+    let time_end = parse_boundary("timeEnd", request.time_end.as_deref())?;
     if let (Some(start), Some(end)) = (time_start, time_end) {
         if start > end {
             return Err(TimelineServiceError::InvalidInput(
@@ -30,18 +25,15 @@ pub fn get_timeline_facets_for_case(
         }
     }
 
-    let mut ready_source_ids = source_db::verified_ready_sources(case_conn, case_root, case_id)?
-        .into_iter()
-        .map(|(source, _)| source.id)
-        .collect::<Vec<DataSourceId>>();
-    ready_source_ids.sort_by(|left, right| left.0.cmp(&right.0));
+    let ready_source_ids =
+        super::sources::source_ids(case_conn, case_root, case_id, request.batch_id.as_deref())?;
     native::get(
         case_root,
         &ready_source_ids,
         time_start,
         time_end,
-        event_type,
-        bucket_count,
+        request.event_type.as_deref(),
+        request.bucket_count,
     )
 }
 

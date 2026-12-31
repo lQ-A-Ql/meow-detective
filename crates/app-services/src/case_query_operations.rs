@@ -99,6 +99,7 @@ impl QueryOperations for crate::CaseOperations {
             case_root,
             case_id,
             crate::analysis::TimelineQuery {
+                batch_id: request.batch_id.as_deref(),
                 offset: request.offset,
                 limit: request.limit,
                 time_start: request.time_start.as_deref(),
@@ -133,16 +134,8 @@ impl QueryOperations for crate::CaseOperations {
         case_id: &CaseId,
         request: &TimelineFacetRequest,
     ) -> Result<TimelineFacets, OperationError> {
-        crate::analysis::get_timeline_facets_for_case(
-            &connection,
-            case_root,
-            case_id,
-            request.time_start.as_deref(),
-            request.time_end.as_deref(),
-            request.event_type.as_deref(),
-            request.bucket_count,
-        )
-        .map_err(OperationError::new)
+        crate::analysis::get_timeline_facets_for_case(&connection, case_root, case_id, request)
+            .map_err(OperationError::new)
     }
 
     fn search_files(

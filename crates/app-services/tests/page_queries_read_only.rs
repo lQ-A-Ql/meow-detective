@@ -333,10 +333,7 @@ fn timeline_pages_facets_and_detail_are_read_only() {
             &case,
             &active.case_root,
             &active.meta.id,
-            None,
-            None,
-            None,
-            10,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(10),
         )
         .unwrap();
         assert_eq!(facets.total_events, 1);

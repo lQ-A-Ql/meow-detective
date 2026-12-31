@@ -69,6 +69,7 @@ pub struct TimelineProjectionStatus {
 
 #[derive(Debug, Clone)]
 pub struct TimelineRequest {
+    pub batch_id: Option<String>,
     pub offset: u64,
     pub limit: u32,
     pub time_start: Option<String>,
@@ -79,8 +80,21 @@ pub struct TimelineRequest {
 
 #[derive(Debug, Clone)]
 pub struct TimelineFacetRequest {
+    pub batch_id: Option<String>,
     pub time_start: Option<String>,
     pub time_end: Option<String>,
     pub event_type: Option<String>,
     pub bucket_count: u32,
+}
+
+impl TimelineFacetRequest {
+    pub fn unfiltered(bucket_count: u32) -> Self {
+        Self {
+            batch_id: None,
+            time_start: None,
+            time_end: None,
+            event_type: None,
+            bucket_count,
+        }
+    }
 }

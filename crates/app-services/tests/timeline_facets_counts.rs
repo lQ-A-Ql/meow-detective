@@ -188,10 +188,13 @@ fn facets(active: &ActiveCase, filter: &FacetFilter) -> TimelineFacets {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                filter.start.as_deref(),
-                filter.end.as_deref(),
-                filter.event_type,
-                filter.buckets,
+                &domain::timeline::query::TimelineFacetRequest {
+                    batch_id: None,
+                    time_start: filter.start.clone(),
+                    time_end: filter.end.clone(),
+                    event_type: filter.event_type.map(str::to_owned),
+                    bucket_count: filter.buckets,
+                },
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
@@ -623,10 +626,7 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
         &*connection,
         &active.case_root,
         &active.meta.id,
-        None,
-        None,
-        None,
-        24,
+        &domain::timeline::query::TimelineFacetRequest::unfiltered(24),
     );
     assert!(
         matches!(
@@ -923,10 +923,7 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
             &*connection,
             &active.case_root,
             &active.meta.id,
-            None,
-            None,
-            None,
-            180,
+            &domain::timeline::query::TimelineFacetRequest::unfiltered(180),
         )
     }))
     .expect("corrupt index must return an error, without a histogram panic");

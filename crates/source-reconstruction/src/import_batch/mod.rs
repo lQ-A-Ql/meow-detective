@@ -1,16 +1,15 @@
-//! Image batch intake, immutable manifests and batch-scoped timeline queries.
+//! Image batch intake, immutable manifests and membership validation.
 
 #[cfg(feature = "test-fixtures")]
 mod collection_publication;
-mod events;
 mod manifest_summary;
 mod member_binding;
 mod plan;
 
 #[cfg(feature = "test-fixtures")]
 pub use collection_publication::validate_collection_publication;
-pub use events::get_import_batch_events;
 pub use manifest_summary::{read_manifest_summary, ManifestSummary};
+pub use member_binding::ready_import_members;
 #[cfg(feature = "test-fixtures")]
 pub use plan::write_manifest;
 pub use plan::{

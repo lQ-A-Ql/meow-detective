@@ -6,6 +6,7 @@ mod gate;
 mod pagination;
 mod projection_status;
 mod query;
+mod sources;
 
 pub use error::TimelineServiceError;
 pub use export::{query_timeline_filtered_for_case_instrumented, InstrumentedPage};

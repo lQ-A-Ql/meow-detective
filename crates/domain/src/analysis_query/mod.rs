@@ -14,7 +14,6 @@ mod analysis_system;
 mod case_overview;
 mod correlation;
 mod import_batch;
-mod import_batch_event;
 pub use crate::external_evidence::ExternalEvidenceSetSummary;
 pub use case_overview::{
     BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto, PlatformCoverageDto,
@@ -82,7 +81,6 @@ pub use self::analysis_system::{
 };
 pub use analysis_linux::LinuxSystemConfigPageDto;
 pub use import_batch::{ImportBatchListItemDto, ImportBatchSummaryDto};
-pub use import_batch_event::ImportBatchEventDto;
 pub use registry::RegistryRunKeyDto;
 
 #[cfg(test)]

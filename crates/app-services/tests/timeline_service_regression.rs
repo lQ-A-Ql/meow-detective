@@ -339,10 +339,7 @@ fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                None,
-                None,
-                None,
-                20,
+                &domain::timeline::query::TimelineFacetRequest::unfiltered(20),
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(facets.total_events, 3);
@@ -375,10 +372,11 @@ fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                Some("2026-02-03T05:00:00Z"),
-                None,
-                Some("FILE_CREATED"),
-                20,
+                &domain::timeline::query::TimelineFacetRequest {
+                    time_start: Some("2026-02-03T05:00:00Z".into()),
+                    event_type: Some("FILE_CREATED".into()),
+                    ..domain::timeline::query::TimelineFacetRequest::unfiltered(20)
+                },
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(filtered.total_events, 1);
@@ -420,10 +418,7 @@ fn timeline_facets_limit_buckets_to_short_epoch_ranges() {
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                None,
-                None,
-                None,
-                20,
+                &domain::timeline::query::TimelineFacetRequest::unfiltered(20),
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
@@ -540,6 +535,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 2,
                     time_start: None,
@@ -567,6 +563,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 10,
                     time_start: None,
@@ -604,6 +601,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 10,
                     time_start: None,
@@ -619,6 +617,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 2,
                     time_start: None,
@@ -637,6 +636,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 10,
                     time_start: None,
@@ -664,6 +664,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 10,
                     time_start: None,
@@ -686,6 +687,7 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 1,
                     time_start: None,
@@ -727,6 +729,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 1,
                     time_start: None,
@@ -743,6 +746,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 1,
                     limit: 1,
                     time_start: None,
@@ -774,6 +778,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 1,
                     time_start: None,
@@ -824,6 +829,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 1,
                     time_start: None,
@@ -870,6 +876,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                 &active.case_root,
                 &active.meta.id,
                 TimelineQuery {
+                    batch_id: None,
                     offset: 0,
                     limit: 1,
                     time_start: None,
