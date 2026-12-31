@@ -1,4 +1,6 @@
 import type { QueryClient, QueryFilters } from '@tanstack/react-query';
+import type { TimelineRequest } from '@/lib/api/timeline';
+import type { TimelineFacetsRequest } from '@/types/timeline';
 import type {
   CapabilityEventPayload,
   CapabilityMatrix,
@@ -28,20 +30,22 @@ export const PROJECTION_EVENT_TOPICS = [
 export const timelineQueryKeys = {
   root: ['timeline'] as const,
   eventsRoot: ['timeline', 'events'] as const,
-  events: (request?: { offset?: number; limit?: number; timeStart?: string; timeEnd?: string; eventType?: string }) =>
+  events: (request?: TimelineRequest) =>
     [
       'timeline',
       'events',
+      request?.batchId ?? null,
       request?.offset ?? 0,
       request?.limit ?? 100,
       request?.timeStart ?? null,
       request?.timeEnd ?? null,
       request?.eventType ?? null,
     ] as const,
-  facets: (request?: { timeStart?: string; timeEnd?: string; eventType?: string; bucketCount?: number }) =>
+  facets: (request?: TimelineFacetsRequest) =>
     [
       'timeline',
       'facets',
+      request?.batchId ?? null,
       request?.timeStart ?? null,
       request?.timeEnd ?? null,
       request?.eventType ?? null,

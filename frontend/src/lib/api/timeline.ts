@@ -31,6 +31,7 @@ export interface PagedResponse<T> {
 }
 
 export interface TimelineRequest {
+  batchId?: string;
   offset?: number;
   limit?: number;
   timeStart?: string;

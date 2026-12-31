@@ -2,12 +2,13 @@ import { create } from '@bufbuild/protobuf';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { InfrastructureContainer } from '@/features/infrastructure';
 import { ClusterSnapshots } from '@/features/infrastructure/components/ClusterSnapshots';
 import { useClusterWorkspaceModel } from '@/features/infrastructure/model/use-cluster-workspace-model';
 import { useStorageWorkspace } from '@/features/infrastructure/model/use-storage-workspace';
+import { useTimelineWorkspaceModel } from '@/features/timeline/use-timeline-workspace-model';
 import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import {
   ClusterSnapshotPageSchema,
@@ -90,6 +91,38 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+});
+
+it('carries the selected graph batch into the timeline and clears it for all sources', () => {
+  const batchId = 'case-a/host+1';
+  client.setQueryData(['infrastructure', 'batches', 'a'], [{ batchId, name: 'Host' }]);
+  client.setQueryData(['infrastructure', 'batch', 'a', batchId], { batchId, sourceIds: ['disk'] });
+  client.setQueryData(['capability', 'matrix', 'a'], { sources: [] });
+  client.setQueryData(['timeline', 'a', 'projection-status'], { state: 'complete', sources: [] });
+  for (const scope of [null, batchId]) {
+    const totalEvents = scope ? 2 : 5;
+    client.setQueryData(['timeline', 'a', 'facets', scope, null, null, null, 60], { totalEvents });
+    client.setQueryData(['timeline', 'a', 'events', scope, 0, 200, null, null, null, 'infinite'], {
+      pages: [{ items: [{ id: scope ?? 'all' }] }],
+      pageParams: [undefined],
+    });
+  }
+  const { result } = renderHook(
+    () => ({ model: useClusterWorkspaceModel('a'), location: useLocation(), timeline: useTimelineWorkspaceModel() }),
+    { wrapper },
+  );
+  act(() => result.current.model.selectBatch(batchId));
+  act(() => result.current.model.openTimeline());
+  expect(result.current.location.pathname).toBe('/timeline');
+  expect(new URLSearchParams(result.current.location.search).get('batchId')).toBe(batchId);
+  expect(result.current.timeline.totalEvents).toBe(2);
+  expect(result.current.timeline.tableEvents.map((event) => event.id)).toEqual([batchId]);
+  act(() => result.current.timeline.showAllSources());
+  expect(result.current.timeline.totalEvents).toBe(5);
+  expect(result.current.timeline.tableEvents.map((event) => event.id)).toEqual(['all']);
+  act(() => result.current.model.selectBatch('all'));
+  act(() => result.current.model.openTimeline());
+  expect(result.current.location.search).toBe('');
 });
 
 it('clears storage and review drafts on case change even when both cases reuse identifiers', async () => {

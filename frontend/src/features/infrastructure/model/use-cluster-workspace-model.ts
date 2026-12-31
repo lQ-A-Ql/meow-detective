@@ -149,7 +149,12 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
     openEvidence: (item: InfrastructureEvidence) => {
       if (item.evidenceRef) fileNavigation.jump(item.evidenceRef);
     },
-    openTimeline: () => navigate('/timeline'),
+    openTimeline: () =>
+      navigate(
+        panel === 'graph' && selectedBatch
+          ? `/timeline?${new URLSearchParams({ batchId: selectedBatch })}`
+          : '/timeline',
+      ),
     refresh: () => {
       void sources.refetch();
       if (panel === 'storage') return void storage.refresh();

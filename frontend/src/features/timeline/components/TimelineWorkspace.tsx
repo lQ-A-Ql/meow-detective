@@ -61,6 +61,11 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
         <ContextBar>
           <div className="flex min-w-0 flex-1 items-center justify-between gap-3 overflow-x-auto scrollbar-none">
             <div className="flex items-center gap-4 whitespace-nowrap">
+              {model.batchScoped && (
+                <Button type="button" size="compact" variant="forensicsOutline" onClick={model.showAllSources}>
+                  {t('timeline.showAllSources')}
+                </Button>
+              )}
               <div className="flex items-center gap-2 font-mono text-[11px] text-forensics-muted">
                 <Clock size={12} className="text-forensics-muted-light" />
                 <span className="text-forensics-text">{model.timeRange.start}</span>
@@ -177,7 +182,7 @@ export function TimelineWorkspace({ model, rangeSelector }: TimelineWorkspacePro
             data-testid="timeline-table-pane"
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-forensics-border"
           >
-            {model.timelineCapabilities.length ? (
+            {model.batchScoped ? null : model.timelineCapabilities.length ? (
               <CapabilityProgressPanel
                 rows={model.timelineCapabilities}
                 sources={model.dataSources}

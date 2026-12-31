@@ -38,10 +38,14 @@ describe('projection cache invalidation', () => {
   });
 
   it('uses one canonical timeline events query key builder', () => {
-    expect(timelineQueryKeys.events()).toEqual(['timeline', 'events', 0, 100, null, null, null]);
+    expect(timelineQueryKeys.events()).toEqual(['timeline', 'events', null, 0, 100, null, null, null]);
     expect(
       timelineQueryKeys.events({ offset: 10, limit: 25, timeStart: 'a', timeEnd: 'b', eventType: 'FileAccess' }),
-    ).toEqual(['timeline', 'events', 10, 25, 'a', 'b', 'FileAccess']);
+    ).toEqual(['timeline', 'events', null, 10, 25, 'a', 'b', 'FileAccess']);
+    for (const key of [timelineQueryKeys.events, timelineQueryKeys.facets]) {
+      expect(key({ batchId: 'a' })).not.toEqual(key());
+      expect(key({ batchId: 'a' })).not.toEqual(key({ batchId: 'ab' }));
+    }
   });
 
   it('invalidates the import projections used by files, timeline, artifacts, search, and analysis', () => {

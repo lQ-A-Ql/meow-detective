@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { selectedResultPublication } from '@/lib/result-publication';
 import { sameEvidenceReference } from '@/lib/evidence-reference';
 import {
@@ -67,6 +68,9 @@ function toDateTimeLocal(timestamp: string): string | undefined {
 
 /** Owns timeline query, selection, filter state, and navigation orchestration. */
 export function useTimelineWorkspaceModel() {
+  const [params, setParams] = useSearchParams();
+  const batchId = params.get('batchId') ?? undefined;
+  const batchScoped = batchId !== undefined;
   const [draftTimeStart, setDraftTimeStart] = useState('');
   const [draftTimeEnd, setDraftTimeEnd] = useState('');
   const [timeStart, setTimeStart] = useState('');
@@ -76,17 +80,14 @@ export function useTimelineWorkspaceModel() {
   const draftDatesValid = isValidDateInput(draftTimeStart) && isValidDateInput(draftTimeEnd);
   const normalizedTimeStart = useMemo(() => toIsoOrUndefined(timeStart), [timeStart]);
   const normalizedTimeEnd = useMemo(() => toIsoOrUndefined(timeEnd), [timeEnd]);
-  const timelineQuery = useInfiniteTimelineEvents({
+  const filters = {
+    batchId,
     timeStart: normalizedTimeStart,
     timeEnd: normalizedTimeEnd,
     eventType: eventType || undefined,
-  });
-  const facetsQuery = useTimelineFacets({
-    timeStart: normalizedTimeStart,
-    timeEnd: normalizedTimeEnd,
-    eventType: eventType || undefined,
-    bucketCount,
-  });
+  };
+  const timelineQuery = useInfiniteTimelineEvents(filters);
+  const facetsQuery = useTimelineFacets({ ...filters, bucketCount });
   const projectionStatusQuery = useTimelineProjectionStatus();
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const { data: dataSources } = useDataSources();
@@ -101,30 +102,39 @@ export function useTimelineWorkspaceModel() {
   );
   const { fetchNextPage, refetch: refetchTimeline } = timelineQuery;
   const { refetch: refetchFacets } = facetsQuery;
-  const loadContextKey = JSON.stringify([normalizedTimeStart ?? null, normalizedTimeEnd ?? null, eventType || null]);
+  const loadContextKey = JSON.stringify(filters);
   const events = useMemo(
     () => (timelineQuery.data?.pages ?? []).flatMap((page) => page?.items ?? []),
     [timelineQuery.data],
   );
   const totalEvents = facetsQuery.data?.totalEvents ?? 0;
   const { eventLookupReference, jumpToSource, selectedTimelineReference, selectTimeline } = useTimelineSelectionModel();
-  const selectedTimelineEvent = useTimelineEventById(eventLookupReference);
+  const selectedTimelineEvent = useTimelineEventById(batchScoped ? undefined : eventLookupReference);
+  const showAllSources = useCallback(() => {
+    selectTimeline(undefined);
+    const next = new URLSearchParams(params);
+    next.delete('batchId');
+    setParams(next);
+  }, [params, selectTimeline, setParams]);
 
-  const selectedEvent = selectedTimelineReference
+  const selectedFromPage = selectedTimelineReference
     ? selectedTimelineReference.target.case === 'timeline'
-      ? (selectedTimelineEvent.data ??
-        events.find((event) => sameEvidenceReference(event.evidenceRef, selectedTimelineReference)))
+      ? events.find((event) => sameEvidenceReference(event.evidenceRef, selectedTimelineReference))
       : events.find((event) => event.sourceRef && sameEvidenceReference(event.sourceRef, selectedTimelineReference))
     : events[0];
+  const selectedEvent = batchScoped
+    ? (selectedFromPage ?? events[0])
+    : (selectedTimelineEvent.data ?? selectedFromPage);
   const tableEvents = useMemo(() => {
     if (
+      batchScoped ||
       !selectedTimelineEvent.data ||
       events.some((event) => sameEvidenceReference(event.evidenceRef, selectedTimelineEvent.data!.evidenceRef))
     ) {
       return events;
     }
     return [selectedTimelineEvent.data, ...events];
-  }, [events, selectedTimelineEvent.data]);
+  }, [batchScoped, events, selectedTimelineEvent.data]);
   const eventTypes = useMemo(
     () => (facetsQuery.data?.eventTypes ?? []).map((entry) => entry.value),
     [facetsQuery.data?.eventTypes],
@@ -211,6 +221,8 @@ export function useTimelineWorkspaceModel() {
 
   return {
     bars,
+    batchScoped,
+    showAllSources,
     bucketCount,
     clearFilters,
     draftDatesValid,

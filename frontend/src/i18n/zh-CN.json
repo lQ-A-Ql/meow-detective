@@ -528,6 +528,7 @@
       "actions": "关联动作"
     },
     "rangeTo": "至",
+    "showAllSources": "取消批次筛选",
     "rangeSelector": {
       "label": "拖动时间轴选择区间",
       "start": "拖动起始时间",

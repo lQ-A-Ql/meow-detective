@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { createElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PagedResponse } from '@/lib/api/timeline';
 import type { TimelineEvent } from '@/types/models';
@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
     error: null,
     mutate: vi.fn(),
   })),
-  navigate: vi.fn(),
   selectionState: {
     selectedTimelineId: undefined as string | undefined,
     selectedFileId: undefined as string | undefined,
@@ -43,10 +42,6 @@ vi.mock('@/features/timeline/hooks', () => ({
 
 vi.mock('@/stores/selection-store', () => ({
   useSelectionStore: vi.fn((selector) => selector(mocks.selectionState)),
-}));
-
-vi.mock('react-router', () => ({
-  useNavigate: () => mocks.navigate,
 }));
 
 function queryState(overrides: Record<string, unknown> = {}) {
@@ -74,7 +69,13 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(createElement(QueryClientProvider, { client: queryClient }, createElement(Timeline)));
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <Timeline />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 const emptyTimelineResult: PagedResponse<TimelineEvent> = { items: [], total: 0 };

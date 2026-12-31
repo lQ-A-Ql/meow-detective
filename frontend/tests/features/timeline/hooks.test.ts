@@ -31,40 +31,6 @@ vi.mock('@/lib/query/case-session', () => ({
   }),
 }));
 
-vi.mock('@/lib/query/cache-invalidation', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@/lib/query/cache-invalidation')>();
-  return {
-    ...orig,
-    timelineQueryKeys: {
-      root: ['timeline'],
-      eventsRoot: ['timeline', 'events'],
-      events: (request?: {
-        offset?: number;
-        limit?: number;
-        timeStart?: string;
-        timeEnd?: string;
-        eventType?: string;
-      }) => [
-        'timeline',
-        'events',
-        request?.offset ?? 0,
-        request?.limit ?? 100,
-        request?.timeStart ?? null,
-        request?.timeEnd ?? null,
-        request?.eventType ?? null,
-      ],
-      facets: (request?: { timeStart?: string; timeEnd?: string; eventType?: string; bucketCount?: number }) => [
-        'timeline',
-        'facets',
-        request?.timeStart ?? null,
-        request?.timeEnd ?? null,
-        request?.eventType ?? null,
-        request?.bucketCount ?? 60,
-      ],
-    },
-  };
-});
-
 import {
   useInfiniteTimelineEvents,
   useRebuildTimelineProjection,

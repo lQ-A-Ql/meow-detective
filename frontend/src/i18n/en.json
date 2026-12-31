@@ -528,6 +528,7 @@
       "actions": "Related actions"
     },
     "rangeTo": "to",
+    "showAllSources": "Clear batch filter",
     "rangeSelector": {
       "label": "Drag the timeline to select a range",
       "start": "Drag range start",
