@@ -4,8 +4,12 @@ use domain::external_evidence::{
 use domain::{CaseId, ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::{repositories::ExternalEvidenceRepo, CaseReadAccess, CaseWriteSession};
 
+const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ExternalEvidenceServiceError {
+    #[error("external evidence manifest exceeds the size limit")]
+    ManifestTooLarge,
     #[error("invalid external evidence manifest JSON")]
     InvalidJson,
     #[error(transparent)]
@@ -21,7 +25,9 @@ impl ServiceErrorCategory for ExternalEvidenceServiceError {
                 ExternalEvidenceError::OnlineConnectorUnsupported
                 | ExternalEvidenceError::UnsupportedSchema,
             ) => ErrorCategory::Unsupported,
-            Self::Manifest(_) | Self::InvalidJson => ErrorCategory::Validation,
+            Self::Manifest(_) | Self::InvalidJson | Self::ManifestTooLarge => {
+                ErrorCategory::Validation
+            }
             Self::Database(error) => ServiceErrorCategory::category(error),
         }
     }
@@ -32,6 +38,9 @@ pub fn register_external_evidence_manifest(
     case_id: &CaseId,
     manifest_json: &str,
 ) -> Result<ExternalEvidenceSetSummary, ExternalEvidenceServiceError> {
+    if manifest_json.len() > MAX_MANIFEST_BYTES {
+        return Err(ExternalEvidenceServiceError::ManifestTooLarge);
+    }
     let manifest = serde_json::from_str::<ExternalEvidenceManifest>(manifest_json)
         .map_err(|_| ExternalEvidenceServiceError::InvalidJson)?
         .validate()?;

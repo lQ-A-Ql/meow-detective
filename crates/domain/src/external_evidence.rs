@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::structure::canonical_blake3;
+use crate::{digest::is_digest_256, structure::canonical_blake3};
 
 pub const EXTERNAL_EVIDENCE_SCHEMA_VERSION: u32 = 1;
 
@@ -210,6 +210,12 @@ impl ExternalEvidenceManifest {
             if !locators.insert(&member.locator) {
                 return Err(ExternalEvidenceError::InvalidField("duplicate locator"));
             }
+            if let Some(version) = &member.object_version {
+                validate_token(version, "member object_version", 512)?;
+            }
+            if let Some(generation) = &member.generation {
+                validate_token(generation, "member generation", 512)?;
+            }
             if let Some(value) = &member.sha256 {
                 validate_digest(value, "member sha256")?;
             }
@@ -300,7 +306,7 @@ fn validate_token(
 }
 
 fn validate_digest(value: &str, field: &'static str) -> Result<(), ExternalEvidenceError> {
-    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !is_digest_256(value) {
         return Err(ExternalEvidenceError::InvalidField(field));
     }
     Ok(())

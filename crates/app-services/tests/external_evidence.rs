@@ -1,9 +1,30 @@
-use app_services::analysis::{list_external_evidence_sets, register_external_evidence_manifest};
+use app_services::analysis::{
+    list_external_evidence_sets, register_external_evidence_manifest, ExternalEvidenceServiceError,
+};
 use domain::external_evidence::ExternalEvidenceManifest;
 use domain::{CaseId, ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::{test_fixtures::insert_case, CaseWriteSession};
+use persistence_sqlite::{test_fixtures::insert_case, CaseReadAccess, CaseWriteSession};
 use prost::Message;
 use transport::proto::meow::analysis::v1 as wire;
+
+#[test]
+fn manifest_byte_limit_precedes_parsing_and_database_access() {
+    let mut db = CaseWriteSession::open_in_memory().unwrap();
+    let case = CaseId("case-a".into());
+    let mut json = "é".repeat(512 * 1024);
+    assert!(matches!(
+        register_external_evidence_manifest(&mut db, &case, &json),
+        Err(ExternalEvidenceServiceError::InvalidJson)
+    ));
+    json.push(' ');
+    let error = register_external_evidence_manifest(&mut db, &case, &json).unwrap_err();
+    assert!(matches!(
+        error,
+        ExternalEvidenceServiceError::ManifestTooLarge
+    ));
+    assert_eq!(error.category(), ErrorCategory::Validation);
+    assert_eq!(db.total_changes(), 0);
+}
 
 #[test]
 fn registration_and_list_keep_the_same_case_scoped_manifest_summary() {

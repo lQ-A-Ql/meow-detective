@@ -1,7 +1,7 @@
 use domain::external_evidence::{
     ExternalAcquisitionContext, ExternalEvidenceError, ExternalEvidenceKind,
     ExternalEvidenceManifest, ExternalEvidenceMember, ExternalEvidenceMode,
-    ExternalEvidenceProvider,
+    ExternalEvidenceProvider, ExternalEvidenceSignature,
 };
 
 fn make_manifest() -> ExternalEvidenceManifest {
@@ -58,6 +58,56 @@ fn sealed_manifest_is_content_addressed_and_preserves_provider_context() {
         manifest.validate(),
         Err(ExternalEvidenceError::DigestMismatch)
     );
+}
+
+#[test]
+fn member_and_signature_digests_require_lowercase_hex() {
+    for digest in ["A".repeat(64), "b".repeat(63), "g".repeat(64)] {
+        let mut manifest = make_manifest();
+        manifest.members[0].sha256 = Some(digest.clone());
+        assert_eq!(
+            manifest.seal().unwrap_err(),
+            ExternalEvidenceError::InvalidField("member sha256")
+        );
+        let mut manifest = make_manifest();
+        manifest.members[0].blake3 = Some(digest.clone());
+        assert_eq!(
+            manifest.seal().unwrap_err(),
+            ExternalEvidenceError::InvalidField("member blake3")
+        );
+        let mut manifest = make_manifest();
+        manifest.signature = Some(ExternalEvidenceSignature {
+            algorithm: "sha256".into(),
+            digest,
+        });
+        assert_eq!(
+            manifest.seal().unwrap_err(),
+            ExternalEvidenceError::InvalidField("signature digest")
+        );
+    }
+}
+
+#[test]
+fn version_and_generation_are_bounded_nonempty_tokens_when_present() {
+    let mut manifest = make_manifest();
+    manifest.members[0].object_version = None;
+    manifest.members[0].generation = Some("é".repeat(256));
+    let sealed = manifest.seal().unwrap();
+    assert_eq!(sealed.registration_state(), "registered");
+    for invalid in [" ".into(), "a\nb".into(), "é".repeat(257)] {
+        let mut version = sealed.clone();
+        version.members[0].object_version = Some(invalid.clone());
+        assert_eq!(
+            version.validate().unwrap_err(),
+            ExternalEvidenceError::InvalidField("member object_version")
+        );
+        let mut generation = make_manifest();
+        generation.members[0].generation = Some(invalid);
+        assert_eq!(
+            generation.seal().unwrap_err(),
+            ExternalEvidenceError::InvalidField("member generation")
+        );
+    }
 }
 
 #[test]
