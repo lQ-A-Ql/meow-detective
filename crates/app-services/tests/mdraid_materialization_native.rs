@@ -132,7 +132,10 @@ fn discover_storage_runs_on_explicit_registered_members_without_an_import_batch(
         .all(|r| version.parent_source_revisions.contains(&r.source)));
     assert_eq!(published.object_id, version.storage_object_id);
     assert_eq!(published.version_id, version.id.0);
-    assert_eq!(published.publication_sources, [derived.id.0.clone()]);
+    assert_eq!(
+        published.publication_sources.as_slice(),
+        std::slice::from_ref(&derived.id.0)
+    );
     assert_eq!(published.inventory.members.len(), 2);
     assert!(published.inventory.missing_slots().is_empty());
     assert!(published.inventory.assess_domains().shared_roots.is_empty());

@@ -104,7 +104,11 @@ fn source_retirement_finds_the_run_through_transitive_view_inputs() {
     let middle = source_capture(&connection, "case");
     let revisions = SourceRevisionRepo::new(&connection);
     revisions
-        .bind_inputs("case", &middle.source.source_id, &[parent.source.clone()])
+        .bind_inputs(
+            "case",
+            &middle.source.source_id,
+            std::slice::from_ref(&parent.source),
+        )
         .unwrap();
     revisions
         .bind_inputs("case", submission.inputs[0].source_id(), &[middle.source])
@@ -129,7 +133,11 @@ fn candidate_history_deduplicates_runs_and_invalidates_on_ancestor_change() {
     let source = source_capture(&connection, "case");
     let revisions = SourceRevisionRepo::new(&connection);
     revisions
-        .bind_inputs("case", &source.source.source_id, &[parent.source.clone()])
+        .bind_inputs(
+            "case",
+            &source.source.source_id,
+            std::slice::from_ref(&parent.source),
+        )
         .unwrap();
     let repository = StorageObjectRepo::new(&connection);
     let member = StorageMember {
@@ -399,7 +407,7 @@ fn storage_relation_rebinds_on_publication_and_keeps_historical_version_after_re
     topology
         .refresh_storage_relations("case", &[output])
         .unwrap();
-    assert_eq!(versions(), [version.id.0.clone()]);
+    assert_eq!(versions().as_slice(), std::slice::from_ref(&version.id.0));
     DataSourceRepo::new(&connection)
         .delete_cascade_with_audit(&domain::DataSourceId(output.into()), "retired volume")
         .unwrap();
