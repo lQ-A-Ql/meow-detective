@@ -1,9 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use domain::structure::{canonical_identity, CapabilityKind};
+use domain::structure::CapabilityKind;
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 
-use super::super::{frontier::CapabilityEntry, ActivityDefinition, RuntimeError};
+use super::super::{
+    frontier::CapabilityEntry,
+    native_discovery::{NativeBindingIndex, NativeInputBinding},
+    ActivityDefinition, RuntimeError,
+};
 use super::NativeCephResult;
 
 pub(super) fn validate_binding(
@@ -17,32 +21,16 @@ pub(super) fn validate_binding(
         NativeCephResult::Source { evidence, .. } => {
             activity.subject.source() == Some(&evidence.capture)
         }
-        _ => super::super::native_discovery::NativeInputBinding::matches_set(
-            inputs,
-            &activity.subject,
-        ),
+        _ => NativeInputBinding::matches_set(inputs, &activity.subject),
     };
-    let mut captures = BTreeSet::new();
-    let mut by_id = BTreeMap::new();
-    if !valid || inputs.is_empty() {
+    if !valid {
         return Err(RuntimeError::InvalidOutput);
     }
+    let index = NativeBindingIndex::new(inputs, &activity.work.input_capability_versions)?;
+    let mut captures = BTreeSet::new();
     for input in inputs {
-        input
-            .capture
-            .validate()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
-        input
-            .capability
-            .validate()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
-        if !captures.insert(canonical_identity("source-capture-v1", &input.capture)?)
-            || by_id.insert(&input.capability.id, input).is_some()
-            || !activity
-                .work
-                .input_capability_versions
-                .contains(&input.capability.id)
-            || input.capability.revision != input.capture.source.revision
+        let capture = &input.capture;
+        if !captures.insert((&capture.source, &capture.acquisition_id.0))
             || (input.capability.kind != CapabilityKind::MemberMetadata
                 && !(matches!(result, NativeCephResult::CephFs { .. })
                     && input.capability.kind == CapabilityKind::Namespace))
@@ -81,10 +69,7 @@ pub(super) fn validate_binding(
                 || discovery.rbd.iter().any(|plan| {
                     !plan.inputs.iter().any(|input| input.capture == plan.anchor)
                         || plan.ceph_scope_id != discovery.ceph_scope_id
-                        || plan
-                            .inputs
-                            .iter()
-                            .any(|input| by_id.get(&input.capability.id).copied() != Some(input))
+                        || plan.inputs.iter().any(|input| !index.contains(input))
                 }) =>
         {
             return Err(RuntimeError::InvalidOutput);

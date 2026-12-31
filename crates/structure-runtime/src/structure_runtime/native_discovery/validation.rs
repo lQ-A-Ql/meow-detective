@@ -1,6 +1,6 @@
 use evidence_access::storage_pools as pools;
 use evidence_access::structure_access as inspection;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ConflictReason, SourceCaptureRef, SourceRevisionContent};
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -23,37 +23,56 @@ pub(super) fn current_capture(
     Ok(content)
 }
 
-pub(super) fn bindings(
-    bindings: &[NativeInputBinding],
+pub(in crate::structure_runtime) struct NativeBindingIndex<'a>(
+    BTreeMap<&'a str, &'a NativeInputBinding>,
+);
+
+impl<'a> NativeBindingIndex<'a> {
+    pub(in crate::structure_runtime) fn new(
+        inputs: &'a [NativeInputBinding],
+        input_ids: &BTreeSet<String>,
+    ) -> Result<Self, RuntimeError> {
+        if inputs.is_empty() {
+            return Err(RuntimeError::InvalidOutput);
+        }
+        let mut by_id = BTreeMap::new();
+        for input in inputs {
+            input
+                .capture
+                .validate()
+                .map_err(|_| RuntimeError::InvalidOutput)?;
+            input
+                .capability
+                .validate()
+                .map_err(|_| RuntimeError::InvalidOutput)?;
+            let id = input.capability.id.as_str();
+            if !input_ids.contains(id)
+                || input.capability.revision != input.capture.source.revision
+                || by_id.insert(id, input).is_some()
+            {
+                return Err(RuntimeError::InvalidOutput);
+            }
+        }
+        Ok(Self(by_id))
+    }
+
+    pub(in crate::structure_runtime) fn contains(&self, input: &NativeInputBinding) -> bool {
+        self.0.get(input.capability.id.as_str()).copied() == Some(input)
+    }
+}
+
+pub(super) fn bindings<'a>(
+    bindings: &'a [NativeInputBinding],
     input_ids: &BTreeSet<String>,
-) -> Result<(), RuntimeError> {
+) -> Result<NativeBindingIndex<'a>, RuntimeError> {
+    let index = NativeBindingIndex::new(bindings, input_ids)?;
     let mut sources = BTreeSet::new();
-    let mut ids = BTreeSet::new();
     for binding in bindings {
-        binding
-            .capture
-            .validate()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
-        binding
-            .capability
-            .validate()
-            .map_err(|_| RuntimeError::InvalidOutput)?;
-        if !input_ids.contains(&binding.capability.id)
-            || !sources.insert((
-                binding.capture.source.case_id.as_str(),
-                binding.capture.source.source_id.as_str(),
-                binding.capture.source.revision,
-            ))
-            || !ids.insert(&binding.capability.id)
-            || binding.capability.revision != binding.capture.source.revision
-        {
+        if !sources.insert(&binding.capture.source) {
             return Err(RuntimeError::InvalidOutput);
         }
     }
-    if bindings.is_empty() {
-        return Err(RuntimeError::InvalidOutput);
-    }
-    Ok(())
+    Ok(index)
 }
 
 pub(super) fn conflict() -> RuntimeError {

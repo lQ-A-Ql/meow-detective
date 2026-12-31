@@ -170,7 +170,7 @@ impl NativeObservationResult {
         input_ids: &BTreeSet<String>,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
-        super::validation::bindings(&self.inputs, input_ids)?;
+        let inputs = super::validation::bindings(&self.inputs, input_ids)?;
         let valid_subject = match self.kind {
             NativeObservationKind::Probe => {
                 self.inputs.len() == 1 && subject.source() == Some(&self.capture)
@@ -190,10 +190,7 @@ impl NativeObservationResult {
         }
         for plan in &self.plans {
             if plan.fingerprint != plan.plan.fingerprint()?
-                || plan
-                    .parents
-                    .iter()
-                    .any(|parent| !self.inputs.contains(parent))
+                || plan.parents.iter().any(|parent| !inputs.contains(parent))
             {
                 return Err(RuntimeError::InvalidOutput);
             }

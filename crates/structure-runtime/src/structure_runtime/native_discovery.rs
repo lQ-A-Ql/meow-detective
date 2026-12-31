@@ -21,6 +21,7 @@ pub use payload::{
     NativeObservationResult, NativePlanReference, NativeStoragePlan,
 };
 pub use probe::native_source_seed;
+pub(super) use validation::NativeBindingIndex;
 
 pub(super) fn output_capabilities(
     result: &NativeObservationResult,

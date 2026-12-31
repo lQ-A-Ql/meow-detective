@@ -9,6 +9,35 @@ use super::{
 };
 
 #[test]
+fn indexed_lvm_parents_require_the_exact_capture_and_unique_capability() {
+    let mut fixture = crate::tests::catalog_fixture::Fixture::new();
+    let captures =
+        crate::tests::discovery_fixture::images(&mut fixture, "lvm-native/shared-ext4", "pv", 2);
+    let scope =
+        crate::structure_runtime::source_scope_id(&fixture.request(captures.clone())).unwrap();
+    let inputs = captures
+        .into_iter()
+        .map(|capture| NativeInputBinding {
+            capability: super::native_source_seed(&fixture.connection, &capture, &scope)
+                .unwrap()
+                .capability,
+            capture,
+        })
+        .collect::<Vec<_>>();
+    let ids = inputs
+        .iter()
+        .map(|input| input.capability.id.clone())
+        .collect();
+    let index = super::validation::bindings(&inputs, &ids).unwrap();
+    assert!(inputs.iter().all(|input| index.contains(input)));
+    let mut changed = inputs[0].clone();
+    changed.capture.acquisition_id = inputs[1].capture.acquisition_id.clone();
+    assert!(!index.contains(&changed));
+    let duplicate = [inputs[0].clone(), changed];
+    assert!(super::NativeBindingIndex::new(&duplicate, &ids).is_err());
+}
+
+#[test]
 fn plan_inputs_preserve_first_use_order_and_require_identical_authorized_windows() {
     use evidence_access::source_runtime::{CollectionInput, SourceContent, SourceSnapshot};
     use evidence_access::storage_pools::{
