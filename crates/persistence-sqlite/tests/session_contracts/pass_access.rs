@@ -1,6 +1,6 @@
 pub fn read<S: persistence_sqlite::CaseReadAccess + ?Sized>(session: &S) {
-    let _ = persistence_sqlite::repositories::InvestigationStepRepo::new(session)
-        .count_import_phase_steps("case", "import_phase", "set", "prepare");
+    let _ =
+        persistence_sqlite::investigation_steps::list_steps(session, "case", &Default::default());
 }
 
 pub fn write(session: &mut persistence_sqlite::CaseWriteSession) {

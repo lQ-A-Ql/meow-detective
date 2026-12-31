@@ -24,8 +24,6 @@ mod manifest_parser;
 mod manifest_summary;
 mod member_binding;
 mod network_parser;
-#[cfg(feature = "test-fixtures")]
-mod phase_ledger;
 mod resource_projection;
 mod topology_projection;
 
@@ -78,8 +76,6 @@ pub use network_parser::{
     KubernetesEndpointSliceSummary, KubernetesIngressSummary, KubernetesNetworkPolicySummary,
     KubernetesNetworkResource, KubernetesNodeNetworkSummary, KubernetesServiceNetworkSummary,
 };
-#[cfg(feature = "test-fixtures")]
-pub use phase_ledger::{record_linux_import_phase, LinuxImportPhaseInput};
 
 #[derive(Debug, Error)]
 pub enum ClusterServiceError {
@@ -107,12 +103,8 @@ pub enum ClusterServiceError {
     Classification(#[from] datasource_service::DataSourceError),
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
-    #[error("investigation step recording failed: {0}")]
-    Step(#[from] source_kernel::storage::StepRecorderError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("CephFS presence assessment failed: {0}")]
-    CephFsPresence(#[from] ceph_reconstruction::ceph_reconstruction::CephFsPresenceError),
     #[error("analysis cancelled")]
     Cancelled,
 }
@@ -131,9 +123,7 @@ impl domain::error::ServiceErrorCategory for ClusterServiceError {
             | Self::NoSupportedImages => domain::error::ErrorCategory::Validation,
             Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::Classification(e) => e.category(),
-            Self::Step(error) => error.category(),
             Self::Json(_) => domain::error::ErrorCategory::Internal,
-            Self::CephFsPresence(error) => error.category(),
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
         }
     }

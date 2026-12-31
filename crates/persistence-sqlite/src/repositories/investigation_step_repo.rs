@@ -93,29 +93,6 @@ impl<'a, M: crate::CaseAccessMode> InvestigationStepRepo<'a, M> {
     }
 }
 
-impl<M: crate::CaseAccessMode> InvestigationStepRepo<'_, M> {
-    /// Count only this case, step kind, import set and phase's recorded attempts.
-    #[cfg(feature = "test-fixtures")]
-    pub fn count_import_phase_steps(
-        &self,
-        case_id: &str,
-        step_kind: &str,
-        import_set_id: &str,
-        phase: &str,
-    ) -> DbResult<u64> {
-        self.conn
-            .query_row(
-                "SELECT COUNT(*) FROM investigation_steps
-                 WHERE case_id = ?1 AND step_kind = ?2
-                   AND json_extract(params_json, '$.importSetId') = ?3
-                   AND json_extract(params_json, '$.phase') = ?4",
-                params![case_id, step_kind, import_set_id, phase],
-                |row| row.get(0),
-            )
-            .map_err(Into::into)
-    }
-}
-
 #[cfg(feature = "test-fixtures")]
 fn row_to_step(row: &rusqlite::Row<'_>) -> rusqlite::Result<InvestigationStep> {
     Ok(InvestigationStep {

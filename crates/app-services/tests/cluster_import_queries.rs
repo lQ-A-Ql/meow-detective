@@ -12,86 +12,64 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
 use persistence_sqlite::repositories::LinuxImportSetRecord;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
-use persistence_sqlite::repositories::StepFilters;
 use serde_json::Value;
-use source_reconstruction::cluster_service::{self, ClusterServiceError, LinuxImportPhaseInput};
+use source_reconstruction::cluster_service::{self, ClusterServiceError};
 
 #[test]
-fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
+fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
     let temporary = tempfile::tempdir().unwrap();
-    let case = case_service::create_case(temporary.path(), "Phase Ledger", None).unwrap();
+    let case = case_service::create_case(temporary.path(), "Events", None).unwrap();
     let conn = case.write_session().unwrap();
-    for (set, phase, success, expected_attempt) in [
-        ("set-a", "initialize", false, 1),
-        ("set-a", "initialize", true, 2),
-        ("set-b", "initialize", true, 1),
-        ("set-a", "finalize", true, 1),
-    ] {
-        let error = (!success).then_some("import-failed");
-        let step = cluster_service::record_linux_import_phase(
-            &*conn,
-            &case.case_root,
-            LinuxImportPhaseInput {
-                case_id: &case.meta.id,
-                import_set_id: set,
-                phase,
-                success,
-                error,
-                ready_count: 2,
-                failed_count: u32::from(!success),
-            },
-        )
-        .unwrap();
-        let params: Value = serde_json::from_str(&step.params_json).unwrap();
-        assert_eq!(params["attempt"], expected_attempt);
-        assert_eq!(params["importSetId"], set);
-        assert_eq!(params["phase"], phase);
-        assert_eq!(params["readyCount"], 2);
-        assert_eq!(params["failedCount"], u32::from(!success));
-        assert_eq!(params["error"], serde_json::to_value(error).unwrap());
-        assert_eq!(step.success, Some(success));
-        assert_eq!(step.error_code.as_deref(), error);
-        assert!(step.case_state_hash.is_some());
+    let id = &case.meta.id;
+    let batch = LinuxImportSetRepo::new(&*conn);
+    let sources = DataSourceRepo::new(&*conn);
+    for name in ["first", "second"] {
+        persistence_sqlite::test_fixtures::insert_source(&*conn, &id.0, name, name, "raw", name)
+            .unwrap();
     }
-    let reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
-    assert_eq!(
-        persistence_sqlite::investigation_steps::list_steps(
-            &reader,
-            &case.meta.id.0,
-            &StepFilters::default(),
-        )
-        .unwrap()
-        .len(),
-        4
-    );
-    persistence_sqlite::test_fixtures::corrupt_first_investigation_step(&*conn).unwrap();
+    batch
+        .insert(&LinuxImportSetRecord {
+            id: "events".into(),
+            case_id: id.0.clone(),
+            name: "Events".into(),
+            root_path: "evidence".into(),
+            import_state: "importing".into(),
+            member_count: 2,
+            ready_count: 0,
+            failed_count: 0,
+            last_error: None,
+        })
+        .unwrap();
+    let query =
+        || cluster_service::get_linux_evidence_events(&*conn, &case.case_root, id, "events", 0, 0);
+    for (index, name) in [(0, "first"), (1, "second")] {
+        assert!(matches!(
+            query(),
+            Err(ClusterServiceError::IncompleteImportSet)
+        ));
+        sources
+            .update_import_state(&DataSourceId(name.into()), "ready_metadata", None)
+            .unwrap();
+        batch
+            .insert_member(&LinuxImportSetMemberRecord {
+                import_set_id: "events".into(),
+                member_index: index,
+                source_path: name.into(),
+                source_kind: "raw".into(),
+                data_source_id: Some(name.into()),
+                import_state: "ready_metadata".into(),
+                last_error: None,
+            })
+            .unwrap();
+    }
+    assert!(query().unwrap().is_empty());
+    sources
+        .update_import_state(&DataSourceId("first".into()), "failed", None)
+        .unwrap();
     assert!(matches!(
-        cluster_service::record_linux_import_phase(
-            &*conn,
-            &case.case_root,
-            LinuxImportPhaseInput {
-                case_id: &case.meta.id,
-                import_set_id: "set-a",
-                phase: "initialize",
-                success: true,
-                error: None,
-                ready_count: 2,
-                failed_count: 0,
-            }
-        ),
-        Err(ClusterServiceError::Db(_))
+        query(),
+        Err(ClusterServiceError::IncompleteImportSet)
     ));
-    assert_eq!(
-        persistence_sqlite::investigation_steps::list_steps(
-            &reader,
-            &case.meta.id.0,
-            &StepFilters::default(),
-        )
-        .unwrap()
-        .len(),
-        4,
-        "Query failure must not append a false first attempt"
-    );
 }
 
 fn import_set(

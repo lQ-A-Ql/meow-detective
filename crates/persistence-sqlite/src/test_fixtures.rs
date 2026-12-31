@@ -33,10 +33,10 @@ pub use app_services::continuation::{
     touch_nested_parent_on_commit,
 };
 pub use app_services::integration::case_state::{
-    case_detail_table_presence, corrupt_first_investigation_step, drop_followup_projections,
-    entity_resolution_counts, fail_data_source_delete_audit, latest_case_migration_count,
-    prepare_catalog_recovery, released_artifact_reference_at, remove_latest_case_migration,
-    replace_import_member_source, reset_catalog_phase, set_catalog_publication_digest,
+    case_detail_table_presence, drop_followup_projections, entity_resolution_counts,
+    fail_data_source_delete_audit, latest_case_migration_count, prepare_catalog_recovery,
+    released_artifact_reference_at, remove_latest_case_migration, replace_import_member_source,
+    reset_catalog_phase, set_catalog_publication_digest,
 };
 pub use app_services::integration::ceph::{
     cancel_catalog_preparation, delete_first_view_input, delete_view_attempt,

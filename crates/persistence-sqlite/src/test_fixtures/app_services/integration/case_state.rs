@@ -8,11 +8,6 @@ pub fn drop_followup_projections(session: &impl CaseWriteAccess) -> DbResult<()>
     Ok(())
 }
 
-pub fn corrupt_first_investigation_step(session: &impl CaseWriteAccess) -> DbResult<()> {
-    crate::session::write_conn(session).execute("UPDATE investigation_steps SET params_json='invalid-json' WHERE id=(SELECT id FROM investigation_steps LIMIT 1)", [])?;
-    Ok(())
-}
-
 pub fn replace_import_member_source(
     session: &impl CaseWriteAccess,
     set: &str,
