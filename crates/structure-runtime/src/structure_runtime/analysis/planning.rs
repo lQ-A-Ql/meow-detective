@@ -95,9 +95,7 @@ pub fn analysis_source_seeds(
     capture
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
-    SourceRevisionRepo::new(connection).require_current(&capture.source)?;
-    let (_, content) = SourceRevisionRepo::new(connection)
-        .current(&capture.source.case_id, &capture.source.source_id)?;
+    let content = SourceRevisionRepo::new(connection).current_content(&capture.source)?;
     if content.acquisition_id != capture.acquisition_id || native_id.trim().is_empty() {
         return Err(RuntimeError::InvalidDefinition);
     }

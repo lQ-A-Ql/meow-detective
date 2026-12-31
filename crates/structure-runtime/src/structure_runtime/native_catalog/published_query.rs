@@ -23,11 +23,9 @@ pub(super) fn query(
     capture
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
-    let revisions = SourceRevisionRepo::new(connection);
-    revisions
-        .require_current(&capture.source)
+    let content = SourceRevisionRepo::new(connection)
+        .current_content(&capture.source)
         .map_err(super::errors::database_error)?;
-    let (_, content) = revisions.current(&capture.source.case_id, &capture.source.source_id)?;
     if content.acquisition_id != capture.acquisition_id {
         return Err(RuntimeError::InvalidOutput);
     }

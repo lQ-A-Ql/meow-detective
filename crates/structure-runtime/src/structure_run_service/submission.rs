@@ -82,9 +82,7 @@ fn validate_inputs(
                 {
                     return Err(StructureRunServiceError::CaseMismatch);
                 }
-                revisions.require_current(&capture.source)?;
-                let (_, content) =
-                    revisions.current(&capture.source.case_id, &capture.source.source_id)?;
+                let content = revisions.current_content(&capture.source)?;
                 let windows = submission
                     .version_selection
                     .storage()

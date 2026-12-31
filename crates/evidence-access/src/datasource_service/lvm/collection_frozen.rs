@@ -158,12 +158,8 @@ impl FrozenCollectionSource {
         capture
             .validate()
             .map_err(|_| CollectionPlanError::MemberMismatch)?;
-        let revisions = SourceRevisionRepo::new(connection);
-        revisions
-            .require_current(&capture.source)
-            .map_err(database)?;
-        let (_, revision) = revisions
-            .current(&capture.source.case_id, &capture.source.source_id)
+        let revision = SourceRevisionRepo::new(connection)
+            .current_content(&capture.source)
             .map_err(database)?;
         if revision.acquisition_id != capture.acquisition_id {
             return Err(CollectionPlanError::MemberMismatch);

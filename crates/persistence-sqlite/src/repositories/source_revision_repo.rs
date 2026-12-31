@@ -109,59 +109,62 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
         })
     }
 
-    pub fn require_current(&self, reference: &SourceRevisionRef) -> DbResult<()> {
+    fn read_snapshot<T>(&self, read: impl FnOnce() -> DbResult<T>) -> DbResult<T> {
         let transaction = self
             .conn
             .is_autocommit()
             .then(|| self.conn.unchecked_transaction())
             .transpose()?;
-        self.require_current_revision(reference)?;
-        ancestors::validate(self, &reference.case_id, &reference.source_id, None, false)?;
+        let result = read()?;
         if let Some(transaction) = transaction {
             transaction.commit()?;
         }
-        Ok(())
+        Ok(result)
+    }
+
+    pub fn require_current(&self, reference: &SourceRevisionRef) -> DbResult<()> {
+        self.read_snapshot(|| {
+            self.require_current_revision(reference)?;
+            ancestors::validate(self, &reference.case_id, &reference.source_id, None, false)
+        })
+    }
+
+    pub fn current_content(
+        &self,
+        reference: &SourceRevisionRef,
+    ) -> DbResult<SourceRevisionContent> {
+        self.read_snapshot(|| {
+            let (current, content) = self
+                .find_current(&reference.case_id, &reference.source_id)?
+                .ok_or(DbError::SourceRevisionChanged)?;
+            if current != *reference {
+                return Err(DbError::SourceRevisionChanged);
+            }
+            ancestors::validate(self, &reference.case_id, &reference.source_id, None, false)?;
+            Ok(content)
+        })
     }
 
     pub fn dependency_revisions(
         &self,
         reference: &SourceRevisionRef,
     ) -> DbResult<Vec<SourceRevisionRef>> {
-        let transaction = self
-            .conn
-            .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
-            .transpose()?;
-        let references = ancestors::snapshot(self, reference)?;
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
-        Ok(references)
+        self.read_snapshot(|| ancestors::snapshot(self, reference))
     }
 
     pub fn acquisition_ids(
         &self,
         references: &[SourceRevisionRef],
     ) -> DbResult<Vec<AcquisitionId>> {
-        let transaction = self
-            .conn
-            .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
-            .transpose()?;
-        let mut acquisitions = references
-            .iter()
-            .map(|reference| {
-                self.require_current(reference)?;
-                self.current(&reference.case_id, &reference.source_id)
-                    .map(|(_, content)| content.acquisition_id)
-            })
-            .collect::<DbResult<Vec<_>>>()?;
-        acquisitions.sort_by(|left, right| left.0.cmp(&right.0));
-        acquisitions.dedup();
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
-        Ok(acquisitions)
+        self.read_snapshot(|| {
+            let mut acquisitions = references
+                .iter()
+                .map(|reference| self.current_content(reference).map(|c| c.acquisition_id))
+                .collect::<DbResult<Vec<_>>>()?;
+            acquisitions.sort_by(|left, right| left.0.cmp(&right.0));
+            acquisitions.dedup();
+            Ok(acquisitions)
+        })
     }
 
     fn require_current_revision(&self, reference: &SourceRevisionRef) -> DbResult<()> {
@@ -329,16 +332,10 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
     }
 
     pub fn require_current_inputs(&self, case_id: &str, derived_source_id: &str) -> DbResult<()> {
-        let transaction = self
-            .conn
-            .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
-            .transpose()?;
-        ancestors::validate(self, case_id, derived_source_id, None, true)?;
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
-        Ok(())
+        self.read_snapshot(|| {
+            require_case(self.conn, case_id, derived_source_id)?;
+            ancestors::validate(self, case_id, derived_source_id, None, true)
+        })
     }
 }
 

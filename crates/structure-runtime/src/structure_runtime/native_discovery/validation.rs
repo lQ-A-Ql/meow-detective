@@ -2,7 +2,7 @@ use evidence_access::storage_pools as pools;
 use evidence_access::structure_access as inspection;
 use std::collections::BTreeSet;
 
-use domain::structure::{ConflictReason, SourceCaptureRef};
+use domain::structure::{ConflictReason, SourceCaptureRef, SourceRevisionContent};
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{super::RuntimeError, NativeInputBinding};
@@ -10,20 +10,17 @@ use super::{super::RuntimeError, NativeInputBinding};
 pub(super) fn current_capture(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
-) -> Result<(), RuntimeError> {
+) -> Result<SourceRevisionContent, RuntimeError> {
     capture
         .validate()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
-    let repo = SourceRevisionRepo::new(connection);
-    repo.require_current(&capture.source)
-        .map_err(super::super::native_catalog::catalog_database_error)?;
-    let (_, content) = repo
-        .current(&capture.source.case_id, &capture.source.source_id)
+    let content = SourceRevisionRepo::new(connection)
+        .current_content(&capture.source)
         .map_err(super::super::native_catalog::catalog_database_error)?;
     if content.acquisition_id != capture.acquisition_id {
         return Err(conflict());
     }
-    Ok(())
+    Ok(content)
 }
 
 pub(super) fn bindings(

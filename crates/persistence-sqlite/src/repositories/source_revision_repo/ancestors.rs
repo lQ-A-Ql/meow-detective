@@ -1,4 +1,4 @@
-use super::{require_case, DbError, DbResult, SourceRevisionRef, SourceRevisionRepo};
+use super::{DbError, DbResult, SourceRevisionRef, SourceRevisionRepo};
 use domain::structure::{DigestVerification, ResourceKind, SourceCaptureRef, StorageRoot};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -6,7 +6,7 @@ const MAX_NODES: usize = 1024;
 pub(super) const MAX_EDGES: usize = 4096;
 const MAX_DEPTH: usize = 64;
 
-type Graph = BTreeMap<String, Vec<String>>;
+type Graph = BTreeMap<String, Vec<SourceRevisionRef>>;
 
 impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
     pub(crate) fn require_child_depth(&self, source: &SourceRevisionRef) -> DbResult<()> {
@@ -23,26 +23,30 @@ impl<M: crate::CaseAccessMode> SourceRevisionRepo<'_, M> {
     }
 
     pub fn storage_roots(&self, reference: &SourceRevisionRef) -> DbResult<Vec<StorageRoot>> {
-        self.require_current_revision(reference)?;
-        let (graph, _) =
-            validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
-        graph
-            .iter()
-            .filter(|(_, parents)| parents.is_empty())
-            .map(|(id, _)| {
-                let (source, content) = self.current(&reference.case_id, id)?;
-                Ok(StorageRoot {
-                    capture: SourceCaptureRef {
-                        source,
-                        acquisition_id: content.acquisition_id,
-                    },
-                    verified_container_sha256: content
-                        .container_sha256
-                        .filter(|_| content.container_sha256_status == DigestVerification::Verified)
-                        .map(|digest| digest.to_ascii_lowercase()),
+        self.read_snapshot(|| {
+            self.require_current_revision(reference)?;
+            let (graph, _) =
+                validated_graph(self, &reference.case_id, &reference.source_id, None, false)?;
+            graph
+                .iter()
+                .filter(|(_, parents)| parents.is_empty())
+                .map(|(id, _)| {
+                    let (source, content) = self.current(&reference.case_id, id)?;
+                    Ok(StorageRoot {
+                        capture: SourceCaptureRef {
+                            source,
+                            acquisition_id: content.acquisition_id,
+                        },
+                        verified_container_sha256: content
+                            .container_sha256
+                            .filter(|_| {
+                                content.container_sha256_status == DigestVerification::Verified
+                            })
+                            .map(|digest| digest.to_ascii_lowercase()),
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
     }
 }
 
@@ -62,13 +66,11 @@ pub(super) fn snapshot<M: crate::CaseAccessMode>(
 ) -> DbResult<Vec<SourceRevisionRef>> {
     repo.require_current_revision(reference)?;
     let (graph, _) = validated_graph(repo, &reference.case_id, &reference.source_id, None, false)?;
-    graph
-        .keys()
-        .map(|source| {
-            repo.current(&reference.case_id, source)
-                .map(|(reference, _)| reference)
-        })
-        .collect()
+    let mut revisions = graph.into_values().flatten().collect::<Vec<_>>();
+    revisions.push(reference.clone());
+    revisions.sort_unstable_by(|a, b| a.source_id.cmp(&b.source_id));
+    revisions.dedup();
+    Ok(revisions)
 }
 
 fn validated_graph<M: crate::CaseAccessMode>(
@@ -78,7 +80,6 @@ fn validated_graph<M: crate::CaseAccessMode>(
     proposed_inputs: Option<&[SourceRevisionRef]>,
     require_inputs: bool,
 ) -> DbResult<(Graph, usize)> {
-    require_case(repo.conn, case_id, root)?;
     let mut graph = Graph::new();
     let mut pending = VecDeque::from([root.to_owned()]);
     let mut edges = 0usize;
@@ -104,16 +105,14 @@ fn validated_graph<M: crate::CaseAccessMode>(
         if edges > MAX_EDGES {
             return Err(limit_error(ResourceKind::DependencyEdges, edges, MAX_EDGES));
         }
-        let mut parents = Vec::with_capacity(inputs.len());
-        for input in inputs {
+        for input in &inputs {
             if input.case_id != case_id {
                 return Err(DbError::System("structure dependency case mismatch".into()));
             }
-            repo.require_current_revision(&input)?;
+            repo.require_current_revision(input)?;
             pending.push_back(input.source_id.clone());
-            parents.push(input.source_id);
         }
-        graph.insert(source, parents);
+        graph.insert(source, inputs);
     }
     let depth = validate_topology(&graph, root)?;
     Ok((graph, depth))
@@ -125,7 +124,7 @@ fn bounded_inputs<M: crate::CaseAccessMode>(
     source: &str,
     remaining: usize,
 ) -> DbResult<Vec<SourceRevisionRef>> {
-    let mut statement = repo.conn.prepare(
+    let mut statement = repo.conn.prepare_cached(
         "SELECT parent_source_id, parent_revision FROM structure_view_inputs
          WHERE derived_source_id = ?1 ORDER BY input_ordinal LIMIT ?2",
     )?;
@@ -156,7 +155,7 @@ fn validate_topology(graph: &Graph, root: &str) -> DbResult<usize> {
     for parents in graph.values() {
         for parent in parents {
             *incoming
-                .get_mut(parent.as_str())
+                .get_mut(parent.source_id.as_str())
                 .expect("validated dependency node") += 1;
         }
     }
@@ -177,7 +176,7 @@ fn validate_topology(graph: &Graph, root: &str) -> DbResult<usize> {
                     MAX_DEPTH,
                 ));
             }
-            let parent = parent.as_str();
+            let parent = parent.source_id.as_str();
             let depth = depths.entry(parent).or_default();
             *depth = (*depth).max(next_depth);
             let remaining = incoming.get_mut(parent).expect("validated dependency node");

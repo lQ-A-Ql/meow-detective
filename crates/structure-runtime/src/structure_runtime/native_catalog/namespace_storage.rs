@@ -35,11 +35,7 @@ pub(super) fn validate(
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), RuntimeError> {
-    SourceRevisionRepo::new(connection).require_current(&result.capture.source)?;
-    let (_, content) = SourceRevisionRepo::new(connection).current(
-        &result.capture.source.case_id,
-        &result.capture.source.source_id,
-    )?;
+    let content = SourceRevisionRepo::new(connection).current_content(&result.capture.source)?;
     if content.acquisition_id != result.capture.acquisition_id {
         return Err(RuntimeError::InvalidOutput);
     }

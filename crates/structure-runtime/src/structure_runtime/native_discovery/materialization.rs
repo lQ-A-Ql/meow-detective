@@ -315,11 +315,10 @@ pub(super) fn validate_publication(
     root: &Path,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<(), RuntimeError> {
-    super::validation::current_capture(connection, &result.capture)?;
+    let content = super::validation::current_capture(connection, &result.capture)?;
     super::inputs::validate_plan_parents(connection, &result.plan)?;
     let source = &result.capture.source;
     let revisions = SourceRevisionRepo::new(connection);
-    let (_, content) = revisions.current(&source.case_id, &source.source_id)?;
     if content.logical_size != result.logical_size
         || content.metadata_identity.as_deref() != Some(result.version.id.0.as_str())
     {

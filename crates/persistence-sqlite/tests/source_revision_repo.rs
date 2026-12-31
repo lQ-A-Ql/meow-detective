@@ -34,11 +34,17 @@ fn exact_revision_queries_preserve_history_and_enforce_the_registered_case() {
     let first = repository
         .bind("case-a", "source-a", &original, true)
         .unwrap();
+    assert_eq!(repository.current_content(&first).unwrap(), original);
     let mut replacement = original.clone();
     replacement.metadata_identity = Some("revised-metadata".into());
     let second = repository
         .bind("case-a", "source-a", &replacement, true)
         .unwrap();
+    assert!(matches!(
+        repository.current_content(&first),
+        Err(DbError::SourceRevisionChanged)
+    ));
+    assert_eq!(repository.current_content(&second).unwrap(), replacement);
     assert_eq!(repository.find_revision(&first).unwrap(), Some(original));
     assert_eq!(
         repository.find_revision(&second).unwrap(),
@@ -390,6 +396,12 @@ fn stale_ancestor_invalidates_descendants_and_preserves_unrelated_branch() {
     repo.bind("case-a", "source-a", &replacement, true).unwrap();
     assert!(repo.require_current(&middle).is_err());
     assert!(repo.require_current(&derived).is_err());
+    assert!(matches!(
+        repo.current_content(&derived),
+        Err(DbError::SourceRevisionChanged)
+    ));
+    assert!(repo.storage_roots(&derived).is_err());
+    assert!(repo.dependency_revisions(&derived).is_err());
     assert!(repo.require_current_inputs("case-a", "derived").is_err());
     repo.require_current(&unrelated).unwrap();
     repo.require_current_inputs("case-a", "unrelated").unwrap();
@@ -406,14 +418,18 @@ fn shared_ancestor_dag_is_valid_and_mixed_revisions_are_rejected() {
     let physical = repo.bind("case-a", "source-a", &content(), true).unwrap();
     let left = source_revision(&conn, "left");
     let right = source_revision(&conn, "right");
-    source_revision(&conn, "derived");
+    let derived = source_revision(&conn, "derived");
     repo.bind_inputs("case-a", "left", std::slice::from_ref(&physical))
         .unwrap();
     repo.bind_inputs("case-a", "right", std::slice::from_ref(&physical))
         .unwrap();
-    repo.bind_inputs("case-a", "derived", &[left, right])
+    repo.bind_inputs("case-a", "derived", &[left.clone(), right.clone()])
         .unwrap();
     repo.require_current_inputs("case-a", "derived").unwrap();
+    assert_eq!(
+        repo.dependency_revisions(&derived).unwrap(),
+        [derived, left, right, physical]
+    );
     let mut replacement = content();
     replacement.logical_sha256 = Some("b".repeat(64));
     let updated = repo.bind("case-a", "source-a", &replacement, true).unwrap();

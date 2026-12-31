@@ -177,11 +177,9 @@ pub(super) fn require_capture(
     if sources.case_id(&id)?.0 != capture.source.case_id {
         return Err(RuntimeError::InvalidOutput);
     }
-    let revisions = SourceRevisionRepo::new(connection);
-    revisions
-        .require_current(&capture.source)
-        .map_err(super::errors::database)?;
-    let (_, content) = revisions.current(&capture.source.case_id, &capture.source.source_id)?;
+    let content = SourceRevisionRepo::new(connection)
+        .current_content(&capture.source)
+        .map_err(super::super::native_catalog::catalog_database_error)?;
     if content.acquisition_id != capture.acquisition_id {
         return Err(super::errors::changed());
     }

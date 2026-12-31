@@ -1,6 +1,6 @@
 use domain::structure::{CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement};
 
-use super::super::RuntimeError;
+use super::super::{native_catalog::catalog_database_error, RuntimeError};
 
 pub(super) fn missing(requirement: EvidenceRequirement) -> RuntimeError {
     RuntimeError::missing(requirement)
@@ -14,10 +14,6 @@ pub(super) fn native(error: impl std::error::Error + Send + Sync + 'static) -> R
     RuntimeError::Io(std::io::Error::other(error))
 }
 
-pub(super) fn database(error: persistence_sqlite::DbError) -> RuntimeError {
-    super::super::native_catalog::catalog_database_error(error)
-}
-
 pub(super) fn cephfs(
     error: ceph_reconstruction::ceph_reconstruction::CephFsSourceError,
 ) -> RuntimeError {
@@ -25,7 +21,7 @@ pub(super) fn cephfs(
     match error {
         CephFsSourceError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
         CephFsSourceError::StalePublication => changed(),
-        CephFsSourceError::Database(error) => database(error),
+        CephFsSourceError::Database(error) => catalog_database_error(error),
         CephFsSourceError::Io(error) => super::super::proof_state::classify(error),
         CephFsSourceError::PresenceNotProven(_) => {
             missing(EvidenceRequirement::NativeVersionWitness)
@@ -45,7 +41,7 @@ pub(super) fn derived(
         DerivedSourceError::ProcessingCancelled => {
             RuntimeError::cancelled(CancellationScope::Target)
         }
-        DerivedSourceError::Database(error) => database(error),
+        DerivedSourceError::Database(error) => catalog_database_error(error),
         DerivedSourceError::Io(error) => super::super::proof_state::classify(error),
         DerivedSourceError::IncompleteScope
         | DerivedSourceError::MissingInventory { .. }

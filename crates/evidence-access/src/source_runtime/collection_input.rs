@@ -190,10 +190,8 @@ impl CollectionInput {
                 use persistence_sqlite::repositories::DataSourceRepo;
                 use persistence_sqlite::repositories::SourceRevisionRepo;
                 content.validate()?;
-                let repo = SourceRevisionRepo::new(connection);
-                repo.require_current(source).map_err(database_error)?;
-                let (_, revision) = repo
-                    .current(&source.case_id, &source.source_id)
+                let revision = SourceRevisionRepo::new(connection)
+                    .current_content(source)
                     .map_err(database_error)?;
                 let id = domain::DataSourceId(source.source_id.clone());
                 let sources = DataSourceRepo::new(connection);
