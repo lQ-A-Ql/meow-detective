@@ -19,9 +19,7 @@ pub(super) fn execute(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let super::probe::Parameters { input } =
-        super::probe::Parameters::deserialize(&activity.parameters)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let super::probe::Parameters { input } = activity.decode_parameters()?;
     let capture = &input.capture;
     if activity.subject.source() != Some(capture) {
         return Err(RuntimeError::InvalidDefinition);

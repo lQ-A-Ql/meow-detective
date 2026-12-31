@@ -26,8 +26,7 @@ pub(super) fn execute(
     import_events: Option<&dyn ImportEventSink>,
     profiler: Option<&ImportProfiler>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let parameters: CatalogParameters = serde_json::from_value(activity.parameters.clone())
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let parameters: CatalogParameters = activity.decode_parameters()?;
     if activity.subject.source() != Some(&input.capture)
         || parameters.input.capture != input.capture
         || parameters.input.capability.revision != input.capture.source.revision

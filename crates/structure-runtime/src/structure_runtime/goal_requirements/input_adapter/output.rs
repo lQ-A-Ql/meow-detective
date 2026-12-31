@@ -75,9 +75,8 @@ pub(in crate::structure_runtime) fn validate_output(
     analysis: &LayerAnalysisResult,
     capabilities: &[CapabilityEntry],
 ) -> Result<(), RuntimeError> {
-    let payload: Payload = serde_json::from_value(analysis.details.clone())?;
-    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let payload = Payload::deserialize(&analysis.details)?;
+    let parameters: Parameters = activity.decode_parameters()?;
     if activity.subject.source() != Some(&payload.capture)
         || payload.capture != parameters.capture
         || payload.input != parameters.input
@@ -109,7 +108,7 @@ pub(in crate::structure_runtime) fn validate_inputs(
     analysis: &LayerAnalysisResult,
     capabilities: &super::super::super::frontier::CapabilityIndex,
 ) -> Result<(), RuntimeError> {
-    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())?;
+    let parameters = Parameters::deserialize(&activity.parameters)?;
     if analysis.profile_id != super::ADAPTER
         || capabilities
             .get(&parameters.input.id)?
@@ -144,8 +143,7 @@ fn parameters(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<Parameters, RuntimeError> {
-    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let parameters: Parameters = activity.decode_parameters()?;
     if parameters.profiles != context.request.analysis_profiles
         || parameters.capture.source.case_id != context.request.case_id
         || activity.subject.source() != Some(&parameters.capture)

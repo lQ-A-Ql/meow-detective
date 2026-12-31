@@ -13,8 +13,7 @@ pub(super) fn execute(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let parameters: NamespaceParameters = serde_json::from_value(activity.parameters.clone())
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let parameters: NamespaceParameters = activity.decode_parameters()?;
     let target = activity
         .subject
         .target()

@@ -150,8 +150,7 @@ fn inventory_already_published(
         return Ok(false);
     };
     let parameters: super::namespace_definition::NamespaceParameters =
-        serde_json::from_value(definition.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        definition.decode_parameters()?;
     let runs = persistence_sqlite::repositories::StructureRunRepo::new(&queries.connection);
     Ok(runs.has_published_inventory(
         queries.owner,

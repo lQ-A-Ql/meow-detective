@@ -37,8 +37,7 @@ impl MaterializeOperation {
         activity: &ActivityDefinition,
         use_plan: impl FnOnce(&NativePlanReference) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: Parameters = activity.decode_parameters()?;
         let state = self.state.lock().map_err(|_| super::state_error())?;
         let plan = state
             .plans
@@ -162,8 +161,7 @@ impl StructureOperation for MaterializeOperation {
         let Some(NativeActivityResult::Derived(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
         };
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: Parameters = activity.decode_parameters()?;
         if parameters.fingerprint != result.plan.fingerprint {
             return Err(RuntimeError::InvalidOutput);
         }

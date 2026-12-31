@@ -84,8 +84,7 @@ impl StructureOperation for TopologyOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: Parameters = activity.decode_parameters()?;
         if definition(
             self.descriptor(),
             &activity.scope_id,

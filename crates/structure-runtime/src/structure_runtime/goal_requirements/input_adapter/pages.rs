@@ -2,6 +2,7 @@ use domain::structure::{ActivityState, SourceRevisionRef, TargetCoverage};
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
 use persistence_sqlite::repositories::RunCheckpoint;
 use persistence_sqlite::repositories::StructureRunRepo;
+use serde::Deserialize;
 use std::path::Path;
 
 use super::super::super::{
@@ -131,9 +132,8 @@ pub(in crate::structure_runtime) fn read_page(
     source: &SourceRevisionRef,
     checkpoint: &RunCheckpoint,
 ) -> Result<Payload, RuntimeError> {
-    let reference: AnalysisResultRef =
-        serde_json::from_value(checkpoint.payload["reference"].clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+    let reference = AnalysisResultRef::deserialize(&checkpoint.payload["reference"])
+        .map_err(|_| RuntimeError::InvalidOutput)?;
     let stored = read_analysis_result(root, source, &checkpoint.checkpoint_id)?;
     if stored.reference != reference
         || stored.receipt.id != checkpoint.checkpoint_id

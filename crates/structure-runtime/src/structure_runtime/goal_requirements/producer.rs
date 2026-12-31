@@ -1,5 +1,4 @@
 use crate::runs::NativeProcessingKind;
-use crate::runs::NativeProcessingResult;
 use domain::structure::{ActivityState, StructureGoalFailure, StructureGoalResult, TargetStatus};
 
 use super::super::{
@@ -113,11 +112,8 @@ fn validate_output(
     let Some(kind) = kind else {
         return Ok(true);
     };
-    let output: NativeProcessingResult = serde_json::from_value(analysis.details.clone())?;
-    if output.kind != kind
-        || output.source_revision != analysis.source_revision
-        || definition.work.goal_id != kind.as_str()
-    {
+    let output = analysis.processing_result()?;
+    if output.kind != kind || definition.work.goal_id != kind.as_str() {
         return Err(RuntimeError::InvalidOutput);
     }
     Ok(output.is_complete())

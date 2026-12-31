@@ -1,5 +1,6 @@
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::ProjectionIntent;
+use serde::Deserialize;
 
 use super::{
     manifest::{self, LineageCheckpoint},
@@ -39,8 +40,7 @@ pub(super) fn load(
     let record = repository
         .version(case_id, &intent.assertion_version_id)?
         .ok_or(LineagePublicationError::Binding)?;
-    let manifest: LineageManifest =
-        serde_json::from_value(record.version.definition().payload["manifest"].clone())?;
+    let manifest = LineageManifest::deserialize(&record.version.definition().payload["manifest"])?;
     let identity = manifest::ManifestIdentity::new(&manifest)?;
     let checkpoint = identity.checkpoint(&intent.projection)?;
     if checkpoint.case_id != case_id

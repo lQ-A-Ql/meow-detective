@@ -77,8 +77,7 @@ impl StructureOperation for RegisteredRangeOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters: RegisteredParameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: RegisteredParameters = activity.decode_parameters()?;
         let Some(TargetSelector::Block { range, view_id }) = activity.subject.target() else {
             return Err(RuntimeError::InvalidDefinition);
         };

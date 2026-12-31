@@ -52,8 +52,7 @@ impl StructureOperation for CephSourceOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let input: NativeInputBinding = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let input: NativeInputBinding = activity.decode_parameters()?;
         super::binding::validate_inputs(std::slice::from_ref(&input), activity, context)?;
         context.require_running_activity(&context.connection, activity)?;
         let evidence = super::evidence::query(

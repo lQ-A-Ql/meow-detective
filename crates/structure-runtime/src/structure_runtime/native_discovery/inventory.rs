@@ -6,6 +6,7 @@ use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
 use evidence_access::storage_pools::{BtrfsDeviceIdentity, MdRaidMemberOrigin, MdRaidSuperblock};
 use persistence_sqlite::repositories::{CephRbdLineageRepo, SourceRevisionRepo, StorageObjectRepo};
 use persistence_sqlite::CaseWriteTx;
+use serde::Deserialize;
 
 use super::super::{native_ceph::NativeCephResult, NativeActivityResult, RuntimeError};
 use super::{
@@ -286,7 +287,7 @@ fn observations(
                     .details
                     .get("superblock")
                     .unwrap_or(&observation.details);
-                let metadata: MdRaidSuperblock = serde_json::from_value(details.clone())?;
+                let metadata = MdRaidSuperblock::deserialize(details)?;
                 let mut input = md(tx, source, &metadata, range)?;
                 if let Some(lv) = observation.details["lvUuid"].as_str() {
                     input.role = format!("lv:{lv}");
@@ -311,8 +312,7 @@ fn observations(
             _ => {}
         }
     }
-    let devices: Vec<(u64, BtrfsDeviceIdentity)> =
-        serde_json::from_value(result.probe["btrfsDevices"].clone())?;
+    let devices = Vec::<(u64, BtrfsDeviceIdentity)>::deserialize(&result.probe["btrfsDevices"])?;
     for (offset, device) in devices {
         rows.push((
             "btrfs_pool",

@@ -71,9 +71,7 @@ impl UnlockedCatalogResult {
         capabilities: &[CapabilityEntry],
         proof: &SnapshotAnalysisProof,
     ) -> Result<(), RuntimeError> {
-        let parameters: UnlockedCatalogParameters =
-            serde_json::from_value(activity.parameters.clone())
-                .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: UnlockedCatalogParameters = activity.decode_parameters()?;
         if parameters.selection != self.catalog.identity.selection()
             || parameters.input != self.input
             || activity.subject.source() != Some(self.source_capture())

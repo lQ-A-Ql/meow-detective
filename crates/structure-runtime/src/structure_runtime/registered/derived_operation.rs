@@ -75,8 +75,7 @@ impl StructureOperation for DerivedRangeOperation {
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        let parameters: RegisteredParameters = serde_json::from_value(activity.parameters.clone())
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: RegisteredParameters = activity.decode_parameters()?;
         let capture = capture(activity, context, &parameters)?;
         let version = derived::version(&context.connection, &capture)?;
         let view_id = derived::view_id(&context.connection, &capture)?;

@@ -93,8 +93,7 @@ impl StructureOperation for CephCollectionOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters = Parameters::deserialize(&activity.parameters)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: Parameters = activity.decode_parameters()?;
         super::binding::validate_inputs(&parameters.inputs, activity, context)?;
         context.require_running_activity(&context.connection, activity)?;
         let cached = {

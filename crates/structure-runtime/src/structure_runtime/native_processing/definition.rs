@@ -1,4 +1,3 @@
-use serde::Deserialize;
 use std::collections::BTreeSet;
 
 use domain::structure::{
@@ -64,8 +63,7 @@ pub(super) fn parameters(
     activity: &ActivityDefinition,
     context: &super::super::ExecutionContext<'_>,
 ) -> Result<Parameters, RuntimeError> {
-    let parameters = Parameters::deserialize(&activity.parameters)
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let parameters: Parameters = activity.decode_parameters()?;
     let platform = operation.platform(&parameters.capture, &parameters.native_roles)?;
     let expected_plugins = operation
         .kind

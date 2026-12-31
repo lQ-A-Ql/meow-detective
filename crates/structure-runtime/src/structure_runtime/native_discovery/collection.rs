@@ -79,8 +79,7 @@ impl StructureOperation for CollectionOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters = Parameters::deserialize(&activity.parameters)
-            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters: Parameters = activity.decode_parameters()?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
         if !NativeInputBinding::matches_set(&parameters.inputs, &activity.subject) {
             return Err(RuntimeError::InvalidDefinition);

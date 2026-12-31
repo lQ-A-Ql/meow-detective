@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -5,7 +6,7 @@ use super::{
     NativeVersion, RunOwner, RuntimeError, StorageInventory,
 };
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Volume {
     uuid: String,
@@ -41,7 +42,7 @@ pub(super) fn record(
         }
     }
     for (seqno, source, fact) in groups.into_values() {
-        let volumes: Vec<Volume> = serde_json::from_value(fact.details["logicalVolumes"].clone())?;
+        let volumes = Vec::<Volume>::deserialize(&fact.details["logicalVolumes"])?;
         for volume in volumes.into_iter().filter(|v| v.visible) {
             let Some(required) = volume.required_devices else {
                 continue;

@@ -143,7 +143,7 @@ pub(in crate::structure_runtime) fn with_target_results(
     checkpoint: &RunCheckpoint,
     results: &[TargetResult],
 ) -> Result<RunCheckpoint, RuntimeError> {
-    let mut stored: StoredOutput = serde_json::from_value(checkpoint.payload.clone())?;
+    let mut stored = StoredOutput::deserialize(&checkpoint.payload)?;
     let (target_results, suppressed) = match &mut stored {
         StoredOutput::Range(value) => (
             &mut value.target_results,

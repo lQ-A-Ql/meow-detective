@@ -22,6 +22,10 @@ pub struct ActivityDefinition {
 }
 
 impl ActivityDefinition {
+    pub(super) fn decode_parameters<'a, T: Deserialize<'a>>(&'a self) -> Result<T, RuntimeError> {
+        T::deserialize(&self.parameters).map_err(|_| RuntimeError::InvalidDefinition)
+    }
+
     pub fn key(&self) -> Result<String, RuntimeError> {
         self.validate()?;
         Ok(self.work.key()?)

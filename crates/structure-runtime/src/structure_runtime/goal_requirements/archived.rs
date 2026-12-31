@@ -4,6 +4,7 @@ use domain::structure::{
 };
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::StructureRunRepo;
+use serde::Deserialize;
 
 use super::super::{
     frontier::CapabilityEntry, native_processing::NATIVE_PROCESSING_ADAPTER, RuntimeError,
@@ -118,11 +119,7 @@ pub(super) fn namespace(
         {
             continue;
         }
-        return Ok(Some(CapabilityEntry {
-            capability: serde_json::from_value(definition.parameters["input"].clone())?,
-            native_roles: serde_json::from_value(definition.parameters["nativeRoles"].clone())?,
-            scope_id: definition.scope_id.clone(),
-        }));
+        return namespace_entry(&definition.parameters, &definition.scope_id).map(Some);
     }
     for stored in work(context, consumer, None) {
         let stored = stored?;
@@ -130,14 +127,21 @@ pub(super) fn namespace(
         if definition["work"]["adapterId"] != NATIVE_PROCESSING_ADAPTER {
             continue;
         }
-        return Ok(Some(CapabilityEntry {
-            capability: serde_json::from_value(definition["parameters"]["input"].clone())?,
-            native_roles: serde_json::from_value(definition["parameters"]["nativeRoles"].clone())?,
-            scope_id: definition["scopeId"]
-                .as_str()
-                .ok_or(RuntimeError::InvalidOutput)?
-                .into(),
-        }));
+        let scope = definition["scopeId"]
+            .as_str()
+            .ok_or(RuntimeError::InvalidOutput)?;
+        return namespace_entry(&definition["parameters"], scope).map(Some);
     }
     Ok(None)
+}
+
+fn namespace_entry(
+    parameters: &serde_json::Value,
+    scope: &str,
+) -> Result<CapabilityEntry, RuntimeError> {
+    Ok(CapabilityEntry {
+        capability: Deserialize::deserialize(&parameters["input"])?,
+        native_roles: Deserialize::deserialize(&parameters["nativeRoles"])?,
+        scope_id: scope.into(),
+    })
 }

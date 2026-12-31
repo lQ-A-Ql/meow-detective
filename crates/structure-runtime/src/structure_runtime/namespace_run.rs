@@ -9,7 +9,7 @@ use persistence_source::analysis_results::{
 };
 use persistence_sqlite::repositories::NamespaceCheckpointRecord;
 use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::FileNamespaceSnapshot;
 use source_kernel::source_runtime::NamespaceCheckpoint;
 use source_kernel::source_runtime::NamespaceSnapshotError;
@@ -141,8 +141,9 @@ impl NamespaceRun {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }
         self.last_output = Some(stored.reference);
-        let page: source_kernel::source_runtime::NamespaceSnapshotPage =
-            serde_json::from_value(stored.output["page"].clone())?;
+        let page = source_kernel::source_runtime::NamespaceSnapshotPage::deserialize(
+            &stored.output["page"],
+        )?;
         if page.next_cursor != self.checkpoint.next_cursor
             || Some(&page.page_blake3) != self.checkpoint.last_page_blake3.as_ref()
             || page.first_ordinal.checked_add(page.entries.len() as u64)
@@ -156,7 +157,7 @@ impl NamespaceRun {
         if self.checkpoint.eof {
             return Ok(self);
         }
-        let resume: NamespaceCheckpoint = serde_json::from_value(stored.output["resume"].clone())?;
+        let resume = NamespaceCheckpoint::deserialize(&stored.output["resume"])?;
         if Some(&resume.cursor) != self.checkpoint.next_cursor.as_ref()
             || Some(&resume.last_page_blake3) != self.checkpoint.last_page_blake3.as_ref()
         {
