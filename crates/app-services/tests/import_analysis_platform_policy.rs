@@ -13,6 +13,9 @@ use persistence_source::repositories::TimelineRepo;
 use persistence_sqlite::repositories::JobRepo;
 use structure_run_capabilities::StructureRunCapabilityPort;
 use testing::builders::build_prefetch_v30;
+
+#[path = "support/chromium_history.rs"]
+mod chromium_history;
 use testing::fixtures::workspace;
 
 #[path = "support/unified_import_fixture.rs"]
@@ -71,18 +74,12 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
         .join("User Data")
         .join("Default");
     std::fs::create_dir_all(&history_dir).expect("create browser history directory");
-    storage_test_support::chromium::write_chromium_history(
+    chromium_history::write_history(
         &history_dir.join("History"),
-        &[storage_test_support::chromium::ChromiumHistoryRow {
-            id: 1,
-            url: "https://example.test/".into(),
-            title: "Platform policy".into(),
-            visit_count: 1,
-            last_visit_time: 13_300_000_000_000_001,
-            visit_time: 13_300_000_000_000_001,
-        }],
-    )
-    .expect("seed browser history database");
+        &["https://example.test/".into()],
+        "Platform policy",
+        13_300_000_000_000_001,
+    );
 }
 
 fn run_logical_import(

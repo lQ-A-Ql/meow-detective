@@ -22,7 +22,7 @@ pub struct AnalysisInput<'case> {
 
 pub(crate) struct ExtractionAdmission {
     buffers: source_kernel::resources::Workspace,
-    _e01: Option<std::sync::Arc<image_access::e01_plan::SharedPlan>>,
+    _e01: Option<std::sync::Arc<evidence_access::source_runtime::E01AnalysisPlan>>,
 }
 
 impl ExtractionAdmission {
@@ -173,7 +173,7 @@ impl<'case> AnalysisInput<'case> {
         let sources = DataSourceRepo::new(&*self.case_connection);
         let e01 = if sources.source_kind(&self.source_id)? == DataSourceKind::E01 {
             let path = sources.source_path(&self.source_id)?;
-            Some(image_access::e01_reader_cache::acquire_analysis_plan(
+            Some(evidence_access::source_runtime::acquire_e01_analysis_plan(
                 Path::new(&path),
                 &self.case_id.0,
                 cancel,

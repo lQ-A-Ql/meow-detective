@@ -198,30 +198,3 @@ pub fn exit_during_publication(
     connection.execute_batch(trigger)?;
     Ok(())
 }
-
-/// Create the Chrome history evidence used by report paging acceptance tests.
-pub fn write_chrome_history(path: &std::path::Path, count: usize) -> DbResult<()> {
-    let mut database = rusqlite::Connection::open(path)?;
-    database.execute_batch(
-        "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT,title TEXT,visit_count INTEGER,last_visit_time INTEGER);
-         CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER);",
-    )?;
-    let tx = database.transaction()?;
-    for index in 1..=count {
-        let timestamp = 13_348_540_800_000_000i64 + index as i64;
-        tx.execute(
-            "INSERT INTO urls VALUES(?1,?2,'report visit',1,?3)",
-            rusqlite::params![
-                index as i64,
-                format!("https://report.example/{index}"),
-                timestamp
-            ],
-        )?;
-        tx.execute(
-            "INSERT INTO visits VALUES(?1,?1,?2)",
-            rusqlite::params![index as i64, timestamp],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
-}

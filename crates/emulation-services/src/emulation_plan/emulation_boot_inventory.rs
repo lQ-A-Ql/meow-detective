@@ -1,7 +1,9 @@
 use super::emulation_boot_binding::{inspect_assets, BootVolume};
 use super::EmulationPlanError;
+use evidence_access::datasource_service::{
+    detect_image_filesystem_from_tables, ImageFilesystemProbe, PartitionTables,
+};
 use evidence_core::{EvidenceReader, FileSystemReader};
-use image_access::partition_probe::{detect_image_filesystem_from_tables, PartitionTables};
 use std::io::{Seek, SeekFrom};
 
 #[derive(Default)]
@@ -44,7 +46,7 @@ impl BootInventory {
 
     fn inspect_candidates(
         &mut self,
-        probe: &image_access::partition_probe::ImageFilesystemProbe,
+        probe: &ImageFilesystemProbe,
         mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, EmulationPlanError>,
     ) -> Result<(), EmulationPlanError> {
         if probe.candidates.len() > 64 {

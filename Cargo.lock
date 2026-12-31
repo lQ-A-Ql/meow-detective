@@ -137,7 +137,6 @@ dependencies = [
  "flate2",
  "fs-ntfs",
  "hex",
- "image-access",
  "image-e01",
  "infrastructure",
  "persistence-source",
@@ -2058,7 +2057,6 @@ dependencies = [
  "fs-ntfs",
  "fs-xfs",
  "hex",
- "image-access",
  "image-e01",
  "infrastructure",
  "lru 0.19.0",
@@ -3627,7 +3625,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "source-kernel",
- "storage-test-support",
  "structure-runtime",
  "tempfile",
  "testing",
@@ -6968,12 +6965,8 @@ name = "storage-test-support"
 version = "0.1.1"
 dependencies = [
  "domain",
- "hex",
  "persistence-source",
  "persistence-sqlite",
- "rusqlite",
- "sha2 0.10.9",
- "tempfile",
 ]
 
 [[package]]

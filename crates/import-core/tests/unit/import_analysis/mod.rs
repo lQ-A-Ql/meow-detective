@@ -8,6 +8,7 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId,
 };
+use persistence_source::test_fixtures::RetainedAnalysisWorker;
 use persistence_source::SourceWriteAccess;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
@@ -15,7 +16,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
-use storage_test_support::worker::RetainedAnalysisWorker;
 use structure_runtime::runs::{
     execute_native_processing, NativeProcessingError, NativeProcessingKind,
 };

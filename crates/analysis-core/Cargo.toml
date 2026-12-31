@@ -35,7 +35,6 @@ persistence-sqlite.workspace = true
 persistence-source.workspace = true
 evidence-core.workspace = true
 source-kernel.workspace = true
-image-access.workspace = true
 ceph-reconstruction.workspace = true
 evidence-access.workspace = true
 timeline.workspace = true

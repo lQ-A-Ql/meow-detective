@@ -25,6 +25,8 @@ pub(crate) mod metadata;
 pub(crate) mod provenance;
 pub(crate) mod reconstruction;
 pub(crate) mod runtime;
+mod search_ids;
+pub use search_ids::SearchIdSorter;
 pub(crate) mod source_kernel;
 pub(crate) mod structure;
 
@@ -92,8 +94,7 @@ pub use app_services::unit::report::{
     allow_analysis_confirmation, assertion_count, document_facts, exit_during_publication,
     generation_audit_count, observe_publication_work, observe_view_input_reads,
     publication_counts as report_publication_counts, reject_analysis_confirmation,
-    reject_completion, report_facts, stop_observing_publication_work, write_chrome_history,
-    ProcessExitPhase,
+    reject_completion, report_facts, stop_observing_publication_work, ProcessExitPhase,
 };
 pub use audit::remove_required_ledger;
 pub use ceph_fs_lineage::{remove_derived_source, seed_lineage_case};

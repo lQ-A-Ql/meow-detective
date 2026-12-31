@@ -1,6 +1,6 @@
 //! Data-source attachment, partition queries, and source catalog projection.
 //!
-//! Partition probe items are selected from `source-kernel::partition_probe`.
+//! Partition probe items are selected from `image_access::partition_probe`.
 //! Probe `PartitionRecord` and persisted `StoredPartitionRecord` remain distinct.
 
 use domain::DataSourceKind;
@@ -23,12 +23,13 @@ pub use crate::partition_storage_service::{
 };
 pub use attach::{attach_data_source, attach_data_source_with_storage, classify_data_source_path};
 pub use image_access::partition_probe::{
-    assign_effective_partition_indices, detect_image_filesystem, effective_partition_index,
-    has_bluestore_label, is_exfat_boot_sector, kind_label as fs_magic_kind_label,
-    partition_display_name, probe_direct_ntfs_volume, read_boot_filesystem, read_filesystem_uuid,
-    volume_display_name, DataSourceError, ImageFilesystemCandidate, ImageFilesystemKind,
-    ImageFilesystemProbe, ImageFilesystemSource, LvmDiscoverySource, LvmLogicalVolumeIdentity,
-    LvmPhysicalVolumeSource, PartitionRecord, PartitionStatus, Result, UnsupportedImageKind,
+    assign_effective_partition_indices, detect_image_filesystem,
+    detect_image_filesystem_from_tables, effective_partition_index, has_bluestore_label,
+    is_exfat_boot_sector, kind_label as fs_magic_kind_label, partition_display_name,
+    probe_direct_ntfs_volume, read_boot_filesystem, read_filesystem_uuid, volume_display_name,
+    DataSourceError, ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe,
+    ImageFilesystemSource, LvmDiscoverySource, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
+    PartitionRecord, PartitionStatus, PartitionTables, Result, UnsupportedImageKind,
     UnsupportedImageVolume,
 };
 pub fn list_local_disks() -> Result<Vec<evidence_core::LocalDiskInfo>> {

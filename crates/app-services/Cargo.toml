@@ -63,7 +63,7 @@ fs-ntfs.workspace = true
 persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
 persistence-source = { workspace = true, features = ["test-fixtures"] }
 transport.workspace = true
-artifacts-browser.workspace = true
+artifacts-browser = { workspace = true, features = ["test-fixtures"] }
 prost.workspace = true
 rand.workspace = true
 cpio.workspace = true

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use persistence_sqlite::DbResult;
+use crate::DbResult;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 

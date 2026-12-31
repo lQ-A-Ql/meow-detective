@@ -1,5 +1,5 @@
+use persistence_sqlite::test_fixtures::SearchIdSorter;
 use sha2::{Digest, Sha256};
-use storage_test_support::search_ids::SearchIdSorter;
 
 #[test]
 fn search_ids_are_unique_and_hashed_in_binary_order() {

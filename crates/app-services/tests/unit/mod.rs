@@ -1,3 +1,5 @@
+#[path = "../support/chromium_history.rs"]
+pub(crate) mod chromium_history;
 mod import_pipeline;
 #[path = "../support/query_identity.rs"]
 pub(crate) mod query_identity;

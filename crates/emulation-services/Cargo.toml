@@ -33,7 +33,6 @@ evidence-core.workspace = true
 evidence-emulation.workspace = true
 evidence-access.workspace = true
 source-kernel.workspace = true
-image-access.workspace = true
 persistence-source.workspace = true
 persistence-sqlite.workspace = true
 artifacts-linux.workspace = true

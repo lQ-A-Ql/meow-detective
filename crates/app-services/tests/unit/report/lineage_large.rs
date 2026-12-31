@@ -6,7 +6,15 @@ use persistence_sqlite::repositories::EvidenceLineageRepo;
 fn write_history(root: &std::path::Path, count: usize) {
     let directory = root.join("Users/Alice/AppData/Local/Google/Chrome/User Data/Default");
     std::fs::create_dir_all(&directory).unwrap();
-    fixtures::write_chrome_history(&directory.join("History"), count).unwrap();
+    let urls = (1..=count)
+        .map(|index| format!("https://report.example/{index}"))
+        .collect::<Vec<_>>();
+    crate::tests::chromium_history::write_history(
+        &directory.join("History"),
+        &urls,
+        "report visit",
+        13_348_540_800_000_001,
+    );
 }
 
 fn page_chain(pages: &[AssertionSemanticVersion]) {

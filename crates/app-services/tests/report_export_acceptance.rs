@@ -15,8 +15,9 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
-use storage_test_support::chromium::{write_chromium_history, ChromiumHistoryRow};
 
+#[path = "support/chromium_history.rs"]
+mod chromium_history;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -241,17 +242,15 @@ fn create_logical_evidence(root: &Path) -> PathBuf {
     }
     let browser = evidence.join("Users/Alice/AppData/Local/Google/Chrome/User Data/Default");
     std::fs::create_dir_all(&browser).unwrap();
-    let rows = (1..=1003)
-        .map(|index| ChromiumHistoryRow {
-            id: index,
-            url: format!("https://report-raw-row.example/{index}"),
-            title: "report raw visit".into(),
-            visit_count: 1,
-            last_visit_time: 13_348_540_800_000_000i64 + index,
-            visit_time: 13_348_540_800_000_000i64 + index,
-        })
+    let urls = (1..=1003)
+        .map(|index| format!("https://report-raw-row.example/{index}"))
         .collect::<Vec<_>>();
-    write_chromium_history(&browser.join("History"), &rows).unwrap();
+    chromium_history::write_history(
+        &browser.join("History"),
+        &urls,
+        "report raw visit",
+        13_348_540_800_000_001,
+    );
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/email/multipart.eml");
     std::fs::copy(fixture, evidence.join("message.eml")).unwrap();

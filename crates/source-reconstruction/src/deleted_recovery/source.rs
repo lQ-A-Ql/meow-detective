@@ -83,7 +83,7 @@ pub(super) fn open_target_reader(
     target: &RecoveryTarget,
 ) -> Result<(Box<dyn EvidenceReader>, u64), DeletedRecoveryError> {
     if source.kind == DataSourceKind::CephRbd {
-        let reader = evidence_access::ceph::build_derived_rbd_runtime(
+        let reader = evidence_access::source_runtime::build_derived_rbd_runtime(
             &context.case_conn,
             context.case_root,
             context.case_id,

@@ -1,4 +1,4 @@
-//! Analysis worker files for import isolation tests.
+//! Retained staging database for source isolation tests.
 use persistence_sqlite::DbResult;
 use std::path::Path;
 

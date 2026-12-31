@@ -146,7 +146,7 @@ pub fn verify_cached_versions(fixture: &Fixture, capture: &SourceCaptureRef, exp
         &capture.source,
     )
     .unwrap();
-    let mut reader = evidence_access::ceph::build_derived_rbd_runtime_bound(
+    let mut reader = evidence_access::source_runtime::build_derived_rbd_runtime_bound(
         &fixture.connection,
         fixture.root.path(),
         scope,
@@ -260,7 +260,7 @@ pub fn verify_lineage_change(fixture: &Fixture, capture: &SourceCaptureRef) {
     let mut changed = original.clone();
     changed.lineage.object_prefix.push_str(".changed");
     repo.replace_aggregate(&changed).unwrap();
-    let error = evidence_access::ceph::build_derived_rbd_runtime(
+    let error = evidence_access::source_runtime::build_derived_rbd_runtime(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,
@@ -323,7 +323,7 @@ pub fn verify_corrupt_native_data(
         &capture.source,
     )
     .unwrap();
-    let mut reader = evidence_access::ceph::build_derived_rbd_runtime_bound(
+    let mut reader = evidence_access::source_runtime::build_derived_rbd_runtime_bound(
         &fixture.connection,
         fixture.root.path(),
         scope,

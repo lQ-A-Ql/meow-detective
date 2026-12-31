@@ -14,7 +14,9 @@ use persistence_sqlite::{DbError, DbResult};
 pub(crate) mod app_services;
 pub(crate) mod evidence_access;
 mod wal_observation;
+mod worker;
 pub use wal_observation::{populate_wal_observation, wal_observation_session};
+pub use worker::RetainedAnalysisWorker;
 mod desktop;
 mod observation;
 pub use desktop::{

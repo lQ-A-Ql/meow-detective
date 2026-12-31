@@ -20,8 +20,9 @@
   packages, are outside the workspace graph.
 
   Desktop allows exactly the ten named package identities below, with at most
-  ten distinct direct workspace destinations. Only the four documented service
-  boundary owners may directly depend on workspace fs-*/image-* packages.
+  ten distinct direct workspace destinations. The service boundary owners may
+  depend on workspace fs-*/image-* packages. The image-access adapter owns
+  only the fs-lvm and image-e01 format edges. The source kernel owns neither.
   Current filesystem/image drivers and platform artifact parsers are explicitly
   classified below; neither category receives a blanket owner exemption. A new
   driver-to-driver or platform-parser-to-driver edge needs an approved exact
@@ -46,12 +47,12 @@ $script:LayerDesktopNames = @(
   'infrastructure', 'evidence-mount', 'physical-mount', 'evidence-emulation',
   'emulation-services'
 )
-$script:LayerBoundaryOwners = @('evidence-access', 'evidence-block', 'source-kernel', 'ceph-reconstruction')
+$script:LayerBoundaryOwners = @('evidence-access', 'evidence-block', 'ceph-reconstruction')
 $script:LayerUpperServices = @('app-services', 'import-core', 'structure-runtime', 'source-reconstruction', 'emulation-services')
 # Actual workspace drivers at Stage 4; this inventory grants no outbound bypass.
 $script:LayerDriverNames = @(
   'fs-ntfs', 'fs-fat', 'fs-exfat', 'fs-ext4', 'fs-f2fs', 'fs-erofs',
-  'fs-btrfs', 'fs-xfs', 'fs-lvm', 'image-e01', 'image-android', 'image-inspection'
+  'fs-btrfs', 'fs-xfs', 'fs-lvm', 'image-e01', 'image-android', 'image-inspection', 'image-access'
 )
 $script:LayerPlatformParsers = @('artifacts-android', 'artifacts-windows', 'artifacts-browser', 'artifacts-linux')
 # Current fs-ntfs -> image-e01 and analysis-core -> fs-ntfs/image-e01
@@ -295,6 +296,8 @@ function Get-LayerFanoutEvaluation {
     if ($destination.Name -cnotmatch '^(fs-|image-)') { continue }
     $role = Get-LayerPackageRole $source
     if ($role -ceq 'approved service boundary owner') { continue }
+    if ((Test-LayerOwnedPackage $source 'image-access') -and
+        ((Test-LayerOwnedPackage $destination 'fs-lvm') -or (Test-LayerOwnedPackage $destination 'image-e01'))) { continue }
     $pending = if ($script:LayerUpperServices -ccontains $source.Name) {
       'The specified upper service must use evidence-access.'
     } else {
@@ -346,8 +349,8 @@ function New-LayerSelfTestMetadata {
     'portable-updater', 'infrastructure', 'evidence-mount', 'physical-mount',
     'evidence-emulation', 'emulation-services', 'evidence-access', 'evidence-block',
     'source-kernel', 'ceph-reconstruction', 'evidence-core', 'fs-ntfs', 'fs-lvm',
-    'image-e01', 'import-core', 'structure-runtime', 'source-reconstruction',
-    'artifacts-windows', 'evtx'
+    'image-e01', 'image-access', 'import-core', 'structure-runtime', 'source-reconstruction',
+    'persistence-source', 'persistence-sqlite', 'artifacts-windows', 'evtx'
   ) + $ExtraNames
   $packages = @(
     foreach ($name in $names) {
@@ -365,7 +368,12 @@ function New-LayerSelfTestMetadata {
   Add-LayerSelfTestDependency $metadata 'app-services' 'evidence-access'
   Add-LayerSelfTestDependency $metadata 'evidence-access' 'ceph-reconstruction'
   Add-LayerSelfTestDependency $metadata 'ceph-reconstruction' 'source-kernel'
-  Add-LayerSelfTestDependency $metadata 'source-kernel' 'fs-lvm'
+  Add-LayerSelfTestDependency $metadata 'source-kernel' 'persistence-source'
+  Add-LayerSelfTestDependency $metadata 'persistence-source' 'persistence-sqlite'
+  Add-LayerSelfTestDependency $metadata 'persistence-sqlite' 'domain'
+  Add-LayerSelfTestDependency $metadata 'evidence-access' 'image-access'
+  Add-LayerSelfTestDependency $metadata 'image-access' 'fs-lvm'
+  Add-LayerSelfTestDependency $metadata 'image-access' 'image-e01'
   Add-LayerSelfTestDependency $metadata 'fs-lvm' 'evidence-core'
   Add-LayerSelfTestDependency $metadata 'evidence-core' 'domain'
   Add-LayerSelfTestDependency $metadata 'evidence-block' 'image-e01'
@@ -428,7 +436,7 @@ function Assert-LayerSelfTestMalformed {
 function Invoke-LayerFanoutSelfTest {
   $script:LayerSelfTestChecks = 0
   $m = New-LayerSelfTestMetadata
-  [void](Assert-LayerSelfTestCase $m 'approved ten destinations and four owners' -Fanout 10 -Depth 9)
+  [void](Assert-LayerSelfTestCase $m 'approved destinations and format edges' -Fanout 10 -Depth 9)
 
   # Deduplicate package edges, retain all normal/build/cfg/alias declarations.
   Add-LayerSelfTestDependency $m 'forensics-desktop' 'app-services' -Alias 'service-alias' -Target 'cfg(windows)'
@@ -481,7 +489,7 @@ function Invoke-LayerFanoutSelfTest {
   }
   [void](Assert-LayerSelfTestCase $m 'desktop allowlist checks package path as well as name' @('desktop-allowlist') @('tools/app-services/Cargo.toml') -Fanout 10)
 
-  foreach ($owner in @('evidence-access', 'evidence-block', 'source-kernel', 'ceph-reconstruction')) {
+  foreach ($owner in $script:LayerBoundaryOwners) {
     $m = New-LayerSelfTestMetadata
     Add-LayerSelfTestDependency $m $owner 'fs-ntfs' -Alias 'approved-driver'
     [void](Assert-LayerSelfTestCase $m "exact boundary owner $owner")
@@ -494,7 +502,10 @@ function Invoke-LayerFanoutSelfTest {
   Add-LayerSelfTestDependency $m 'evidence-access' 'fs-ntfs'
   [void](Assert-LayerSelfTestCase $m 'same owner name at unapproved path' @('service-boundary') @('tools/evidence-access/Cargo.toml', 'confirm this exact package pair'))
 
-  foreach ($source in @('fs-ntfs', 'artifacts-windows', 'evtx')) {
+  $m = New-LayerSelfTestMetadata
+  Add-LayerSelfTestDependency $m 'image-access' 'fs-ntfs'
+  [void](Assert-LayerSelfTestCase $m 'image adapter cannot acquire unrelated drivers' @('service-boundary') @('image-access [id=', 'fs-ntfs [id='))
+  foreach ($source in @('fs-ntfs', 'artifacts-windows', 'evtx', 'source-kernel')) {
     $m = New-LayerSelfTestMetadata
     Add-LayerSelfTestDependency $m $source 'image-e01'
     [void](Assert-LayerSelfTestCase $m "no blanket parser/driver/vendor exemption: $source" @('service-boundary') @(

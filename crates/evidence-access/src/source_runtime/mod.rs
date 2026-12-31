@@ -13,6 +13,9 @@ pub(crate) mod media;
 pub(crate) mod nested_range;
 pub(crate) mod snapshot;
 
+pub use crate::ceph::{
+    build_derived_rbd_runtime, build_derived_rbd_runtime_bound, DerivedRbdRuntime,
+};
 pub use collection_input::{
     CollectionInput, MappedCollectionInput, MappedReads, NativeCollectionMapping,
 };
@@ -26,6 +29,8 @@ pub use factory::{
     open_reader_for_case,
 };
 pub use identity::{SourceIdentity, SourceRuntime};
+pub use image_access::e01_plan::SharedPlan as E01AnalysisPlan;
+pub use image_access::e01_reader_cache::acquire_analysis_plan as acquire_e01_analysis_plan;
 pub use media::{
     catalog_scope as media_catalog_scope, media_source_scope,
     open_for_scope as open_media_for_scope, SourceMediaError,
