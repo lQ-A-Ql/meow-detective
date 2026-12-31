@@ -1,6 +1,5 @@
 //! Named source fixtures for app-services boundary tests.
 
-pub(crate) mod continuation;
 pub(crate) mod integration;
 pub(crate) mod linux_e01;
 pub(crate) mod storage;

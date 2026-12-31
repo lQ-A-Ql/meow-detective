@@ -440,10 +440,8 @@ fn assert_source_file_extraction(
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let candidates = persistence_source::test_fixtures::bounded_extraction_candidates(
-        source_conn,
-        data_source_id,
-    )?;
+    let candidates =
+        storage_test_support::catalog::bounded_extraction_candidates(source_conn, data_source_id)?;
 
     let export_root = TempDir::new()?;
     let mut failures = Vec::new();
@@ -578,7 +576,7 @@ fn assert_bitlocker_analysis_and_recovery(
 
     let analysis_partition = partition_indices[0];
     catalog_generation::prepare_update(source_conn);
-    persistence_source::test_fixtures::retain_catalog_partition(
+    storage_test_support::catalog::retain_catalog_partition(
         source_conn,
         data_source_id,
         analysis_partition,
@@ -799,7 +797,7 @@ fn read_catalog_counts(
     conn: &impl persistence_source::SourceReadAccess,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<CatalogCounts> {
-    let counts = persistence_source::test_fixtures::catalog_counts(conn, data_source_id)?;
+    let counts = storage_test_support::catalog::catalog_counts(conn, data_source_id)?;
     Ok(CatalogCounts {
         rows: counts.rows,
         files: counts.files,
@@ -821,7 +819,7 @@ fn assert_windows_root_names(
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let root_child_count = |name: &str| {
-        persistence_source::test_fixtures::root_child_name_count(conn, data_source_id, name)
+        storage_test_support::catalog::root_child_name_count(conn, data_source_id, name)
     };
     for expected in [
         "Program Files",

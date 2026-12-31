@@ -319,6 +319,7 @@ dependencies = [
  "sootmark-shell",
  "source-kernel",
  "source-reconstruction",
+ "storage-test-support",
  "structure-runtime",
  "tempfile",
  "testing",
@@ -3625,6 +3626,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "source-kernel",
+ "storage-test-support",
  "structure-runtime",
  "tempfile",
  "testing",
@@ -6930,6 +6932,19 @@ name = "static_vcruntime"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
+
+[[package]]
+name = "storage-test-support"
+version = "0.1.1"
+dependencies = [
+ "domain",
+ "hex",
+ "persistence-source",
+ "persistence-sqlite",
+ "rusqlite",
+ "sha2 0.10.9",
+ "tempfile",
+]
 
 [[package]]
 name = "string_cache"

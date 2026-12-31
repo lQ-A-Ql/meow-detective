@@ -38,6 +38,7 @@ evidence-core.workspace = true
 search.workspace = true
 
 [dev-dependencies]
+storage-test-support.workspace = true
 sha2.workspace = true
 import-core = { path = ".", features = ["test-fixtures"] }
 analysis-core.workspace = true

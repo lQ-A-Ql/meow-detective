@@ -30,7 +30,7 @@ use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use import_core::catalog::format_partition_record_root_name;
 use import_core::catalog::format_partition_root_name;
-use persistence_source::test_fixtures as linux_fixture;
+use persistence_source::test_fixtures::LinuxCatalogSnapshot;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use storage_test_support::linux_catalog as linux_fixture;
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
@@ -90,7 +91,7 @@ struct CachedEnumerationStats {
 
 struct CachedRootCatalog {
     fixture_identity: FixtureIdentity,
-    catalog: linux_fixture::LinuxCatalogSnapshot,
+    catalog: LinuxCatalogSnapshot,
     stats: CachedEnumerationStats,
 }
 
@@ -1139,7 +1140,7 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
         &AtomicBool::new(false),
     )
     .unwrap();
-    let revision = persistence_sqlite::test_fixtures::register_source(
+    let revision = storage_test_support::registration::register_source(
         &mut case_connection,
         &domain::CaseMeta {
             id: case.clone(),
@@ -1285,7 +1286,7 @@ fn snapshot_root_catalog(
 ) -> CachedRootCatalog {
     CachedRootCatalog {
         fixture_identity,
-        catalog: linux_fixture::LinuxCatalogSnapshot::capture(&conn.connection)
+        catalog: LinuxCatalogSnapshot::capture(&conn.connection)
             .expect("snapshot Linux root catalog"),
         stats: CachedEnumerationStats {
             file_count: stats.file_count,
@@ -3941,7 +3942,6 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
             &conn.source(),
             &root_lv_etc.id,
             required_name,
-            "file",
         )
         .unwrap();
         assert!(

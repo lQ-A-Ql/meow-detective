@@ -112,7 +112,7 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
                     &data_source_id,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                let rows = persistence_source::test_fixtures::emulation_bypass_candidates(
+                let rows = storage_test_support::catalog::emulation_bypass_candidates(
                     &source.connection,
                     &data_source_id,
                 )?;

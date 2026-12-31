@@ -8,8 +8,6 @@ use domain::report::{
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::pipeline as import_precheck;
 use import_core::processing::ImportAnalysisMode;
-use persistence_source::test_fixtures::write_chromium_history;
-use persistence_source::test_fixtures::ChromiumHistoryRow;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseReadAccess;
@@ -17,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
+use storage_test_support::chromium::{write_chromium_history, ChromiumHistoryRow};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;

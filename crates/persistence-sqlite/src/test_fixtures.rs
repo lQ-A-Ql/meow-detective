@@ -48,7 +48,6 @@ pub use app_services::integration::evidence::{
     evidence_task_count, evidence_task_state, exit_before_content_publication,
     published_content_generation, sealed_unpublished_content_generation,
 };
-pub use app_services::linux_e01::register_source;
 pub use app_services::storage::{apply_catalog_fault, CatalogFault};
 pub use app_services::structure::control::{
     activity_definition_count, before_selected_probe_open, case_activity_count,

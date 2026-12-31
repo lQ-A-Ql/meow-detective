@@ -413,7 +413,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 "Program Files (x86)",
                 "System Volume Information",
             ] {
-                let count = persistence_source::test_fixtures::child_name_count(
+                let count = storage_test_support::catalog::child_name_count(
                     &source_conn,
                     &root.id,
                     expected,
@@ -421,7 +421,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 assert_eq!(count, 1, "imported catalog should contain {expected:?}");
             }
             for dos_alias in ["PROGRA~1", "PROGRA~2", "SYSTEM~1"] {
-                let count = persistence_source::test_fixtures::child_name_count(
+                let count = storage_test_support::catalog::child_name_count(
                     &source_conn,
                     &root.id,
                     dos_alias,

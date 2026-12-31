@@ -71,13 +71,14 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
         .join("User Data")
         .join("Default");
     std::fs::create_dir_all(&history_dir).expect("create browser history directory");
-    persistence_source::test_fixtures::create_chromium_history(
+    storage_test_support::chromium::write_chromium_history(
         &history_dir.join("History"),
-        &[persistence_source::test_fixtures::ChromiumVisit {
+        &[storage_test_support::chromium::ChromiumHistoryRow {
             id: 1,
-            url: "https://example.test/",
-            title: "Platform policy",
+            url: "https://example.test/".into(),
+            title: "Platform policy".into(),
             visit_count: 1,
+            last_visit_time: 13_300_000_000_000_001,
             visit_time: 13_300_000_000_000_001,
         }],
     )

@@ -13,7 +13,6 @@ use persistence_sqlite::{DbError, DbResult};
 
 pub(crate) mod app_services;
 pub(crate) mod evidence_access;
-pub(crate) mod import_analysis;
 mod wal_observation;
 pub use wal_observation::{populate_wal_observation, wal_observation_session};
 mod desktop;
@@ -33,14 +32,9 @@ pub use crate::staging::test_fixtures::{
     attached_database_names, file, file_count, files, in_memory, insert_file, reject_completion,
     StagingFile,
 };
-pub use app_services::continuation::{write_chromium_history, ChromiumHistoryRow};
 pub use app_services::integration::case_state::{
     ordinary_detail_table_count, remove_finalized_marker, remove_latest_source_migration,
     verified_generation_manifest,
-};
-pub use app_services::integration::catalog::{
-    bounded_extraction_candidates, catalog_counts, child_name_count, emulation_bypass_candidates,
-    retain_catalog_partition, root_child_name_count, CatalogCounts,
 };
 pub use app_services::integration::ceph::{
     downgrade_namespace_capability, graph_node_count as ceph_graph_node_count,
@@ -48,17 +42,10 @@ pub use app_services::integration::ceph::{
     reject_carving_graph_nodes, replace_dentry_parent, replace_metadata_semantic_digest,
     replace_namespace_assembly_digest,
 };
-pub use app_services::linux_e01::{
-    artifact_count_by_type, catalog_counts as linux_catalog_counts, count_file_children_named,
-    count_linux_artifact_source_paths_with_suffix, count_paths_containing,
-    count_visible_roots_named, find_largest_file, find_shortest_file_with_suffix,
-    LinuxCatalogCounts, LinuxCatalogSnapshot,
-};
+pub use app_services::linux_e01::LinuxCatalogSnapshot;
 pub use app_services::support::benchmark::{
     configure_graph_normalizer, graph_fingerprint, graph_rows, BenchmarkValue, GraphQuery,
-    SearchIdSorter,
 };
-pub use app_services::support::browser::{create_chromium_history, ChromiumVisit};
 pub use app_services::support::ceph_inventory::{source_with_metadata_objects, INVENTORY, SOURCE};
 pub use app_services::support::cephfs_journal_persistence::{
     insert_journal_object, seed_journal_source_chain,
@@ -77,7 +64,6 @@ pub use app_services::unit::{
 pub use evidence_access::{
     corrupt_directory_locator, delete_source_metadata, reject_locator_rewrites,
 };
-pub use import_analysis::RetainedAnalysisWorker;
 
 #[derive(Debug, serde::Serialize)]
 pub struct ConnectionPolicy {

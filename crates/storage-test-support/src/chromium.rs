@@ -1,4 +1,4 @@
-//! Named source fixtures for app-services continuation acceptance tests.
+//! Chromium history records for logical imports and reports.
 
 use std::path::Path;
 

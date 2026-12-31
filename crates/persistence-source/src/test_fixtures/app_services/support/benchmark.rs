@@ -2,9 +2,8 @@
 
 use crate::{session::read_conn, SourceReadAccess};
 use persistence_sqlite::DbResult;
-use rusqlite::{functions::FunctionFlags, Connection};
+use rusqlite::functions::FunctionFlags;
 use sha2::{Digest, Sha256};
-use std::path::Path;
 
 /// Owned oracle cell values. SQLite types are not part of the downstream API.
 #[derive(Debug, Clone, PartialEq)]
@@ -115,33 +114,4 @@ pub fn graph_fingerprint(
         }
     }
     Ok((count, hex::encode(hasher.finalize())))
-}
-
-/// Disk-backed unique-id sorter preserving the benchmark's bounded memory use.
-pub struct SearchIdSorter {
-    conn: Connection,
-}
-impl SearchIdSorter {
-    pub fn open(path: &Path) -> DbResult<Self> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch("PRAGMA cache_size=-16384; PRAGMA journal_mode=OFF; CREATE TABLE ids(id TEXT PRIMARY KEY) WITHOUT ROWID; BEGIN;")?;
-        Ok(Self { conn })
-    }
-    pub fn insert(&self, id: &str) -> DbResult<()> {
-        self.conn.execute("INSERT INTO ids VALUES(?1)", [id])?;
-        Ok(())
-    }
-    pub fn finish(self) -> DbResult<String> {
-        self.conn.execute_batch("COMMIT")?;
-        let mut hash = Sha256::new();
-        let mut statement = self
-            .conn
-            .prepare("SELECT id FROM ids ORDER BY id COLLATE BINARY")?;
-        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
-        for id in rows {
-            hash.update(id?.as_bytes());
-            hash.update(b"\n");
-        }
-        Ok(hex::encode(hash.finalize()))
-    }
 }

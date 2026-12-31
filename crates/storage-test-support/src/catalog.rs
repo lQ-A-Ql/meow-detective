@@ -1,7 +1,9 @@
 //! Native catalog assertions used by E01 integration regressions.
 
-use crate::{repositories::file_repo::FileRepo, SourceReadAccess, SourceWriteAccess};
 use domain::{DataSourceId, EntryType, FileEntryId};
+use persistence_source::{
+    repositories::FileRepo, runtime, store, SourceReadAccess, SourceWriteAccess,
+};
 use persistence_sqlite::{DbError, DbResult};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -152,8 +154,8 @@ pub fn retain_catalog_partition(
     source: &DataSourceId,
     partition: u32,
 ) -> DbResult<()> {
-    let store = crate::runtime::require_source_store_for_write(session)?;
-    let records = crate::store::CatalogRecordStore::from_source_store((*store).clone());
+    let store = runtime::require_source_store_for_write(session)?;
+    let records = store::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = records.read_snapshot();
     let mut cursor = None;
     loop {
@@ -162,7 +164,7 @@ pub fn retain_catalog_partition(
                 &snapshot,
                 &source.0,
                 cursor.as_deref(),
-                crate::store::ScanDirection::Forward,
+                store::ScanDirection::Forward,
                 512,
             )
             .map_err(|error| DbError::System(error.to_string()))?;
@@ -172,7 +174,7 @@ pub fn retain_catalog_partition(
                 .is_some_and(|index| index != partition)
             {
                 records
-                    .delete(&source.0, &record.id, crate::store::PersistMode::SyncAll)
+                    .delete(&source.0, &record.id, store::PersistMode::SyncAll)
                     .map_err(|error| DbError::System(error.to_string()))?;
             }
         }

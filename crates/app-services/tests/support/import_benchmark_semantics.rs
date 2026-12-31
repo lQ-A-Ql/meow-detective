@@ -154,7 +154,7 @@ pub(super) fn search_ids(
     // cases those ids are intentionally different. Fingerprint the canonical
     // result set in a disk-backed sorter; API ordering is verified separately.
     let temporary = tempfile::tempdir().unwrap();
-    let ids = persistence_source::test_fixtures::SearchIdSorter::open(
+    let ids = storage_test_support::search_ids::SearchIdSorter::open(
         &temporary.path().join("search-ids.db"),
     )
     .unwrap();

@@ -2,7 +2,6 @@
 
 mod analysis_trial;
 pub(crate) mod benchmark;
-pub(crate) mod browser;
 pub use analysis_trial::reset_analysis_trial;
 pub(crate) mod ceph_inventory;
 pub(crate) mod cephfs_journal_persistence;

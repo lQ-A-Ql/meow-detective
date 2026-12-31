@@ -1,4 +1,4 @@
-//! Retained analysis worker files used by downstream import isolation regressions.
+//! Analysis worker files for import isolation tests.
 use persistence_sqlite::DbResult;
 use std::path::Path;
 

@@ -1,0 +1,21 @@
+[lints]
+workspace = true
+
+[package]
+name = "storage-test-support"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+domain.workspace = true
+persistence-source.workspace = true
+persistence-sqlite.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

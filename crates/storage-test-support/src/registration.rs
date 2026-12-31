@@ -1,19 +1,13 @@
-//! Typed case setup for the private Linux E01 regression.
-
-use crate::{
-    repositories::{
-        case_repo::CaseRepo,
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
-        source_revision_repo::SourceRevisionRepo,
-    },
-    CaseWriteSession, DbResult,
-};
 use domain::{
     structure::{SourceRevisionContent, SourceRevisionRef},
     CaseMeta, DataSource,
 };
+use persistence_sqlite::{
+    repositories::{CaseRepo, DataSourceRepo, DataSourceStorage, SourceRevisionRepo},
+    CaseWriteSession, DbResult,
+};
 
-/// Register the Linux regression source with explicit storage and observed identity.
+/// Register a case, its first source and the observed revision atomically.
 pub fn register_source(
     session: &mut CaseWriteSession,
     case: &CaseMeta,
