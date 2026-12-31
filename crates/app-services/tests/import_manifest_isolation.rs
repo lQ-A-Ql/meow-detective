@@ -353,11 +353,8 @@ fn manifest_creation_never_clobbers_a_competing_writer() {
     .unwrap();
     plan.import_set_id.clone_from(&handoff.import_set_id);
     plan.import_set_name = "Competing creation".into();
-    let competitor = source_reconstruction::cluster_service::render_linux_evidence_set_manifest(
-        &fixture.active.case_root,
-        &plan,
-    )
-    .unwrap();
+    let competitor =
+        source_reconstruction::cluster_service::render_linux_evidence_set_manifest(&plan).unwrap();
     let payloads = [handoff.manifest_payload.as_bytes().to_vec(), competitor];
     assert_ne!(payloads[0], payloads[1]);
     let barrier = Arc::new(Barrier::new(3));

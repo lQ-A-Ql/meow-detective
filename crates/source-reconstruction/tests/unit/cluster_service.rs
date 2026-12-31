@@ -33,7 +33,9 @@ fn evidence_set_plan_discovers_supported_images_without_declaring_a_platform() {
     assert_eq!(plan.members.len(), 2);
     assert_eq!(plan.members[0].source_name, "node-a.E01");
     assert_eq!(plan.members[1].source_name, "node-b.raw");
-    assert!(plan.manifest_rel_path.starts_with("import-sets/"));
+    assert!(import_manifest_path(tmp.path(), &plan.import_set_id)
+        .unwrap()
+        .starts_with(tmp.path().join("import-sets")));
 }
 
 #[test]
@@ -140,6 +142,33 @@ fn evidence_set_member_configs_are_linux_scoped_not_cluster_profiled() {
         .candidates
         .is_empty());
     assert_eq!(shared.logical_volume_candidates().len(), 1);
+}
+
+#[test]
+fn manifest_verification_binds_the_exact_bytes_and_import_set() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let file = directory.path().join("member");
+    std::fs::write(&file, b"member metadata").unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let plan = LinuxEvidenceSetImportPlan {
+        import_set_id: id.clone(),
+        import_set_name: "Batch".into(),
+        root_path: directory.path().to_owned(),
+        members: vec![LinuxEvidenceSetMemberPlan {
+            member_index: 0,
+            source_path: file,
+            source_name: "member".into(),
+            source_kind: domain::DataSourceKind::Raw,
+        }],
+        skipped_entries: Vec::new(),
+    };
+    let bytes = render_linux_evidence_set_manifest(&plan).unwrap();
+    verify_import_manifest_bytes(&bytes, &id).unwrap();
+    assert!(verify_import_manifest_bytes(&bytes, "other").is_err());
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    value["members"][0]["sourceSizeBytes"] = 0.into();
+    assert!(verify_import_manifest_bytes(&serde_json::to_vec(&value).unwrap(), &id).is_err());
+    assert!(import_manifest_path(directory.path(), "../outside").is_err());
 }
 
 #[test]

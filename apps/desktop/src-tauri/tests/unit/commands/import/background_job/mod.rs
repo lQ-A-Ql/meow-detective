@@ -840,10 +840,6 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
         .next()
         .expect("retained evidence set")
         .id;
-    plan.manifest_rel_path = format!(
-        "import-sets/{}/import-set-manifest.json",
-        plan.import_set_id
-    );
 
     assert_control_database_is_tree_free(&case_conn);
     assert_manifest(&case_root, &plan);
@@ -1118,7 +1114,11 @@ fn assert_control_database_is_tree_free(case_conn: &(impl CaseReadAccess + ?Size
 }
 
 fn assert_manifest(case_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
-    let manifest_path = case_root.join(&plan.manifest_rel_path);
+    let manifest_path = source_reconstruction::cluster_service::import_manifest_path(
+        case_root,
+        &plan.import_set_id,
+    )
+    .unwrap();
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).expect("read cluster manifest"))
             .expect("parse cluster manifest");

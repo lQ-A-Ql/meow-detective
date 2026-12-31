@@ -65,15 +65,13 @@ pub use kubernetes_inventory::{
 };
 pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::{read_and_parse, read_identity_clues};
-pub use linux_import::{
-    plan_linux_evidence_set_import, register_linux_evidence_set_import,
-    render_linux_evidence_set_manifest, validate_linux_evidence_set_manifest,
-    write_linux_evidence_set_manifest_payload, LinuxEvidenceSetImportPlan,
-    LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
-};
 #[cfg(feature = "test-fixtures")]
+pub use linux_import::write_linux_evidence_set_manifest;
 pub use linux_import::{
-    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
+    import_manifest_path, plan_linux_evidence_set_import, register_linux_evidence_set_import,
+    render_linux_evidence_set_manifest, validate_linux_evidence_set_manifest,
+    verify_import_manifest_bytes, write_linux_evidence_set_manifest_payload,
+    LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,

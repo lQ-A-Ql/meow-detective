@@ -1,6 +1,7 @@
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
+use serde::Deserialize;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use super::{
@@ -13,7 +14,7 @@ pub(super) fn prepare(
     result: &crate::structure_runtime::LayerAnalysisResult,
     prepared: &mut LineagePreparation,
 ) -> LineagePublicationResult<()> {
-    let facts: SourceTopologyFacts = serde_json::from_value(result.details.clone())?;
+    let facts = SourceTopologyFacts::deserialize(&result.details)?;
     if facts.capture.source != result.source_revision {
         return Err(LineagePublicationError::Binding);
     }

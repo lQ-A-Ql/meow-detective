@@ -20,7 +20,6 @@ pub struct LinuxEvidenceSetImportPlan {
     pub import_set_id: String,
     pub import_set_name: String,
     pub root_path: PathBuf,
-    pub manifest_rel_path: String,
     pub members: Vec<LinuxEvidenceSetMemberPlan>,
     pub skipped_entries: Vec<LinuxEvidenceSetSkippedEntry>,
 }
@@ -53,6 +52,7 @@ pub(super) struct LinuxEvidenceSetManifest {
     scan_policy: String,
     members: Vec<LinuxEvidenceSetManifestMember>,
     skipped_entries: Vec<LinuxEvidenceSetSkippedEntry>,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) manifest_digest: String,
 }
 
@@ -82,20 +82,6 @@ struct LinuxEvidenceSetManifestMember {
     hash_status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_sha256: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UnsignedLinuxEvidenceSetManifest<'a> {
-    schema_version: u32,
-    import_set_id: &'a str,
-    import_set_name: &'a str,
-    root_path: &'a Path,
-    member_count: u32,
-    collected_at: &'a str,
-    scan_policy: &'a str,
-    members: &'a [LinuxEvidenceSetManifestMember],
-    skipped_entries: &'a [LinuxEvidenceSetSkippedEntry],
 }
 
 impl LinuxEvidenceSetImportPlan {
@@ -195,13 +181,11 @@ pub fn plan_linux_evidence_set_import(
     }
     let import_set_id = uuid::Uuid::new_v4().to_string();
     let import_set_name = import_set_name.unwrap_or_else(|| derive_source_name(&root_path));
-    let manifest_rel_path = format!("import-sets/{import_set_id}/import-set-manifest.json");
 
     Ok(LinuxEvidenceSetImportPlan {
         import_set_id,
         import_set_name,
         root_path,
-        manifest_rel_path,
         members,
         skipped_entries,
     })
@@ -245,14 +229,11 @@ pub fn write_linux_evidence_set_manifest(
     case_root: &Path,
     plan: &LinuxEvidenceSetImportPlan,
 ) -> Result<PathBuf> {
-    let payload = render_linux_evidence_set_manifest(case_root, plan)?;
-    write_linux_evidence_set_manifest_bytes(case_root, plan, &payload)
+    let payload = render_linux_evidence_set_manifest(plan)?;
+    write_linux_evidence_set_manifest_payload(case_root, &plan.import_set_id, &payload)
 }
 
-pub fn render_linux_evidence_set_manifest(
-    _case_root: &Path,
-    plan: &LinuxEvidenceSetImportPlan,
-) -> Result<Vec<u8>> {
+pub fn render_linux_evidence_set_manifest(plan: &LinuxEvidenceSetImportPlan) -> Result<Vec<u8>> {
     let collected_at = Utc::now().to_rfc3339();
     let members = plan
         .members
@@ -275,13 +256,12 @@ pub fn render_linux_evidence_set_manifest(
     Ok(serde_json::to_vec_pretty(&manifest)?)
 }
 
-#[cfg(feature = "test-fixtures")]
-pub fn write_linux_evidence_set_manifest_bytes(
-    case_root: &Path,
-    plan: &LinuxEvidenceSetImportPlan,
-    payload: &[u8],
-) -> Result<PathBuf> {
-    write_linux_evidence_set_manifest_payload(case_root, &plan.import_set_id, payload)
+pub fn import_manifest_path(case_root: &Path, import_set_id: &str) -> Result<PathBuf> {
+    uuid::Uuid::parse_str(import_set_id).map_err(|_| ClusterServiceError::InvalidClusterId)?;
+    Ok(case_root
+        .join("import-sets")
+        .join(import_set_id)
+        .join("import-set-manifest.json"))
 }
 
 pub fn write_linux_evidence_set_manifest_payload(
@@ -289,12 +269,8 @@ pub fn write_linux_evidence_set_manifest_payload(
     import_set_id: &str,
     payload: &[u8],
 ) -> Result<PathBuf> {
-    uuid::Uuid::parse_str(import_set_id).map_err(|_| ClusterServiceError::InvalidClusterId)?;
+    let manifest_path = import_manifest_path(case_root, import_set_id)?;
     validate_manifest_payload(payload, import_set_id)?;
-    let manifest_path = case_root
-        .join("import-sets")
-        .join(import_set_id)
-        .join("import-set-manifest.json");
     persistence_source::control::safe_case_managed_destination(case_root, &manifest_path)?;
     if let Some(parent) = manifest_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -311,42 +287,34 @@ pub(super) fn read_validated_manifest(
     case_root: &Path,
     import_set_id: &str,
 ) -> Result<LinuxEvidenceSetManifest> {
-    let manifest_path = case_root.join(format!(
-        "import-sets/{import_set_id}/import-set-manifest.json"
-    ));
-    let payload = std::fs::read(&manifest_path)?;
+    let payload = std::fs::read(import_manifest_path(case_root, import_set_id)?)?;
     validate_manifest_payload(&payload, import_set_id)
+}
+
+pub fn verify_import_manifest_bytes(payload: &[u8], import_set_id: &str) -> Result<()> {
+    validate_manifest_payload(payload, import_set_id).map(drop)
 }
 
 fn validate_manifest_payload(
     payload: &[u8],
     import_set_id: &str,
 ) -> Result<LinuxEvidenceSetManifest> {
-    let manifest: LinuxEvidenceSetManifest = serde_json::from_slice(payload)?;
+    let mut manifest: LinuxEvidenceSetManifest = serde_json::from_slice(payload)?;
+    let digest = std::mem::take(&mut manifest.manifest_digest);
     if manifest.schema_version != 3
         || manifest.import_set_id != import_set_id
         || manifest.member_count != manifest.members.len() as u32
         || manifest.scan_policy != "recursive-root-relative-v1"
-        || manifest_digest(&manifest)? != manifest.manifest_digest
+        || manifest_digest(&manifest)? != digest
     {
         return Err(ClusterServiceError::InvalidClusterId);
     }
+    manifest.manifest_digest = digest;
     Ok(manifest)
 }
 
 fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
-    let unsigned = UnsignedLinuxEvidenceSetManifest {
-        schema_version: manifest.schema_version,
-        import_set_id: &manifest.import_set_id,
-        import_set_name: &manifest.import_set_name,
-        root_path: &manifest.root_path,
-        member_count: manifest.member_count,
-        collected_at: &manifest.collected_at,
-        scan_policy: &manifest.scan_policy,
-        members: &manifest.members,
-        skipped_entries: &manifest.skipped_entries,
-    };
-    Ok(blake3::hash(&serde_json::to_vec(&unsigned)?)
+    Ok(blake3::hash(&serde_json::to_vec(manifest)?)
         .to_hex()
         .to_string())
 }

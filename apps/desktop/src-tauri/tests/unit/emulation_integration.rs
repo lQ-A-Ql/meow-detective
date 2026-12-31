@@ -37,7 +37,6 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         import_set_id: set_id.clone(),
         import_set_name: "Linux boot member".into(),
         root_path: image.parent().unwrap().to_path_buf(),
-        manifest_rel_path: format!("import-sets/{set_id}/import-set-manifest.json"),
         members: vec![cluster_service::LinuxEvidenceSetMemberPlan {
             member_index: 0,
             source_path: image.clone(),

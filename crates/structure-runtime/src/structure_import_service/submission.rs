@@ -87,10 +87,7 @@ pub(super) fn submit_in_transaction(
         .evidence_set
         .map(|plan| {
             let payload =
-                source_reconstruction::cluster_service::render_linux_evidence_set_manifest(
-                    request.case_root,
-                    plan,
-                )?;
+                source_reconstruction::cluster_service::render_linux_evidence_set_manifest(plan)?;
             Ok::<_, StructureImportError>((plan.import_set_id.clone(), payload))
         })
         .transpose()?;

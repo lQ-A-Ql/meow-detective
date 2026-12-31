@@ -74,16 +74,14 @@ fn real_pve_retained_member_catalogs_and_previews() {
     assert_eq!(sets.len(), 1);
     let set = sets.into_iter().next().unwrap();
     let (import_set_id, import_set_name, root_path) = (set.id, set.name, set.root_path);
-    source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
-        &case_root,
-        &import_set_id,
-    )
-    .expect("verify retained import manifest");
-    let manifest_rel_path = format!("import-sets/{import_set_id}/import-set-manifest.json");
-    let manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(case_root.join(&manifest_rel_path)).expect("read retained manifest"),
-    )
-    .expect("decode retained manifest");
+    let manifest_path =
+        source_reconstruction::cluster_service::import_manifest_path(&case_root, &import_set_id)
+            .unwrap();
+    let bytes = std::fs::read(manifest_path).expect("read retained manifest");
+    source_reconstruction::cluster_service::verify_import_manifest_bytes(&bytes, &import_set_id)
+        .expect("verify retained import manifest");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&bytes).expect("decode retained manifest");
     let members = manifest["members"]
         .as_array()
         .expect("read retained manifest members")
@@ -98,7 +96,6 @@ fn real_pve_retained_member_catalogs_and_previews() {
         import_set_id,
         import_set_name,
         root_path: root_path.into(),
-        manifest_rel_path,
         members,
         skipped_entries,
     };

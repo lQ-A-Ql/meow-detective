@@ -123,7 +123,11 @@ fn import_submission_process_worker() {
         std::env::var_os("FORENSICS_IMPORT_IMAGES").unwrap(),
     ));
     if !before {
-        let path = root.join(&planned.manifest_rel_path);
+        let path = source_reconstruction::cluster_service::import_manifest_path(
+            &root,
+            &planned.import_set_id,
+        )
+        .unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"conflicting manifest").unwrap();
     }

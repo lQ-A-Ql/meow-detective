@@ -153,45 +153,39 @@ fn recover_handoff(
     handoff: &ManifestHandoff,
     required: Option<&str>,
 ) -> Result<(), ManifestRecoveryFailure> {
-    if required != Some(handoff.import_set_id.as_str())
-        || uuid::Uuid::parse_str(&handoff.import_set_id).is_err()
-    {
+    use source_reconstruction::cluster_service;
+    if required != Some(handoff.import_set_id.as_str()) {
         return Err(ManifestRecoveryFailure::InvalidMembership);
     }
+    let path = cluster_service::import_manifest_path(case_root, &handoff.import_set_id)
+        .map_err(|_| ManifestRecoveryFailure::InvalidMembership)?;
     let payload = handoff.manifest_payload.as_bytes();
     if blake3::hash(payload).to_hex().as_str() != handoff.manifest_blake3 {
         return Err(ManifestRecoveryFailure::InvalidPayload);
     }
-    let path = case_root
-        .join("import-sets")
-        .join(&handoff.import_set_id)
-        .join("import-set-manifest.json");
     persistence_source::control::safe_case_managed_destination(case_root, &path)
         .map_err(|_| ManifestRecoveryFailure::InvalidDestination)?;
     match std::fs::read(&path) {
         Ok(bytes) if bytes == payload => {
-            source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
-                case_root,
-                &handoff.import_set_id,
-            )
-            .map_err(|_| ManifestRecoveryFailure::InvalidPayload)
+            cluster_service::verify_import_manifest_bytes(&bytes, &handoff.import_set_id)
+                .map_err(|_| ManifestRecoveryFailure::InvalidPayload)
         }
         Ok(_) => Err(ManifestRecoveryFailure::DestinationConflict),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            source_reconstruction::cluster_service::write_linux_evidence_set_manifest_payload(
+            cluster_service::write_linux_evidence_set_manifest_payload(
                 case_root,
                 &handoff.import_set_id,
                 payload,
             )
             .map(|_| ())
             .map_err(|error| match error {
-                source_reconstruction::cluster_service::ClusterServiceError::Io(error)
+                cluster_service::ClusterServiceError::Io(error)
                     if error.kind() == std::io::ErrorKind::AlreadyExists =>
                 {
                     ManifestRecoveryFailure::DestinationConflict
                 }
-                source_reconstruction::cluster_service::ClusterServiceError::Json(_)
-                | source_reconstruction::cluster_service::ClusterServiceError::InvalidClusterId => {
+                cluster_service::ClusterServiceError::Json(_)
+                | cluster_service::ClusterServiceError::InvalidClusterId => {
                     ManifestRecoveryFailure::InvalidPayload
                 }
                 _ => ManifestRecoveryFailure::WriteUnavailable,
