@@ -156,5 +156,5 @@ pub struct LinuxTopologyScopeMembership {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/linux_topology_repo.rs"]
+#[path = "../../../tests/unit/repositories/linux_topology_repo.rs"]
 mod tests;

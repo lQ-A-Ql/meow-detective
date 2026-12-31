@@ -183,7 +183,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 $repositoryNames = @(
   foreach ($path in $repositoryFiles) {
-    if ($path -cmatch '/repositories/([^/]+_repo)(?:\.rs$|/)') {
+    if ($path -cmatch '/repositories/(?:case/|structure/|analysis/|topology/|lineage/)?([^/]+_repo)(?:\.rs$|/)') {
       $Matches[1]
     }
   }

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::super::{LineageRepoError, LineageRepoResult};
 
-pub(in crate::repositories::evidence_lineage_repo) struct NativeConsistencyEvidence {
+pub(in super::super) struct NativeConsistencyEvidence {
     source: SourceRevisionRef,
     observations: Vec<NativeObservation>,
     mapping: Option<StorageObjectVersion>,
@@ -63,7 +63,7 @@ impl NativeConsistencyEvidence {
         Ok(Some(value))
     }
 
-    pub(in crate::repositories::evidence_lineage_repo) fn require_fact(
+    pub(in super::super) fn require_fact(
         &self,
         fact: &AssertionDefinition,
     ) -> LineageRepoResult<()> {

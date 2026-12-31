@@ -53,5 +53,5 @@ impl<'a, M: crate::CaseAccessMode> BatchRepo<'a, M> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/batch_repo.rs"]
+#[path = "../../../tests/unit/repositories/batch_repo.rs"]
 mod tests;

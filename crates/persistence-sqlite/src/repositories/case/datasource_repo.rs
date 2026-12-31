@@ -321,7 +321,7 @@ impl<'a, M: crate::CaseAccessMode> DataSourceRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let tx = crate::atomic::AtomicWrite::new(self.conn)?;
-        let topology = super::TopologyProjectionRepo::<M>::from_conn(&tx);
+        let topology = crate::repositories::TopologyProjectionRepo::<M>::from_conn(&tx);
         let scopes = topology.affected_scopes(&data_source_id.0)?;
         let case_id = delete_registered_data_source(&tx, data_source_id)?;
         for scope in scopes {
@@ -407,5 +407,5 @@ fn provenance_status_to_str(status: &DataSourceProvenanceStatus) -> &'static str
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/datasource_repo.rs"]
+#[path = "../../../tests/unit/repositories/datasource_repo.rs"]
 mod tests;

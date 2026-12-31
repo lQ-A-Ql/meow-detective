@@ -77,7 +77,7 @@ pub enum LineageRepoError {
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]
-    Receipt(#[from] super::structure_receipt_repo::StructureReceiptError),
+    Receipt(#[from] crate::repositories::StructureReceiptError),
     #[error("lineage immutable content conflicts: {0}")]
     Conflict(&'static str),
     #[error("lineage record is missing: {0}")]

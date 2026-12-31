@@ -1,4 +1,4 @@
-use super::super::super::repositories::{
+use crate::repositories::{
     linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo},
     linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
     linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},

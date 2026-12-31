@@ -49,7 +49,8 @@ impl<'a, M: crate::CaseAccessMode> StructureObservationRepo<'a, M> {
     {
         validate_index(case_id, index)?;
         let tx = crate::atomic::AtomicWrite::new(self.conn)?;
-        super::SourceRevisionRepo::<M>::from_conn(&tx).require_current(&index.source)?;
+        crate::repositories::SourceRevisionRepo::<M>::from_conn(&tx)
+            .require_current(&index.source)?;
         self.insert_fact(case_id, index)?;
         tx.execute(
             "INSERT INTO structure_observation_receipts

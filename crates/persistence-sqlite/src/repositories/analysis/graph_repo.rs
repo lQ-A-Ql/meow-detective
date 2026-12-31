@@ -74,5 +74,5 @@ impl<'a, M: crate::CaseAccessMode> GraphRepo<'a, M> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/graph_repo.rs"]
+#[path = "../../../tests/unit/graph_repo.rs"]
 mod tests;

@@ -446,5 +446,5 @@ fn to_sql_error(error: DbError) -> rusqlite::Error {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/storage_control_repo.rs"]
+#[path = "../../../tests/unit/repositories/storage_control_repo.rs"]
 mod tests;

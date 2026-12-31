@@ -206,5 +206,5 @@ impl ValidationMemo {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/repositories/evidence_lineage_repo/validation_memo.rs"]
+#[path = "../../../../../tests/unit/repositories/evidence_lineage_repo/validation_memo.rs"]
 mod tests;

@@ -129,5 +129,5 @@ impl<'a, M: crate::CaseAccessMode> CaseGraphRepo<'a, M> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/case_graph_repo.rs"]
+#[path = "../../../tests/unit/repositories/case_graph_repo.rs"]
 mod tests;

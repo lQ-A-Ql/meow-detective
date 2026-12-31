@@ -81,7 +81,8 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
                     .checked_add(1)
                     .filter(|value| *value <= i64::MAX as u64)
                     .ok_or_else(|| DbError::System("source revision overflow".into()))?;
-                let topology = super::TopologyProjectionRepo::<M>::from_conn(self.conn);
+                let topology =
+                    crate::repositories::TopologyProjectionRepo::<M>::from_conn(self.conn);
                 let scopes = if revision > 1 {
                     topology.affected_scopes(source_id)?
                 } else {

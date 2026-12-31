@@ -233,5 +233,5 @@ fn require_updated(changes: usize) -> DbResult<()> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/report_repo.rs"]
+#[path = "../../../tests/unit/repositories/report_repo.rs"]
 mod tests;

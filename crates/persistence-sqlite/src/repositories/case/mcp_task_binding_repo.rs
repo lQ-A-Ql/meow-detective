@@ -176,5 +176,5 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<McpTaskBinding> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/mcp_task_binding_repo.rs"]
+#[path = "../../../tests/unit/repositories/mcp_task_binding_repo.rs"]
 mod tests;

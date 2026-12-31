@@ -226,5 +226,5 @@ fn row_to_fingerprint(row: &Row<'_>) -> rusqlite::Result<ForensicFingerprint> {
 use rusqlite::OptionalExtension;
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/fingerprint_repo.rs"]
+#[path = "../../../tests/unit/repositories/fingerprint_repo.rs"]
 mod tests;

@@ -72,7 +72,7 @@ impl<'a, M: CaseAccessMode> InfrastructureNetworkFactRepo<'a, M> {
             validate_reference(fact)?;
             let reference = fact.evidence_ref.source().expect("checked file evidence");
             if checked_revisions.insert(reference.revision) {
-                super::source_revision_repo::SourceRevisionRepo::<ReadOnly>::from_conn(self.conn)
+                crate::repositories::SourceRevisionRepo::<ReadOnly>::from_conn(self.conn)
                     .require_current(reference)?;
             }
             if !checked_hosts.insert(fact.environment_object_id.as_str()) {

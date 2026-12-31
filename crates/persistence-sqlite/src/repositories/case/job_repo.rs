@@ -422,5 +422,5 @@ fn require_transition(changed: bool) -> DbResult<()> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/job_repo.rs"]
+#[path = "../../../tests/unit/repositories/job_repo.rs"]
 mod tests;

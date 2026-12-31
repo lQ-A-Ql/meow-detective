@@ -5,7 +5,7 @@ use domain::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo};
+use crate::repositories::{DataSourceRepo, SourceRevisionRepo};
 
 pub struct StructureViewAttemptRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,

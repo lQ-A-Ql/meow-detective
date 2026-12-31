@@ -4,53 +4,17 @@
 //! `repositories`; this crate keeps the case database, case graph, and generic
 //! SQLite utilities.
 
-pub(crate) mod audit_repo;
-pub(crate) mod batch_repo;
-pub(crate) mod bitlocker_restore_intent_repo;
-pub(crate) mod case_graph_repo;
-pub(crate) mod case_repo;
-pub(crate) mod catalog_publication_repo;
-pub(crate) mod ceph_fs_lineage_repo;
-pub(crate) mod ceph_rbd_lineage_repo;
-pub(crate) mod content_index_repo;
-pub(crate) mod datasource_repo;
-pub(crate) mod environment_object_repo;
-pub(crate) mod evidence_digest_repo;
-pub(crate) mod evidence_lineage_repo;
-pub(crate) mod evidence_task_repo;
-pub(crate) mod external_evidence_repo;
-pub(crate) mod fingerprint_repo;
-pub(crate) mod graph_repo;
-pub(crate) mod infrastructure_graph_repo;
-pub(crate) mod infrastructure_network_fact_repo;
-pub(crate) mod investigation_step_repo;
-pub(crate) mod job_repo;
-pub(crate) mod ledger_repo;
-pub(crate) mod linux_import_set_repo;
-pub(crate) mod linux_topology_artifact_repo;
-pub(crate) mod linux_topology_edge_repo;
-pub(crate) mod linux_topology_membership_repo;
-pub(crate) mod linux_topology_scope_repo;
-pub(crate) mod mcp_task_binding_repo;
-pub(crate) mod nested_evidence_repo;
-pub(crate) mod processing_phase_repo;
-pub(crate) mod report_repo;
-pub(crate) mod source_capability_repo;
-pub(crate) mod source_revision_repo;
-pub(crate) mod storage_control_repo;
-pub(crate) mod storage_object_repo;
-pub(crate) mod storage_recovery_repo;
-pub(crate) mod structure_activity_repo;
-pub(crate) mod structure_intake_repo;
-pub(crate) mod structure_lifecycle_repo;
-pub(crate) mod structure_namespace_checkpoint_repo;
-pub(crate) mod structure_observation_repo;
-pub(crate) mod structure_receipt_repo;
-pub(crate) mod structure_run_control_repo;
-pub(crate) mod structure_run_input_repo;
-pub(crate) mod structure_run_repo;
-pub(crate) mod structure_view_attempt_repo;
-pub(crate) mod topology_projection_repo;
+mod analysis;
+mod case;
+mod lineage;
+mod structure;
+mod topology;
+
+pub(crate) use analysis::*;
+pub(crate) use case::*;
+pub(crate) use lineage::*;
+pub(crate) use structure::*;
+pub(crate) use topology::*;
 
 pub use audit_repo::{AuditAction, AuditLogEntry, AuditRepo};
 pub use batch_repo::{BatchJobStatusCounts, BatchRepo};

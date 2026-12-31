@@ -439,5 +439,5 @@ impl<'a, M: crate::CaseAccessMode> AuditRepo<'a, M> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/audit_repo.rs"]
+#[path = "../../../tests/unit/repositories/audit_repo.rs"]
 mod tests;

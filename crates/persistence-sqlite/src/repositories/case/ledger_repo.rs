@@ -91,7 +91,7 @@ impl<'a, M: crate::CaseAccessMode> LedgerRepo<'a, M> {
             expected_sequence = expected_sequence.saturating_add(1);
         }
         if let Some(case) = case_id.filter(|_| anchors > 0) {
-            let repo = super::EvidenceLineageRepo::<M>::from_conn(self.conn);
+            let repo = crate::repositories::EvidenceLineageRepo::<M>::from_conn(self.conn);
             if let Err(error) = repo.verify_archives(case) {
                 return Ok(invalid_verification(
                     entry_count,
@@ -255,5 +255,5 @@ fn table_exists(conn: &Connection) -> DbResult<bool> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/repositories/ledger_repo.rs"]
+#[path = "../../../tests/unit/repositories/ledger_repo.rs"]
 mod tests;

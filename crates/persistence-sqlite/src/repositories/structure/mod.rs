@@ -1,0 +1,13 @@
+pub(crate) mod catalog_publication_repo;
+pub(crate) mod source_revision_repo;
+pub(crate) mod storage_object_repo;
+pub(crate) mod structure_activity_repo;
+pub(crate) mod structure_intake_repo;
+pub(crate) mod structure_lifecycle_repo;
+pub(crate) mod structure_namespace_checkpoint_repo;
+pub(crate) mod structure_observation_repo;
+pub(crate) mod structure_receipt_repo;
+pub(crate) mod structure_run_control_repo;
+pub(crate) mod structure_run_input_repo;
+pub(crate) mod structure_run_repo;
+pub(crate) mod structure_view_attempt_repo;

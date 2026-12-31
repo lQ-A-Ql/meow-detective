@@ -488,5 +488,5 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/archive_registration_memo.rs"]
+#[path = "../../../../../tests/unit/archive_registration_memo.rs"]
 mod tests;
