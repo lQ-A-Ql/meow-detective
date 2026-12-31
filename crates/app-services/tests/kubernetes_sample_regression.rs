@@ -92,7 +92,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     );
     timed_stage("validate_registered_members", || {
         shared.validate_snapshot().unwrap();
-        let members = persistence_sqlite::repositories::LinuxImportSetRepo::new(&*conn);
+        let members = persistence_sqlite::repositories::ImportBatchRepo::new(&*conn);
         let stored = members.find_members(&plan.import_set_id).unwrap();
         assert_eq!(stored.len(), plan.members.len());
         for member in &plan.members {

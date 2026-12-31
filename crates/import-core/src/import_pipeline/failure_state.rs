@@ -1,7 +1,7 @@
 use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 
 pub(super) fn persist_failed_import(
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
@@ -15,7 +15,7 @@ pub(super) fn persist_failed_import(
     };
     let diagnostic = error.to_string();
     DataSourceRepo::new(conn).update_import_state(data_source_id, state, Some(&diagnostic))?;
-    let import_set_repo = LinuxImportSetRepo::new(conn);
+    let import_set_repo = ImportBatchRepo::new(conn);
     if import_set_repo.has_member_source(&data_source_id.0)? {
         import_set_repo.update_member_state_by_source(
             &data_source_id.0,

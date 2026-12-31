@@ -14,7 +14,7 @@ use domain::structure::{
     TargetStatus,
 };
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::repositories::StructureRunInputRepo;
@@ -196,7 +196,7 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
     )
     .unwrap();
     let plan = fixture.plan.as_ref().unwrap();
-    let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let members = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&plan.import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
@@ -333,7 +333,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
             .unwrap(),
         outcome
     );
-    let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let members = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&fixture.plan.as_ref().unwrap().import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
@@ -367,7 +367,7 @@ fn cancellation_before_bootstrap_preserves_zero_observed_failures_and_cancelled_
         (job.warning_count, job.skipped_count, job.failed_count),
         (0, 0, 0)
     );
-    let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let members = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&fixture.plan.as_ref().unwrap().import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
@@ -381,7 +381,7 @@ fn rejected_job_completion_rolls_back_member_and_job_projection_together() {
     let mut fixture = Fixture::evidence_set(false);
     let state = fixture.execute(false).unwrap();
     let original = fixture.job();
-    let sets = LinuxImportSetRepo::new(&fixture.runtime.connection);
+    let sets = ImportBatchRepo::new(&fixture.runtime.connection);
     let set_id = &fixture.plan.as_ref().unwrap().import_set_id;
     let members = sets.find_members(set_id).unwrap();
     persistence_sqlite::test_fixtures::reject_job_completion(&fixture.runtime.connection).unwrap();
@@ -393,7 +393,7 @@ fn rejected_job_completion_rolls_back_member_and_job_projection_together() {
     )
     .is_err());
     assert_eq!(
-        LinuxImportSetRepo::new(&fixture.runtime.connection)
+        ImportBatchRepo::new(&fixture.runtime.connection)
             .find_members(set_id)
             .unwrap(),
         members

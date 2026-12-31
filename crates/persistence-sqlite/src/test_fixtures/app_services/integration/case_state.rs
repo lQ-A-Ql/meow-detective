@@ -14,7 +14,7 @@ pub fn replace_import_member_source(
     index: u32,
     source: &str,
 ) -> DbResult<()> {
-    crate::session::write_conn(session).execute("UPDATE linux_import_set_members SET data_source_id=?1 WHERE import_set_id=?2 AND member_index=?3", params![source, set, index])?;
+    crate::session::write_conn(session).execute("UPDATE import_batch_members SET data_source_id=?1 WHERE import_set_id=?2 AND member_index=?3", params![source, set, index])?;
     Ok(())
 }
 

@@ -7,9 +7,9 @@ use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
-use persistence_sqlite::repositories::LinuxImportSetRecord;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::{
+    ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo,
+};
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -21,8 +21,8 @@ fn register_set(
     case_id: &CaseId,
     set: &str,
 ) {
-    LinuxImportSetRepo::new(conn)
-        .insert(&LinuxImportSetRecord {
+    ImportBatchRepo::new(conn)
+        .insert(&ImportBatchRecord {
             id: set.into(),
             case_id: case_id.0.clone(),
             name: set.into(),
@@ -57,8 +57,8 @@ fn publish_source(
     DataSourceRepo::new(conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    LinuxImportSetRepo::new(conn)
-        .insert_member(&LinuxImportSetMemberRecord {
+    ImportBatchRepo::new(conn)
+        .insert_member(&ImportBatchMemberRecord {
             import_set_id: set.into(),
             member_index: index,
             source_path: source.source_path.display().to_string(),

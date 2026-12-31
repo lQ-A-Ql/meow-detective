@@ -10,9 +10,9 @@ use domain::structure::{
     StructureSubmission, TargetFailure,
 };
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
-use persistence_sqlite::repositories::LinuxImportSetRecord;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::ImportBatchMemberRecord;
+use persistence_sqlite::repositories::ImportBatchRecord;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::native_source_seed;
 use structure_runtime::structure_runtime::register_native_discovery;
@@ -52,8 +52,8 @@ fn register_collection(
     id: &str,
     captures: &[SourceCaptureRef],
 ) {
-    let sets = LinuxImportSetRepo::new(&fixture.connection);
-    sets.insert(&LinuxImportSetRecord {
+    let sets = ImportBatchRepo::new(&fixture.connection);
+    sets.insert(&ImportBatchRecord {
         id: id.into(),
         case_id: fixture.case_id.0.clone(),
         name: id.into(),
@@ -66,7 +66,7 @@ fn register_collection(
     })
     .unwrap();
     for (index, capture) in captures.iter().enumerate() {
-        sets.insert_member(&LinuxImportSetMemberRecord {
+        sets.insert_member(&ImportBatchMemberRecord {
             import_set_id: id.into(),
             member_index: index as u32,
             source_path: DataSourceRepo::new(&fixture.connection)

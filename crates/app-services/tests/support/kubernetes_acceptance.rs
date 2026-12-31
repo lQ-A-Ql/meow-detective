@@ -143,7 +143,7 @@ pub fn process_and_verify(
         artifacts > 0,
         "automatic Linux artifact analysis must publish artifacts"
     );
-    let summary = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn)
+    let summary = persistence_sqlite::repositories::ImportBatchRepo::new(conn)
         .batch(&case.0, import_set)
         .unwrap()
         .unwrap();

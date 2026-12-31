@@ -9,8 +9,7 @@ pub fn foreign_key_violation_count(session: &(impl CaseReadAccess + ?Sized)) -> 
 }
 
 pub fn delete_projection_import_set(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
-    crate::session::write_conn(session)
-        .execute("DELETE FROM linux_import_sets WHERE id='set'", [])?;
+    crate::session::write_conn(session).execute("DELETE FROM import_batches WHERE id='set'", [])?;
     Ok(())
 }
 

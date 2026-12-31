@@ -11,8 +11,8 @@ use domain::{
 };
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -96,7 +96,7 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
     let outputs =
         super::runtime_evidence::processing(&*connection, &case.case_root, &owner, logical);
     super::runtime_evidence::assert_linux_processing(&outputs);
-    let members = LinuxImportSetRepo::new(&*connection)
+    let members = ImportBatchRepo::new(&*connection)
         .find_members(&plan.import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
@@ -168,7 +168,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
         );
         assert_eq!(outcome.partial, expected_state == RunState::Partial);
         assert_eq!(outcome.failed_count, removed as u32);
-        let members = LinuxImportSetRepo::new(&*connection)
+        let members = ImportBatchRepo::new(&*connection)
             .find_members(&plan.import_set_id)
             .unwrap();
         assert_eq!(members.len(), 2);
@@ -201,7 +201,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
                 super::runtime_evidence::assert_linux_processing(&outputs);
             }
         }
-        let set = LinuxImportSetRepo::new(&*connection)
+        let set = ImportBatchRepo::new(&*connection)
             .batch(&case.meta.id.0, &plan.import_set_id)
             .unwrap()
             .expect("registered collection outcome");
@@ -305,7 +305,7 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
                 result.status == TargetStatus::Verified && !result.evidence_ids.is_empty()
             }));
         }
-        let baseline_members = LinuxImportSetRepo::new(&*connection)
+        let baseline_members = ImportBatchRepo::new(&*connection)
             .find_members(&plan.import_set_id)
             .unwrap();
         assert_eq!(baseline_members.len(), 2);

@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use domain::structure::{ActivityState, RunState, TargetFailure};
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -175,7 +175,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     }
     assert_eq!(u64::from(job.failed_count), expected_failures);
     assert!(job.failed_count > 0);
-    let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let members = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&fixture.plan.as_ref().unwrap().import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);

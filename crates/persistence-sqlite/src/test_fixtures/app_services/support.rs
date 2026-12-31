@@ -31,7 +31,7 @@ pub fn fail_import_set_member(
     import_set: &str,
     member_index: u32,
 ) -> DbResult<()> {
-    crate::session::write_conn(session).execute("UPDATE linux_import_set_members SET import_state='failed' WHERE import_set_id=?1 AND member_index=?2",rusqlite::params![import_set,member_index])?;
+    crate::session::write_conn(session).execute("UPDATE import_batch_members SET import_state='failed' WHERE import_set_id=?1 AND member_index=?2",rusqlite::params![import_set,member_index])?;
     Ok(())
 }
 
@@ -44,7 +44,7 @@ pub fn reject_storage_publication(
 
 pub fn first_import_set_id(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<String> {
     Ok(read_conn(session).query_row(
-        "SELECT id FROM linux_import_sets ORDER BY id LIMIT 1",
+        "SELECT id FROM import_batches ORDER BY id LIMIT 1",
         [],
         |row| row.get(0),
     )?)

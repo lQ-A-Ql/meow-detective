@@ -9,9 +9,9 @@ use evidence_access::storage_pools::{
 };
 use fs_lvm::mdraid::MdRaidSuperblock;
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
-use persistence_sqlite::repositories::LinuxImportSetRecord;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::{
+    ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo,
+};
 use serde_json::Value;
 use source_reconstruction::cluster_service::{self, ClusterServiceError};
 
@@ -21,14 +21,14 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
     let case = case_service::create_case(temporary.path(), "Events", None).unwrap();
     let conn = case.write_session().unwrap();
     let id = &case.meta.id;
-    let batch = LinuxImportSetRepo::new(&*conn);
+    let batch = ImportBatchRepo::new(&*conn);
     let sources = DataSourceRepo::new(&*conn);
     for name in ["first", "second"] {
         persistence_sqlite::test_fixtures::insert_source(&*conn, &id.0, name, name, "raw", name)
             .unwrap();
     }
     batch
-        .insert(&LinuxImportSetRecord {
+        .insert(&ImportBatchRecord {
             id: "events".into(),
             case_id: id.0.clone(),
             name: "Events".into(),
@@ -51,7 +51,7 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
             .update_import_state(&DataSourceId(name.into()), "ready_metadata", None)
             .unwrap();
         batch
-            .insert_member(&LinuxImportSetMemberRecord {
+            .insert_member(&ImportBatchMemberRecord {
                 import_set_id: "events".into(),
                 member_index: index,
                 source_path: name.into(),
@@ -78,8 +78,8 @@ fn import_set(
     id: &str,
     source: &str,
 ) {
-    LinuxImportSetRepo::new(conn)
-        .insert(&LinuxImportSetRecord {
+    ImportBatchRepo::new(conn)
+        .insert(&ImportBatchRecord {
             id: id.into(),
             case_id: case_id.into(),
             name: id.into(),
@@ -92,8 +92,8 @@ fn import_set(
         })
         .unwrap();
     for (index, source) in [Some(source), None].into_iter().enumerate() {
-        LinuxImportSetRepo::new(conn)
-            .insert_member(&LinuxImportSetMemberRecord {
+        ImportBatchRepo::new(conn)
+            .insert_member(&ImportBatchMemberRecord {
                 import_set_id: id.into(),
                 member_index: index as u32,
                 source_path: format!("{id}/disk{index}.E01"),
@@ -134,7 +134,7 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
     }
     import_set(&*conn, &first.meta.id.0, "set-a", "source-a");
     import_set(&*conn, &second.meta.id.0, "set-b", "source-b");
-    let members = LinuxImportSetRepo::new(&*conn);
+    let members = ImportBatchRepo::new(&*conn);
     let lookup = |case: &domain::CaseId, set, index| {
         members.find_member_source_id(&case.0, set, index).unwrap()
     };
@@ -153,7 +153,7 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
         "A member cannot expose a source from another case"
     );
     let empty = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
-    assert!(LinuxImportSetRepo::new(&empty)
+    assert!(ImportBatchRepo::new(&empty)
         .find_member_source_id(&first.meta.id.0, "set-a", 0)
         .is_err());
 }
@@ -191,8 +191,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             true,
         )
         .unwrap();
-    LinuxImportSetRepo::new(&*conn)
-        .insert(&LinuxImportSetRecord {
+    ImportBatchRepo::new(&*conn)
+        .insert(&ImportBatchRecord {
             id: import_set_id.into(),
             case_id: case.meta.id.0.clone(),
             name: "MD RAID summary".into(),
@@ -204,8 +204,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             last_error: None,
         })
         .unwrap();
-    LinuxImportSetRepo::new(&*conn)
-        .insert_member(&LinuxImportSetMemberRecord {
+    ImportBatchRepo::new(&*conn)
+        .insert_member(&ImportBatchMemberRecord {
             import_set_id: import_set_id.into(),
             member_index: 0,
             source_path: "member.raw".into(),
@@ -308,8 +308,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
     assert!(!persistence_source::control::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
-    LinuxImportSetRepo::new(&*conn)
-        .insert(&LinuxImportSetRecord {
+    ImportBatchRepo::new(&*conn)
+        .insert(&ImportBatchRecord {
             id: sibling.clone(),
             case_id: case.meta.id.0.clone(),
             name: sibling.clone(),
@@ -321,8 +321,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             last_error: None,
         })
         .unwrap();
-    LinuxImportSetRepo::new(&*conn)
-        .insert_member(&LinuxImportSetMemberRecord {
+    ImportBatchRepo::new(&*conn)
+        .insert_member(&ImportBatchMemberRecord {
             import_set_id: sibling.clone(),
             member_index: 0,
             source_path: "other.raw".into(),
@@ -476,8 +476,8 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
         .create(&second.meta)
         .unwrap();
     for (case_id, set) in [(&first.meta.id, "set-a"), (&second.meta.id, "set-b")] {
-        LinuxImportSetRepo::new(&*writer)
-            .insert(&LinuxImportSetRecord {
+        ImportBatchRepo::new(&*writer)
+            .insert(&ImportBatchRecord {
                 id: set.into(),
                 case_id: case_id.0.clone(),
                 name: set.into(),
@@ -489,8 +489,8 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
                 last_error: None,
             })
             .unwrap();
-        LinuxImportSetRepo::new(&*writer)
-            .insert_member(&LinuxImportSetMemberRecord {
+        ImportBatchRepo::new(&*writer)
+            .insert_member(&ImportBatchMemberRecord {
                 import_set_id: set.into(),
                 member_index: 0,
                 source_path: format!("synthetic-evidence/{set}/member.raw"),
@@ -513,9 +513,7 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
     assert_eq!(sets[0].member_count, 1);
     assert_eq!(sets[0].ready_count, 0);
     assert!(summary.source_ids.is_empty());
-    let members = LinuxImportSetRepo::new(&reader)
-        .find_members("set-a")
-        .unwrap();
+    let members = ImportBatchRepo::new(&reader).find_members("set-a").unwrap();
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].member_index, 0);
     assert_eq!(members[0].data_source_id, None);

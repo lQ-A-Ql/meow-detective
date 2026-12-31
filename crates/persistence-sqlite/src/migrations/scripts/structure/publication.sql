@@ -87,7 +87,7 @@ CREATE TABLE structure_import_manifest_handoffs (
     FOREIGN KEY (case_id, run_id)
         REFERENCES structure_runs(case_id, run_id) ON DELETE CASCADE,
     FOREIGN KEY (import_set_id)
-        REFERENCES linux_import_sets(id) ON DELETE CASCADE
+        REFERENCES import_batches(id) ON DELETE CASCADE
 );
 
 CREATE TABLE structure_source_catalog_handoffs (

@@ -5,7 +5,7 @@ mod member_source;
 mod summary;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinuxImportSetRecord {
+pub struct ImportBatchRecord {
     pub id: String,
     pub case_id: String,
     pub name: String,
@@ -18,7 +18,7 @@ pub struct LinuxImportSetRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinuxImportSetMemberRecord {
+pub struct ImportBatchMemberRecord {
     pub import_set_id: String,
     pub member_index: u32,
     pub source_path: String,
@@ -28,16 +28,16 @@ pub struct LinuxImportSetMemberRecord {
     pub last_error: Option<String>,
 }
 
-pub struct LinuxImportSetRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
+pub struct ImportBatchRepo<'a, M: crate::CaseAccessMode = crate::ReadOnly> {
     conn: &'a Connection,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
+impl<'a, M: crate::CaseAccessMode> ImportBatchRepo<'a, M> {
     pub fn identity(&self, id: &str) -> DbResult<Option<(String, u32)>> {
         self.conn
             .query_row(
-                "SELECT case_id,member_count FROM linux_import_sets WHERE id=?1",
+                "SELECT case_id,member_count FROM import_batches WHERE id=?1",
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -56,12 +56,12 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         }
     }
 
-    pub fn insert(&self, record: &LinuxImportSetRecord) -> DbResult<()>
+    pub fn insert(&self, record: &ImportBatchRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
-            "INSERT INTO linux_import_sets (
+            "INSERT INTO import_batches (
                 id, case_id, name, root_path, import_state, member_count,
                 ready_count, failed_count, last_error
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -80,12 +80,12 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         Ok(())
     }
 
-    pub fn insert_member(&self, record: &LinuxImportSetMemberRecord) -> DbResult<()>
+    pub fn insert_member(&self, record: &ImportBatchMemberRecord) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
-            "INSERT INTO linux_import_set_members (
+            "INSERT INTO import_batch_members (
                 import_set_id, member_index, source_path, source_kind,
                 data_source_id, import_state, last_error
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -112,18 +112,18 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let affected = self.conn.execute(
-            "UPDATE linux_import_set_members
+            "UPDATE import_batch_members
              SET data_source_id = ?1,
                  import_state = CASE WHEN data_source_id IS NULL THEN 'importing' ELSE import_state END
              WHERE import_set_id = ?2 AND member_index = ?3
                AND (data_source_id IS NULL OR data_source_id = ?1)
                AND EXISTS(
-                   SELECT 1 FROM linux_import_sets AS import_set
+                   SELECT 1 FROM import_batches AS import_set
                    JOIN data_sources AS source ON source.case_id = import_set.case_id
                    WHERE import_set.id = ?2 AND import_set.case_id = ?4
                      AND import_set.member_count = ?5 AND source.id = ?1
-                     AND source.source_path = linux_import_set_members.source_path
-                     AND source.kind = linux_import_set_members.source_kind
+                     AND source.source_path = import_batch_members.source_path
+                     AND source.kind = import_batch_members.source_kind
                )",
             params![data_source_id, member.id, member.index, case_id, member.count],
         )?;
@@ -147,7 +147,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let affected = self.conn.execute(
-            "UPDATE linux_import_sets
+            "UPDATE import_batches
              SET import_state = ?1, ready_count = ?2, failed_count = ?3,
                  last_error = ?4, updated_at = datetime('now')
              WHERE id = ?5",
@@ -177,7 +177,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let affected = self.conn.execute(
-            "UPDATE linux_import_set_members
+            "UPDATE import_batch_members
              SET import_state = ?1, last_error = ?2
              WHERE data_source_id = ?3",
             params![import_state, last_error, data_source_id],
@@ -201,7 +201,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         let changed = self.conn.execute(
-            "UPDATE linux_import_set_members SET import_state=?3,last_error=?4
+            "UPDATE import_batch_members SET import_state=?3,last_error=?4
              WHERE import_set_id=?1 AND member_index=?2",
             params![import_set_id, member_index, import_state, last_error],
         )?;
@@ -216,7 +216,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
     pub fn has_member_source(&self, data_source_id: &str) -> DbResult<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(
-                 SELECT 1 FROM linux_import_set_members
+                 SELECT 1 FROM import_batch_members
                  WHERE data_source_id = ?1
              )",
             [data_source_id],
@@ -227,16 +227,16 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
     pub fn find_member_by_source(
         &self,
         data_source_id: &str,
-    ) -> DbResult<Option<LinuxImportSetMemberRecord>> {
+    ) -> DbResult<Option<ImportBatchMemberRecord>> {
         self.conn
             .query_row(
                 "SELECT import_set_id, member_index, source_path, source_kind,
                         data_source_id, import_state, last_error
-                 FROM linux_import_set_members
+                 FROM import_batch_members
                  WHERE data_source_id = ?1",
                 [data_source_id],
                 |row| {
-                    Ok(LinuxImportSetMemberRecord {
+                    Ok(ImportBatchMemberRecord {
                         import_set_id: row.get(0)?,
                         member_index: row.get::<_, i64>(1)?.max(0) as u32,
                         source_path: row.get(2)?,
@@ -251,16 +251,16 @@ impl<'a, M: crate::CaseAccessMode> LinuxImportSetRepo<'a, M> {
             .map_err(Into::into)
     }
 
-    pub fn find_members(&self, import_set_id: &str) -> DbResult<Vec<LinuxImportSetMemberRecord>> {
+    pub fn find_members(&self, import_set_id: &str) -> DbResult<Vec<ImportBatchMemberRecord>> {
         let mut statement = self.conn.prepare(
             "SELECT import_set_id, member_index, source_path, source_kind,
                     data_source_id, import_state, last_error
-             FROM linux_import_set_members
+             FROM import_batch_members
              WHERE import_set_id = ?1
              ORDER BY member_index ASC",
         )?;
         let rows = statement.query_map([import_set_id], |row| {
-            Ok(LinuxImportSetMemberRecord {
+            Ok(ImportBatchMemberRecord {
                 import_set_id: row.get(0)?,
                 member_index: row.get::<_, i64>(1)?.max(0) as u32,
                 source_path: row.get(2)?,

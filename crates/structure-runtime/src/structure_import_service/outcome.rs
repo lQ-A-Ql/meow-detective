@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, path::Path};
 
 use domain::structure::{RunOwner, RunState, StructureInputRef, StructureSubmission};
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
 
@@ -184,7 +184,7 @@ fn publish_sets(
         return Ok(());
     };
     let sources = DataSourceRepo::new(connection);
-    let sets = LinuxImportSetRepo::new(connection);
+    let sets = ImportBatchRepo::new(connection);
     let set_state = match state {
         RunState::Succeeded => "ready",
         RunState::Partial => "partial",

@@ -1,11 +1,11 @@
 use domain::analysis_query::ImportBatchListItemDto;
 use rusqlite::{params, OptionalExtension};
 
-use super::LinuxImportSetRepo;
+use super::ImportBatchRepo;
 use crate::{CaseAccessMode, DbResult};
 
 const SUMMARY: &str = "SELECT id, name, import_state, member_count, ready_count, failed_count
-    FROM linux_import_sets WHERE case_id=?1";
+    FROM import_batches WHERE case_id=?1";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatchListItemDto> {
     Ok(ImportBatchListItemDto {
@@ -18,7 +18,7 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatchListItemDto> 
     })
 }
 
-impl<M: CaseAccessMode> LinuxImportSetRepo<'_, M> {
+impl<M: CaseAccessMode> ImportBatchRepo<'_, M> {
     pub fn list_batches(&self, case: &str) -> DbResult<Vec<ImportBatchListItemDto>> {
         let mut statement = self
             .conn

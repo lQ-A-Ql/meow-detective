@@ -34,7 +34,7 @@ pub fn import_set_outcome(
     set_id: &str,
 ) -> DbResult<(String, u32, u32, Option<String>)> {
     Ok(read_conn(session).query_row(
-        "SELECT import_state,ready_count,failed_count,last_error FROM linux_import_sets WHERE id=?1 AND case_id=?2",
+        "SELECT import_state,ready_count,failed_count,last_error FROM import_batches WHERE id=?1 AND case_id=?2",
         params![set_id,case_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
     )?)
 }
@@ -121,9 +121,8 @@ pub fn manifest_handoffs(
 
 pub fn import_set_count(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<u64> {
     Ok(
-        read_conn(session).query_row("SELECT COUNT(*) FROM linux_import_sets", [], |row| {
-            row.get(0)
-        })?,
+        read_conn(session)
+            .query_row("SELECT COUNT(*) FROM import_batches", [], |row| row.get(0))?,
     )
 }
 
@@ -191,8 +190,8 @@ pub fn corrupt_manifest_handoff(
     fault: ManifestHandoffFault,
 ) -> DbResult<()> {
     if matches!(fault, ManifestHandoffFault::ForeignSet) {
-        crate::repositories::LinuxImportSetRepo::new(session).insert(
-            &crate::repositories::LinuxImportSetRecord {
+        crate::repositories::ImportBatchRepo::new(session).insert(
+            &crate::repositories::ImportBatchRecord {
                 id: "00000000-0000-4000-8000-000000000001".into(),
                 case_id: key.case_id.clone(),
                 name: "Foreign manifest set".into(),

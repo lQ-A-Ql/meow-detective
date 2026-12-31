@@ -15,8 +15,8 @@ use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use persistence_source::SourceReadSession;
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_db;
@@ -113,7 +113,7 @@ fn assert_import(
     import_set: &str,
     owner: &RunOwner,
 ) {
-    let members = LinuxImportSetRepo::new(conn)
+    let members = ImportBatchRepo::new(conn)
         .find_members(import_set)
         .expect("collection members");
     assert_eq!(members.len(), 4);
@@ -205,7 +205,7 @@ fn assert_import(
     let processing = super::runtime_evidence::processing(conn, root, owner, &logical.id);
     super::runtime_evidence::assert_linux_processing(&processing);
     assert!(source_db::ready_source_artifact_count(root, &logical.id).unwrap() > 0);
-    let summary = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn)
+    let summary = ImportBatchRepo::new(conn)
         .batch(&case.0, import_set)
         .unwrap()
         .unwrap();

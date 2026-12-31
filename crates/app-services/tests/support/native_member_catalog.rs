@@ -6,7 +6,7 @@ use import_core::catalog::CatalogBuildResult;
 use import_core::catalog::CatalogInputPolicy;
 use import_core::catalog::NativeCatalogRequest;
 use import_core::pipeline::ImportSourceConfig;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 
 pub fn build(
     connection: &mut persistence_sqlite::CaseWriteSession,
@@ -27,7 +27,7 @@ pub fn build(
     )
     .unwrap();
     let member = config.import_set.as_ref().unwrap().clone();
-    LinuxImportSetRepo::new(&*connection)
+    ImportBatchRepo::new(&*connection)
         .bind_member_source(
             &case.0,
             &domain::structure::StructureImportSetMember {
@@ -54,7 +54,7 @@ pub fn build(
         validate_publication: None,
     })
     .unwrap();
-    LinuxImportSetRepo::new(&*connection)
+    ImportBatchRepo::new(&*connection)
         .update_member_state(&member.import_set_id, member.member_index, "ready", None)
         .unwrap();
     (source, result)

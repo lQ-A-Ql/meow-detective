@@ -9,10 +9,10 @@ use import_core::pipeline::prepare_import_source_config_with_kind;
 use import_core::processing::ImportAnalysisMode;
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResult};
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchMemberRecord;
+use persistence_sqlite::repositories::ImportBatchRecord;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
-use persistence_sqlite::repositories::LinuxImportSetRecord;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -144,10 +144,10 @@ pub fn start_job(fixture: &Fixture) -> JobId {
 
 pub fn register_shared_set(fixture: &Fixture, captures: &[SourceCaptureRef]) -> String {
     let id = format!("topology-shared:{}", fixture.case_id.0);
-    let repository = LinuxImportSetRepo::new(&fixture.connection);
+    let repository = ImportBatchRepo::new(&fixture.connection);
     let count = captures.len() as u32;
     repository
-        .insert(&LinuxImportSetRecord {
+        .insert(&ImportBatchRecord {
             id: id.clone(),
             case_id: fixture.case_id.0.clone(),
             name: "Shared topology evidence".into(),
@@ -163,7 +163,7 @@ pub fn register_shared_set(fixture: &Fixture, captures: &[SourceCaptureRef]) -> 
     for (index, capture) in captures.iter().enumerate() {
         let source = DataSourceId(capture.source.source_id.clone());
         repository
-            .insert_member(&LinuxImportSetMemberRecord {
+            .insert_member(&ImportBatchMemberRecord {
                 import_set_id: id.clone(),
                 member_index: index as u32,
                 source_path: sources.source_path(&source).unwrap(),

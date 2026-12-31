@@ -1,5 +1,5 @@
 use persistence_sqlite::{
-    repositories::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
+    repositories::{ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo},
     test_fixtures::{
         delete_projection_import_set, delete_source_record, foreign_key_violation_count,
         insert_case, insert_source,
@@ -11,8 +11,8 @@ use persistence_sqlite::{
 fn deleting_a_source_preserves_its_batch_member_until_the_batch_is_deleted() {
     let connection = batch();
     insert_source(&connection, "case", "source", "Disk", "raw", "disk.raw").unwrap();
-    let repository = LinuxImportSetRepo::new(&connection);
-    let mut member = LinuxImportSetMemberRecord {
+    let repository = ImportBatchRepo::new(&connection);
+    let mut member = ImportBatchMemberRecord {
         import_set_id: "set".into(),
         member_index: 0,
         source_path: "disk.raw".into(),
@@ -34,8 +34,8 @@ fn batch() -> CaseWriteSession {
     let connection = CaseWriteSession::open_in_memory().unwrap();
     connection.run_migrations().unwrap();
     insert_case(&connection, "case", "Projection").unwrap();
-    LinuxImportSetRepo::new(&connection)
-        .insert(&LinuxImportSetRecord {
+    ImportBatchRepo::new(&connection)
+        .insert(&ImportBatchRecord {
             id: "set".into(),
             case_id: "case".into(),
             name: "Evidence set".into(),
@@ -53,7 +53,7 @@ fn batch() -> CaseWriteSession {
 #[test]
 fn production_migrations_accept_partial_and_interrupted_without_unknown_states() {
     let connection = batch();
-    let repository = LinuxImportSetRepo::new(&connection);
+    let repository = ImportBatchRepo::new(&connection);
     for state in ["partial", "interrupted", "ready", "cancelled"] {
         repository.update_state("set", state, 0, 0, None).unwrap();
     }

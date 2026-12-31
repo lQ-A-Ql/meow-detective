@@ -95,18 +95,18 @@ pub fn application_file_entry_count(session: &(impl CaseReadAccess + ?Sized)) ->
 }
 
 /// Read every import set in the case, including registrations with no bound members.
-pub fn linux_import_sets(
+pub fn import_batches(
     session: &(impl CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
-) -> DbResult<Vec<crate::repositories::linux_import_set_repo::LinuxImportSetRecord>> {
-    use crate::repositories::linux_import_set_repo::LinuxImportSetRecord;
+) -> DbResult<Vec<crate::repositories::ImportBatchRecord>> {
+    use crate::repositories::ImportBatchRecord;
     let mut statement = crate::session::read_conn(session).prepare(
         "SELECT id,case_id,name,root_path,import_state,member_count,
                 ready_count,failed_count,last_error
-         FROM linux_import_sets WHERE case_id=?1 ORDER BY id",
+         FROM import_batches WHERE case_id=?1 ORDER BY id",
     )?;
     let rows = statement.query_map([&case_id.0], |row| {
-        Ok(LinuxImportSetRecord {
+        Ok(ImportBatchRecord {
             id: row.get(0)?,
             case_id: row.get(1)?,
             name: row.get(2)?,

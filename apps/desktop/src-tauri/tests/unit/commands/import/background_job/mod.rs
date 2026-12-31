@@ -48,8 +48,8 @@ use persistence_sqlite::repositories::AuditRepo;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::CephRbdLineageRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
 use source_reconstruction::cluster_service::{
@@ -268,7 +268,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     assert_eq!(state, RunState::Succeeded);
     publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish PVE import outcome");
-    let import_set = persistence_sqlite::repositories::LinuxImportSetRepo::new(&case_conn)
+    let import_set = ImportBatchRepo::new(&case_conn)
         .find_members(&plan.import_set_id)
         .expect("query evidence-set members");
     eprintln!(
@@ -834,7 +834,7 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
         .next()
         .expect("retained case")
         .id;
-    plan.import_set_id = persistence_sqlite::test_fixtures::linux_import_sets(&case_conn, &case_id)
+    plan.import_set_id = persistence_sqlite::test_fixtures::import_batches(&case_conn, &case_id)
         .expect("query retained evidence sets")
         .into_iter()
         .next()
@@ -1615,7 +1615,7 @@ fn assert_member_metadata(
     plan: &LinuxEvidenceSetImportPlan,
     expected_index: u32,
 ) {
-    let import_sets = LinuxImportSetRepo::new(case_conn);
+    let import_sets = ImportBatchRepo::new(case_conn);
     let member = import_sets
         .find_member_by_source(&source.id.0)
         .expect("query member metadata")

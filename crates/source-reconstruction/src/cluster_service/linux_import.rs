@@ -196,8 +196,8 @@ pub fn register_linux_evidence_set_import(
     case_id: &domain::CaseId,
     plan: &LinuxEvidenceSetImportPlan,
 ) -> Result<()> {
-    let repo = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn);
-    repo.insert(&persistence_sqlite::repositories::LinuxImportSetRecord {
+    let repo = persistence_sqlite::repositories::ImportBatchRepo::new(conn);
+    repo.insert(&persistence_sqlite::repositories::ImportBatchRecord {
         id: plan.import_set_id.clone(),
         case_id: case_id.0.clone(),
         name: plan.import_set_name.clone(),
@@ -209,17 +209,15 @@ pub fn register_linux_evidence_set_import(
         last_error: None,
     })?;
     for member in &plan.members {
-        repo.insert_member(
-            &persistence_sqlite::repositories::LinuxImportSetMemberRecord {
-                import_set_id: plan.import_set_id.clone(),
-                member_index: member.member_index,
-                source_path: member.source_path.display().to_string(),
-                source_kind: member.source_kind.to_string(),
-                data_source_id: None,
-                import_state: "pending".to_string(),
-                last_error: None,
-            },
-        )?;
+        repo.insert_member(&persistence_sqlite::repositories::ImportBatchMemberRecord {
+            import_set_id: plan.import_set_id.clone(),
+            member_index: member.member_index,
+            source_path: member.source_path.display().to_string(),
+            source_kind: member.source_kind.to_string(),
+            data_source_id: None,
+            import_state: "pending".to_string(),
+            last_error: None,
+        })?;
     }
     Ok(())
 }

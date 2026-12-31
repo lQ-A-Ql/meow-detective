@@ -5,7 +5,7 @@ use domain::{
     CaseId,
 };
 use persistence_sqlite::{
-    repositories::{DataSourceRepo, LinuxImportSetRepo, SourceRevisionRepo},
+    repositories::{DataSourceRepo, ImportBatchRepo, SourceRevisionRepo},
     CaseReadAccess,
 };
 use source_reconstruction::cluster_service::{read_manifest_summary, ClusterServiceError, Result};
@@ -14,7 +14,7 @@ pub fn list_import_batches(
     conn: &(impl CaseReadAccess + ?Sized),
     case: &CaseId,
 ) -> Result<Vec<ImportBatchListItemDto>> {
-    Ok(LinuxImportSetRepo::new(conn).list_batches(&case.0)?)
+    Ok(ImportBatchRepo::new(conn).list_batches(&case.0)?)
 }
 
 pub fn get_import_batch_summary(
@@ -23,7 +23,7 @@ pub fn get_import_batch_summary(
     case: &CaseId,
     batch_id: &str,
 ) -> Result<ImportBatchSummaryDto> {
-    let batches = LinuxImportSetRepo::new(conn);
+    let batches = ImportBatchRepo::new(conn);
     let batch = batches
         .batch(&case.0, batch_id)?
         .ok_or(ClusterServiceError::InvalidClusterId)?;

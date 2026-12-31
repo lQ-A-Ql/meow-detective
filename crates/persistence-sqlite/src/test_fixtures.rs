@@ -108,7 +108,7 @@ pub use concurrency::{
 };
 pub use desktop::{
     application_file_entry_count, file_catalog_object_count,
-    first_ceph_scope_id as desktop_first_ceph_scope_id, is_interrupt, linux_import_sets,
+    first_ceph_scope_id as desktop_first_ceph_scope_id, import_batches, is_interrupt,
     read_only_case_rename_is_rejected, reader_query_only, run_interruptible_calculation,
     writer_policy, WriterPolicy,
 };

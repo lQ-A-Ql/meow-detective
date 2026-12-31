@@ -1,4 +1,4 @@
-CREATE TABLE linux_import_sets (
+CREATE TABLE import_batches (
     id TEXT PRIMARY KEY NOT NULL,
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
@@ -14,8 +14,8 @@ CREATE TABLE linux_import_sets (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE linux_import_set_members (
-    import_set_id TEXT NOT NULL REFERENCES linux_import_sets(id) ON DELETE CASCADE,
+CREATE TABLE import_batch_members (
+    import_set_id TEXT NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
     member_index INTEGER NOT NULL CHECK (member_index >= 0),
     source_path TEXT NOT NULL,
     source_kind TEXT NOT NULL,
@@ -28,5 +28,5 @@ CREATE TABLE linux_import_set_members (
     UNIQUE (import_set_id, source_path)
 );
 
-CREATE INDEX idx_linux_import_set_members_source
-ON linux_import_set_members(data_source_id);
+CREATE INDEX idx_import_batch_members_source
+ON import_batch_members(data_source_id);

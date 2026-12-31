@@ -68,6 +68,7 @@ pub use graph_repo::{
     Direction, FileTreeProjectionPage, FileTreeProjectionRecord, GraphNeighborPage,
     GraphNeighborQuery, GraphNodePageCursor, GraphRepo, GraphSnapshot, GraphStorageOps,
 };
+pub use import_batch_repo::{ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo};
 pub use infrastructure_graph_repo::{
     InfrastructureGraphEdgeRecord, InfrastructureGraphNodeRecord, InfrastructureGraphRepo,
 };
@@ -79,9 +80,6 @@ pub use investigation_step_repo::StepFilters;
 pub use investigation_step_repo::{InvestigationStep, InvestigationStepRepo};
 pub use job_repo::{JobRepo, JobSummaryRow};
 pub use ledger_repo::{LedgerEntry, LedgerEventInput, LedgerRepo, LedgerVerification};
-pub use linux_import_set_repo::{
-    LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
-};
 pub use linux_topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo};
 pub use linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo};
 pub use linux_topology_membership_repo::{

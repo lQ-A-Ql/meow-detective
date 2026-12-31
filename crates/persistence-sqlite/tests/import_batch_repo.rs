@@ -1,5 +1,5 @@
 use persistence_sqlite::{
-    repositories::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
+    repositories::{ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo},
     test_fixtures::{insert_case, insert_source},
     CaseWriteSession,
 };
@@ -10,8 +10,8 @@ fn member_readiness_tracks_source_import_terminal_state() {
     conn.run_migrations().unwrap();
     insert_case(&conn, "case-set", "set").unwrap();
     insert_source(&conn, "case-set", "source-1", "node", "e01", "node.E01").unwrap();
-    let repo = LinuxImportSetRepo::new(&conn);
-    repo.insert(&LinuxImportSetRecord {
+    let repo = ImportBatchRepo::new(&conn);
+    repo.insert(&ImportBatchRecord {
         id: "set-1".to_string(),
         case_id: "case-set".to_string(),
         name: "set".to_string(),
@@ -23,7 +23,7 @@ fn member_readiness_tracks_source_import_terminal_state() {
         last_error: None,
     })
     .unwrap();
-    repo.insert_member(&LinuxImportSetMemberRecord {
+    repo.insert_member(&ImportBatchMemberRecord {
         import_set_id: "set-1".to_string(),
         member_index: 0,
         source_path: "node.E01".to_string(),
@@ -91,9 +91,9 @@ fn member_binding_rejects_another_case_source_path_kind_count_and_replacement() 
     ] {
         insert_source(&connection, case_id, id, id, kind, path).unwrap();
     }
-    let repository = LinuxImportSetRepo::new(&connection);
+    let repository = ImportBatchRepo::new(&connection);
     repository
-        .insert(&LinuxImportSetRecord {
+        .insert(&ImportBatchRecord {
             id: "set-a".into(),
             case_id: "case-a".into(),
             name: "Actual member binding".into(),
@@ -106,7 +106,7 @@ fn member_binding_rejects_another_case_source_path_kind_count_and_replacement() 
         })
         .unwrap();
     repository
-        .insert_member(&LinuxImportSetMemberRecord {
+        .insert_member(&ImportBatchMemberRecord {
             import_set_id: "set-a".into(),
             member_index: 0,
             source_path: "selected.raw".into(),

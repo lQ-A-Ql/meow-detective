@@ -15,8 +15,8 @@ use domain::structure::{
     TargetFailure,
 };
 use domain::structure_query::RunSignal;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunControlRepo;
@@ -205,7 +205,7 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
     )
     .unwrap();
     let set_id = fixture.plan.as_ref().unwrap().import_set_id.clone();
-    let before = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let before = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&set_id)
         .unwrap();
     assert_eq!(before.len(), 2);
@@ -266,7 +266,7 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
         state,
     )
     .unwrap();
-    let after = LinuxImportSetRepo::new(&fixture.runtime.connection)
+    let after = ImportBatchRepo::new(&fixture.runtime.connection)
         .find_members(&set_id)
         .unwrap();
     assert_eq!(after[0], before[0]);

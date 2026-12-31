@@ -1,8 +1,8 @@
 use app_services::cases as case_service;
 use domain::structure::{RunRecoveryCode, RunRecoveryStage, RunState};
 use import_core::processing::ImportAnalysisMode;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::{StructureLifecycleRepo, StructureRunRepo};
 use std::{path::PathBuf, process::Command};
 use structure_runtime::intake::submit_import_job;
@@ -99,7 +99,7 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
             .unwrap();
         assert_eq!(manifest.status, "written");
         assert_eq!(
-            LinuxImportSetRepo::new(&*connection)
+            ImportBatchRepo::new(&*connection)
                 .find_members(&manifest.import_set_id)
                 .unwrap()
                 .len(),

@@ -154,7 +154,7 @@ fn authorized_osds_from_different_batches_share_the_same_native_cluster() {
     assert!(discoveries
         .iter()
         .any(|result| result.inputs.len() == sources.len()));
-    let members = persistence_sqlite::repositories::LinuxImportSetRepo::new(&fixture.connection);
+    let members = persistence_sqlite::repositories::ImportBatchRepo::new(&fixture.connection);
     for discovery in discoveries {
         for input in &discovery.inputs {
             assert!(request.source_scope.contains(&input.capture));
@@ -175,12 +175,12 @@ fn register_import_set(
     input: &mut NativeCatalogInput,
     index: usize,
 ) {
-    use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
-    use persistence_sqlite::repositories::LinuxImportSetRecord;
-    use persistence_sqlite::repositories::LinuxImportSetRepo;
+    use persistence_sqlite::repositories::{
+        ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo,
+    };
     let id = format!("ceph-set-{index}");
-    let sets = LinuxImportSetRepo::new(&fixture.connection);
-    sets.insert(&LinuxImportSetRecord {
+    let sets = ImportBatchRepo::new(&fixture.connection);
+    sets.insert(&ImportBatchRecord {
         id: id.clone(),
         case_id: fixture.case_id.0.clone(),
         name: id.clone(),
@@ -198,7 +198,7 @@ fn register_import_set(
         last_error: None,
     })
     .unwrap();
-    sets.insert_member(&LinuxImportSetMemberRecord {
+    sets.insert_member(&ImportBatchMemberRecord {
         import_set_id: id.clone(),
         member_index: 0,
         source_path: input.import_config.source_path_display.clone(),

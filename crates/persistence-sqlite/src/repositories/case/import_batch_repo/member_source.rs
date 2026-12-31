@@ -2,15 +2,15 @@ use rusqlite::params;
 #[cfg(feature = "test-fixtures")]
 use rusqlite::OptionalExtension;
 
-use super::LinuxImportSetRepo;
+use super::ImportBatchRepo;
 use crate::connection::DbResult;
 
-const BINDINGS: &str = "SELECT member.member_index,source.id FROM linux_import_set_members member
-    JOIN linux_import_sets batch ON batch.id=member.import_set_id
+const BINDINGS: &str = "SELECT member.member_index,source.id FROM import_batch_members member
+    JOIN import_batches batch ON batch.id=member.import_set_id
     JOIN data_sources source ON source.id=member.data_source_id AND source.case_id=batch.case_id
     WHERE batch.case_id=?1 AND member.import_set_id=?2";
 
-impl<M: crate::CaseAccessMode> LinuxImportSetRepo<'_, M> {
+impl<M: crate::CaseAccessMode> ImportBatchRepo<'_, M> {
     pub fn ready_member_sources(
         &self,
         case_id: &str,

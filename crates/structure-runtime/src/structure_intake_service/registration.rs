@@ -82,7 +82,7 @@ pub(super) fn open(
             .as_ref()
             .and_then(|options| options.import_set.as_ref())
         {
-            persistence_sqlite::repositories::LinuxImportSetRepo::new(&*execution.connection)
+            persistence_sqlite::repositories::ImportBatchRepo::new(&*execution.connection)
                 .bind_member_source(&locator.definition.input.case_id, member, &id.0)?;
         }
         Ok::<(), StructureIntakeServiceError>(())

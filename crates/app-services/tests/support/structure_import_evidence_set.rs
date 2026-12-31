@@ -21,8 +21,8 @@ use persistence_source::analysis_results::{
 };
 use persistence_sqlite::repositories::CatalogPublicationRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -185,7 +185,7 @@ impl ImportedSet {
         for source in &options.sources {
             let member = source.import_set.as_ref().unwrap();
             assert_eq!(
-                LinuxImportSetRepo::new(&case.connection)
+                ImportBatchRepo::new(&case.connection)
                     .find_member_source_id(&submission.case_id, &member.id, member.index)
                     .unwrap()
                     .as_deref(),
@@ -703,7 +703,7 @@ fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<So
     )
     .unwrap();
     assert_eq!(published, ("ready".into(), 2, 0, None));
-    let members = LinuxImportSetRepo::new(&case.connection)
+    let members = ImportBatchRepo::new(&case.connection)
         .find_members(&plan.import_set_id)
         .unwrap();
     assert_eq!(members.len(), 2);
