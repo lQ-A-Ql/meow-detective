@@ -221,6 +221,56 @@ fn same_native_version_with_different_mapping_marks_identity_conflicted() {
 }
 
 #[test]
+fn reordered_parent_sets_reuse_a_version_and_conflict_only_on_different_mappings() {
+    let conn = setup();
+    let revisions = SourceRevisionRepo::new(&conn);
+    let objects = StorageObjectRepo::new(&conn);
+    let mut parents = Vec::new();
+    for id in ["disk-b", "disk-a", "disk-c"] {
+        insert_source(&conn, "case-a", id, id, "raw", id).unwrap();
+        parents.push(
+            revisions
+                .bind(
+                    "case-a",
+                    id,
+                    &SourceRevisionContent::observed(AcquisitionId("physical".into()), 4096, None),
+                    true,
+                )
+                .unwrap(),
+        );
+    }
+
+    let publish = |id: &str, inputs: &[SourceRevisionRef], mapping: char| {
+        bind_derived(&conn, id);
+        revisions.bind_inputs("case-a", id, inputs).unwrap();
+        let item = version_with_parents(inputs.to_vec(), 7, mapping.to_string().repeat(64));
+        objects
+            .insert_if_absent(&object_record(&item, "case-a"))
+            .unwrap();
+        objects.bind_version("case-a", id, &item).unwrap();
+        item
+    };
+    let first = publish("array-one", &parents[..2], 'a');
+    parents.swap(0, 1);
+    assert_eq!(publish("array-two", &parents[..2], 'a'), first);
+    let mut reordered = first.clone();
+    reordered.parent_source_revisions.reverse();
+    assert!(reordered.validate().is_err());
+
+    publish("array-three", &parents[1..], 'b');
+    let state = || {
+        objects
+            .find(&first.storage_object_id)
+            .unwrap()
+            .unwrap()
+            .identity_state
+    };
+    assert_eq!(state(), "proven");
+    publish("array-four", &parents[..2], 'c');
+    assert_eq!(state(), "conflicted");
+}
+
+#[test]
 fn duplicate_native_ids_preserve_each_version_bound_to_its_own_parent() {
     let conn = setup();
     let revisions = SourceRevisionRepo::new(&conn);
@@ -359,6 +409,14 @@ fn bind_derived(conn: &(impl CaseWriteAccess + ?Sized), source_id: &str) -> Sour
 }
 
 fn version(parent: SourceRevisionRef, events: u64, mapping: String) -> StorageObjectVersion {
+    version_with_parents(vec![parent], events, mapping)
+}
+
+fn version_with_parents(
+    parents: Vec<SourceRevisionRef>,
+    events: u64,
+    mapping: String,
+) -> StorageObjectVersion {
     StorageObjectVersion::new(
         NativeObjectId::new(
             "fs-lvm",
@@ -371,7 +429,7 @@ fn version(parent: SourceRevisionRef, events: u64, mapping: String) -> StorageOb
         "fs-lvm/mdraid-v3".into(),
         "mdraid-policy-v1".into(),
         mapping,
-        vec![parent],
+        parents,
         vec![NativeVersion::Md {
             metadata_version: MdMetadataVersion::V1_2,
             events,

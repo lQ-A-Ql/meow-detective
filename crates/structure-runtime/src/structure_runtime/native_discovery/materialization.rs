@@ -330,14 +330,11 @@ pub(super) fn validate_publication(
         .iter()
         .map(|parent| parent.capture.source.clone())
         .collect::<Vec<_>>();
-    let mut registered = revisions.inputs(&source.case_id, &source.source_id)?;
-    let mut version_parents = result.version.parent_source_revisions.clone();
-    for parents in [&mut expected, &mut registered, &mut version_parents] {
-        parents.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-    }
+    expected.sort_unstable();
+    let registered = revisions.inputs(&source.case_id, &source.source_id)?;
     if expected.is_empty()
         || expected != registered
-        || expected != version_parents
+        || expected != result.version.parent_source_revisions
         || result.version.mapping_digest != result.plan.fingerprint
     {
         return Err(RuntimeError::InvalidOutput);

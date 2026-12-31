@@ -8,17 +8,15 @@ CREATE TABLE storage_object_versions (
     mapping_digest TEXT NOT NULL CHECK (length(mapping_digest)=64 AND mapping_digest NOT GLOB '*[^0-9a-f]*'),
     acquisition_ids_json TEXT NOT NULL CHECK (json_valid(acquisition_ids_json)),
     parent_source_revisions_json TEXT NOT NULL CHECK (json_valid(parent_source_revisions_json)),
-    single_parent TEXT GENERATED ALWAYS AS (
-        CASE WHEN json_array_length(parent_source_revisions_json)=1 THEN parent_source_revisions_json END
-    ) VIRTUAL,
     native_versions_json TEXT NOT NULL CHECK (json_valid(native_versions_json)),
     consistency TEXT NOT NULL CHECK (consistency IN ('coherent','historical','partial','conflicted','indeterminate')),
     version_kind TEXT NOT NULL CHECK (version_kind IN ('derived_output','native_observation')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX idx_storage_object_versions_object ON storage_object_versions(storage_object_id,created_at);
+-- StorageObjectVersion validates a sorted, unique set of parent revisions.
 CREATE INDEX idx_storage_version_mapping ON storage_object_versions(
-    storage_object_id,version_kind,adapter_version,policy_version,single_parent
+    storage_object_id,version_kind,adapter_version,policy_version,parent_source_revisions_json
 );
 CREATE TRIGGER storage_object_versions_immutable BEFORE UPDATE ON storage_object_versions
 BEGIN SELECT RAISE(ABORT, 'storage object versions are immutable'); END;
@@ -33,14 +31,9 @@ WHERE v.consistency='conflicted' OR EXISTS (
       AND other.version_kind=v.version_kind
       AND other.adapter_version=v.adapter_version
       AND other.policy_version=v.policy_version
-      AND other.single_parent IS v.single_parent
+      AND other.parent_source_revisions_json=v.parent_source_revisions_json
       AND other.native_versions_json=v.native_versions_json
       AND other.mapping_digest<>v.mapping_digest
-      AND json_array_length(other.parent_source_revisions_json)=json_array_length(v.parent_source_revisions_json)
-      AND (v.single_parent IS NOT NULL OR NOT EXISTS (
-          SELECT value FROM json_each(v.parent_source_revisions_json)
-          EXCEPT SELECT value FROM json_each(other.parent_source_revisions_json)
-      ))
 );
 
 CREATE TABLE storage_version_publications (

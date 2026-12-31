@@ -43,9 +43,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         }
         if version.version_kind == StorageObjectVersionKind::DerivedOutput {
             revisions.require_current_inputs(case_id, source_id)?;
-            let mut parents = version.parent_source_revisions.clone();
-            parents.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-            if revisions.inputs(case_id, source_id)? != parents {
+            if revisions.inputs(case_id, source_id)? != version.parent_source_revisions {
                 return Err(DbError::System("storage version inputs differ".into()));
             }
         }

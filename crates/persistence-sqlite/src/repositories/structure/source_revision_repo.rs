@@ -248,7 +248,7 @@ impl<'a, M: crate::CaseAccessMode> SourceRevisionRepo<'a, M> {
             .transpose()?;
         require_case(self.conn, case_id, derived_source_id)?;
         let mut expected = inputs.to_vec();
-        expected.sort_by(|left, right| left.source_id.cmp(&right.source_id));
+        expected.sort_unstable();
         for (index, input) in expected.iter().enumerate() {
             if input.case_id != case_id
                 || input.source_id == derived_source_id

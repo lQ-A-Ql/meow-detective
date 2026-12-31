@@ -85,14 +85,11 @@ pub(super) fn validate_stored(
         .iter()
         .map(|input| input.capture.source.clone())
         .collect::<Vec<_>>();
-    let mut actual = revisions.inputs(&source.case_id, &source.source_id)?;
-    let mut version_inputs = result.version.parent_source_revisions.clone();
-    for values in [&mut expected, &mut actual, &mut version_inputs] {
-        values.sort_by(|left, right| left.source_id.cmp(&right.source_id));
-    }
+    expected.sort_unstable();
+    let actual = revisions.inputs(&source.case_id, &source.source_id)?;
     if expected.is_empty()
         || actual != expected
-        || version_inputs != expected
+        || result.version.parent_source_revisions != expected
         || StorageObjectRepo::new(connection)
             .version_for_source(&source.case_id, &source.source_id)?
             .as_ref()

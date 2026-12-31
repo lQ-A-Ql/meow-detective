@@ -33,7 +33,7 @@ impl StorageObjectVersion {
         adapter_version: String,
         policy_version: String,
         mapping_digest: String,
-        parent_source_revisions: Vec<SourceRevisionRef>,
+        mut parent_source_revisions: Vec<SourceRevisionRef>,
         native_versions: Vec<NativeVersion>,
         consistency: RevisionConsistency,
         version_kind: StorageObjectVersionKind,
@@ -48,6 +48,9 @@ impl StorageObjectVersion {
                 field: "storage_object_version",
             });
         }
+        // Version identity and persistence share one parent set. Slots belong to the mapping.
+        parent_source_revisions.sort_unstable();
+        parent_source_revisions.dedup();
         let id = ObjectVersionId(object_version_id(
             &native_object_id,
             &acquisition_ids,
@@ -75,6 +78,12 @@ impl StorageObjectVersion {
     }
 
     pub fn validate(&self) -> Result<(), StructureIdentityError> {
+        if !self
+            .parent_source_revisions
+            .is_sorted_by(|left, right| left < right)
+        {
+            return Err(StructureIdentityError::ObjectVersionIdentity);
+        }
         if self.id.0
             != object_version_id(
                 &self.native_object_id,
@@ -157,15 +166,6 @@ fn object_version_id(
         .collect::<Vec<_>>();
     acquisitions.sort_unstable();
     acquisitions.dedup();
-    let mut parent_source_revisions = parent_source_revisions.iter().collect::<Vec<_>>();
-    parent_source_revisions.sort_by(|left, right| {
-        (&left.case_id, &left.source_id, left.revision).cmp(&(
-            &right.case_id,
-            &right.source_id,
-            right.revision,
-        ))
-    });
-    parent_source_revisions.dedup();
     #[derive(Serialize)]
     struct Identity<'a> {
         object_id: String,
@@ -173,7 +173,7 @@ fn object_version_id(
         adapter_version: &'a str,
         policy_version: &'a str,
         mapping_digest: &'a str,
-        parents: Vec<&'a SourceRevisionRef>,
+        parents: &'a [SourceRevisionRef],
         native_versions: &'a [NativeVersion],
         version_kind: StorageObjectVersionKind,
     }

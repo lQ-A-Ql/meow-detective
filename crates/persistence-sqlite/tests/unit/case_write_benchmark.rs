@@ -20,7 +20,7 @@ fn topology_and_mapping_write_cost() {
     db.execute_batch(
         "INSERT INTO cases(id,name) VALUES('case','Benchmark');
          INSERT INTO data_sources(id,case_id,name,kind,source_path)
-         VALUES('disk','case','Disk','raw','disk.raw');
+         VALUES('disk','case','Disk','raw','disk.raw'),('aux','case','Aux','raw','aux.raw');
          INSERT INTO storage_objects(id,case_id,object_kind,name)
          VALUES('array','case','md_raid','Array');",
     )
@@ -49,29 +49,54 @@ fn topology_and_mapping_write_cost() {
     );
     assert_eq!(count(&db, "SELECT count(*) FROM source_revisions"), 10_000);
     assert_eq!(count(&db, "SELECT count(*) FROM topology_judgments"), 1000);
-    time_writes(&mut db, "versions_with_conflict_lookup", 1000, |conn, i| {
+    db.execute(
+        "INSERT INTO source_revisions(case_id,source_id,revision,content_json)
+         VALUES('case','aux',1,'{}')",
+        [],
+    )
+    .unwrap();
+    time_versions(&mut db, "versions_with_conflict_lookup", false);
+    time_versions(&mut db, "two_parent_versions_with_conflict_lookup", true);
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM storage_object_versions"),
+        2000
+    );
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM pragma_foreign_key_check"),
+        0
+    );
+}
+
+fn time_versions(db: &mut Connection, label: &str, two_parents: bool) {
+    time_writes(db, label, 1000, |conn, i| {
+        let id = if two_parents { i + 1000 } else { i };
+        let disk = serde_json::json!({"caseId":"case","sourceId":"disk","revision":i+1});
+        let (acquisitions, parents) = if two_parents {
+            (
+                r#"["aux","disk"]"#,
+                serde_json::json!([{"caseId":"case","sourceId":"aux","revision":1}, disk]),
+            )
+        } else {
+            (r#"["disk"]"#, serde_json::json!([disk]))
+        };
         conn.execute(
             "INSERT INTO storage_object_versions(id,case_id,storage_object_id,native_object_id_json,
                  adapter_version,policy_version,mapping_digest,acquisition_ids_json,
                  parent_source_revisions_json,native_versions_json,consistency,version_kind)
-             VALUES(?1,'case','array','{}','md','policy',printf('%064x',?1),'[\"disk\"]',
-                 json_array(json_object('sourceId','disk','revision',?1+1)),'[1]','coherent','derived_output')",
-            [i],
+             VALUES(?1,'case','array','{}','md','policy',printf('%064x',?1),?2,
+                 ?3,'[1]','coherent','derived_output')",
+            params![id, acquisitions, parents.to_string()],
         )
         .unwrap();
         let conflict: bool = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM storage_mapping_conflicts WHERE id=?1)",
-                [i],
+                [id],
                 |r| r.get(0),
             )
             .unwrap();
         assert!(!conflict);
     });
-    assert_eq!(
-        count(&db, "SELECT count(*) FROM pragma_foreign_key_check"),
-        0
-    );
 }
 
 fn seed_snapshots(db: &mut Connection) {

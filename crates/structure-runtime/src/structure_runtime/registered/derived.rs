@@ -117,14 +117,11 @@ fn validate_parents(
     if object.case_id != capture.source.case_id || object.identity_state != "proven" {
         return Err(conflict(ConflictReason::MemberIdentity));
     }
-    let mut registered = revisions.inputs(&capture.source.case_id, &capture.source.source_id)?;
-    let mut expected = version.parent_source_revisions.clone();
-    registered.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-    expected.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-    if expected.is_empty() || registered != expected {
+    let registered = revisions.inputs(&capture.source.case_id, &capture.source.source_id)?;
+    if registered.is_empty() || registered != version.parent_source_revisions {
         return Err(conflict(ConflictReason::MemberIdentity));
     }
-    for parent in &expected {
+    for parent in &registered {
         if parent.case_id != capture.source.case_id {
             return Err(conflict(ConflictReason::MemberIdentity));
         }
