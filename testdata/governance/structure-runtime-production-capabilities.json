@@ -531,9 +531,9 @@
       "trigger": "unified native-discovery activities and single native MD/LVM/Btrfs publication use cases",
       "code": [
         {"path": "crates/structure-runtime/src/structure_runtime/native_discovery/materialization.rs", "anchor": "NativeStoragePlan::Md(native)"},
-        {"path": "crates/source-reconstruction/src/cluster_service/mdraid_materialization/catalog.rs", "anchor": "PreparedMdRaidFilesystem"},
-        {"path": "crates/source-reconstruction/src/cluster_service/lvm_materialization.rs", "anchor": "pub fn materialize_lvm_volume_with_guard("},
-        {"path": "crates/source-reconstruction/src/cluster_service/btrfs_materialization.rs", "anchor": "pub fn materialize_btrfs_pool_with_guard("}
+        {"path": "crates/source-reconstruction/src/storage/mdraid_materialization/catalog.rs", "anchor": "PreparedMdRaidFilesystem"},
+        {"path": "crates/source-reconstruction/src/storage/lvm_materialization.rs", "anchor": "pub fn materialize_lvm_volume_with_guard("},
+        {"path": "crates/source-reconstruction/src/storage/btrfs_materialization.rs", "anchor": "pub fn materialize_btrfs_pool_with_guard("}
       ],
       "boundaries": ["All physical parents retain independent source storage", "Native readers, mapping and validation survive removal of fixed ordering"]
     },
@@ -737,7 +737,7 @@
     {"id": "test.mysql-time", "package": "analysis-core", "target": "lib", "filter": "naive_timestamp_converts_with_inferred_zone", "code": {"path": "crates/analysis-core/tests/unit/analysis_service/extraction/linux/mysql.rs", "anchor": "fn naive_timestamp_converts_with_inferred_zone("}, "ignored": false, "environment": [], "limits": ["Authored log line and expected timezone; not all MySQL log variants"]},
     {"id": "test.web-time", "package": "analysis-core", "target": "lib", "filter": "nginx_error_timestamp_converts_with_inferred_zone", "code": {"path": "crates/analysis-core/tests/unit/analysis_service/extraction/linux/web.rs", "anchor": "fn nginx_error_timestamp_converts_with_inferred_zone("}, "ignored": false, "environment": [], "limits": ["Authored error log/time context"]},
     {"id": "test.extraction", "package": "evidence-access", "target": "lib", "filter": "reader_copy_hashes_and_verifies_the_logical_stream", "code": {"path": "crates/evidence-access/tests/unit/file_service/extraction/copy.rs", "anchor": "fn reader_copy_hashes_and_verifies_the_logical_stream("}, "ignored": false, "environment": [], "limits": ["Actual stream/export bytes and hash verification; destination/cancel tests share owning module"]},
-    {"id": "test.pool-policy", "package": "ceph-reconstruction", "target": "lib", "filter": "pool_binding_selects_matching_record_and_ambiguous_binding_fails_closed", "code": {"path": "crates/ceph-reconstruction/tests/unit/ceph_reconstruction/pool_evidence.rs", "anchor": "fn pool_binding_selects_matching_record_and_ambiguous_binding_fails_closed("}, "ignored": false, "environment": [], "limits": ["Explicit authored evidence document; no independent native PG acting-set oracle"]},
+    {"id": "test.pool-policy", "package": "ceph-reconstruction", "target": "lib", "filter": "trusted_pool_policy_is_bound_to_the_rbd_data_pool", "code": {"path": "crates/ceph-reconstruction/tests/unit/ceph_reconstruction/cluster_evidence.rs", "anchor": "fn trusted_pool_policy_is_bound_to_the_rbd_data_pool("}, "ignored": false, "environment": [], "limits": ["Checks replica policy binding to a pool ID only; no independent native PG acting-set oracle"]},
     {"id": "test.carving", "package": "app-services", "target": "carving_service", "filter": "raw_and_e01_tasks_yield_identical_png_ranges_and_digests", "code": {"path": "crates/app-services/tests/carving_service.rs", "anchor": "fn raw_and_e01_tasks_yield_identical_png_ranges_and_digests("}, "ignored": false, "environment": [], "limits": ["Authored real PNG bytes in RAW/E01; no original filename/deletion/MACB inference"]}
   ],
   "fixtures": [
@@ -1510,7 +1510,7 @@
       "format": "Ceph BlueStore OSD labels and device bindings", "features": ["Label CRC, epoch/copy selection and OSD/cluster identity", "Metadata-only source publication"],
       "fields": ["OSD UUID", "cluster FSID", "device role", "label epoch", "native metadata"],
       "boundaries": ["Conflicting same-epoch labels rejected", "BlueStore metadata does not generate ordinary file rows"],
-      "retained_code": [{"path": "crates/ceph-wire/src/bluestore.rs", "anchor": "decode_bdev_label_block"}, {"path": "crates/ceph-reconstruction/src/import_pipeline/ceph_device_binding.rs", "anchor": "fn build_device_binding("}],
+      "retained_code": [{"path": "crates/ceph-wire/src/bluestore.rs", "anchor": "decode_bdev_label_block"}, {"path": "crates/import-core/src/import_pipeline/ceph/device_binding.rs", "anchor": "fn build_device_binding("}],
       "planned_capabilities": ["member_metadata", "container_metadata"], "test_ids": ["test.bluestore", "test.pve-fresh"], "fixture_ids": ["fixture.ceph-vectors", "fixture.pve-private"], "gaps": ["Private OSD production acceptance not rerun"]
     },
     {
@@ -1592,7 +1592,7 @@
       "fields": ["image id/name", "size/order", "pool identity", "object prefix", "parent revisions", "mapping digest", "bytes"],
       "boundaries": ["Reject clone/parent/snapshot/encryption/journaling/migration and unsupported operation features", "Missing/incomplete/conflicting/stale inventory or unbound pool prevents materialization"],
       "retained_code": [{"path": "crates/ceph-reconstruction/src/ceph_reconstruction/rbd_reader.rs", "anchor": "RbdReadContext"}, {"path": "crates/ceph-reconstruction/src/ceph_reconstruction/rbd_service.rs", "anchor": "discover_rbd_images_from_case_storage"}, {"path": "crates/source-reconstruction/src/derived_source_service/materialization.rs", "anchor": "materialize"}],
-      "planned_capabilities": ["object_inventory", "object_range", "block_range", "namespace", "file_range"], "test_ids": ["test.rbd-boundary", "test.rbd-oracle", "test.pve-fresh"], "fixture_ids": ["fixture.pve-private"], "gaps": ["Private byte oracle availability unverified; no public complete native RBD corpus"]
+      "planned_capabilities": ["object_inventory", "object_range", "block_range", "namespace", "file_range"], "test_ids": ["test.pool-policy", "test.rbd-boundary", "test.rbd-oracle", "test.pve-fresh"], "fixture_ids": ["fixture.pve-private"], "gaps": ["Private byte oracle availability unverified; no public complete native RBD corpus"]
     },
     {
       "id": "storage.cephfs-presence", "group": "storage", "production_state": "service",

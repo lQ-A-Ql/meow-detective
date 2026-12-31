@@ -76,20 +76,20 @@ powershell -ExecutionPolicy Bypass -File scripts/check-layer-fanout-guard.ps1
 
 | 事实 | 当前值 |
 |---|---:|
-| Rust workspace crate | 59 |
-| Tauri commands | 150 |
+| Rust workspace crate | 63 |
+| Tauri commands | 152 |
 | app-services source modules | 33 |
 | SQLite repositories | 77 logical repositories |
-| SQLite migration scripts | 97 |
-| frontend test files | 204 |
+| SQLite migration scripts | 34 |
+| frontend test files | 205 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 204 |
-| `apps/desktop/src-tauri/src/command_handler.rs` | 150 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 205 |
+| `apps/desktop/src-tauri/src/command_handler.rs` | 152 |
 
-`crates/persistence-sqlite/src/migrations/scripts/` 包含 86 个案件和案件图谱迁移脚本，`crates/persistence-source/src/migrations/scripts/` 包含 27 个来源和暂存数据库迁移脚本。`persistence-source` 负责注册和执行来源迁移。
+迁移数量按数据库注册的执行批次统计。`crates/persistence-sqlite/src/migrations/scripts/` 包含 6 个 Format 3 案件建表入口和 1 个独立的案件图谱入口。各业务目录的表、索引、触发器与视图定义在编译时并入对应批次。`crates/persistence-source/src/migrations/scripts/` 包含 27 个来源和暂存数据库迁移脚本，由 `persistence-source` 注册和执行。
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。
 

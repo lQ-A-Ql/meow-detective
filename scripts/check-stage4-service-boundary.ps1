@@ -103,7 +103,7 @@ function Test-CapabilityBoundary {
   $AppServicesLib = Get-MaskedRust $AppServicesLib
   $ImportLib = Get-MaskedRust $ImportLib
   $EvidenceLib = Get-MaskedRust $EvidenceLib
-  if ($AppServicesLib -match 'pub\s+use\s+source_kernel::e01_reader_cache' -or
+  if ($AppServicesLib -match 'pub\s+use\s+image_access::e01_reader_cache' -or
       $AppServicesLib -match 'pub\s+mod\s+(?:file_service|import_pipeline|import_scheduler|source_runtime|mount_service)\s*;') {
     return $false
   }
@@ -244,7 +244,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-se
 }
 
 $metadata = Invoke-RustGuardCargoMetadata -RepoRoot $repoRoot
-foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'mount-services', 'structure-runtime')) {
+foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'mount-services', 'structure-runtime', 'reader-budget', 'image-access', 'evidence-lineage', 'ceph-reconstruction')) {
   $packages = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($packages.Count -ne 1) {
     $errors.Add("cargo metadata must contain exactly one $packageName package; found $($packages.Count)")
@@ -262,8 +262,25 @@ foreach ($packageName in @('app-services', 'case-operations', 'mcp-adapter', 'an
   }
 }
 
+$forbiddenProductionDeps = @{
+  'reader-budget' = @('source-kernel', 'image-access', 'image-e01', 'fs-lvm', 'ceph-reconstruction')
+  'source-kernel' = @('image-access', 'image-e01', 'fs-lvm', 'ceph-reconstruction')
+  'ceph-reconstruction' = @('source-kernel', 'image-access', 'evidence-access')
+  'evidence-lineage' = @('structure-runtime', 'source-reconstruction')
+}
+foreach ($package in $metadata.packages) {
+  foreach ($dependency in $package.dependencies) {
+    if ($dependency.kind -ceq 'dev') { continue }
+    if ($dependency.name -ceq 'storage-test-support' -or
+        $dependency.name -cin $forbiddenProductionDeps[$package.name]) {
+      $errors.Add("$($package.name) production code must not depend on $($dependency.name)")
+    }
+  }
+}
+
 foreach ($packageName in @(
   'containers-bolt', 'evidence-access', 'source-kernel', 'analysis-core', 'analysis-plugins',
+  'reader-budget', 'image-access', 'ceph-reconstruction', 'evidence-lineage',
   'emulation-services', 'mount-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'case-operations', 'app-services'
 )) {
   $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
