@@ -48,7 +48,7 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
         <Checkbox
           checked={!!ranges}
           disabled={model.running}
-          onCheckedChange={(value) => model.setRanges(row.key, value === true ? [] : undefined)}
+          onCheckedChange={(value) => model.change({ type: 'select', key: row.key, checked: value === true })}
         />
         <span className="min-w-0">
           <span className="block truncate" title={row.name}>
@@ -71,19 +71,14 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
                   value={range[field]}
                   maxLength={22}
                   onChange={(event) =>
-                    model.setRanges(
-                      row.key,
-                      ranges.map((item, i) => (i === index ? { ...item, [field]: event.target.value } : item)),
-                    )
+                    model.change({ type: 'edit', key: row.key, index, field, value: event.target.value })
                   }
                 />
               ))}
               <Button
                 size="xs"
                 variant="forensicsGhost"
-                onClick={() =>
-                  model.setRanges(row.key, ranges.length === 1 ? undefined : ranges.filter((_, i) => i !== index))
-                }
+                onClick={() => model.change({ type: 'remove', key: row.key, index })}
               >
                 {t('storageWorkspace.removeRange')}
               </Button>
@@ -95,18 +90,12 @@ function SourceRow({ model, row }: { model: Model; row: Model['rows'][number] })
                 key={part.index}
                 size="xs"
                 variant="forensicsOutline"
-                onClick={() =>
-                  model.setRanges(row.key, [...ranges, { start: String(part.offset), length: String(part.length) }])
-                }
+                onClick={() => model.change({ type: 'add', key: row.key, partition: part })}
               >
                 {t('storageTrace.partition', { index: part.index, size: formatBytes(part.length) })}
               </Button>
             ))}
-            <Button
-              size="xs"
-              variant="forensicsOutline"
-              onClick={() => model.setRanges(row.key, [...ranges, { start: '', length: '' }])}
-            >
+            <Button size="xs" variant="forensicsOutline" onClick={() => model.change({ type: 'add', key: row.key })}>
               {t('storageWorkspace.addRange')}
             </Button>
           </div>

@@ -1555,7 +1555,6 @@
     "receipts": "核验收据"
   },
   "clusterWorkspace": {
-    "title": "集群证据工作台",
     "allSources": "全部来源",
     "evidenceSet": "证据集合",
     "timeline": "时间线",

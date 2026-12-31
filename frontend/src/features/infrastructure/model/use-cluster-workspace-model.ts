@@ -54,30 +54,33 @@ export function useClusterWorkspaceModel() {
     () => new Map(allSources.map((source) => [source.id, dataSourceQualifiedName(source)])),
     [allSources],
   );
-  const storage = useStorageWorkspace(caseId, allSources, panel === 'storage');
+  const storage = useStorageWorkspace(caseId, allSources, sourceNames, panel === 'storage');
   const trace = useStorageDependencies(caseId, allSources, sourceNames, panel === 'dependencies');
   const snapshots = useClusterSnapshots(caseId, panel === 'snapshots');
+  const activeGraph = panel === 'graph' ? graph.data : undefined;
   const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
   const visible = useMemo(
-    () => clusterGraphView(graph.data, sourceIds, view, query, status),
-    [graph.data, sourceIds, view, query, status],
+    () => clusterGraphView(activeGraph, sourceIds, view, query, status),
+    [activeGraph, sourceIds, view, query, status],
   );
   const selected = useMemo(
     () =>
-      selectedClusterNode(graph.data, visible.nodes.some((node) => node.id === selectedId) ? selectedId : undefined),
-    [graph.data, visible.nodes, selectedId],
+      selectedClusterNode(activeGraph, visible.nodes.some((node) => node.id === selectedId) ? selectedId : undefined),
+    [activeGraph, visible.nodes, selectedId],
   );
-  const sourceRows = allSources
-    .filter((source) => sourceIds.has(source.id))
-    .map((source) => ({
-      id: source.id,
-      name: sourceNames.get(source.id)!,
-      kindLabel: sourceKindLabel(source.kind),
-      state: source.importState,
-      derived: Boolean(source.derivation),
-      selected: selected.node?.sourceIds.includes(source.id) ?? false,
-    }));
-  const nodeNames = new Map((graph.data?.nodes ?? []).map((node) => [node.id, node.name]));
+  const sourceRows = useMemo(
+    () =>
+      allSources
+        .filter((source) => sourceIds.has(source.id))
+        .map((source) => ({
+          id: source.id,
+          name: sourceNames.get(source.id)!,
+          kindLabel: sourceKindLabel(source.kind),
+          selected: selected.node?.sourceIds.includes(source.id) ?? false,
+        })),
+    [allSources, sourceIds, sourceNames, selected.node],
+  );
+  const nodeNames = useMemo(() => new Map(activeGraph?.nodes.map((node) => [node.id, node.name])), [activeGraph]);
   const evidence = selected.evidence.map((item) => ({
     ...item,
     sourceName: sourceNames.get(item.dataSourceId) ?? item.dataSourceId,
@@ -107,7 +110,6 @@ export function useClusterWorkspaceModel() {
       },
     },
     hasCase: Boolean(caseId),
-    caseName: currentCase.data?.name,
     loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
     error: [graph.error, sets.error, summary.error, fileNavigation.errorText]
       .filter(Boolean)
@@ -140,9 +142,9 @@ export function useClusterWorkspaceModel() {
     selectedEdges: selected.edges,
     evidence,
     nodeNames,
-    selectedNetworkFacts: networkFactsForNode(selected.node, graph.data?.networkFacts ?? []),
-    diagnostics: [...(summary.data?.diagnostics ?? []), ...(graph.data?.networkDiagnostics ?? [])],
-    selectSource: (id: string) => setSelectedId(clusterNodeForSource(graph.data?.nodes ?? [], id)?.id),
+    selectedNetworkFacts: networkFactsForNode(selected.node, activeGraph?.networkFacts ?? []),
+    diagnostics: [...(summary.data?.diagnostics ?? []), ...(activeGraph?.networkDiagnostics ?? [])],
+    selectSource: (id: string) => setSelectedId(clusterNodeForSource(activeGraph?.nodes ?? [], id)?.id),
     openEvidence: (item: InfrastructureEvidence) => {
       if (item.evidenceRef) fileNavigation.jump(item.evidenceRef);
     },

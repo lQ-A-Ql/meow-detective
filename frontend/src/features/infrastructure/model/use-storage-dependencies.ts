@@ -29,7 +29,12 @@ export function useStorageDependencies(
       }),
     [caseId, sources],
   );
-  const current = rows.find((row) => row.id === selection?.id && row.revision === selection.revision);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const resolve = (id: string, revision: bigint | undefined) => {
+    const row = byId.get(id);
+    return row?.revision === revision ? row : undefined;
+  };
+  const current = selection && resolve(selection.id, selection.revision);
   const links = useMemo(() => current && dependencies(sources, current.source), [current, sources]);
   const canMap =
     !!current &&
@@ -66,8 +71,7 @@ export function useStorageDependencies(
     current,
     links,
     select,
-    available: (id: string, revision: bigint | undefined) =>
-      rows.some((row) => row.id === id && row.revision === revision),
+    available: (id: string, revision: bigint | undefined) => !!resolve(id, revision),
     canMap,
     start,
     length,

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listClusterScopes, recordTopologyJudgment } from '@/lib/api/infrastructure';
 import { errorMessage } from '@/lib/errors';
 import { judgmentPeriod, periodInput, sameRelation, type Relation } from '../logic/judgments';
+
+const reviewStates = new Set(['REVIEW_REQUIRED', 'JUDGMENT_CONFLICT', 'UNMATCHED_ENDPOINT', 'OUTSIDE_PERIOD']);
 
 export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
   const [history, setHistory] = useState(false);
@@ -22,19 +24,21 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     getNextPageParam: (page) => page.nextSequence,
     enabled: !!caseId && open,
   });
-  const rows =
-    query.data?.pages.flatMap((page) =>
-      page.snapshots.map((snapshot) => ({
-        ...snapshot,
-        reviewCount: snapshot.judgments.filter((event) =>
-          ['REVIEW_REQUIRED', 'JUDGMENT_CONFLICT', 'UNMATCHED_ENDPOINT', 'OUTSIDE_PERIOD'].includes(event.reviewState),
-        ).length,
-      })),
-    ) ?? [];
+  const rows = useMemo(
+    () =>
+      query.data?.pages.flatMap((page) =>
+        page.snapshots.map((snapshot) => ({
+          ...snapshot,
+          reviewCount: snapshot.judgments.filter((event) => reviewStates.has(event.reviewState)).length,
+        })),
+      ) ?? [],
+    [query.data],
+  );
   const current = rows.find((snapshot) => snapshot.id === snapshotId);
   const member = current?.relations.find((entry) => sameRelation(entry, selection));
   const prior = current?.judgments.find((event) => sameRelation(event.judgment, selection));
   const canDismiss = !!prior?.judgment && prior.judgment.snapshotId !== current?.id;
+  const stale = selection?.expectedEvent !== prior?.sequence;
   const mutation = useMutation({
     mutationFn: (decision: 'confirm' | 'reject' | 'revoke' | 'dismiss') =>
       recordTopologyJudgment(caseId!, {
@@ -74,7 +78,6 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     showMore: () => setLimit((value) => value + 64),
     member,
     selection,
-    prior,
     selectSnapshot: (id: string) => {
       setSnapshotId(id);
       setLimit(64);
@@ -86,7 +89,7 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     until,
     setUntil,
     invalidPeriod: !period,
-    stale: selection?.expectedEvent !== prior?.sequence,
+    stale,
     actor,
     setActor,
     reason,
@@ -94,7 +97,7 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     canSubmit: Boolean(
       current?.current &&
       (member || canDismiss) &&
-      selection?.expectedEvent === prior?.sequence &&
+      !stale &&
       period &&
       actor.trim() &&
       reason.trim() &&

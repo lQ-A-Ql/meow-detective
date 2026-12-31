@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import { ReadOperationPlanSchema } from '@/gen/proto/meow/structure/operations/v1/operations_pb';
 import { dependencies, storageOperations, storageRange } from '@/features/infrastructure/logic/storage-range';
-import { authorizedRanges } from '@/features/infrastructure/logic/storage-selection';
+import { authorizedRanges, changeSelection, selectedInputs } from '@/features/infrastructure/logic/storage-selection';
 import { judgmentPeriod, periodInput, sameRelation } from '@/features/infrastructure/logic/judgments';
 import {
   clusterSourceIds,
@@ -51,6 +51,24 @@ const source = (id: string, parents: string[] = []): DataSourceSummary => ({
 });
 
 describe('storage dependencies', () => {
+  it('keeps authorization tied to the selected records and removes the disk with its last range', () => {
+    const capture = create(SourceCaptureRefSchema, {
+      source: { caseId: 'case', sourceId: 'disk', revision: 1n },
+      acquisitionId: 'capture',
+    });
+    const key = 'disk-1';
+    const rows = [{ key, capture }];
+    const whole = changeSelection(new Map(), { type: 'select', key, checked: true });
+    expect(selectedInputs(rows, whole).inputs).toEqual([{ capture, ranges: [] }]);
+    const part = changeSelection(whole, { type: 'add', key, partition: { offset: 512n, length: 1024n } });
+    const edited = changeSelection(part, { type: 'edit', key, index: 0, field: 'length', value: '512' });
+    expect(selectedInputs(rows, edited).inputs).toEqual([{ capture, ranges: [{ start: 512n, length: 512n }] }]);
+    expect(selectedInputs(rows, changeSelection(edited, { type: 'add', key })).inputs).toBeUndefined();
+    const removed = changeSelection(edited, { type: 'remove', key, index: 0 });
+    expect(selectedInputs(rows, removed)).toEqual({ selectedCount: 0, inputs: [] });
+    expect(selectedInputs([{ key: 'disk-2', capture }], edited).inputs).toEqual([]);
+  });
+
   it('keeps disjoint partition windows separate and refuses overlapping or blank selections', () => {
     const lower = { start: '0x200', length: '512' };
     const higher = { start: '1024', length: '4096' };

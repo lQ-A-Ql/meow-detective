@@ -1560,7 +1560,6 @@
     "receipts": "Verification receipts"
   },
   "clusterWorkspace": {
-    "title": "Cluster evidence workspace",
     "allSources": "All sources",
     "evidenceSet": "Evidence set",
     "timeline": "Timeline",
