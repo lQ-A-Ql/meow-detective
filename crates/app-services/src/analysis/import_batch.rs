@@ -8,7 +8,7 @@ use persistence_sqlite::{
     repositories::{DataSourceRepo, ImportBatchRepo, SourceRevisionRepo},
     CaseReadAccess,
 };
-use source_reconstruction::cluster_service::{read_manifest_summary, ClusterServiceError, Result};
+use source_reconstruction::import_batch::{read_manifest_summary, ImportBatchError, Result};
 
 pub fn list_import_batches(
     conn: &(impl CaseReadAccess + ?Sized),
@@ -26,7 +26,7 @@ pub fn get_import_batch_summary(
     let batches = ImportBatchRepo::new(conn);
     let batch = batches
         .batch(&case.0, batch_id)?
-        .ok_or(ClusterServiceError::InvalidClusterId)?;
+        .ok_or(ImportBatchError::InvalidBatch)?;
     let registered = DataSourceRepo::new(conn)
         .find_by_case_with_storage(case)?
         .into_iter()

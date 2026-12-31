@@ -20,7 +20,7 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_db;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
@@ -36,7 +36,7 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     let output = PathBuf::from(
         std::env::var_os("FORENSICS_RAID_CASE_OUTPUT_ROOT").expect("RAID output root"),
     );
-    let plan = cluster_service::plan_linux_evidence_set_import(&fixture, Some("raid".into()))
+    let plan = import_batch::plan_image_batch(&fixture, Some("raid".into()))
         .expect("plan RAID collection");
     assert_eq!(plan.members.len(), 4);
     for (index, member) in plan.members.iter().enumerate() {

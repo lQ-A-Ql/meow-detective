@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::FileNamespaceSnapshot;
 use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
 use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use structure_runtime::structure_runtime::NamespaceFileVerifier;
 use structure_runtime::structure_runtime::NamespaceRun;
 use structure_runtime::structure_runtime::NamespaceRunMode;
@@ -83,11 +83,8 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
             oracle.split_whitespace().next().unwrap()
         );
     }
-    let import = cluster_service::plan_linux_evidence_set_import(
-        &images,
-        Some("Btrfs large namespace".into()),
-    )
-    .unwrap();
+    let import =
+        import_batch::plan_image_batch(&images, Some("Btrfs large namespace".into())).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let collection = import.prepare_shared_sources(&cancel).unwrap();
     assert_eq!(collection.btrfs_pools().len(), 1);
@@ -97,9 +94,8 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
     let case =
         case_service::create_case(workspace.path(), "4097 native Btrfs files", None).unwrap();
     let mut connection = case.write_session().unwrap();
-    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &import)
-        .unwrap();
-    cluster_service::write_linux_evidence_set_manifest(&case.case_root, &import).unwrap();
+    import_batch::register_batch(&*connection, &case.meta.id, &import).unwrap();
+    import_batch::write_manifest(&case.case_root, &import).unwrap();
     for config in configs {
         let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Native Btrfs member")

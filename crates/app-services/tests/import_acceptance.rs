@@ -103,11 +103,8 @@ fn accepted_preparation_failure_start_returns_original_receipt_without_schedulin
 #[test]
 fn preparation_database_failure_is_not_returned_as_accepted() {
     let fixture = Fixture::new(true);
-    let plan = source_reconstruction::cluster_service::plan_linux_evidence_set_import(
-        &fixture.images,
-        None,
-    )
-    .unwrap();
+    let plan =
+        source_reconstruction::import_batch::plan_image_batch(&fixture.images, None).unwrap();
     let job = persistence_sqlite::repositories::JobRepo::new(&fixture.writer)
         .create(&fixture.active.meta.id.0, "Import test")
         .unwrap();

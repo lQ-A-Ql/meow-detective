@@ -139,7 +139,7 @@ fn bulk_manifest_recovery_reports_each_failure_and_still_recovers_later_handoffs
             &other.key.case_id,
             &other.key.run_id,
             &blocked.import_set_id,
-            "linux-evidence-set-manifest-v3",
+            "image-batch-manifest-v3",
             &blocked.manifest_payload,
             &blocked.manifest_blake3,
         )
@@ -324,13 +324,13 @@ fn retry_and_retry_replay_finish_single_image_while_another_handoff_stays_failed
 
 #[test]
 fn manifest_creation_never_clobbers_a_competing_writer() {
-    use source_reconstruction::cluster_service::write_linux_evidence_set_manifest_payload;
+    use source_reconstruction::import_batch::write_manifest_payload;
     use std::sync::{Arc, Barrier};
     let mut fixture = Fixture::new();
     let owner = fixture.failed_collection(true);
     let handoff = fixture.handoff(&owner);
     let path = fixture.manifest_path(&handoff.import_set_id);
-    assert!(write_linux_evidence_set_manifest_payload(
+    assert!(write_manifest_payload(
         &fixture.active.case_root,
         "../outside",
         handoff.manifest_payload.as_bytes(),
@@ -338,7 +338,7 @@ fn manifest_creation_never_clobbers_a_competing_writer() {
     .is_err());
     assert!(!fixture.root.path().join("outside").exists());
     let conflict = b"foreign manifest must survive";
-    assert!(write_linux_evidence_set_manifest_payload(
+    assert!(write_manifest_payload(
         &fixture.active.case_root,
         &handoff.import_set_id,
         handoff.manifest_payload.as_bytes()
@@ -346,15 +346,14 @@ fn manifest_creation_never_clobbers_a_competing_writer() {
     .is_err());
     assert_eq!(std::fs::read(&path).unwrap(), conflict);
     std::fs::remove_file(&path).unwrap();
-    let mut plan = source_reconstruction::cluster_service::plan_linux_evidence_set_import(
+    let mut plan = source_reconstruction::import_batch::plan_image_batch(
         fixture.root.path().join("collection-images-failed-a"),
         None,
     )
     .unwrap();
     plan.import_set_id.clone_from(&handoff.import_set_id);
     plan.import_set_name = "Competing creation".into();
-    let competitor =
-        source_reconstruction::cluster_service::render_linux_evidence_set_manifest(&plan).unwrap();
+    let competitor = source_reconstruction::import_batch::render_manifest(&plan).unwrap();
     let payloads = [handoff.manifest_payload.as_bytes().to_vec(), competitor];
     assert_ne!(payloads[0], payloads[1]);
     let barrier = Arc::new(Barrier::new(3));
@@ -367,7 +366,7 @@ fn manifest_creation_never_clobbers_a_competing_writer() {
                 let set = &handoff.import_set_id;
                 scope.spawn(move || {
                     barrier.wait();
-                    write_linux_evidence_set_manifest_payload(root, set, payload)
+                    write_manifest_payload(root, set, payload)
                 })
             })
             .collect::<Vec<_>>();

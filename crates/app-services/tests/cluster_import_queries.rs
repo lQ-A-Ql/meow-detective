@@ -13,7 +13,7 @@ use persistence_sqlite::repositories::{
     ImportBatchMemberRecord, ImportBatchRecord, ImportBatchRepo,
 };
 use serde_json::Value;
-use source_reconstruction::cluster_service::{self, ClusterServiceError};
+use source_reconstruction::import_batch::{self, ImportBatchError};
 
 #[test]
 fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
@@ -41,12 +41,9 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
         })
         .unwrap();
     let query =
-        || cluster_service::get_import_batch_events(&*conn, &case.case_root, id, "events", 0, 0);
+        || import_batch::get_import_batch_events(&*conn, &case.case_root, id, "events", 0, 0);
     for (index, name) in [(0, "first"), (1, "second")] {
-        assert!(matches!(
-            query(),
-            Err(ClusterServiceError::IncompleteImportSet)
-        ));
+        assert!(matches!(query(), Err(ImportBatchError::Incomplete)));
         sources
             .update_import_state(&DataSourceId(name.into()), "ready_metadata", None)
             .unwrap();
@@ -66,10 +63,7 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
     sources
         .update_import_state(&DataSourceId("first".into()), "failed", None)
         .unwrap();
-    assert!(matches!(
-        query(),
-        Err(ClusterServiceError::IncompleteImportSet)
-    ));
+    assert!(matches!(query(), Err(ImportBatchError::Incomplete)));
 }
 
 fn import_set(
@@ -428,16 +422,14 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("member-a.raw"), [0; 512]).unwrap();
     std::fs::write(root.join("member-b.raw"), [0; 512]).unwrap();
-    let mut plan = cluster_service::plan_linux_evidence_set_import(&root, None).unwrap();
-    plan.skipped_entries
-        .push(cluster_service::LinuxEvidenceSetSkippedEntry {
-            relative_path: "unreadable-node".into(),
-            reason: "read_dir:permission denied".into(),
-        });
+    let mut plan = import_batch::plan_image_batch(&root, None).unwrap();
+    plan.skipped_entries.push(import_batch::SkippedEntry {
+        relative_path: "unreadable-node".into(),
+        reason: "read_dir:permission denied".into(),
+    });
     let conn = case.write_session().unwrap();
-    cluster_service::register_linux_evidence_set_import(&*conn, &case.meta.id, &plan).unwrap();
-    let manifest =
-        cluster_service::write_linux_evidence_set_manifest(&case.case_root, &plan).unwrap();
+    import_batch::register_batch(&*conn, &case.meta.id, &plan).unwrap();
+    let manifest = import_batch::write_manifest(&case.case_root, &plan).unwrap();
     let summary =
         get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
             .unwrap();
@@ -531,16 +523,16 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
             u64::MAX,
             500,
         ),
-        Err(ClusterServiceError::IncompleteImportSet)
+        Err(ImportBatchError::Incomplete)
     ));
     for set in ["set-b", "missing"] {
         assert!(matches!(
             analysis::get_import_batch_summary(&reader, &first.case_root, &first.meta.id, set),
-            Err(ClusterServiceError::InvalidClusterId)
+            Err(ImportBatchError::InvalidBatch)
         ));
         assert!(matches!(
             analysis::get_import_batch_events(&reader, &first.case_root, &first.meta.id, set, 0, 0),
-            Err(ClusterServiceError::InvalidClusterId)
+            Err(ImportBatchError::InvalidBatch)
         ));
     }
     let source = DataSourceId("unassigned-source".into());

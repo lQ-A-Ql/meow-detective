@@ -8,14 +8,8 @@ use std::{path::PathBuf, process::Command};
 use structure_runtime::intake::submit_import_job;
 use structure_runtime::intake::ImportJobRequest;
 
-fn plan(
-    root: &std::path::Path,
-) -> source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan {
-    source_reconstruction::cluster_service::plan_linux_evidence_set_import(
-        root,
-        Some("Images".into()),
-    )
-    .unwrap()
+fn plan(root: &std::path::Path) -> source_reconstruction::import_batch::ImageBatchPlan {
+    source_reconstruction::import_batch::plan_image_batch(root, Some("Images".into())).unwrap()
 }
 
 #[test]
@@ -61,11 +55,8 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
             );
             std::fs::remove_file(manifest_path).unwrap();
             case_service::open_case(&active.case_root).unwrap();
-            source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
-                &active.case_root,
-                &set,
-            )
-            .unwrap();
+            source_reconstruction::import_batch::validate_manifest(&active.case_root, &set)
+                .unwrap();
         }
         let new_plan = plan(&images);
         let created = submit_import_job(ImportJobRequest {
@@ -123,7 +114,7 @@ fn import_submission_process_worker() {
         std::env::var_os("FORENSICS_IMPORT_IMAGES").unwrap(),
     ));
     if !before {
-        let path = source_reconstruction::cluster_service::import_manifest_path(
+        let path = source_reconstruction::import_batch::import_manifest_path(
             &root,
             &planned.import_set_id,
         )

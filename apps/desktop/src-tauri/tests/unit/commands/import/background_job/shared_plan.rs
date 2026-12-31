@@ -16,7 +16,7 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
@@ -39,7 +39,7 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
         )
         .unwrap();
     }
-    let plan = cluster_service::plan_linux_evidence_set_import(&images, None).unwrap();
+    let plan = import_batch::plan_image_batch(&images, None).unwrap();
     let case = case_service::create_case(root.path(), "Native LV collection", None).unwrap();
     let mut connection = case.write_session().unwrap();
     let job_id = JobRepo::new(&*connection)
@@ -115,7 +115,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
     ] {
         let root = super::test_workspace();
         let input = iso_collection_images(root.path());
-        let plan = cluster_service::plan_linux_evidence_set_import(&input, None).unwrap();
+        let plan = import_batch::plan_image_batch(&input, None).unwrap();
         let case = case_service::create_case(root.path(), "Collection admission", None).unwrap();
         let mut connection = case.write_session().unwrap();
         let job_id = JobRepo::new(&*connection)
@@ -258,7 +258,7 @@ fn collection_replay_rejects_changed_members_and_honors_cancellation() {
     for cancelled in [false, true] {
         let root = super::test_workspace();
         let input = iso_collection_images(root.path());
-        let plan = cluster_service::plan_linux_evidence_set_import(&input, None).unwrap();
+        let plan = import_batch::plan_image_batch(&input, None).unwrap();
         let case = case_service::create_case(root.path(), "Collection verification", None).unwrap();
         let mut connection = case.write_session().unwrap();
         let job_id = JobRepo::new(&*connection)

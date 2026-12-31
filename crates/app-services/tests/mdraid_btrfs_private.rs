@@ -5,7 +5,7 @@ use domain::{CaseId, CaseMeta};
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
-use source_reconstruction::cluster_service::plan_linux_evidence_set_import;
+use source_reconstruction::import_batch::plan_image_batch;
 use source_reconstruction::storage::materialize_mdraid_array_with_guard;
 use std::time::Instant;
 #[test]
@@ -14,8 +14,7 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let root = std::env::var_os("FORENSICS_PVE_CLUSTER_ROOT")
         .map(std::path::PathBuf::from)
         .expect("set FORENSICS_PVE_CLUSTER_ROOT");
-    let plan = plan_linux_evidence_set_import(&root, Some("mdraid-btrfs".into()))
-        .expect("plan Linux evidence set");
+    let plan = plan_image_batch(&root, Some("mdraid-btrfs".into())).expect("plan image batch");
     let members = plan
         .members
         .iter()

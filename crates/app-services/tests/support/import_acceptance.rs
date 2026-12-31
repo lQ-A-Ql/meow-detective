@@ -27,9 +27,7 @@ impl Fixture {
         for name in ["a.raw", "b.raw"] {
             std::fs::copy(&sample, images.join(name)).unwrap();
         }
-        let plan =
-            source_reconstruction::cluster_service::plan_linux_evidence_set_import(&images, None)
-                .unwrap();
+        let plan = source_reconstruction::import_batch::plan_image_batch(&images, None).unwrap();
         assert_eq!(plan.members.len(), 2);
         assert!(plan
             .members

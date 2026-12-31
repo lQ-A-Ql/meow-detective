@@ -10,23 +10,23 @@ use evidence_access::datasource_service::prepare_import_source_config_with_kind;
 use evidence_access::datasource_service::ImportSetMemberConfig;
 use evidence_access::datasource_service::ImportSourceConfig;
 
-use super::{ClusterServiceError, Result};
+use super::{ImportBatchError, Result};
 
 mod scan;
 use scan::collect_evidence_set_image_candidates;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinuxEvidenceSetImportPlan {
+pub struct ImageBatchPlan {
     pub import_set_id: String,
     pub import_set_name: String,
     pub root_path: PathBuf,
-    pub members: Vec<LinuxEvidenceSetMemberPlan>,
-    pub skipped_entries: Vec<LinuxEvidenceSetSkippedEntry>,
+    pub members: Vec<ImageMemberPlan>,
+    pub skipped_entries: Vec<SkippedEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LinuxEvidenceSetMemberPlan {
+pub struct ImageMemberPlan {
     pub member_index: u32,
     pub source_path: PathBuf,
     pub source_name: String,
@@ -35,14 +35,14 @@ pub struct LinuxEvidenceSetMemberPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LinuxEvidenceSetSkippedEntry {
+pub struct SkippedEntry {
     pub relative_path: PathBuf,
     pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct LinuxEvidenceSetManifest {
+pub(super) struct BatchManifest {
     pub(super) schema_version: u32,
     import_set_id: String,
     import_set_name: String,
@@ -50,13 +50,13 @@ pub(super) struct LinuxEvidenceSetManifest {
     member_count: u32,
     pub(super) collected_at: String,
     scan_policy: String,
-    members: Vec<LinuxEvidenceSetManifestMember>,
-    skipped_entries: Vec<LinuxEvidenceSetSkippedEntry>,
+    members: Vec<ManifestMember>,
+    skipped_entries: Vec<SkippedEntry>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) manifest_digest: String,
 }
 
-impl LinuxEvidenceSetManifest {
+impl BatchManifest {
     pub(super) fn collection_diagnostics(&self) -> impl Iterator<Item = String> + '_ {
         self.skipped_entries
             .iter()
@@ -73,9 +73,9 @@ impl LinuxEvidenceSetManifest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct LinuxEvidenceSetManifestMember {
+struct ManifestMember {
     #[serde(flatten)]
-    plan: LinuxEvidenceSetMemberPlan,
+    plan: ImageMemberPlan,
     source_size_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_modified_at: Option<String>,
@@ -84,7 +84,7 @@ struct LinuxEvidenceSetManifestMember {
     source_sha256: Option<String>,
 }
 
-impl LinuxEvidenceSetImportPlan {
+impl ImageBatchPlan {
     #[cfg(feature = "test-fixtures")]
     pub fn prepare_shared_sources(
         &self,
@@ -124,7 +124,7 @@ impl LinuxEvidenceSetImportPlan {
             .map(|member| {
                 match member.source_kind {
                     DataSourceKind::E01 | DataSourceKind::Raw => {}
-                    _ => return Err(ClusterServiceError::Unsupported),
+                    _ => return Err(ImportBatchError::Unsupported),
                 }
                 let mut config = prepare_import_source_config_with_kind(
                     &member.source_path.to_string_lossy(),
@@ -144,16 +144,15 @@ impl LinuxEvidenceSetImportPlan {
     }
 }
 
-pub fn plan_linux_evidence_set_import(
+pub fn plan_image_batch(
     root_path: impl Into<PathBuf>,
     import_set_name: Option<String>,
-) -> Result<LinuxEvidenceSetImportPlan> {
+) -> Result<ImageBatchPlan> {
     let root_path = root_path.into();
     let import_set_name = normalize_import_set_name(import_set_name);
-    let metadata =
-        std::fs::metadata(&root_path).map_err(|_| ClusterServiceError::InvalidClusterRoot)?;
+    let metadata = std::fs::metadata(&root_path).map_err(|_| ImportBatchError::InvalidRoot)?;
     if !metadata.is_dir() {
-        return Err(ClusterServiceError::InvalidClusterRoot);
+        return Err(ImportBatchError::InvalidRoot);
     }
     let root_path = root_path.canonicalize()?;
 
@@ -167,7 +166,7 @@ pub fn plan_linux_evidence_set_import(
     for path in candidate_paths {
         let kind = datasource_service::classify_data_source_path(&path)?;
         if matches!(kind, DataSourceKind::E01 | DataSourceKind::Raw) {
-            members.push(LinuxEvidenceSetMemberPlan {
+            members.push(ImageMemberPlan {
                 member_index: members.len() as u32,
                 source_name: derive_source_name(&path),
                 source_path: path,
@@ -177,12 +176,12 @@ pub fn plan_linux_evidence_set_import(
     }
 
     if members.is_empty() {
-        return Err(ClusterServiceError::NoSupportedImages);
+        return Err(ImportBatchError::NoSupportedImages);
     }
     let import_set_id = uuid::Uuid::new_v4().to_string();
     let import_set_name = import_set_name.unwrap_or_else(|| derive_source_name(&root_path));
 
-    Ok(LinuxEvidenceSetImportPlan {
+    Ok(ImageBatchPlan {
         import_set_id,
         import_set_name,
         root_path,
@@ -191,10 +190,10 @@ pub fn plan_linux_evidence_set_import(
     })
 }
 
-pub fn register_linux_evidence_set_import(
+pub fn register_batch(
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
-    plan: &LinuxEvidenceSetImportPlan,
+    plan: &ImageBatchPlan,
 ) -> Result<()> {
     let repo = persistence_sqlite::repositories::ImportBatchRepo::new(conn);
     repo.insert(&persistence_sqlite::repositories::ImportBatchRecord {
@@ -223,22 +222,19 @@ pub fn register_linux_evidence_set_import(
 }
 
 #[cfg(feature = "test-fixtures")]
-pub fn write_linux_evidence_set_manifest(
-    case_root: &Path,
-    plan: &LinuxEvidenceSetImportPlan,
-) -> Result<PathBuf> {
-    let payload = render_linux_evidence_set_manifest(plan)?;
-    write_linux_evidence_set_manifest_payload(case_root, &plan.import_set_id, &payload)
+pub fn write_manifest(case_root: &Path, plan: &ImageBatchPlan) -> Result<PathBuf> {
+    let payload = render_manifest(plan)?;
+    write_manifest_payload(case_root, &plan.import_set_id, &payload)
 }
 
-pub fn render_linux_evidence_set_manifest(plan: &LinuxEvidenceSetImportPlan) -> Result<Vec<u8>> {
+pub fn render_manifest(plan: &ImageBatchPlan) -> Result<Vec<u8>> {
     let collected_at = Utc::now().to_rfc3339();
     let members = plan
         .members
         .iter()
         .map(manifest_member)
         .collect::<Result<Vec<_>>>()?;
-    let mut manifest = LinuxEvidenceSetManifest {
+    let mut manifest = BatchManifest {
         schema_version: 3,
         import_set_id: plan.import_set_id.clone(),
         import_set_name: plan.import_set_name.clone(),
@@ -255,14 +251,14 @@ pub fn render_linux_evidence_set_manifest(plan: &LinuxEvidenceSetImportPlan) -> 
 }
 
 pub fn import_manifest_path(case_root: &Path, import_set_id: &str) -> Result<PathBuf> {
-    uuid::Uuid::parse_str(import_set_id).map_err(|_| ClusterServiceError::InvalidClusterId)?;
+    uuid::Uuid::parse_str(import_set_id).map_err(|_| ImportBatchError::InvalidBatch)?;
     Ok(case_root
         .join("import-sets")
         .join(import_set_id)
         .join("import-set-manifest.json"))
 }
 
-pub fn write_linux_evidence_set_manifest_payload(
+pub fn write_manifest_payload(
     case_root: &Path,
     import_set_id: &str,
     payload: &[u8],
@@ -277,14 +273,14 @@ pub fn write_linux_evidence_set_manifest_payload(
     Ok(manifest_path)
 }
 
-pub fn validate_linux_evidence_set_manifest(case_root: &Path, import_set_id: &str) -> Result<()> {
+pub fn validate_manifest(case_root: &Path, import_set_id: &str) -> Result<()> {
     read_validated_manifest(case_root, import_set_id).map(|_| ())
 }
 
 pub(super) fn read_validated_manifest(
     case_root: &Path,
     import_set_id: &str,
-) -> Result<LinuxEvidenceSetManifest> {
+) -> Result<BatchManifest> {
     let payload = std::fs::read(import_manifest_path(case_root, import_set_id)?)?;
     validate_manifest_payload(&payload, import_set_id)
 }
@@ -293,11 +289,8 @@ pub fn verify_import_manifest_bytes(payload: &[u8], import_set_id: &str) -> Resu
     validate_manifest_payload(payload, import_set_id).map(drop)
 }
 
-fn validate_manifest_payload(
-    payload: &[u8],
-    import_set_id: &str,
-) -> Result<LinuxEvidenceSetManifest> {
-    let mut manifest: LinuxEvidenceSetManifest = serde_json::from_slice(payload)?;
+fn validate_manifest_payload(payload: &[u8], import_set_id: &str) -> Result<BatchManifest> {
+    let mut manifest: BatchManifest = serde_json::from_slice(payload)?;
     let digest = std::mem::take(&mut manifest.manifest_digest);
     if manifest.schema_version != 3
         || manifest.import_set_id != import_set_id
@@ -305,20 +298,20 @@ fn validate_manifest_payload(
         || manifest.scan_policy != "recursive-root-relative-v1"
         || manifest_digest(&manifest)? != digest
     {
-        return Err(ClusterServiceError::InvalidClusterId);
+        return Err(ImportBatchError::InvalidBatch);
     }
     manifest.manifest_digest = digest;
     Ok(manifest)
 }
 
-fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
+fn manifest_digest(manifest: &BatchManifest) -> Result<String> {
     Ok(blake3::hash(&serde_json::to_vec(manifest)?)
         .to_hex()
         .to_string())
 }
 
 fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {
-    let parent = path.parent().ok_or(ClusterServiceError::InvalidClusterId)?;
+    let parent = path.parent().ok_or(ImportBatchError::InvalidBatch)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(payload)?;
     temporary.as_file().sync_all()?;
@@ -335,13 +328,13 @@ fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {
     }
 }
 
-fn manifest_member(member: &LinuxEvidenceSetMemberPlan) -> Result<LinuxEvidenceSetManifestMember> {
+fn manifest_member(member: &ImageMemberPlan) -> Result<ManifestMember> {
     let metadata = std::fs::metadata(&member.source_path)?;
     let source_modified_at = metadata
         .modified()
         .ok()
         .map(|value| chrono::DateTime::<Utc>::from(value).to_rfc3339());
-    Ok(LinuxEvidenceSetManifestMember {
+    Ok(ManifestMember {
         plan: member.clone(),
         source_size_bytes: metadata.len(),
         source_modified_at,
@@ -361,7 +354,7 @@ fn normalize_import_set_name(name: Option<String>) -> Option<String> {
 fn derive_source_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "linux-evidence-set".to_string())
+        .unwrap_or_else(|| "image-batch".to_string())
 }
 
 fn normalized_candidate_sort_key(root_path: &Path, path: &Path) -> String {

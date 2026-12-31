@@ -22,7 +22,7 @@ use persistence_sqlite::repositories::ProcessingPhaseState;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::repositories::StructureViewAttemptRepo;
-use source_reconstruction::{cluster_service, storage};
+use source_reconstruction::{import_batch, storage};
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -57,9 +57,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         )
         .unwrap();
     }
-    let plan =
-        cluster_service::plan_linux_evidence_set_import(&input, Some("native-shared".into()))
-            .unwrap();
+    let plan = import_batch::plan_image_batch(&input, Some("native-shared".into())).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let shared = plan.prepare_shared_sources(&cancel).unwrap();
     let configs = plan
@@ -67,9 +65,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap();
     let case = case_service::create_case(workspace.path(), "LVM logical source", None).unwrap();
     let mut connection = case.write_session().unwrap();
-    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &plan)
-        .unwrap();
-    cluster_service::write_linux_evidence_set_manifest(&case.case_root, &plan).unwrap();
+    import_batch::register_batch(&*connection, &case.meta.id, &plan).unwrap();
+    import_batch::write_manifest(&case.case_root, &plan).unwrap();
     for config in configs.into_iter().rev() {
         let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "native PV member")
@@ -84,7 +81,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         );
         assert_eq!(catalog.counts.failed, 0);
     }
-    cluster_service::validate_collection_publication(
+    import_batch::validate_collection_publication(
         &*connection,
         &case.case_root,
         &case.meta.id,

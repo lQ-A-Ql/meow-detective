@@ -1,4 +1,5 @@
 use super::*;
+use crate::import_batch::*;
 use domain::{DataSourcePlatform, InfrastructureRelationKind};
 
 #[test]
@@ -27,7 +28,7 @@ fn evidence_set_plan_discovers_supported_images_without_declaring_a_platform() {
     std::fs::write(tmp.path().join("node-a.E02"), b"segment").unwrap();
     std::fs::write(tmp.path().join("notes.txt"), b"ignore").unwrap();
 
-    let plan = plan_linux_evidence_set_import(tmp.path(), Some("host-set".to_string())).unwrap();
+    let plan = plan_image_batch(tmp.path(), Some("host-set".to_string())).unwrap();
 
     assert_eq!(plan.import_set_name, "host-set");
     assert_eq!(plan.members.len(), 2);
@@ -49,7 +50,7 @@ fn evidence_set_plan_preserves_nested_member_order() {
     std::fs::write(server01.join("server01-disk02.E01"), b"e01").unwrap();
     std::fs::write(server02.join("server02-disk01.raw"), b"raw").unwrap();
 
-    let plan = plan_linux_evidence_set_import(tmp.path(), None).unwrap();
+    let plan = plan_image_batch(tmp.path(), None).unwrap();
     let paths = plan
         .members
         .iter()
@@ -78,8 +79,8 @@ fn evidence_set_plan_preserves_nested_member_order() {
 fn evidence_set_accepts_one_volume_member_and_rejects_empty_directories() {
     let tmp = tempfile::TempDir::new().unwrap();
     assert!(matches!(
-        plan_linux_evidence_set_import(tmp.path(), None),
-        Err(ClusterServiceError::NoSupportedImages)
+        plan_image_batch(tmp.path(), None),
+        Err(ImportBatchError::NoSupportedImages)
     ));
     let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/lvm-native/shared-ext4/pv-0.raw.gz");
@@ -88,7 +89,7 @@ fn evidence_set_accepts_one_volume_member_and_rejects_empty_directories() {
         &mut std::fs::File::create(tmp.path().join("pv-0.raw")).unwrap(),
     )
     .unwrap();
-    let plan = plan_linux_evidence_set_import(tmp.path(), None).unwrap();
+    let plan = plan_image_batch(tmp.path(), None).unwrap();
     let configs = plan.member_import_configs().unwrap();
     assert_eq!(configs.len(), 1);
     let membership = configs[0].import_set.as_ref().unwrap();
@@ -111,7 +112,7 @@ fn evidence_set_member_configs_are_linux_scoped_not_cluster_profiled() {
         )
         .unwrap();
     }
-    let plan = plan_linux_evidence_set_import(tmp.path(), None).unwrap();
+    let plan = plan_image_batch(tmp.path(), None).unwrap();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let shared = plan.prepare_shared_sources(&cancel).unwrap();
     let configs = plan.member_import_configs_from_plan(shared).unwrap();
@@ -150,11 +151,11 @@ fn manifest_verification_binds_the_exact_bytes_and_import_set() {
     let file = directory.path().join("member");
     std::fs::write(&file, b"member metadata").unwrap();
     let id = uuid::Uuid::new_v4().to_string();
-    let plan = LinuxEvidenceSetImportPlan {
+    let plan = ImageBatchPlan {
         import_set_id: id.clone(),
         import_set_name: "Batch".into(),
         root_path: directory.path().to_owned(),
-        members: vec![LinuxEvidenceSetMemberPlan {
+        members: vec![ImageMemberPlan {
             member_index: 0,
             source_path: file,
             source_name: "member".into(),
@@ -162,7 +163,7 @@ fn manifest_verification_binds_the_exact_bytes_and_import_set() {
         }],
         skipped_entries: Vec::new(),
     };
-    let bytes = render_linux_evidence_set_manifest(&plan).unwrap();
+    let bytes = render_manifest(&plan).unwrap();
     verify_import_manifest_bytes(&bytes, &id).unwrap();
     assert!(verify_import_manifest_bytes(&bytes, "other").is_err());
     let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -177,10 +178,10 @@ fn evidence_set_manifest_write_is_atomic_and_readable() {
     std::fs::write(tmp.path().join("a.raw"), b"raw").unwrap();
     std::fs::write(tmp.path().join("b.raw"), b"raw").unwrap();
     std::fs::write(tmp.path().join("a.E02"), b"segment").unwrap();
-    let plan = plan_linux_evidence_set_import(tmp.path(), None).unwrap();
+    let plan = plan_image_batch(tmp.path(), None).unwrap();
     let case_root = tempfile::TempDir::new().unwrap();
 
-    let manifest_path = write_linux_evidence_set_manifest(case_root.path(), &plan).unwrap();
+    let manifest_path = write_manifest(case_root.path(), &plan).unwrap();
     let manifest = std::fs::read_to_string(manifest_path).unwrap();
 
     assert!(manifest.contains(&plan.import_set_id));

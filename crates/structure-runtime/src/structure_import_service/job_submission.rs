@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
+use source_reconstruction::import_batch::ImageBatchPlan;
 use std::path::Path;
 
 pub struct ImportJobRequest<'a> {
@@ -16,7 +16,7 @@ pub struct ImportJobRequest<'a> {
     pub request_key: &'a str,
     pub input_sha256: &'a str,
     pub sources: Vec<ImportSourceConfig>,
-    pub evidence_set: Option<&'a LinuxEvidenceSetImportPlan>,
+    pub evidence_set: Option<&'a ImageBatchPlan>,
     pub analysis_mode: ImportAnalysisMode,
     pub max_import_workers: Option<usize>,
     pub max_analysis_workers: Option<usize>,

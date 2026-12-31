@@ -8,18 +8,18 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_source::repositories::SourceMetaRepo;
 use persistence_source::repositories::COLLECTION_MEMBER_VERIFICATION_KEY;
 
-use super::{ClusterServiceError, LinuxEvidenceSetImportPlan, Result};
+use super::{ImageBatchPlan, ImportBatchError, Result};
 
 pub fn validate_collection_publication(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
-    collection: &LinuxEvidenceSetImportPlan,
+    collection: &ImageBatchPlan,
     plan: &ImageCollectionPlan,
     cancel: &AtomicBool,
 ) -> Result<()> {
     if cancel.load(Ordering::Acquire) {
-        return Err(ClusterServiceError::Cancelled);
+        return Err(ImportBatchError::Cancelled);
     }
     plan.validate_snapshot()?;
     conn.read().with_read_snapshot(|transaction| {
@@ -29,28 +29,28 @@ pub fn validate_collection_publication(
             &collection.import_set_id,
         )?;
         if members.len() != collection.members.len() {
-            return Err(ClusterServiceError::IncompleteImportSet);
+            return Err(ImportBatchError::Incomplete);
         }
         let sources = DataSourceRepo::new(transaction).find_by_case(case_id)?;
         let revisions = SourceRevisionRepo::new(transaction);
         let fingerprint = plan.content_fingerprint();
         for (index, source_id) in members {
             if cancel.load(Ordering::Acquire) {
-                return Err(ClusterServiceError::Cancelled);
+                return Err(ImportBatchError::Cancelled);
             }
             let member = collection
                 .members
                 .iter()
                 .find(|member| member.member_index == index)
-                .ok_or(ClusterServiceError::IncompleteImportSet)?;
+                .ok_or(ImportBatchError::Incomplete)?;
             let source = sources
                 .iter()
                 .find(|source| source.id.0 == source_id)
-                .ok_or(ClusterServiceError::IncompleteImportSet)?;
+                .ok_or(ImportBatchError::Incomplete)?;
             if source.kind != member.source_kind
                 || source.source_path.canonicalize()? != member.source_path.canonicalize()?
             {
-                return Err(ClusterServiceError::IncompleteImportSet);
+                return Err(ImportBatchError::Incomplete);
             }
             let (reference, content) = revisions.current(&case_id.0, &source_id)?;
             revisions.require_current(&reference)?;
@@ -59,7 +59,7 @@ pub fn validate_collection_publication(
                 || content.metadata_identity.as_deref()
                     != Some(expected.metadata_identity().as_str())
             {
-                return Err(ClusterServiceError::IncompleteImportSet);
+                return Err(ImportBatchError::Incomplete);
             }
             let source_conn = persistence_source::control::open_registered_source_db_read_only(
                 transaction,
@@ -68,10 +68,10 @@ pub fn validate_collection_publication(
             )?;
             let json = SourceMetaRepo::new(&source_conn)
                 .read(COLLECTION_MEMBER_VERIFICATION_KEY)?
-                .ok_or(ClusterServiceError::IncompleteImportSet)?;
+                .ok_or(ImportBatchError::Incomplete)?;
             let verified: CollectionMemberVerification = serde_json::from_str(&json)?;
             if verified.source != reference || verified.collection_fingerprint != fingerprint {
-                return Err(ClusterServiceError::IncompleteImportSet);
+                return Err(ImportBatchError::Incomplete);
             }
         }
         plan.validate_snapshot()?;

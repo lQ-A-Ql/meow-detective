@@ -22,7 +22,7 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::VerificationBatch;
-use source_reconstruction::{cluster_service, storage};
+use source_reconstruction::{import_batch, storage};
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -75,8 +75,7 @@ fn exercise(profile: &str, members: usize) {
         )
         .unwrap();
     }
-    let import =
-        cluster_service::plan_linux_evidence_set_import(&images, Some(profile.into())).unwrap();
+    let import = import_batch::plan_image_batch(&images, Some(profile.into())).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let collection = import.prepare_shared_sources(&cancel).unwrap();
     assert_eq!(collection.btrfs_pools().len(), 1);
@@ -86,9 +85,8 @@ fn exercise(profile: &str, members: usize) {
         .unwrap();
     let case = case_service::create_case(workspace.path(), "Btrfs device pool", None).unwrap();
     let mut connection = case.write_session().unwrap();
-    cluster_service::register_linux_evidence_set_import(&*connection, &case.meta.id, &import)
-        .unwrap();
-    cluster_service::write_linux_evidence_set_manifest(&case.case_root, &import).unwrap();
+    import_batch::register_batch(&*connection, &case.meta.id, &import).unwrap();
+    import_batch::write_manifest(&case.case_root, &import).unwrap();
     for config in configs.into_iter().rev() {
         let job = JobRepo::new(&*connection)
             .create(&case.meta.id.0, "Btrfs physical member")
@@ -103,7 +101,7 @@ fn exercise(profile: &str, members: usize) {
         );
         assert_eq!(catalog.counts.failed, 0);
     }
-    cluster_service::validate_collection_publication(
+    import_batch::validate_collection_publication(
         &*connection,
         &case.case_root,
         &case.meta.id,

@@ -34,9 +34,8 @@ pub use external_evidence::{
     list_external_evidence_sets, register_external_evidence_manifest, ExternalEvidenceServiceError,
 };
 pub use import_batch::{get_import_batch_summary, list_import_batches};
-pub use source_reconstruction::cluster_service::{
-    get_import_batch_events, get_source_kubernetes_cluster_summary,
-};
+pub use source_reconstruction::cluster_service::get_source_kubernetes_cluster_summary;
+pub use source_reconstruction::import_batch::get_import_batch_events;
 
 #[derive(Default)]
 pub struct AnalysisService;

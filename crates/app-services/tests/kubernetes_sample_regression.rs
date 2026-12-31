@@ -2,7 +2,7 @@ use app_services::import::StructureRunCapabilityPort;
 use domain::structure::RunState;
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -29,7 +29,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     let output =
         PathBuf::from(std::env::var_os("FORENSICS_K8S_CASE_OUTPUT_ROOT").expect("case output"));
     let plan = timed_stage("plan_evidence_set", || {
-        cluster_service::plan_linux_evidence_set_import(root, Some("k8s".into())).unwrap()
+        import_batch::plan_image_batch(root, Some("k8s".into())).unwrap()
     });
     assert_eq!(plan.members.len(), 4);
     let active = timed_stage("create_case", || {

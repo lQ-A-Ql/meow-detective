@@ -30,9 +30,7 @@ use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use source_reconstruction::cluster_service::{
-    plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
-};
+use source_reconstruction::import_batch::{plan_image_batch, ImageBatchPlan};
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
@@ -96,7 +94,7 @@ pub struct NativeRecord {
 pub struct ImportedSet {
     pub case: Fixture,
     pub fixture: PathBuf,
-    pub plan: LinuxEvidenceSetImportPlan,
+    pub plan: ImageBatchPlan,
     pub cancel: Arc<AtomicBool>,
     pub physical: Vec<SourceRevisionRef>,
     records: Vec<NativeRecord>,
@@ -122,7 +120,7 @@ impl ImportedSet {
             )
             .unwrap();
         }
-        let plan = plan_linux_evidence_set_import(&input, Some(profile.into())).unwrap();
+        let plan = plan_image_batch(&input, Some(profile.into())).unwrap();
         assert_eq!(plan.members.len(), 2);
         assert!(plan.skipped_entries.is_empty());
         let sources = plan.member_import_configs().unwrap();
@@ -236,11 +234,8 @@ impl ImportedSet {
                 .unwrap()
                 .is_none());
         }
-        source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
-            &case.root,
-            &plan.import_set_id,
-        )
-        .unwrap();
+        source_reconstruction::import_batch::validate_manifest(&case.root, &plan.import_set_id)
+            .unwrap();
         let physical = physical_members(&case, &plan);
         let records = native_records(&case, owner, activities);
         Self {
@@ -695,7 +690,7 @@ impl ImportedSet {
     }
 }
 
-fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<SourceRevisionRef> {
+fn physical_members(case: &Fixture, plan: &ImageBatchPlan) -> Vec<SourceRevisionRef> {
     let published = persistence_sqlite::test_fixtures::import_set_outcome(
         &case.connection,
         &case.case_id.0,

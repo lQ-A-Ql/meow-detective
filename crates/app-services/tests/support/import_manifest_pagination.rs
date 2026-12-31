@@ -169,7 +169,7 @@ fn clone_handoff(
                 &registration.owner.key.case_id,
                 run_id,
                 &handoff.import_set_id,
-                "linux-evidence-set-manifest-v3",
+                "image-batch-manifest-v3",
                 &handoff.manifest_payload,
                 &handoff.manifest_blake3,
             )?;

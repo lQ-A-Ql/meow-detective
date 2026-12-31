@@ -153,11 +153,11 @@ fn recover_handoff(
     handoff: &ManifestHandoff,
     required: Option<&str>,
 ) -> Result<(), ManifestRecoveryFailure> {
-    use source_reconstruction::cluster_service;
+    use source_reconstruction::import_batch::{self, ImportBatchError};
     if required != Some(handoff.import_set_id.as_str()) {
         return Err(ManifestRecoveryFailure::InvalidMembership);
     }
-    let path = cluster_service::import_manifest_path(case_root, &handoff.import_set_id)
+    let path = import_batch::import_manifest_path(case_root, &handoff.import_set_id)
         .map_err(|_| ManifestRecoveryFailure::InvalidMembership)?;
     let payload = handoff.manifest_payload.as_bytes();
     if blake3::hash(payload).to_hex().as_str() != handoff.manifest_blake3 {
@@ -167,29 +167,24 @@ fn recover_handoff(
         .map_err(|_| ManifestRecoveryFailure::InvalidDestination)?;
     match std::fs::read(&path) {
         Ok(bytes) if bytes == payload => {
-            cluster_service::verify_import_manifest_bytes(&bytes, &handoff.import_set_id)
+            import_batch::verify_import_manifest_bytes(&bytes, &handoff.import_set_id)
                 .map_err(|_| ManifestRecoveryFailure::InvalidPayload)
         }
         Ok(_) => Err(ManifestRecoveryFailure::DestinationConflict),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            cluster_service::write_linux_evidence_set_manifest_payload(
-                case_root,
-                &handoff.import_set_id,
-                payload,
-            )
-            .map(|_| ())
-            .map_err(|error| match error {
-                cluster_service::ClusterServiceError::Io(error)
-                    if error.kind() == std::io::ErrorKind::AlreadyExists =>
-                {
-                    ManifestRecoveryFailure::DestinationConflict
-                }
-                cluster_service::ClusterServiceError::Json(_)
-                | cluster_service::ClusterServiceError::InvalidClusterId => {
-                    ManifestRecoveryFailure::InvalidPayload
-                }
-                _ => ManifestRecoveryFailure::WriteUnavailable,
-            })
+            import_batch::write_manifest_payload(case_root, &handoff.import_set_id, payload)
+                .map(|_| ())
+                .map_err(|error| match error {
+                    ImportBatchError::Io(error)
+                        if error.kind() == std::io::ErrorKind::AlreadyExists =>
+                    {
+                        ManifestRecoveryFailure::DestinationConflict
+                    }
+                    ImportBatchError::Json(_) | ImportBatchError::InvalidBatch => {
+                        ManifestRecoveryFailure::InvalidPayload
+                    }
+                    _ => ManifestRecoveryFailure::WriteUnavailable,
+                })
         }
         Err(_) => Err(ManifestRecoveryFailure::WriteUnavailable),
     }

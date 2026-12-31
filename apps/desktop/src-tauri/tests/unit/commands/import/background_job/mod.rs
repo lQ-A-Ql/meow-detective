@@ -52,10 +52,8 @@ use persistence_sqlite::repositories::ImportBatchRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
-use source_reconstruction::cluster_service::{
-    plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
-};
 use source_reconstruction::derived_source_service::verify_derived_source_catalog;
+use source_reconstruction::import_batch::{plan_image_batch, ImageBatchPlan};
 use structure_runtime::intake::publish_import_outcome;
 use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
@@ -206,7 +204,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     let _cpu_budget = cpu_budget::enter(cpu_capacity);
     init_test_tracing();
     let fixture_root = required_fixture_root();
-    let plan = plan_linux_evidence_set_import(&fixture_root, Some("pve-cluster".to_string()))
+    let plan = plan_image_batch(&fixture_root, Some("pve-cluster".to_string()))
         .expect("plan PVE cluster import");
     assert_plan(&fixture_root, &plan);
 
@@ -378,7 +376,7 @@ fn test_workspace() -> TempDir {
 fn real_pve_bluestore_member_persists_semantic_snapshot() {
     init_test_tracing();
     let fixture_root = required_fixture_root();
-    let mut plan = plan_linux_evidence_set_import(&fixture_root, Some("pve-cluster".to_string()))
+    let mut plan = plan_image_batch(&fixture_root, Some("pve-cluster".to_string()))
         .expect("plan PVE cluster import");
     plan.members.retain(|member| {
         member
@@ -817,7 +815,7 @@ fn required_u64(value: &serde_json::Value, field: &str) -> u64 {
 fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
     init_test_tracing();
     let fixture_root = required_fixture_root();
-    let mut plan = plan_linux_evidence_set_import(&fixture_root, Some("pve-cluster".to_string()))
+    let mut plan = plan_image_batch(&fixture_root, Some("pve-cluster".to_string()))
         .expect("plan retained PVE cluster");
     let case_root = std::env::var_os(PVE_RBD_CASE_ROOT_ENV)
         .map(PathBuf::from)
@@ -857,9 +855,8 @@ fn prepare_rbd_oracle_case() -> (Option<TempDir>, PathBuf) {
     }
 
     let fixture_root = required_fixture_root();
-    let mut plan =
-        plan_linux_evidence_set_import(&fixture_root, Some("pve-rbd-oracle".to_string()))
-            .expect("plan PVE RBD import");
+    let mut plan = plan_image_batch(&fixture_root, Some("pve-rbd-oracle".to_string()))
+        .expect("plan PVE RBD import");
     plan.members
         .retain(|member| member.source_name.ends_with("-disk02.E01"));
     assert_eq!(plan.members.len(), PVE_RBD_REPLICA_COUNT);
@@ -1040,7 +1037,7 @@ fn required_fixture_root() -> PathBuf {
     root
 }
 
-fn assert_plan(fixture_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
+fn assert_plan(fixture_root: &Path, plan: &ImageBatchPlan) {
     let fixture_root = fixture_root
         .canonicalize()
         .expect("canonical PVE fixture root");
@@ -1113,12 +1110,10 @@ fn assert_control_database_is_tree_free(case_conn: &(impl CaseReadAccess + ?Size
     );
 }
 
-fn assert_manifest(case_root: &Path, plan: &LinuxEvidenceSetImportPlan) {
-    let manifest_path = source_reconstruction::cluster_service::import_manifest_path(
-        case_root,
-        &plan.import_set_id,
-    )
-    .unwrap();
+fn assert_manifest(case_root: &Path, plan: &ImageBatchPlan) {
+    let manifest_path =
+        source_reconstruction::import_batch::import_manifest_path(case_root, &plan.import_set_id)
+            .unwrap();
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).expect("read cluster manifest"))
             .expect("parse cluster manifest");
@@ -1137,7 +1132,7 @@ fn assert_member_storage_and_content(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
     case_id: &CaseId,
-    plan: &LinuxEvidenceSetImportPlan,
+    plan: &ImageBatchPlan,
 ) {
     let sources = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)
@@ -1612,7 +1607,7 @@ fn source_for_member<'a>(sources: &'a [DataSource], member_path: &Path) -> &'a D
 fn assert_member_metadata(
     case_conn: &(impl CaseReadAccess + ?Sized),
     source: &DataSource,
-    plan: &LinuxEvidenceSetImportPlan,
+    plan: &ImageBatchPlan,
     expected_index: u32,
 ) {
     let import_sets = ImportBatchRepo::new(case_conn);

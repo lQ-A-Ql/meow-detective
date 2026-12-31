@@ -1,7 +1,7 @@
 use evidence_access::datasource_service::ImageCollectionPlan;
 use evidence_access::datasource_service::LvmDiscoverySource;
 use evidence_access::storage_pools as mdraid;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use std::{
     io::{Read, Seek, SeekFrom},
     path::PathBuf,
@@ -18,7 +18,7 @@ fn private_collection_native_identity_inventory() {
         "FORENSICS_RAID_E01_ROOT",
     ] {
         let root = PathBuf::from(std::env::var_os(variable).expect("set private source root"));
-        let plan = cluster_service::plan_linux_evidence_set_import(root, None).unwrap();
+        let plan = import_batch::plan_image_batch(root, None).unwrap();
         for (index, source) in plan.members.iter().enumerate() {
             let mut reader = evidence_access::datasource_service::open_evidence_reader(
                 &source.source_path,
@@ -71,9 +71,7 @@ fn exercise(variable: &str, members: usize) {
             .finish(),
     );
     let root = PathBuf::from(std::env::var_os(variable).expect("set the private collection root"));
-    let input =
-        cluster_service::plan_linux_evidence_set_import(root, Some("content-bound-plan".into()))
-            .unwrap();
+    let input = import_batch::plan_image_batch(root, Some("content-bound-plan".into())).unwrap();
     assert_eq!(input.members.len(), members);
     let sources = input
         .members

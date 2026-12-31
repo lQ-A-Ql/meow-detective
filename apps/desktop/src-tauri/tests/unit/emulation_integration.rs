@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseReadSession;
-use source_reconstruction::cluster_service;
+use source_reconstruction::import_batch;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -33,11 +33,11 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
     let case = case_service::create_case(&output, "Derived Linux boot", None).unwrap();
     let mut conn = case.write_session().unwrap();
     let set_id = uuid::Uuid::new_v4().to_string();
-    let selection = cluster_service::LinuxEvidenceSetImportPlan {
+    let selection = import_batch::ImageBatchPlan {
         import_set_id: set_id.clone(),
         import_set_name: "Linux boot member".into(),
         root_path: image.parent().unwrap().to_path_buf(),
-        members: vec![cluster_service::LinuxEvidenceSetMemberPlan {
+        members: vec![import_batch::ImageMemberPlan {
             member_index: 0,
             source_path: image.clone(),
             source_name: "Linux boot disk".into(),
@@ -45,8 +45,8 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         }],
         skipped_entries: Vec::new(),
     };
-    cluster_service::register_linux_evidence_set_import(&*conn, &case.meta.id, &selection).unwrap();
-    cluster_service::write_linux_evidence_set_manifest(&case.case_root, &selection).unwrap();
+    import_batch::register_batch(&*conn, &case.meta.id, &selection).unwrap();
+    import_batch::write_manifest(&case.case_root, &selection).unwrap();
     let start = Instant::now();
     eprintln!("phase=prepare-collection");
     let collection = selection.prepare_shared_sources(&cancel).unwrap();

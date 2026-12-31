@@ -86,8 +86,7 @@ pub(super) fn submit_in_transaction(
     let manifest = request
         .evidence_set
         .map(|plan| {
-            let payload =
-                source_reconstruction::cluster_service::render_linux_evidence_set_manifest(plan)?;
+            let payload = source_reconstruction::import_batch::render_manifest(plan)?;
             Ok::<_, StructureImportError>((plan.import_set_id.clone(), payload))
         })
         .transpose()?;
@@ -100,11 +99,7 @@ pub(super) fn submit_in_transaction(
     )?;
     let connection = &*request.connection;
     if let Some(plan) = request.evidence_set {
-        source_reconstruction::cluster_service::register_linux_evidence_set_import(
-            connection,
-            request.case_id,
-            plan,
-        )?;
+        source_reconstruction::import_batch::register_batch(connection, request.case_id, plan)?;
     }
     let creation = crate::structure_run_service::submit_structure_run(
         connection,
@@ -131,7 +126,7 @@ pub(super) fn submit_in_transaction(
             &request.case_id.0,
             run_id,
             &plan.import_set_id,
-            "linux-evidence-set-manifest-v3",
+            "image-batch-manifest-v3",
             std::str::from_utf8(payload).map_err(|_| StructureImportError::InputSettings)?,
             &blake3::hash(payload).to_hex(),
         )?;

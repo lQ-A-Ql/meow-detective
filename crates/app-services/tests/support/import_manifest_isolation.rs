@@ -76,9 +76,7 @@ impl Fixture {
         for name in ["a.raw", "b.raw"] {
             std::fs::copy(Self::sample(), images.join(name)).unwrap();
         }
-        let plan =
-            source_reconstruction::cluster_service::plan_linux_evidence_set_import(&images, None)
-                .unwrap();
+        let plan = source_reconstruction::import_batch::plan_image_batch(&images, None).unwrap();
         let path = self.manifest_path(&plan.import_set_id);
         if mismatch {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

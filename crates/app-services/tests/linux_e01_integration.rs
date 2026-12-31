@@ -34,7 +34,7 @@ use persistence_source::test_fixtures as linux_fixture;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
-use source_reconstruction::cluster_service::plan_linux_evidence_set_import;
+use source_reconstruction::import_batch::plan_image_batch;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom};
@@ -140,7 +140,7 @@ fn pve_cluster_root() -> PathBuf {
 }
 
 fn discover_plan_arrays(
-    plan: &source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan,
+    plan: &source_reconstruction::import_batch::ImageBatchPlan,
 ) -> Vec<evidence_access::storage_pools::MdRaidArrayPlan> {
     let members = plan
         .members
@@ -3145,7 +3145,7 @@ fn pve_cluster_import_plan_discovers_nested_server_images() {
         root.display()
     );
 
-    let plan = plan_linux_evidence_set_import(&root, Some("pve-cluster".to_string()))
+    let plan = plan_image_batch(&root, Some("pve-cluster".to_string()))
         .expect("PVE cluster import planner should discover nested server images");
 
     eprintln!(
@@ -3179,7 +3179,7 @@ fn pve_cluster_import_plan_discovers_nested_server_images() {
 #[ignore = "requires FORENSICS_PVE_CLUSTER_ROOT real multi-PV Linux E01 sample directory"]
 fn pve_cluster_multi_pv_lvm_expands_across_members() {
     let root = pve_cluster_root();
-    let plan = plan_linux_evidence_set_import(&root, Some("multi-pv".to_string()))
+    let plan = plan_image_batch(&root, Some("multi-pv".to_string()))
         .expect("multi-PV evidence set should be planned");
     assert!(plan.members.len() >= 2);
 
@@ -3215,7 +3215,7 @@ fn pve_cluster_multi_pv_lvm_expands_across_members() {
 #[ignore = "requires FORENSICS_PVE_CLUSTER_ROOT real multi-PV Linux E01 sample directory"]
 fn pve_cluster_nested_mdraid_members_are_reported() {
     let root = pve_cluster_root();
-    let plan = plan_linux_evidence_set_import(&root, Some("mdraid".to_string()))
+    let plan = plan_image_batch(&root, Some("mdraid".to_string()))
         .expect("MD RAID evidence set should be planned");
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let shared = plan.prepare_shared_sources(&cancel).unwrap();
@@ -3257,7 +3257,7 @@ fn pve_cluster_nested_mdraid_members_are_reported() {
 #[ignore = "requires FORENSICS_PVE_CLUSTER_ROOT real multi-PV Linux E01 sample directory"]
 fn pve_cluster_mdraid_plan_groups_members_across_vgs() {
     let root = pve_cluster_root();
-    let plan = plan_linux_evidence_set_import(&root, Some("mdraid-plan".to_string()))
+    let plan = plan_image_batch(&root, Some("mdraid-plan".to_string()))
         .expect("MD RAID evidence set should be planned");
     let arrays = discover_plan_arrays(&plan);
     let array = arrays
@@ -3302,7 +3302,7 @@ fn pve_cluster_mdraid_reader_exposes_btrfs_root() {
         .with_test_writer()
         .try_init();
     let root = pve_cluster_root();
-    let plan = plan_linux_evidence_set_import(&root, Some("mdraid-btrfs".to_string()))
+    let plan = plan_image_batch(&root, Some("mdraid-btrfs".to_string()))
         .expect("MD RAID evidence set should be planned");
     let arrays = discover_plan_arrays(&plan);
     let array = arrays

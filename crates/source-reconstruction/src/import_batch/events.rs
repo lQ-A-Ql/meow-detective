@@ -4,7 +4,7 @@ use domain::CaseId;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
 
-use super::{ClusterServiceError, Result};
+use super::{ImportBatchError, Result};
 
 pub fn get_import_batch_events(
     case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -71,18 +71,18 @@ impl EventSource {
     fn open(case_root: &std::path::Path, source_id: String) -> Result<Self> {
         let fjall = persistence_source::runtime::open_source_read_only(case_root, &source_id)
             .map_err(|error| {
-                ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
+                ImportBatchError::Db(persistence_sqlite::DbError::System(error.to_string()))
             })?;
         let snapshot = fjall.snapshot();
         fjall
             .require_projection_complete(&snapshot, &source_id)
             .map_err(|error| {
-                ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
+                ImportBatchError::Db(persistence_sqlite::DbError::System(error.to_string()))
             })?;
         fjall
             .require_timeline_projection_complete(&snapshot, &source_id)
             .map_err(|error| {
-                ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
+                ImportBatchError::Db(persistence_sqlite::DbError::System(error.to_string()))
             })?;
         Ok(Self {
             source_id,
@@ -111,7 +111,7 @@ impl EventSource {
                 128,
             )
             .map_err(|error| {
-                ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
+                ImportBatchError::Db(persistence_sqlite::DbError::System(error.to_string()))
             })?;
         self.next_cursor = page.next_cursor;
         self.exhausted = self.next_cursor.is_none();

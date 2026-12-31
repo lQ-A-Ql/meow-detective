@@ -14,7 +14,7 @@ use import_core::pipeline::ImportSourceConfig;
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::RunCreation;
 use source_kernel::resources::ResourceError;
-use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
+use source_reconstruction::import_batch::ImageBatchPlan;
 
 use crate::structure_intake_service::StructureIntakeServiceError;
 
@@ -47,7 +47,7 @@ pub struct StructureImportRequest<
     pub job_id: &'a JobId,
     pub client_request_key: &'a str,
     pub sources: Vec<ImportSourceConfig>,
-    pub evidence_set: Option<&'a LinuxEvidenceSetImportPlan>,
+    pub evidence_set: Option<&'a ImageBatchPlan>,
     pub max_import_workers: Option<usize>,
     pub max_analysis_workers: Option<usize>,
     pub analysis_mode: ImportAnalysisMode,
@@ -80,7 +80,7 @@ pub enum StructureImportError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Collection(#[from] source_reconstruction::cluster_service::ClusterServiceError),
+    Collection(#[from] source_reconstruction::import_batch::ImportBatchError),
 }
 
 pub type StructureImportResult = Result<RunCreation, StructureImportError>;
@@ -103,7 +103,8 @@ impl domain::error::ServiceErrorCategory for StructureImportError {
             }
             Self::Manifest(_) | Self::ResultRecovery(_) => domain::error::ErrorCategory::Validation,
             Self::SourceKind => domain::error::ErrorCategory::Unsupported,
-            Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) | Self::Collection(_) => {
+            Self::Collection(error) => error.category(),
+            Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) => {
                 domain::error::ErrorCategory::Parser
             }
             Self::Database(_) | Self::RunStorage(_) | Self::Identity(_) => {

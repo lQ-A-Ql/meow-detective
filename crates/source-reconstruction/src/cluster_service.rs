@@ -1,15 +1,8 @@
 use thiserror::Error;
 
-use evidence_access::datasource_service;
-
 mod audit_parser;
-#[cfg(feature = "test-fixtures")]
-mod collection_publication;
-#[cfg(feature = "test-fixtures")]
-pub use collection_publication::validate_collection_publication;
 mod etcd_bolt;
 mod etcd_wal;
-mod events;
 mod kubeconfig_parser;
 mod kubernetes_analysis;
 mod kubernetes_analysis_pages;
@@ -19,10 +12,7 @@ mod kubernetes_inventory;
 mod kubernetes_parser_error;
 mod kubernetes_read;
 mod kubernetes_yaml;
-mod linux_import;
 mod manifest_parser;
-mod manifest_summary;
-mod member_binding;
 mod network_parser;
 mod resource_projection;
 mod topology_projection;
@@ -41,7 +31,6 @@ pub use audit_parser::{
 };
 pub use etcd_bolt::{parse_etcd_bolt_metadata_from_staged_file, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
-pub use events::get_import_batch_events;
 pub use kubeconfig_parser::{
     parse_kubeconfig, KubeconfigCluster, KubeconfigContext, KubeconfigSummary, KubeconfigUser,
 };
@@ -59,18 +48,9 @@ pub use kubernetes_inventory::{
 };
 pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::{read_and_parse, read_identity_clues};
-#[cfg(feature = "test-fixtures")]
-pub use linux_import::write_linux_evidence_set_manifest;
-pub use linux_import::{
-    import_manifest_path, plan_linux_evidence_set_import, register_linux_evidence_set_import,
-    render_linux_evidence_set_manifest, validate_linux_evidence_set_manifest,
-    verify_import_manifest_bytes, write_linux_evidence_set_manifest_payload,
-    LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
-};
 pub use manifest_parser::{
     parse_static_pod_manifests, ManifestContainer, StaticPodManifestSummary,
 };
-pub use manifest_summary::{read_manifest_summary, LinuxManifestSummary};
 pub use network_parser::{
     parse_cni_config, parse_kubernetes_network_resources, CniNetworkSummary,
     KubernetesEndpointSliceSummary, KubernetesIngressSummary, KubernetesNetworkPolicySummary,
@@ -79,28 +59,14 @@ pub use network_parser::{
 
 #[derive(Debug, Error)]
 pub enum ClusterServiceError {
-    #[error(transparent)]
-    ImportConfig(#[from] evidence_access::datasource_service::ImportSourceConfigError),
-    #[error("collection storage plan failed: {0}")]
-    CollectionPlan(#[from] datasource_service::CollectionPlanError),
     #[error("Kubernetes artifact parsing failed: {0}")]
     KubernetesParser(#[from] KubernetesParserError),
     #[error("Kubernetes artifact could not be read: {0}")]
     FileRead(#[from] evidence_access::file_service::FileServiceError),
     #[error("unsupported analysis capability")]
     Unsupported,
-    #[error("Linux evidence-set import is incomplete")]
-    IncompleteImportSet,
-    #[error("the import folder must be a readable directory")]
-    InvalidClusterRoot,
-    #[error("cluster id is invalid")]
-    InvalidClusterId,
-    #[error("the selected folder contains no supported E01/RAW images")]
-    NoSupportedImages,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("data source classification error: {0}")]
-    Classification(#[from] datasource_service::DataSourceError),
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("serialization error: {0}")]
@@ -112,17 +78,10 @@ pub enum ClusterServiceError {
 impl domain::error::ServiceErrorCategory for ClusterServiceError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::ImportConfig(error) => error.category(),
-            Self::CollectionPlan(error) => error.category(),
             Self::KubernetesParser(error) => error.category(),
             Self::FileRead(error) => error.category(),
             Self::Unsupported => domain::error::ErrorCategory::Unsupported,
-            Self::IncompleteImportSet
-            | Self::InvalidClusterRoot
-            | Self::InvalidClusterId
-            | Self::NoSupportedImages => domain::error::ErrorCategory::Validation,
             Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
-            Self::Classification(e) => e.category(),
             Self::Json(_) => domain::error::ErrorCategory::Internal,
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
         }

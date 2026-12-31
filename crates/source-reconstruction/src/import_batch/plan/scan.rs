@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use super::LinuxEvidenceSetSkippedEntry;
+use super::SkippedEntry;
 
 pub(super) fn collect_evidence_set_image_candidates(
     root_path: &Path,
-) -> std::io::Result<(Vec<PathBuf>, Vec<LinuxEvidenceSetSkippedEntry>)> {
+) -> std::io::Result<(Vec<PathBuf>, Vec<SkippedEntry>)> {
     let mut candidates = Vec::new();
     let mut skipped = Vec::new();
     collect_inner(root_path, root_path, &mut candidates, &mut skipped)?;
@@ -20,7 +20,7 @@ fn collect_inner(
     root_path: &Path,
     directory: &Path,
     candidates: &mut Vec<PathBuf>,
-    skipped: &mut Vec<LinuxEvidenceSetSkippedEntry>,
+    skipped: &mut Vec<SkippedEntry>,
 ) -> std::io::Result<()> {
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -95,8 +95,8 @@ fn is_secondary_e01_segment(path: &Path) -> bool {
     digits.len() == 2 && digits.chars().all(|ch| ch.is_ascii_digit()) && digits != "01"
 }
 
-fn skipped_entry(root_path: &Path, path: &Path, reason: String) -> LinuxEvidenceSetSkippedEntry {
-    LinuxEvidenceSetSkippedEntry {
+fn skipped_entry(root_path: &Path, path: &Path, reason: String) -> SkippedEntry {
+    SkippedEntry {
         relative_path: path.strip_prefix(root_path).unwrap_or(path).to_path_buf(),
         reason,
     }

@@ -1,5 +1,5 @@
 use import_core::pipeline::ImportSourceConfigError;
-use source_reconstruction::cluster_service::ClusterServiceError;
+use source_reconstruction::import_batch::ImportBatchError;
 use structure_runtime::intake::StructureImportError;
 
 #[derive(Debug, thiserror::Error)]
@@ -15,7 +15,7 @@ pub enum ImportError {
     #[error(transparent)]
     Source(#[from] ImportSourceConfigError),
     #[error(transparent)]
-    Cluster(#[from] ClusterServiceError),
+    Batch(#[from] ImportBatchError),
     #[error(transparent)]
     Import(#[from] StructureImportError),
     #[error(transparent)]
@@ -37,7 +37,7 @@ impl domain::error::ServiceErrorCategory for ImportError {
                 domain::error::ErrorCategory::Internal
             }
             Self::Source(error) => error.category(),
-            Self::Cluster(error) => error.category(),
+            Self::Batch(error) => error.category(),
             Self::Import(error) => error.category(),
             Self::Database(_) => domain::error::ErrorCategory::Io,
             Self::Control(error) => error.category(),

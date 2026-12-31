@@ -37,7 +37,7 @@
     ],
     "input_kinds": [
       {"variant": "Auto", "entrypoint_ids": ["entry.import-auto"]},
-      {"variant": "LinuxEvidenceSet", "entrypoint_ids": ["entry.evidence-set"]},
+      {"variant": "ImageBatch", "entrypoint_ids": ["entry.evidence-set"]},
       {"variant": "LocalDisk", "entrypoint_ids": ["entry.import-device"]}
     ],
     "submission_input_kinds": [
@@ -498,13 +498,13 @@
     },
     {
       "id": "entry.evidence-set",
-      "trigger": "import_data_source with sourceKind=linuxEvidenceSet",
+      "trigger": "import_data_source with sourceKind=imageBatch",
       "code": [
-        {"path": "crates/app-services/src/import/planner.rs", "anchor": "plan_linux_evidence_set_import"},
+        {"path": "crates/app-services/src/import/planner.rs", "anchor": "plan_image_batch"},
         {"path": "crates/structure-runtime/src/structure_import_service/submission.rs", "anchor": "pub fn submit_structure_import("},
         {"path": "crates/structure-runtime/src/structure_run_service/execution.rs", "anchor": "pub fn execute_structure_run("},
         {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_native_discovery(&mut registry)"},
-        {"path": "crates/source-reconstruction/src/cluster_service/linux_import.rs", "anchor": "plan_linux_evidence_set_import"}
+        {"path": "crates/source-reconstruction/src/import_batch/plan.rs", "anchor": "plan_image_batch"}
       ],
       "boundaries": ["Explicit Linux collection membership and content identity", "Inputs, native discovery, catalog and processing execute through the unified run; former desktop single/cluster completion implementations are removed while native parser implementations remain retained", "Migrated public and private fixture routes preserve their original data assertions; this inventory does not mark unexecuted collection acceptance as passed"]
     },

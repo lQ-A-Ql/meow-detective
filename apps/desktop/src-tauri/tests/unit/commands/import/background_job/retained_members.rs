@@ -75,10 +75,10 @@ fn real_pve_retained_member_catalogs_and_previews() {
     let set = sets.into_iter().next().unwrap();
     let (import_set_id, import_set_name, root_path) = (set.id, set.name, set.root_path);
     let manifest_path =
-        source_reconstruction::cluster_service::import_manifest_path(&case_root, &import_set_id)
+        source_reconstruction::import_batch::import_manifest_path(&case_root, &import_set_id)
             .unwrap();
     let bytes = std::fs::read(manifest_path).expect("read retained manifest");
-    source_reconstruction::cluster_service::verify_import_manifest_bytes(&bytes, &import_set_id)
+    source_reconstruction::import_batch::verify_import_manifest_bytes(&bytes, &import_set_id)
         .expect("verify retained import manifest");
     let manifest: serde_json::Value =
         serde_json::from_slice(&bytes).expect("decode retained manifest");
@@ -92,7 +92,7 @@ fn real_pve_retained_member_catalogs_and_previews() {
         .expect("decode retained member identities");
     let skipped_entries = serde_json::from_value(manifest["skippedEntries"].clone())
         .expect("decode retained skipped entries");
-    let plan = LinuxEvidenceSetImportPlan {
+    let plan = ImageBatchPlan {
         import_set_id,
         import_set_name,
         root_path: root_path.into(),

@@ -21,9 +21,7 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use source_reconstruction::cluster_service::{
-    plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
-};
+use source_reconstruction::import_batch::{plan_image_batch, ImageBatchPlan};
 use structure_runtime::intake::submit_structure_import;
 use structure_runtime::intake::StructureImportRequest;
 use structure_runtime::runs::execute_structure_run;
@@ -35,7 +33,7 @@ pub struct Fixture {
     pub owner: RunOwner,
     pub submission: StructureSubmission,
     pub input_root: PathBuf,
-    pub plan: Option<LinuxEvidenceSetImportPlan>,
+    pub plan: Option<ImageBatchPlan>,
 }
 
 impl Fixture {
@@ -84,7 +82,7 @@ impl Fixture {
             "b-readable.raw"
         };
         std::fs::copy(&iso, input_root.join(second)).unwrap();
-        let plan = plan_linux_evidence_set_import(&input_root, None).unwrap();
+        let plan = plan_image_batch(&input_root, None).unwrap();
         let shared = plan
             .prepare_shared_sources(&AtomicBool::new(false))
             .unwrap();
@@ -102,7 +100,7 @@ impl Fixture {
         mut runtime: runtime::Fixture,
         input_root: PathBuf,
         sources: Vec<import_core::pipeline::ImportSourceConfig>,
-        plan: Option<LinuxEvidenceSetImportPlan>,
+        plan: Option<ImageBatchPlan>,
         analysis_mode: ImportAnalysisMode,
     ) -> Self {
         let jobs = JobRepo::new(&runtime.connection);
