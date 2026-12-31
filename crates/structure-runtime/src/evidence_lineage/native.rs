@@ -51,6 +51,7 @@ pub(super) fn prepare(
             &value.capture.source,
             &value.version,
             value
+                .plan
                 .inputs
                 .iter()
                 .map(|input| input.capture.source.clone())

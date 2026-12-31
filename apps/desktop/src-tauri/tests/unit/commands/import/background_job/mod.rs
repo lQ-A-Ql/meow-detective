@@ -460,7 +460,7 @@ fn real_pve_rbd_head_image_byte_oracle() {
         descriptor.metadata.data_pool_id,
         Vec::new(),
         ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
-            8,
+            PVE_RBD_POOL_ID,
             3,
             2,
             "osdmap:epoch-17",

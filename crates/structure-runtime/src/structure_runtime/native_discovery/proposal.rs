@@ -93,7 +93,6 @@ impl NativeRbdPlan {
                 &self.ceph_scope_id,
                 &self.descriptor_blake3,
                 &self.replicas,
-                &self.policy,
                 &self.coverage,
                 &self.protection,
             ),

@@ -165,6 +165,9 @@ fn evidence_set_manifest_write_is_atomic_and_readable() {
 
 #[test]
 fn ceph_scope_report_round_trips_and_rejects_path_components() {
+    use ceph_reconstruction::cluster_scope::{
+        read_ceph_scope_coverage_report, write_ceph_scope_coverage_report, CephScopeReportError,
+    };
     let case_root = tempfile::TempDir::new().unwrap();
     let report = ceph_reconstruction::ceph_reconstruction::InventoryCoverageReport {
         policy: ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(

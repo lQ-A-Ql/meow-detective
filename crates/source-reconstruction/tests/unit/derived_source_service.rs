@@ -93,6 +93,7 @@ fn pre_cancelled_materialization_stops_before_database_access() {
         std::path::Path::new("."),
         &CaseId("case-cancelled".to_string()),
         &[],
+        None,
         &cancel_token,
     )
     .err()

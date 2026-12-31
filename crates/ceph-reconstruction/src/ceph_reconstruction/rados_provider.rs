@@ -86,7 +86,7 @@ impl RadosReplicaSource {
         Ok(source)
     }
 
-    fn evidence(&self) -> InventoryEvidence {
+    pub fn evidence(&self) -> InventoryEvidence {
         InventoryEvidence {
             source_id: self.data_source_id.0.clone(),
             inventory_id: self.inventory_id.clone(),

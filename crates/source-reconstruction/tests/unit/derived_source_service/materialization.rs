@@ -120,6 +120,18 @@ fn descriptor() -> RbdImageDescriptor {
     }
 }
 
+fn replica_policy() -> RbdReplicaPolicy {
+    RbdReplicaPolicy::trusted_pool(
+        descriptor().metadata.data_pool_id,
+        3,
+        2,
+        "osdmap:epoch-17",
+        Some(17),
+        None,
+    )
+    .unwrap()
+}
+
 fn setup_recoverable_catalog(
     case_root: &std::path::Path,
 ) -> (CaseWriteSession, DataSource, String, MaterializedRbdSource) {
@@ -209,15 +221,7 @@ fn setup_recoverable_catalog(
             CEPH_SCOPE_ID,
             &descriptor(),
             &replicas,
-            &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
-                8,
-                3,
-                2,
-                "osdmap:epoch-17",
-                Some(17),
-                None,
-            )
-            .unwrap(),
+            &replica_policy(),
         ))
         .expect("insert derived lineage");
     let revisions = SourceRevisionRepo::new(&connection);
@@ -414,15 +418,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
             ceph_scope_id: CEPH_SCOPE_ID,
             replicas: &[],
             replica_records: &replicas,
-            policy: &ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
-                8,
-                3,
-                2,
-                "osdmap:epoch-17",
-                Some(17),
-                None,
-            )
-            .unwrap(),
+            policy: &replica_policy(),
             cancel_token: &std::sync::atomic::AtomicBool::new(false),
             deadline_unix_ms: None,
             publication_guard: None,
@@ -484,12 +480,22 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
     DataSourceRepo::new(&conn)
         .delete_cascade_with_audit(&DataSourceId(SOURCE_ID.into()), "{}")
         .unwrap();
-    assert!(
-        persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
-            .find(&version.storage_object_id)
-            .unwrap()
-            .is_none()
+    let objects = StorageObjectRepo::new(&conn);
+    assert!(objects.find(&version.storage_object_id).unwrap().is_some());
+    assert_eq!(
+        objects.version_by_id("case-1", &version.id.0).unwrap(),
+        Some(version)
     );
+    for id in [SOURCE_ID, &source.id.0] {
+        assert!(DataSourceRepo::new(&conn)
+            .find_by_id(&CaseId("case-1".into()), &DataSourceId(id.into()))
+            .unwrap()
+            .is_none());
+        assert!(CephRbdLineageRepo::new(&conn)
+            .find_by_data_source(id)
+            .unwrap()
+            .is_none());
+    }
 }
 
 #[test]
@@ -589,8 +595,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
             ceph_scope_id: CEPH_SCOPE_ID,
             replicas: &[],
             replica_records: &replicas,
-            policy: &RbdReplicaPolicy::trusted_pool(8, 3, 2, "osdmap:epoch-17", Some(17), None)
-                .unwrap(),
+            policy: &replica_policy(),
             cancel_token: &std::sync::atomic::AtomicBool::new(false),
             deadline_unix_ms: None,
             publication_guard: None,

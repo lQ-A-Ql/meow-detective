@@ -92,12 +92,15 @@ fn trusted_pool_policy_uses_pool_size_and_preserves_provenance() {
     );
 
     assert_eq!(report.expected_count, 2);
-    assert_eq!(report.policy.storage_key(), "trusted_pool_size");
-    assert_eq!(report.policy_source(), "pool_map_or_trusted_artifact");
-    let pool = report.policy.pool_evidence().expect("pool evidence");
-    assert_eq!(pool.pool_id(), 8);
-    assert_eq!(pool.epoch(), Some(17));
-    assert_eq!(pool.evidence_digest(), Some("a".repeat(64).as_str()));
+    let encoded = serde_json::to_value(&report.policy).unwrap();
+    assert_eq!(encoded["kind"], "trusted_pool");
+    assert_eq!(encoded["poolId"], 8);
+    assert_eq!(encoded["epoch"], 17);
+    assert_eq!(encoded["evidenceDigest"], "a".repeat(64));
+    assert_eq!(
+        serde_json::from_value::<RbdReplicaPolicy>(encoded).unwrap(),
+        policy
+    );
     assert_eq!(report.state, InventoryCoverageState::Complete);
 }
 

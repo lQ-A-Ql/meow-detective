@@ -174,9 +174,7 @@ fn build_runtime(
     )?;
     let expected_replica_count = policy.expected_count();
     let policy_fingerprint = policy.fingerprint();
-    if aggregate.lineage.replica_policy_fingerprint.is_empty()
-        || aggregate.lineage.replica_policy_fingerprint != policy_fingerprint
-    {
+    if aggregate.lineage.replica_policy_fingerprint != policy_fingerprint {
         return Err(DerivedRbdReaderError::Provider(
             "RBD lineage replica policy provenance is missing or stale".to_string(),
         ));

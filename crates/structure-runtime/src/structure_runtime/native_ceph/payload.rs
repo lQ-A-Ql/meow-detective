@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::{
-    CephFsPresenceAssessment, CephFsPresenceEvidence, InventoryCoverageReport, RbdReplicaPolicy,
+    CephFsPresenceAssessment, CephFsPresenceEvidence, InventoryCoverageReport,
 };
 use domain::structure::{SourceCaptureRef, StorageObjectVersion};
 use import_core::catalog::CatalogNamespaceLocator;
@@ -65,7 +65,6 @@ pub struct NativeRbdPlan {
     pub logical_size: u64,
     pub data_pool_id: i64,
     pub descriptor_blake3: String,
-    pub policy: RbdReplicaPolicy,
     pub coverage: InventoryCoverageReport,
 }
 
@@ -87,7 +86,6 @@ pub struct NativeRbdPublication {
     pub capture: SourceCaptureRef,
     pub platform: String,
     pub logical_size: u64,
-    pub inputs: Vec<NativeInputBinding>,
     pub plan: NativeRbdPlan,
     pub version: StorageObjectVersion,
     pub publication: NativeCatalogPublication,
@@ -129,7 +127,7 @@ impl NativeCephResult {
         match self {
             Self::Source { inputs, .. } | Self::CephFs { inputs, .. } => inputs,
             Self::Discovery(result) => &result.inputs,
-            Self::Rbd(result) => &result.inputs,
+            Self::Rbd(result) => &result.plan.inputs,
         }
     }
 

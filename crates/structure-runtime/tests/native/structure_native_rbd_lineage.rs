@@ -96,9 +96,10 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
             _ => None,
         })
         .expect("native OSD set must publish the actual RBD image");
-    assert_eq!(result.inputs.len(), 3);
+    assert_eq!(result.plan.inputs.len(), 3);
     assert!(result.plan.coverage.is_complete());
     let parents = result
+        .plan
         .inputs
         .iter()
         .map(|input| input.capture.clone())

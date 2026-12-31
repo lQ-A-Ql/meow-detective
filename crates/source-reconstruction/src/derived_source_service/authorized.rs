@@ -20,10 +20,11 @@ pub struct AuthorizedRbdInputs {
 }
 
 pub fn load_rbd_inputs(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &CaseId,
     sources: &[DataSourceId],
+    image_id: Option<&str>,
     cancel: &AtomicBool,
 ) -> DerivedSourceResult<AuthorizedRbdInputs> {
     super::ensure_not_cancelled(cancel)?;
@@ -35,38 +36,16 @@ pub fn load_rbd_inputs(
     if replicas.len() != sources.len() {
         return Err(DerivedSourceError::IncompleteScope);
     }
-    let descriptors = discover_rbd_images_from_case_storage(root, &replicas)
-        .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
+    let descriptors = match image_id {
+        Some(id) => discover_rbd_image_from_case_storage(root, &replicas, id)
+            .map(|image| image.into_iter().collect()),
+        None => discover_rbd_images_from_case_storage(root, &replicas),
+    }
+    .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
     Ok(AuthorizedRbdInputs {
         replicas,
         replica_records,
         descriptors,
-    })
-}
-
-pub fn load_rbd_input_for_image(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    root: &Path,
-    case_id: &CaseId,
-    sources: &[DataSourceId],
-    image_id: &str,
-    cancel: &AtomicBool,
-) -> DerivedSourceResult<AuthorizedRbdInputs> {
-    super::ensure_not_cancelled(cancel)?;
-    if sources.is_empty() {
-        return Err(DerivedSourceError::IncompleteScope);
-    }
-    let (replicas, replica_records) =
-        super::replicas::load_cluster_replicas(connection, root, case_id, sources, cancel)?;
-    if replicas.len() != sources.len() {
-        return Err(DerivedSourceError::IncompleteScope);
-    }
-    let descriptor = discover_rbd_image_from_case_storage(root, &replicas, image_id)
-        .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
-    Ok(AuthorizedRbdInputs {
-        replicas,
-        replica_records,
-        descriptors: descriptor.into_iter().collect(),
     })
 }
 
@@ -77,7 +56,6 @@ pub struct AuthorizedRbdMaterialization<'a> {
     pub scope_id: &'a CephScopeId,
     pub inputs: &'a AuthorizedRbdInputs,
     pub descriptor: &'a RbdImageDescriptor,
-    pub policy: &'a RbdReplicaPolicy,
     pub coverage: &'a InventoryCoverageReport,
     pub guard: &'a crate::storage::PublicationGuard<'a>,
     pub cancel: &'a AtomicBool,
@@ -89,13 +67,11 @@ pub fn materialize_rbd_source_from_inputs(
 ) -> DerivedSourceResult<MaterializedRbdSource> {
     super::ensure_not_cancelled(request.cancel)?;
     (request.guard)(request.connection.read())?;
-    if !request.coverage.is_complete()
-        || request.coverage.policy != *request.policy
-        || !request.inputs.descriptors.contains(request.descriptor)
-    {
+    if !request.coverage.is_complete() || !request.inputs.descriptors.contains(request.descriptor) {
         return Err(DerivedSourceError::IncompleteScope);
     }
     request
+        .coverage
         .policy
         .validate_for_pool(request.descriptor.metadata.data_pool_id)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
@@ -107,7 +83,7 @@ pub fn materialize_rbd_source_from_inputs(
             ceph_scope_id: &request.scope_id.0,
             replicas: &request.inputs.replicas,
             replica_records: &request.inputs.replica_records,
-            policy: request.policy,
+            policy: &request.coverage.policy,
             cancel_token: request.cancel,
             deadline_unix_ms: request.deadline_unix_ms,
             publication_guard: Some(request.guard),

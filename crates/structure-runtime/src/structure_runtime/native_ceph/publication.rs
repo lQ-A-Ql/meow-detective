@@ -58,7 +58,6 @@ pub(super) fn query(
         capture,
         platform,
         logical_size: content.logical_size,
-        inputs: plan.inputs.clone(),
         version,
         publication: publication.into(),
         manifest,
@@ -77,12 +76,12 @@ pub(super) fn validate_stored(
     let source = &result.capture.source;
     let id = DataSourceId(source.source_id.clone());
     let sources = DataSourceRepo::new(connection);
-    if sources.source_kind(&id)? != DataSourceKind::CephRbd || result.inputs != result.plan.inputs {
+    if sources.source_kind(&id)? != DataSourceKind::CephRbd {
         return Err(RuntimeError::InvalidOutput);
     }
     let revisions = SourceRevisionRepo::new(connection);
-    let mut expected = result
-        .inputs
+    let inputs = &result.plan.inputs;
+    let mut expected = inputs
         .iter()
         .map(|input| input.capture.source.clone())
         .collect::<Vec<_>>();
@@ -101,51 +100,30 @@ pub(super) fn validate_stored(
     {
         return Err(RuntimeError::InvalidOutput);
     }
-    for parent in &result.inputs {
+    for parent in inputs {
         super::evidence::require_capture(connection, &parent.capture)?;
     }
-    let ids = result
-        .inputs
-        .iter()
-        .map(|input| DataSourceId(input.capture.source.source_id.clone()))
-        .collect::<Vec<_>>();
-    let parents = source_reconstruction::derived_source_service::load_rbd_input_for_image(
+    let parents = super::planning::reopen(
         connection,
         root,
         &domain::CaseId(source.case_id.clone()),
-        &ids,
-        &result.plan.image_id,
+        &result.plan,
         cancel,
-    )
-    .map_err(super::errors::derived)?;
-    let descriptor = parents
-        .descriptors
-        .iter()
-        .find(|descriptor| descriptor.metadata.id == result.plan.image_id)
-        .ok_or(RuntimeError::InvalidOutput)?;
+    )?;
     let fingerprint = source_reconstruction::derived_source_service::validate_rbd_registration(
         connection,
         root,
         &id,
         &result.plan.ceph_scope_id,
         &parents,
-        descriptor,
-        &result.plan.policy,
+        &parents.descriptors[0],
+        &result.plan.coverage.policy,
     )
     .map_err(super::errors::derived)?;
     if fingerprint != result.version.mapping_digest {
         return Err(RuntimeError::InvalidOutput);
     }
-    let plan = super::planning::plan(
-        root,
-        &result.plan.ceph_scope_id,
-        &result.plan.anchor,
-        &result.inputs,
-        &parents,
-        descriptor,
-    )?;
-    if plan != result.plan
-        || !plan.coverage.is_complete()
+    if !result.plan.coverage.is_complete()
         || !source_reconstruction::derived_source_service::verify_derived_source_catalog(
             connection,
             root,
@@ -153,7 +131,7 @@ pub(super) fn validate_stored(
             &id,
         )
         .map_err(super::errors::derived)?
-        || query(connection, root, &id, plan, cancel)? != *result
+        || query(connection, root, &id, result.plan.clone(), cancel)? != *result
     {
         return Err(RuntimeError::InvalidOutput);
     }

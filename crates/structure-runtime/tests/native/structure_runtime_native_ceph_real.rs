@@ -48,8 +48,8 @@ fn real_authorized_osd_set_reconstructs_rbd_without_case_source_enumeration() {
     );
     for result in rbd {
         assert!(result.plan.coverage.is_complete());
-        assert_eq!(result.inputs, result.plan.inputs);
-        assert!(result.inputs.iter().all(|input| admitted.contains(
+        assert!(!result.plan.inputs.is_empty());
+        assert!(result.plan.inputs.iter().all(|input| admitted.contains(
             &domain::structure::canonical_identity("source-capture-v1", &input.capture).unwrap(),
         )));
         NativeCephResult::Rbd(result.clone())

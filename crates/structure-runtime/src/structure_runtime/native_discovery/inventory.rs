@@ -52,7 +52,16 @@ pub(in crate::structure_runtime) fn record_inventory(
         NativeActivityResult::Ceph(NativeCephResult::Discovery(result)) => {
             pools::record(tx, owner, receipt, result)?;
             if let Some(selection) = inspect {
-                record_rbd_plans(tx, owner, receipt, selection, result)?;
+                for plan in result.rbd.iter().filter(|plan| plan.coverage.is_complete()) {
+                    record_plan(
+                        tx,
+                        owner,
+                        receipt,
+                        None,
+                        Some(&plan.proposal(selection)?),
+                        rbd_inventory(tx, plan)?,
+                    )?;
+                }
             }
         }
         NativeActivityResult::Derived(result) => {
@@ -63,25 +72,18 @@ pub(in crate::structure_runtime) fn record_inventory(
             let aggregate = CephRbdLineageRepo::new(tx)
                 .find_by_data_source(&result.capture.source.source_id)?
                 .ok_or(RuntimeError::InvalidOutput)?;
-            let mut members = Vec::new();
-            for replica in aggregate.replicas {
-                let input = result
-                    .inputs
-                    .iter()
-                    .find(|item| item.capture.source.source_id == replica.source_data_source_id)
-                    .ok_or(RuntimeError::InvalidOutput)?;
-                let mut member = member(tx, &input.capture.source, &replica.inventory_id, "osd")?;
-                member.slot = Some(replica.osd_id.into());
-                member.native_version = result.plan.descriptor_blake3.clone();
-                members.push(member);
+            let plan = &result.plan;
+            if result.version.native_object_id.native_id != plan.native_id
+                || aggregate.replicas.len() != plan.replicas.len()
+                || aggregate.replicas.iter().zip(&plan.replicas).any(|(a, b)| {
+                    a.source_data_source_id != b.source_id
+                        || a.inventory_id != b.inventory_id
+                        || Some(a.osd_id) != b.identity.osd_id
+                })
+            {
+                return Err(RuntimeError::InvalidOutput);
             }
-            let inventory = StorageInventory {
-                protection: result.plan.protection.clone(),
-                missing_devices: Default::default(),
-                kind: "ceph_rbd".into(),
-                native_id: result.version.native_object_id.native_id.clone(),
-                members,
-            };
+            let inventory = rbd_inventory(tx, plan)?;
             record_plan(tx, owner, receipt, Some(&result.version), None, inventory)?;
         }
         NativeActivityResult::Ceph(NativeCephResult::Source { evidence, .. }) => {
@@ -149,43 +151,30 @@ fn record_cephfs(
     record_plan(tx, owner, receipt, Some(version), None, inventory)
 }
 
-fn record_rbd_plans(
+fn rbd_inventory(
     tx: &CaseWriteTx<'_>,
-    owner: &RunOwner,
-    receipt: &str,
-    selection: &StorageSelection,
-    result: &super::super::NativeCephDiscovery,
-) -> Result<(), RuntimeError> {
-    for plan in result.rbd.iter().filter(|plan| plan.coverage.is_complete()) {
-        let mut members = Vec::new();
-        for replica in &plan.replicas {
-            let input = plan
-                .inputs
-                .iter()
-                .find(|input| input.capture.source.source_id == replica.source_id)
-                .ok_or(RuntimeError::InvalidOutput)?;
-            let mut item = member(tx, &input.capture.source, &replica.inventory_id, "osd")?;
-            item.slot = replica.identity.osd_id.map(u64::from);
-            item.native_version = plan.descriptor_blake3.clone();
-            members.push(item);
-        }
-        let inventory = StorageInventory {
-            protection: plan.protection.clone(),
-            missing_devices: Default::default(),
-            kind: "ceph_rbd".into(),
-            native_id: plan.native_id.clone(),
-            members,
-        };
-        record_plan(
-            tx,
-            owner,
-            receipt,
-            None,
-            Some(&plan.proposal(selection)?),
-            inventory,
-        )?;
+    plan: &super::super::NativeRbdPlan,
+) -> Result<StorageInventory, RuntimeError> {
+    if plan.inputs.len() != plan.replicas.len() {
+        return Err(RuntimeError::InvalidOutput);
     }
-    Ok(())
+    let mut members = Vec::with_capacity(plan.replicas.len());
+    for (input, replica) in plan.inputs.iter().zip(&plan.replicas) {
+        if input.capture.source.source_id != replica.source_id {
+            return Err(RuntimeError::InvalidOutput);
+        }
+        let mut item = member(tx, &input.capture.source, &replica.inventory_id, "osd")?;
+        item.slot = replica.identity.osd_id.map(u64::from);
+        item.native_version = plan.descriptor_blake3.clone();
+        members.push(item);
+    }
+    Ok(StorageInventory {
+        protection: plan.protection.clone(),
+        missing_devices: Default::default(),
+        kind: "ceph_rbd".into(),
+        native_id: plan.native_id.clone(),
+        members,
+    })
 }
 
 fn record_plan(

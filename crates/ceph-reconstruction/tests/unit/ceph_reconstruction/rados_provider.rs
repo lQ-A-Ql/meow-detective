@@ -5,16 +5,16 @@ use domain::DataSourceId;
 use super::cache::{copy_verified_segment, VerifiedObject, VerifiedObjectCache, PAGE_BYTES};
 use super::*;
 
+fn pool_policy() -> RbdReplicaPolicy {
+    RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap()
+}
+
 #[test]
 fn rejects_empty_replica_coverage() {
-    let error = SourceDbRadosObjectProvider::new_with_policy(
-        Vec::new(),
-        8,
-        Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
-    )
-    .err()
-    .expect("empty coverage should fail");
+    let error =
+        SourceDbRadosObjectProvider::new_with_policy(Vec::new(), 8, Vec::new(), pool_policy())
+            .err()
+            .expect("empty coverage should fail");
 
     assert!(matches!(error, RadosProviderError::CoverageNotClosed));
 }
@@ -39,7 +39,7 @@ fn rejects_duplicate_inventory_bindings() {
         vec![first, second, third],
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     )
     .err()
     .expect("duplicate inventory should fail");
@@ -70,7 +70,7 @@ fn rejects_duplicate_data_source_bindings() {
         vec![first, second, third],
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     )
     .err()
     .expect("duplicate data source should fail");
@@ -90,14 +90,10 @@ fn rejects_non_closed_replica_count() {
     )
     .unwrap();
 
-    let error = SourceDbRadosObjectProvider::new_with_policy(
-        vec![source],
-        8,
-        Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
-    )
-    .err()
-    .expect("incomplete coverage should fail");
+    let error =
+        SourceDbRadosObjectProvider::new_with_policy(vec![source], 8, Vec::new(), pool_policy())
+            .err()
+            .expect("incomplete coverage should fail");
 
     assert!(matches!(error, RadosProviderError::CoverageNotClosed));
 }
@@ -118,7 +114,7 @@ fn rejects_indeterminate_replica_identity_even_when_count_is_closed() {
         ],
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     );
     let error = match result {
         Ok(_) => panic!("incomplete identity must fail closed"),
@@ -148,7 +144,7 @@ fn source_db_open_failure_does_not_return_the_host_path() {
         ],
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     )
     .unwrap();
     let request = RbdObjectReadRequest {
@@ -174,7 +170,7 @@ fn rejects_a_self_certified_single_replica_policy() {
         vec![replica("source-a", "inventory-a")],
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     )
     .err()
     .expect("single-replica policy must not self-certify");
@@ -201,7 +197,7 @@ fn rejects_conflicting_replica_identity() {
         replicas,
         8,
         Vec::new(),
-        RbdReplicaPolicy::trusted_pool(8, 3, 2, "unit-test", Some(11), None).unwrap(),
+        pool_policy(),
     ) {
         Ok(_) => panic!("conflicting identity must fail closed"),
         Err(error) => error,

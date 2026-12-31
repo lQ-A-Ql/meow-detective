@@ -7,6 +7,9 @@ use crate::ceph_reconstruction::{InventoryCoverageReport, RbdReplicaPolicy};
 
 use super::scope_storage;
 
+const COVERAGE_POLICY: &str = "trusted_pool_size";
+const POLICY_SOURCE: &str = "pool_map_or_trusted_artifact";
+
 #[derive(Debug, thiserror::Error)]
 pub enum CephScopeReportError {
     #[error("invalid ceph scope coverage report")]
@@ -64,8 +67,8 @@ pub fn write_ceph_scope_coverage_report(
         schema_version: 1,
         ceph_scope_id: ceph_scope_id.to_string(),
         evidence_kind: "rbd_osd_inventory".to_string(),
-        coverage_policy: report.policy.storage_key().to_string(),
-        policy_source: report.policy_source().to_string(),
+        coverage_policy: COVERAGE_POLICY.into(),
+        policy_source: POLICY_SOURCE.into(),
         policy: report.policy.clone(),
         report: report.clone(),
         report_digest: String::new(),
@@ -99,8 +102,8 @@ pub fn read_ceph_scope_coverage_report(
     if artifact.schema_version != 1
         || artifact.ceph_scope_id != ceph_scope_id
         || artifact.evidence_kind != "rbd_osd_inventory"
-        || artifact.coverage_policy != artifact.policy.storage_key()
-        || artifact.policy_source != artifact.policy.source()
+        || artifact.coverage_policy != COVERAGE_POLICY
+        || artifact.policy_source != POLICY_SOURCE
         || artifact.policy != artifact.report.policy
         || artifact.report.policy.validate().is_err()
         || artifact.report.observed_count > artifact.report.expected_count

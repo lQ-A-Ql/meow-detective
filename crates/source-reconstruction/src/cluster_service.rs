@@ -39,9 +39,6 @@ pub use topology_projection::{
     observe_source_topology, SourceTopologyFacts, TopologyAssertionRecord,
 };
 
-pub use ::ceph_reconstruction::cluster_scope::read_ceph_scope_coverage_report;
-pub use ::ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report;
-pub use ::ceph_reconstruction::cluster_scope::CephScopeReportError;
 pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,

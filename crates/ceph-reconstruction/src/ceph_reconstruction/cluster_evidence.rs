@@ -3,17 +3,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// The source of truth used to decide how many RBD replicas must be present.
-///
+/// Replication geometry and provenance for a single RBD data pool.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RbdReplicaPolicy {
-    TrustedPool(PoolReplicaEvidence),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolReplicaEvidence {
+#[serde(tag = "kind", rename = "trusted_pool", rename_all = "camelCase")]
+pub struct RbdReplicaPolicy {
     pool_id: i64,
     size: u32,
     min_size: u32,
@@ -31,97 +24,7 @@ impl RbdReplicaPolicy {
         epoch: Option<u64>,
         evidence_digest: Option<String>,
     ) -> Result<Self, ReplicaPolicyError> {
-        Ok(Self::TrustedPool(PoolReplicaEvidence::new(
-            pool_id,
-            size,
-            min_size,
-            source,
-            epoch,
-            evidence_digest,
-        )?))
-    }
-
-    pub fn expected_count(&self) -> usize {
-        match self {
-            Self::TrustedPool(evidence) => evidence.size as usize,
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), ReplicaPolicyError> {
-        match self {
-            Self::TrustedPool(evidence) => evidence.validate(),
-        }
-    }
-
-    pub fn validate_for_pool(&self, pool_id: i64) -> Result<(), ReplicaPolicyError> {
-        self.validate()?;
-        let Self::TrustedPool(evidence) = self;
-        if evidence.pool_id != pool_id {
-            return Err(ReplicaPolicyError::PoolMismatch);
-        }
-        Ok(())
-    }
-
-    pub fn storage_key(&self) -> &'static str {
-        "trusted_pool_size"
-    }
-
-    pub fn source(&self) -> &'static str {
-        "pool_map_or_trusted_artifact"
-    }
-
-    pub fn pool_evidence(&self) -> Option<&PoolReplicaEvidence> {
-        let Self::TrustedPool(evidence) = self;
-        Some(evidence)
-    }
-
-    /// Return a canonical, content-addressed identity for the policy that was
-    /// used to build an RBD derived source.  This is provenance, not proof that
-    /// the policy came from an OSDMap; callers still need to validate the
-    /// policy's source and coverage separately.
-    pub fn fingerprint(&self) -> String {
-        let mut hasher = Sha256::new();
-        update_fingerprint_field(&mut hasher, b"meow-detective-rbd-policy-v1");
-        match self {
-            Self::TrustedPool(evidence) => {
-                update_fingerprint_field(&mut hasher, b"trusted_pool");
-                update_fingerprint_field(&mut hasher, &evidence.pool_id.to_le_bytes());
-                update_fingerprint_field(&mut hasher, &evidence.size.to_le_bytes());
-                update_fingerprint_field(&mut hasher, &evidence.min_size.to_le_bytes());
-                update_fingerprint_field(&mut hasher, evidence.source.as_bytes());
-                update_fingerprint_field(
-                    &mut hasher,
-                    &evidence.epoch.unwrap_or(u64::MAX).to_le_bytes(),
-                );
-                update_fingerprint_field(
-                    &mut hasher,
-                    evidence
-                        .evidence_digest
-                        .as_deref()
-                        .unwrap_or_default()
-                        .as_bytes(),
-                );
-            }
-        }
-        hex::encode(hasher.finalize())
-    }
-}
-
-fn update_fingerprint_field(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
-    hasher.update(value);
-}
-
-impl PoolReplicaEvidence {
-    fn new(
-        pool_id: i64,
-        size: u32,
-        min_size: u32,
-        source: impl Into<String>,
-        epoch: Option<u64>,
-        evidence_digest: Option<String>,
-    ) -> Result<Self, ReplicaPolicyError> {
-        let evidence = Self {
+        let policy = Self {
             pool_id,
             size,
             min_size,
@@ -131,11 +34,46 @@ impl PoolReplicaEvidence {
                 .map(|digest| digest.trim().to_ascii_lowercase())
                 .filter(|digest| !digest.is_empty()),
         };
-        evidence.validate()?;
-        Ok(evidence)
+        policy.validate()?;
+        Ok(policy)
     }
 
-    fn validate(&self) -> Result<(), ReplicaPolicyError> {
+    pub fn expected_count(&self) -> usize {
+        self.size as usize
+    }
+
+    pub fn validate_for_pool(&self, pool_id: i64) -> Result<(), ReplicaPolicyError> {
+        self.validate()?;
+        if self.pool_id != pool_id {
+            return Err(ReplicaPolicyError::PoolMismatch);
+        }
+        Ok(())
+    }
+
+    /// Length-prefixed fields in the RBD lineage fingerprint protocol.
+    pub fn fingerprint(&self) -> String {
+        let mut hasher = Sha256::new();
+        let mut field = |value: &[u8]| {
+            hasher.update((value.len() as u64).to_le_bytes());
+            hasher.update(value);
+        };
+        field(b"meow-detective-rbd-policy-v1");
+        field(b"trusted_pool");
+        field(&self.pool_id.to_le_bytes());
+        field(&self.size.to_le_bytes());
+        field(&self.min_size.to_le_bytes());
+        field(self.source.as_bytes());
+        field(&self.epoch.unwrap_or(u64::MAX).to_le_bytes());
+        field(
+            self.evidence_digest
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+        hex::encode(hasher.finalize())
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), ReplicaPolicyError> {
         if self.pool_id < 0
             || self.size == 0
             || self.min_size == 0
@@ -145,36 +83,14 @@ impl PoolReplicaEvidence {
         {
             return Err(ReplicaPolicyError::InvalidPoolEvidence);
         }
-        if self.evidence_digest.as_deref().is_some_and(|digest| {
-            digest.len() != 64 || !digest.chars().all(|ch| ch.is_ascii_hexdigit())
-        }) {
+        if self
+            .evidence_digest
+            .as_deref()
+            .is_some_and(|digest| !domain::digest::is_digest_256(digest))
+        {
             return Err(ReplicaPolicyError::InvalidPoolEvidence);
         }
         Ok(())
-    }
-
-    pub fn pool_id(&self) -> i64 {
-        self.pool_id
-    }
-
-    pub fn size(&self) -> u32 {
-        self.size
-    }
-
-    pub fn min_size(&self) -> u32 {
-        self.min_size
-    }
-
-    pub fn source(&self) -> &str {
-        &self.source
-    }
-
-    pub fn epoch(&self) -> Option<u64> {
-        self.epoch
-    }
-
-    pub fn evidence_digest(&self) -> Option<&str> {
-        self.evidence_digest.as_deref()
     }
 }
 
@@ -187,8 +103,6 @@ pub enum ReplicaPolicyError {
 }
 
 /// Identity recovered from one source-local BlueStore/OSD inventory.
-/// Older imports may contain only an inventory id; those entries remain
-/// indeterminate instead of being treated as proof of cluster membership.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplicaIdentity {
@@ -264,10 +178,6 @@ impl InventoryCoverageReport {
 
     pub fn is_conflicted(&self) -> bool {
         self.state == InventoryCoverageState::Conflicted
-    }
-
-    pub fn policy_source(&self) -> &'static str {
-        self.policy.source()
     }
 }
 

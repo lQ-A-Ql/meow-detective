@@ -51,14 +51,10 @@ pub(super) fn validate_binding(
             return Err(RuntimeError::InvalidOutput);
         }
     }
-    if result.is_derived() {
-        let NativeCephResult::Rbd(publication) = result else {
-            unreachable!()
-        };
+    if let NativeCephResult::Rbd(publication) = result {
         if !inputs
             .iter()
             .any(|input| input.capture == publication.plan.anchor)
-            || publication.inputs != publication.plan.inputs
             || !publication.plan.coverage.is_complete()
         {
             return Err(RuntimeError::InvalidOutput);

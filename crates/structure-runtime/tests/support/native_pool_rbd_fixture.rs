@@ -188,6 +188,7 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
             .iter()
             .map(|input| DataSourceId(input.source.source_id.clone()))
             .collect::<Vec<_>>(),
+        None,
         &fixture.cancel,
     )
     .unwrap();
@@ -205,7 +206,7 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
             descriptor.metadata.data_pool_id,
             vec![],
             ceph_reconstruction::ceph_reconstruction::RbdReplicaPolicy::trusted_pool(
-                8,
+                descriptor.metadata.data_pool_id,
                 3,
                 2,
                 "osdmap:epoch-17",

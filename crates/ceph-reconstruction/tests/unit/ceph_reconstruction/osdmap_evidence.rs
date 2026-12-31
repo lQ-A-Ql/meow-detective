@@ -12,14 +12,22 @@ fn validate_inventory_membership(
         .transpose()
 }
 
-fn resolve_policy(
-    case_root: &Path,
-    cluster_id: &str,
-    pool_id: Option<i64>,
-) -> Result<Option<OsdMapPolicyResolution>, OsdMapEvidenceError> {
-    load_verified(case_root, cluster_id)?
-        .map(|document| document.resolve_policy(pool_id))
-        .transpose()
+fn placement_for(root: &Path, pool_id: i64) -> Result<PoolPlacement, OsdMapEvidenceError> {
+    load_verified(root, "cluster-1")?
+        .expect("written map")
+        .pool_placement(pool_id)
+}
+
+#[test]
+fn missing_map_has_no_policy_and_invalid_map_does_not_expose_paths() {
+    let root = tempfile::TempDir::new().unwrap();
+    assert!(load_verified(root.path(), "cluster-1").unwrap().is_none());
+    write_document(root.path(), "invalid");
+    let error = load_verified(root.path(), "cluster-1").unwrap_err();
+    assert_eq!(error, OsdMapEvidenceError::Json);
+    assert!(!error
+        .to_string()
+        .contains(root.path().to_string_lossy().as_ref()));
 }
 
 fn document(pool_count: &str, digest: &str) -> String {
@@ -74,15 +82,19 @@ fn placement_requires_complete_epoch_bound_acting_sets_and_matching_rule() {
     let mut resolve = |record| {
         evidence["pools"][0]["placement"] = record;
         write_document(root.path(), &with_digest(evidence.to_string()));
-        resolve_policy(root.path(), "cluster-1", Some(8))
+        placement_for(root.path(), 8)
     };
-    let groups = resolve(placement.clone()).unwrap().unwrap().protection;
+    let pool = resolve(placement.clone()).unwrap();
+    let policy = pool.replica_policy().unwrap();
+    assert_eq!(policy.expected_count(), 2);
+    policy.validate_for_pool(8).unwrap();
+    let groups = pool.groups;
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].placement_domains, ["rack-a", "rack-a"]);
     assert_eq!(groups[1].slots, [2, 1]);
     let mut hosts = placement.clone();
     hosts["failureDomain"] = "host".into();
-    let groups = resolve(hosts).unwrap().unwrap().protection;
+    let groups = resolve(hosts).unwrap().groups;
     assert_eq!(groups[1].placement_domains, ["node-b", "node-a"]);
     for (field, value) in [
         ("epoch", 16.into()),
@@ -125,13 +137,12 @@ fn erasure_placement_preserves_shard_order_and_cannot_authorize_a_replica_reader
     write_document(root.path(), &with_digest(evidence.to_string()));
     let map = load_verified(root.path(), "cluster-1").unwrap().unwrap();
     let placements = map.pool_placements().unwrap();
-    assert!(placements[0].erasure);
     let group = &placements[0].groups[0];
     assert_eq!(group.slots, [3, 2, 1]);
     assert_eq!(group.required, 2);
     assert_eq!(group.placement_domains, ["a", "b", "a"]);
     assert_eq!(
-        map.resolve_policy(Some(8)).unwrap_err(),
+        placements[0].replica_policy().unwrap_err(),
         OsdMapEvidenceError::UnsupportedPoolType
     );
     evidence["pools"][0]["erasure"]["codingChunks"] = 2.into();
@@ -150,7 +161,7 @@ fn single_pool_evidence_requires_placement_proof() {
         "placeholder",
     ));
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", None).expect_err("placement proof");
+    let error = placement_for(root.path(), 8).expect_err("placement proof");
     assert_eq!(error, OsdMapEvidenceError::PlacementNotProven);
 }
 
@@ -162,8 +173,8 @@ fn multiple_pools_require_descriptor_binding() {
         "placeholder",
     ));
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", None).expect_err("ambiguous binding");
-    assert_eq!(error, OsdMapEvidenceError::Invalid("pool binding"));
+    let error = placement_for(root.path(), 9).expect_err("unknown pool");
+    assert_eq!(error, OsdMapEvidenceError::PoolNotFound);
 }
 
 #[test]
@@ -177,7 +188,7 @@ fn digest_tampering_fails_closed() {
     parsed.evidence_digest = "0".repeat(64);
     let payload = serde_json::to_string(&parsed).expect("fixture serialization");
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", Some(8)).expect_err("tampering");
+    let error = placement_for(root.path(), 8).expect_err("tampering");
     assert_eq!(error, OsdMapEvidenceError::DigestMismatch);
 }
 
@@ -189,7 +200,7 @@ fn unsupported_pool_type_is_rejected() {
         &"0".repeat(64),
     );
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", Some(8)).expect_err("EC unsupported");
+    let error = placement_for(root.path(), 8).expect_err("EC unsupported");
     assert_eq!(error, OsdMapEvidenceError::UnsupportedPoolType);
 }
 
@@ -240,7 +251,7 @@ fn legacy_schema_is_rejected_without_compatibility_fallback() {
     )
     .replace("\"schemaVersion\":2", "\"schemaVersion\":1");
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", Some(8)).expect_err("legacy schema");
+    let error = placement_for(root.path(), 8).expect_err("legacy schema");
     assert_eq!(error, OsdMapEvidenceError::Invalid("schema version"));
 }
 
@@ -257,7 +268,7 @@ fn epoch_history_must_be_strictly_increasing() {
     parsed.evidence_digest = canonical_digest(&mut parsed).expect("canonical digest");
     let payload = serde_json::to_string(&parsed).expect("fixture serialization");
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", Some(8)).expect_err("epoch binding");
+    let error = placement_for(root.path(), 8).expect_err("epoch binding");
     assert_eq!(error, OsdMapEvidenceError::Invalid("epoch monotonicity"));
 }
 
@@ -315,7 +326,7 @@ fn map_binding_digest_binds_fsid_revision_and_payloads() {
     parsed.evidence_digest = canonical_digest(&mut parsed).expect("canonical digest");
     let payload = serde_json::to_string(&parsed).expect("fixture serialization");
     write_document(root.path(), &payload);
-    let error = resolve_policy(root.path(), "cluster-1", Some(8)).expect_err("binding mismatch");
+    let error = placement_for(root.path(), 8).expect_err("binding mismatch");
     assert_eq!(error, OsdMapEvidenceError::Invalid("map binding digest"));
 }
 

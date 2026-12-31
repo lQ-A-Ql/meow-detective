@@ -10,7 +10,6 @@ mod derived_runtime;
 mod native_observations;
 mod object_version;
 mod osdmap_evidence;
-mod pool_evidence;
 mod rados_provider;
 mod rados_reader;
 mod rbd_catalog;
@@ -56,7 +55,7 @@ pub use cephfs_source::{
 pub use cephfs_source::{open_cephfs_file_reader, CephFsFileReadRequest, PreparedCephFsFileReader};
 pub use cluster_evidence::{
     assess_inventory_coverage, InventoryCoverageReport, InventoryCoverageState, InventoryEvidence,
-    PoolReplicaEvidence, RbdReplicaPolicy, ReplicaIdentity, ReplicaPolicyError,
+    RbdReplicaPolicy, ReplicaIdentity, ReplicaPolicyError,
 };
 pub use derived_reader::{open_derived_rbd_reader, DerivedRbdReaderError};
 pub use derived_runtime::open_observed_derived_rbd_reader;
@@ -64,7 +63,10 @@ pub use derived_runtime::{
     build_derived_rbd_runtime, build_derived_rbd_runtime_bound, load_lineage_fingerprint,
     DerivedRbdRuntime,
 };
-pub use pool_evidence::{LoadedClusterPolicyEvidence, PoolPlacement};
+pub use osdmap_evidence::{
+    load_verified as load_verified_osdmap, OsdMapEvidenceError, PoolPlacement,
+    VerifiedOsdMapDocument,
+};
 pub use rados_provider::SharedRadosObjectProvider;
 pub use rados_provider::{
     BluestoreDeviceOpener, FilesystemBluestoreDeviceOpener, RadosProviderError,

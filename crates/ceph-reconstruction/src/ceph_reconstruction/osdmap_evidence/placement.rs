@@ -3,8 +3,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use domain::structure::ProtectionGroup;
 use serde::{Deserialize, Serialize};
 
-use super::{OsdMapEvidenceError, PoolRecord, VerifiedOsdMapDocument};
-use crate::ceph_reconstruction::pool_evidence::PoolPlacement;
+use super::{OsdMapEvidenceError, PoolRecord, RbdReplicaPolicy, VerifiedOsdMapDocument};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PoolPlacement {
+    pub pool_id: i64,
+    pub evidence_digest: String,
+    pub groups: Vec<ProtectionGroup>,
+    replica_policy: Option<RbdReplicaPolicy>,
+}
+
+impl PoolPlacement {
+    pub fn replica_policy(&self) -> Result<&RbdReplicaPolicy, OsdMapEvidenceError> {
+        self.replica_policy
+            .as_ref()
+            .ok_or(OsdMapEvidenceError::UnsupportedPoolType)
+    }
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -33,20 +49,45 @@ impl PoolRecord {
 }
 
 impl VerifiedOsdMapDocument {
-    pub(crate) fn pool_placements(&self) -> Result<Vec<PoolPlacement>, OsdMapEvidenceError> {
-        let mut placements = Vec::new();
-        for pool in self.pools.values() {
-            if let Some(placement) = &pool.placement {
-                placements.push(PoolPlacement {
-                    pool_id: pool.pool_id,
-                    evidence_digest: self.digest.clone(),
-                    erasure: pool.erasure.is_some(),
-                    groups: placement.verify(self, pool)?,
-                });
-            }
-        }
-        placements.sort_by_key(|item| item.pool_id);
-        Ok(placements)
+    pub fn pool_placements(&self) -> Result<Vec<PoolPlacement>, OsdMapEvidenceError> {
+        self.pools
+            .values()
+            .filter(|pool| pool.placement.is_some())
+            .map(|pool| self.pool_placement(pool.pool_id))
+            .collect()
+    }
+
+    pub fn pool_placement(&self, pool_id: i64) -> Result<PoolPlacement, OsdMapEvidenceError> {
+        let pool = self
+            .pools
+            .get(&pool_id)
+            .ok_or(OsdMapEvidenceError::PoolNotFound)?;
+        let groups = pool
+            .placement
+            .as_ref()
+            .ok_or(OsdMapEvidenceError::PlacementNotProven)?
+            .verify(self, pool)?;
+        let replica_policy = if pool.erasure.is_none() {
+            Some(
+                RbdReplicaPolicy::trusted_pool(
+                    pool_id,
+                    pool.size,
+                    pool.min_size,
+                    "osdmap",
+                    Some(self.epoch),
+                    Some(self.digest.clone()),
+                )
+                .map_err(|_| OsdMapEvidenceError::Invalid("pool replication evidence"))?,
+            )
+        } else {
+            None
+        };
+        Ok(PoolPlacement {
+            pool_id,
+            evidence_digest: self.digest.clone(),
+            groups,
+            replica_policy,
+        })
     }
 }
 

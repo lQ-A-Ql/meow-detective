@@ -71,22 +71,18 @@ impl StructureOperation for CephCollectionOperation {
                     .source_id
                     .cmp(&right.input.capture.source.source_id)
             });
-            let inputs = sources
-                .iter()
-                .map(|source| source.input.clone())
-                .collect::<Vec<_>>();
+            let parameters = Parameters {
+                inputs: sources.iter().map(|source| source.input.clone()).collect(),
+            };
             definitions.push(super::binding::definition(
                 self.descriptor(),
                 &context.changed.scope_id,
-                &inputs,
+                &parameters.inputs,
                 sources
                     .iter()
                     .map(|source| source.producer.clone())
                     .collect(),
-                serde_json::to_value(Parameters {
-                    inputs: inputs.clone(),
-                })
-                .map_err(|_| RuntimeError::InvalidDefinition)?,
+                serde_json::to_value(&parameters)?,
             )?);
         }
         Ok(BindingDecision::Bound(definitions))

@@ -26,7 +26,7 @@ fn aggregate() -> CephRbdLineageAggregate {
             encrypted: false,
             expected_replica_count: 3,
             replica_policy_fingerprint: RbdReplicaPolicy::trusted_pool(
-                8,
+                1,
                 3,
                 2,
                 "osdmap:epoch-17",

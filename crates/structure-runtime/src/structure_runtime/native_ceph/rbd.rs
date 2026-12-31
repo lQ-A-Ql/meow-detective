@@ -199,7 +199,11 @@ pub fn rbd_plan_target(
     Ok(domain::structure::TargetSelector::Block {
         view_id: domain::structure::canonical_identity(
             "native-ceph-rbd-planned-view-v1",
-            &(&plan.ceph_scope_id, &plan.descriptor_blake3, &plan.policy),
+            &(
+                &plan.ceph_scope_id,
+                &plan.descriptor_blake3,
+                &plan.coverage.policy,
+            ),
         )?,
         range: domain::structure::ByteRange::new(0, plan.logical_size)
             .map_err(|_| RuntimeError::InvalidDefinition)?,
@@ -212,40 +216,11 @@ fn materialize(
     context: &ExecutionContext<'_>,
     plan: &NativeRbdPlan,
 ) -> Result<source_reconstruction::derived_source_service::MaterializedRbdSource, RuntimeError> {
-    use source_reconstruction::derived_source_service::load_rbd_input_for_image;
     use source_reconstruction::derived_source_service::materialize_rbd_source_from_inputs;
     use source_reconstruction::derived_source_service::AuthorizedRbdMaterialization;
     let case_id = domain::CaseId(context.request.case_id.clone());
-    let ids = plan
-        .inputs
-        .iter()
-        .map(|input| domain::DataSourceId(input.capture.source.source_id.clone()))
-        .collect::<Vec<_>>();
-    let inputs = load_rbd_input_for_image(
-        writer,
-        context.case_root,
-        &case_id,
-        &ids,
-        &plan.image_id,
-        context.cancel,
-    )
-    .map_err(super::errors::derived)?;
-    let descriptor = inputs
-        .descriptors
-        .iter()
-        .find(|descriptor| descriptor.metadata.id == plan.image_id)
-        .ok_or(RuntimeError::InvalidOutput)?;
-    if super::planning::plan(
-        context.case_root,
-        &plan.ceph_scope_id,
-        &plan.anchor,
-        &plan.inputs,
-        &inputs,
-        descriptor,
-    )? != *plan
-    {
-        return Err(super::errors::changed());
-    }
+    let inputs =
+        super::planning::reopen(writer, context.case_root, &case_id, plan, context.cancel)?;
     let guard = |connection: persistence_sqlite::CaseReadView<'_>| {
         let validation = || -> Result<(), RuntimeError> {
             context.require_running_activity(&connection, activity)?;
@@ -258,7 +233,7 @@ fn materialize(
             )
         })
     };
-    source_reconstruction::cluster_service::write_ceph_scope_coverage_report(
+    ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report(
         context.case_root,
         &plan.ceph_scope_id,
         &plan.coverage,
@@ -270,8 +245,7 @@ fn materialize(
         case_id: &case_id,
         scope_id: &domain::CephScopeId(plan.ceph_scope_id.clone()),
         inputs: &inputs,
-        descriptor,
-        policy: &plan.policy,
+        descriptor: &inputs.descriptors[0],
         coverage: &plan.coverage,
         guard: &guard,
         cancel: context.cancel,
