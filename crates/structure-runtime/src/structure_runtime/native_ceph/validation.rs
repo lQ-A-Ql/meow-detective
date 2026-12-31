@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, CapabilityKind};
 use source_kernel::source_runtime::SnapshotAnalysisProof;
@@ -23,7 +23,7 @@ pub(super) fn validate_binding(
         ),
     };
     let mut captures = BTreeSet::new();
-    let mut ids = BTreeSet::new();
+    let mut by_id = BTreeMap::new();
     if !valid || inputs.is_empty() {
         return Err(RuntimeError::InvalidOutput);
     }
@@ -37,7 +37,7 @@ pub(super) fn validate_binding(
             .validate()
             .map_err(|_| RuntimeError::InvalidOutput)?;
         if !captures.insert(canonical_identity("source-capture-v1", &input.capture)?)
-            || !ids.insert(&input.capability.id)
+            || by_id.insert(&input.capability.id, input).is_some()
             || !activity
                 .work
                 .input_capability_versions
@@ -84,7 +84,7 @@ pub(super) fn validate_binding(
                         || plan
                             .inputs
                             .iter()
-                            .any(|input| !discovery.inputs.contains(input))
+                            .any(|input| by_id.get(&input.capability.id).copied() != Some(input))
                 }) =>
         {
             return Err(RuntimeError::InvalidOutput);

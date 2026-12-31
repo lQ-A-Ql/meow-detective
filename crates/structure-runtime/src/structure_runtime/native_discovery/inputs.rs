@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use evidence_access::source_runtime::CollectionInput;
 
@@ -36,7 +36,7 @@ pub(super) fn distinct_inputs<'a>(
 
 pub(super) fn bind_plans(
     plans: impl Iterator<Item = NativeStoragePlan>,
-    inputs: &[super::PreparedInput],
+    inputs: &[Arc<super::PreparedInput>],
 ) -> Result<Vec<NativePlanReference>, RuntimeError> {
     let mut by_path = BTreeMap::new();
     for input in inputs {

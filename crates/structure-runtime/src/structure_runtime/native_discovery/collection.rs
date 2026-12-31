@@ -159,7 +159,7 @@ impl StructureOperation for CollectionOperation {
 
 fn collection_result(
     native: &ImageCollectionPlan,
-    prepared: &[super::PreparedInput],
+    prepared: &[Arc<super::PreparedInput>],
     parameters: Parameters,
     capture: domain::structure::SourceCaptureRef,
     cancel: &std::sync::atomic::AtomicBool,

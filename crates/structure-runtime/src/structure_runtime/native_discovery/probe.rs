@@ -162,7 +162,7 @@ impl ProbeOperation {
             .inputs
             .insert(
                 member.capability.id.clone(),
-                PreparedInput {
+                Arc::new(PreparedInput {
                     binding: NativeInputBinding {
                         capture: result.capture.clone(),
                         capability: member.capability.clone(),
@@ -176,7 +176,7 @@ impl ProbeOperation {
                         .map_err(|_| RuntimeError::InvalidOutput)?,
                     lvm_groups: std::collections::BTreeMap::deserialize(&result.probe["lvmGroups"])
                         .map_err(|_| RuntimeError::InvalidOutput)?,
-                },
+                }),
             );
         Ok(())
     }

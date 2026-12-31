@@ -50,7 +50,6 @@ pub const FILESYSTEM_CANDIDATE_ROLE: &str = "native-filesystem-candidate";
 pub const BLUESTORE_CANDIDATE_ROLE: &str = "native-bluestore-candidate";
 pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/6";
 
-#[derive(Clone)]
 struct PreparedInput {
     binding: NativeInputBinding,
     frozen: FrozenCollectionSource,
@@ -64,7 +63,7 @@ struct PreparedInput {
 
 #[derive(Default)]
 struct NativeState {
-    inputs: BTreeMap<String, PreparedInput>,
+    inputs: BTreeMap<String, Arc<PreparedInput>>,
     plans: BTreeMap<String, (NativePlanReference, String)>,
 }
 

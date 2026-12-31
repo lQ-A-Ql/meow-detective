@@ -93,7 +93,7 @@ impl StructureOperation for CephCollectionOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
+        let parameters = Parameters::deserialize(&activity.parameters)
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::binding::validate_inputs(&parameters.inputs, activity, context)?;
         context.require_running_activity(&context.connection, activity)?;
@@ -147,15 +147,22 @@ impl StructureOperation for CephCollectionOperation {
         else {
             return Err(RuntimeError::InvalidOutput);
         };
-        let mut state = self.state.lock().map_err(|_| super::state_error())?;
-        for plan in &result.rbd {
-            let entry = super::capabilities::plan_entry(plan, &activity.scope_id)?;
-            if !output.capabilities.contains(&entry) {
+        let entries = output
+            .capabilities
+            .get(..result.rbd.len())
+            .ok_or(RuntimeError::InvalidOutput)?;
+        for (entry, plan) in entries.iter().zip(&result.rbd) {
+            if *entry != super::capabilities::plan_entry(plan, &activity.scope_id)? {
                 return Err(RuntimeError::InvalidOutput);
             }
-            state
-                .plans
-                .insert(entry.capability.id, (plan.clone(), activity.key()?));
+        }
+        let producer = activity.key()?;
+        let mut state = self.state.lock().map_err(|_| super::state_error())?;
+        for (entry, plan) in entries.iter().zip(&result.rbd) {
+            state.plans.insert(
+                entry.capability.id.clone(),
+                (plan.clone(), producer.clone()),
+            );
         }
         Ok(())
     }

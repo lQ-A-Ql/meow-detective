@@ -155,31 +155,28 @@ fn authorized_inputs(
     discovery: &NativeCephDiscovery,
     cancel: &AtomicBool,
 ) -> Result<(Vec<NativeInputBinding>, Option<AuthorizedRbdInputs>), RuntimeError> {
-    let selected = discovery
-        .sources
-        .iter()
-        .filter(|source| {
-            source
-                .inventories
-                .iter()
-                .any(|inventory| inventory.osd_id.is_some() && inventory.omap_sha256.is_some())
-        })
-        .map(|source| source.capture.source.source_id.as_str())
-        .collect::<BTreeSet<_>>();
-    if selected.is_empty() {
-        return Ok((Vec::new(), None));
+    if discovery.inputs.len() != discovery.sources.len() {
+        return Err(RuntimeError::InvalidOutput);
     }
-    let parents = discovery
-        .inputs
-        .iter()
-        .filter(|input| selected.contains(input.capture.source.source_id.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    let case_id = CaseId(parents[0].capture.source.case_id.clone());
-    let ids = parents
-        .iter()
-        .map(|input| DataSourceId(input.capture.source.source_id.clone()))
-        .collect::<Vec<_>>();
+    let mut parents = Vec::new();
+    let mut ids = Vec::new();
+    for (input, source) in discovery.inputs.iter().zip(&discovery.sources) {
+        if input.capture != source.capture {
+            return Err(RuntimeError::InvalidOutput);
+        }
+        if source
+            .inventories
+            .iter()
+            .any(|inventory| inventory.osd_id.is_some() && inventory.omap_sha256.is_some())
+        {
+            parents.push(input.clone());
+            ids.push(DataSourceId(input.capture.source.source_id.clone()));
+        }
+    }
+    if parents.is_empty() {
+        return Ok((parents, None));
+    }
+    let case_id = CaseId(discovery.capture.source.case_id.clone());
     let inputs = load_rbd_inputs(connection, root, &case_id, &ids, None, cancel)
         .map_err(super::errors::derived)?;
     Ok((parents, Some(inputs)))

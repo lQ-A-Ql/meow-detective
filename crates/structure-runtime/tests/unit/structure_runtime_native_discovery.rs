@@ -1176,9 +1176,10 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
             })
             .unwrap()
     };
-    assert!(
-        matches!(bind(&index, &first), BindingDecision::Bound(definitions) if definitions.is_empty())
-    );
+    assert!(matches!(
+        bind(&index, &first),
+        BindingDecision::AwaitInventory
+    ));
     index.publish(last.clone()).unwrap();
     assert!(registry
         .matching(&last)
@@ -1224,7 +1225,10 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
     let mut isolated = CapabilityIndex::with_limits(8, 32).unwrap();
     isolated.publish(first.clone()).unwrap();
     isolated.publish(unprobed).unwrap();
-    assert!(matches!(bind(&isolated, &first), BindingDecision::Bound(items) if items.is_empty()));
+    assert!(matches!(
+        bind(&isolated, &first),
+        BindingDecision::AwaitInventory
+    ));
     isolated.publish(last.clone()).unwrap();
     let BindingDecision::Bound(rebound) = bind(&isolated, &last) else {
         panic!("binding uses only the recorded collection facts");

@@ -56,31 +56,28 @@ pub(super) fn groups<'a>(
 ) -> Result<BTreeMap<&'a str, Vec<&'a PreparedInput>>, RuntimeError> {
     let prepared = inputs_in_collection(context, state)?;
     let mut result = BTreeMap::<&str, Vec<&PreparedInput>>::new();
-    let mut groups = BTreeMap::<&str, BTreeSet<&str>>::new();
+    let mut groups_by_pv = BTreeMap::<&str, BTreeSet<&str>>::new();
     for &input in &prepared {
+        for (group, members) in &input.lvm_groups {
+            for pv in members {
+                groups_by_pv.entry(pv).or_default().insert(group);
+            }
+        }
+    }
+    // Keep capture order and include a source only once per VG even if it owns several PVs.
+    for input in prepared {
         for group in &input.groups {
             result.entry(group).or_default().push(input);
         }
-        for (id, members) in &input.lvm_groups {
-            groups
-                .entry(id)
-                .or_default()
-                .extend(members.iter().map(String::as_str));
-        }
-    }
-    for (id, members) in groups {
-        let selected = prepared
+        let groups = input
+            .lvm_members
             .iter()
+            .filter_map(|pv| groups_by_pv.get(pv.as_str()))
+            .flatten()
             .copied()
-            .filter(|input| {
-                input
-                    .lvm_members
-                    .iter()
-                    .any(|pv| members.contains(pv.as_str()))
-            })
-            .collect::<Vec<_>>();
-        if !selected.is_empty() {
-            result.insert(id, selected);
+            .collect::<BTreeSet<_>>();
+        for group in groups {
+            result.entry(group).or_default().push(input);
         }
     }
     Ok(result)
@@ -133,7 +130,7 @@ fn inputs_in_collection<'a>(
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        prepared.push(input);
+        prepared.push(input.as_ref());
     }
     prepared.sort_by(|left, right| {
         left.binding
