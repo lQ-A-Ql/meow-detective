@@ -40,7 +40,7 @@ pub(super) fn record(
             }
         }
     }
-    for (vg, (seqno, source, fact)) in groups {
+    for (seqno, source, fact) in groups.into_values() {
         let volumes: Vec<Volume> = serde_json::from_value(fact.details["logicalVolumes"].clone())?;
         for volume in volumes.into_iter().filter(|v| v.visible) {
             let Some(required) = volume.required_devices else {
@@ -61,9 +61,7 @@ pub(super) fn record(
                 members.push(pv);
             }
             if members.is_empty() {
-                let mut metadata = member(tx, source, vg, "vg")?;
-                metadata.native_version = seqno.to_string();
-                members.push(metadata);
+                members.push(super::vg_member(tx, source, &fact.details, *seqno)?);
             }
             let inventory = StorageInventory {
                 protection: vec![],

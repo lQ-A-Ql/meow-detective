@@ -247,6 +247,22 @@ fn btrfs(
     Ok(input)
 }
 
+fn vg_member(
+    tx: &CaseWriteTx<'_>,
+    source: &SourceRevisionRef,
+    details: &serde_json::Value,
+    seqno: u64,
+) -> Result<StorageMember, RuntimeError> {
+    let uuid = details["pvUuid"]
+        .as_str()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or(RuntimeError::InvalidOutput)?;
+    let mut input = member(tx, source, uuid, "vg")?;
+    input.range = serde::Deserialize::deserialize(&details["pvRange"])?;
+    input.native_version = seqno.to_string();
+    Ok(input)
+}
+
 fn observations(
     tx: &CaseWriteTx<'_>,
     result: &NativeObservationResult,
@@ -289,8 +305,7 @@ fn observations(
                 ));
             }
             NativeVersion::LvmCommitted { vg_uuid, seqno } => {
-                let mut input = member(tx, source, &source.source_id, "vg")?;
-                input.native_version = seqno.to_string();
+                let input = vg_member(tx, source, &observation.details, *seqno)?;
                 rows.push(("volume_group", normalize_lvm_uuid_for_match(vg_uuid), input));
             }
             _ => {}
@@ -390,3 +405,7 @@ fn planned(
         members,
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/native_discovery_inventory.rs"]
+mod tests;

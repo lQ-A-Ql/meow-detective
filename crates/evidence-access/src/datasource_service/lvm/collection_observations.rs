@@ -98,12 +98,13 @@ fn pv_observations(pv: &LvmPvDiscoveryInfo) -> Vec<NativeObservation> {
             })
         }).collect::<Vec<_>>();
         facts.push(NativeObservation {
-            native_identity: format!("lvm-vg:{}", vg.id),
+            native_identity: format!("lvm-vg:{}:pv:{}", vg.id, pv.label.pv_uuid),
             version: NativeVersion::LvmCommitted { vg_uuid: vg.id.clone(), seqno: vg.seqno },
             location,
-            parser_version: "fs-lvm/committed-metadata-v3".into(),
+            parser_version: "fs-lvm/committed-metadata-v4".into(),
             native_checksum_verified: true,
             details: serde_json::json!({
+                "pvUuid": pv.label.pv_uuid, "pvRange": pv.range,
                 "name": vg.name, "extentSizeSectors": vg.extent_size, "logicalVolumes": volume_details,
                 "metadataAreas": pv.label.metadata_areas.iter().map(|area| serde_json::json!({
                     "pvRelativeOffset": area.offset, "length": area.size,
@@ -113,3 +114,7 @@ fn pv_observations(pv: &LvmPvDiscoveryInfo) -> Vec<NativeObservation> {
     }
     facts
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/lvm_collection_observations.rs"]
+mod tests;

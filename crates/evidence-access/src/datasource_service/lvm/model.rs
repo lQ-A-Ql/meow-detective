@@ -5,6 +5,7 @@ use std::collections::HashSet;
 pub(super) struct LvmPvDiscoveryInfo {
     pub(super) source: LvmPhysicalVolumeSource,
     pub(super) label: fs_lvm::LvmLabel,
+    pub(super) range: Option<domain::structure::ByteRange>,
     pub(super) volume_group: Option<fs_lvm::VolumeGroup>,
 }
 

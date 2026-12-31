@@ -240,9 +240,18 @@ pub(super) fn inspect_lvm_pv_reader(
         pv_uuid: label.pv_uuid.clone(),
         pv_name: None,
     };
+    // A metadata-only selection can be shorter than the PV declared by the label.
+    let range = domain::structure::ByteRange::new(candidate.offset, label.pv_size)
+        .ok()
+        .filter(|range| {
+            !range.is_empty()
+                && range.end() <= reader.info().size
+                && candidate.length.is_none_or(|size| range.length() <= size)
+        });
     Ok(LvmPvDiscoveryInfo {
         source,
         label,
+        range,
         volume_group,
     })
 }

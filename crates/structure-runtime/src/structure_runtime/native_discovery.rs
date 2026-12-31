@@ -48,7 +48,7 @@ pub const NATIVE_SOURCE_ROLE: &str = "native-source";
 pub const STORAGE_MEMBER_ROLE: &str = "storage-member";
 pub const FILESYSTEM_CANDIDATE_ROLE: &str = "native-filesystem-candidate";
 pub const BLUESTORE_CANDIDATE_ROLE: &str = "native-bluestore-candidate";
-pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/5";
+pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/6";
 
 #[derive(Clone)]
 struct PreparedInput {
