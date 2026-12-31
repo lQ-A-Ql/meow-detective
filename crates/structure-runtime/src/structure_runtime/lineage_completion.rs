@@ -1,9 +1,9 @@
+use evidence_lineage::{LineagePublicationError, PreparedLineage, RecoveredLineage};
 use persistence_sqlite::repositories::RunCheckpoint;
 use persistence_sqlite::repositories::StructureRunRepo;
 
-use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
-
 use super::{ActivityDefinition, ActivityOutput, RuntimeError, RuntimeStart};
+use crate::lineage_adapter;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_output(
@@ -22,7 +22,7 @@ pub(super) fn prepare_output(
         return Ok(None);
     }
     Ok(Some(
-        evidence_lineage::prepare(connection, root, owner, activity, output, policy, cancel)
+        lineage_adapter::prepare(connection, root, owner, activity, output, policy, cancel)
             .map_err(classify)?,
     ))
 }
@@ -45,7 +45,7 @@ pub(super) fn stage(
     let Some(prepared) = prepared else {
         return Ok(());
     };
-    evidence_lineage::stage_in_transaction(transaction, owner, activity, output, prepared)?;
+    lineage_adapter::stage_in_transaction(transaction, owner, activity, output, prepared)?;
     Ok(())
 }
 
@@ -75,7 +75,7 @@ pub(super) enum PageAdvance {
 
 pub(super) fn drain_page(
     start: &mut RuntimeStart<'_>,
-    recovered: &mut crate::evidence_lineage::RecoveredLineage,
+    recovered: &mut RecoveredLineage,
     session: &mut persistence_sqlite::repositories::ProjectionSession,
     namespace_writer_outstanding: bool,
 ) -> Result<PageAdvance, RuntimeError> {

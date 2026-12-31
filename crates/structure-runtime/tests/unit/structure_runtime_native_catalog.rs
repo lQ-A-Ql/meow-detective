@@ -1607,6 +1607,7 @@ fn namespace_targets_cross_windows_without_retaining_one_source_guard_per_activi
 #[test]
 fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evidence() {
     use domain::structure::{canonical_identity, StructureAttemptRef};
+    use evidence_lineage::{checkpoint_for_intent, drain, recover, recover_pending_for_run};
     use persistence_source::analysis_results::{
         write_analysis_result_with_scope, AnalysisResultScope,
     };
@@ -1621,10 +1622,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     use persistence_sqlite::repositories::StructureRunRepo;
     use std::collections::BTreeMap;
     use structure_runtime::{
-        evidence_lineage::{
-            checkpoint_for_intent, drain, prepare, recover, recover_pending_for_run,
-            stage_in_transaction,
-        },
+        lineage_adapter::{prepare, stage_in_transaction},
         structure_runtime::{
             frontier::CapabilityIndex,
             native_discovery::{native_source_seed, register_native_discovery},
@@ -1732,7 +1730,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         .proof
         .with_case_fence(&mut fixture.connection, |session| {
             session.with_immediate_tx(
-                |tx| -> Result<(), structure_runtime::evidence_lineage::LineagePublicationError> {
+                |tx| -> Result<(), evidence_lineage::LineagePublicationError> {
                     StructureReceiptRepo::new(tx)
                         .insert_in_transaction(
                             &StructureReceiptScope {
@@ -1873,7 +1871,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         let pending = repository
             .recoverable_projections_for_run(
                 &retry.key,
-                structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
+                evidence_lineage::NATIVE_LINEAGE_PROJECTION,
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
@@ -1895,7 +1893,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         assert!(repository
             .recoverable_projections_for_run(
                 &other_run,
-                structure_runtime::evidence_lineage::NATIVE_LINEAGE_PROJECTION,
+                evidence_lineage::NATIVE_LINEAGE_PROJECTION,
                 1,
                 &snapshot,
                 LineagePageRequest::default(),

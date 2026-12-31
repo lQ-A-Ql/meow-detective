@@ -5,6 +5,7 @@ use std::{
 };
 
 use domain::structure::{ConflictReason, TargetFailure};
+use evidence_lineage::{LineagePublicationError, RecoveredLineage, RecoveryCursor};
 use persistence_sqlite::repositories::{ActivityLineageState, StructureRunRepo};
 use source_kernel::resources::ResourceError;
 use source_kernel::resources::Resources;
@@ -14,7 +15,6 @@ use super::{
     coordinator::Coordinator, investigation_task::PendingInvestigation, lineage_completion,
     RuntimeError, RuntimeStart,
 };
-use crate::evidence_lineage::{LineagePublicationError, RecoveredLineage, RecoveryCursor};
 
 #[derive(Default)]
 pub(super) struct LineageRecovery {
@@ -143,7 +143,7 @@ impl Coordinator<'_> {
             self.start.request.resource_policy.deadline_unix_ms,
         )
         .map_err(super::proof_state::classify)?;
-        let now = crate::evidence_lineage::projection_now_ms()?;
+        let now = evidence_lineage::projection_now_ms()?;
         let (completed, refresh, wait) = self.idle_publications(rescanned, now)?;
         let restored = !completed.is_empty();
         for key in completed {

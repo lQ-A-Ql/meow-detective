@@ -127,7 +127,7 @@ fn verify_timeline_parents(cpu: u32) {
             false,
         )
         .unwrap();
-        let recovery = structure_runtime::evidence_lineage_service::recover_pending_for_run(
+        let recovery = evidence_lineage::recover_pending_for_run(
             &mut case.connection,
             case.root.path(),
             &owner,

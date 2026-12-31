@@ -106,7 +106,7 @@ pub enum RuntimeError {
     #[error("processing capability publication failed: {0}")]
     ProcessingPublication(#[from] import_core::processing::ProcessingPublicationError),
     #[error("{0}")]
-    Lineage(#[from] crate::evidence_lineage::LineagePublicationError),
+    Lineage(#[from] evidence_lineage::LineagePublicationError),
     #[error(transparent)]
     AnalysisProfile(#[from] super::goal_requirements::AnalysisProfileError),
     #[error(transparent)]

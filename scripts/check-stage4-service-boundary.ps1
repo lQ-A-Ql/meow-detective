@@ -357,11 +357,12 @@ if ($serviceMaskedSources -cmatch '\btauri(?:::|_)|\bAppHandle\b|\bEmitter\b') {
 }
 
 if ($serviceMaskedSources -match '\bsource_reconstruction\s*::\s*(structure_runtime|evidence_lineage)\b') {
-  $errors.Add('structure execution and lineage callers must reference the structure-runtime owner')
+  $errors.Add('structure execution belongs to structure-runtime and lineage publication belongs to evidence-lineage')
 }
 foreach ($relativePath in @(
   'crates/source-reconstruction/src/structure_runtime/mod.rs',
   'crates/source-reconstruction/src/evidence_lineage.rs',
+  'crates/structure-runtime/src/evidence_lineage.rs',
   'crates/app-services/src/structure_run_service.rs',
   'crates/app-services/src/structure_run_control_service.rs',
   'crates/app-services/src/structure_run_query_service.rs',
@@ -369,7 +370,7 @@ foreach ($relativePath in @(
   'crates/app-services/src/evidence_lineage_service.rs'
 )) {
   if (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath)) {
-    $errors.Add("structure-runtime implementation has an additional owner: $relativePath")
+    $errors.Add("structure or lineage implementation has an additional owner: $relativePath")
   }
 }
 

@@ -17,7 +17,7 @@ pub(super) fn prepare<P>(
     let cancel = item.cancel.as_ref().unwrap_or(context.cancel);
     let preparation = match item.preparation_workspace.take() {
         Some(workspace) => Some(workspace),
-        None => crate::evidence_lineage::worker_resources(
+        None => crate::lineage_adapter::worker_resources(
             output,
             context.request.resource_policy.page_bytes,
         )?

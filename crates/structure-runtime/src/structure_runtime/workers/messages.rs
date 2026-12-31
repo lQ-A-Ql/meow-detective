@@ -136,7 +136,7 @@ pub struct ActivityCompletion<P = ()> {
 
 pub(in crate::structure_runtime) struct PreparedCompletion {
     pub checkpoint: persistence_sqlite::repositories::RunCheckpoint,
-    pub lineage: Option<crate::evidence_lineage::PreparedLineage>,
+    pub lineage: Option<evidence_lineage::PreparedLineage>,
 }
 
 pub enum SubmitError<P = ()> {

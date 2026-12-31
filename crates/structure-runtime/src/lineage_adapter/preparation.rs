@@ -53,7 +53,7 @@ fn namespace_preparation_bytes(lineage_page: u64, namespace_page: u64) -> Option
     Some(validation.max(lineage))
 }
 
-pub fn prepare(
+pub(crate) fn prepare(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     owner: &RunOwner,

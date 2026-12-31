@@ -2,9 +2,9 @@
 
 //! Persisted structure requests, execution, scoped control and evidence queries.
 
-mod evidence_lineage;
 pub mod evidence_lineage_service;
 pub mod intake;
+mod lineage_adapter;
 mod native_processing_service;
 mod opaque_cursor;
 mod postprocess_timing;

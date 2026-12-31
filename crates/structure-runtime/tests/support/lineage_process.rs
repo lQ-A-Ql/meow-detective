@@ -2,6 +2,7 @@
 mod synthetic_pv;
 use crate as structure_runtime;
 use domain::structure::{canonical_identity, ActivityState, RunOwner, StructureRequest};
+use evidence_lineage::LineageCheckpoint;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::ProjectionState;
 use persistence_sqlite::repositories::RunActivityUpdate;
@@ -19,7 +20,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 use structure_runtime::{
-    evidence_lineage::{self, LineageCheckpoint},
+    lineage_adapter,
     structure_runtime::{
         frontier::CapabilityIndex,
         native_discovery::{native_source_seed, register_native_discovery},
@@ -492,7 +493,7 @@ fn execute(
         persistence_source::analysis_results::AnalysisResultScope::VerifiedPhysical,
     )
     .unwrap();
-    let prepared = evidence_lineage::prepare(
+    let prepared = lineage_adapter::prepare(
         connection,
         &scenario.root,
         &scenario.owner,
@@ -512,7 +513,7 @@ fn execute(
         std::process::exit(73);
     }
     output.proof.with_case_fence(connection, |session| {
-        session.with_immediate_tx(|tx| -> Result<(), structure_runtime::evidence_lineage::LineagePublicationError> {
+        session.with_immediate_tx(|tx| -> Result<(), evidence_lineage::LineagePublicationError> {
     StructureReceiptRepo::new(tx)
         .insert_in_transaction(
             &StructureReceiptScope {
@@ -548,7 +549,7 @@ fn execute(
         },
     )
     .unwrap();
-    evidence_lineage::stage_in_transaction(
+    lineage_adapter::stage_in_transaction(
         tx,
         &scenario.owner,
         &scenario.activity,
@@ -585,7 +586,7 @@ fn execute(
     .unwrap();
     session.lease_duration_ms = scenario.lease_ms;
     if phase == "during_projection" {
-        let first = ::evidence_lineage::drain_in_session(
+        let first = evidence_lineage::drain_in_session(
             connection,
             &mut recovered,
             "first-projector",
@@ -600,7 +601,7 @@ fn execute(
         persistence_sqlite::test_fixtures::exit_before_projection_completion(connection, 73)
             .unwrap();
     }
-    ::evidence_lineage::drain_in_session(
+    evidence_lineage::drain_in_session(
         connection,
         &mut recovered,
         "first-projector",

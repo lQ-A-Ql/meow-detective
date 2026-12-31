@@ -1,3 +1,4 @@
+use evidence_lineage::{LineagePublicationError, RecoveredLineage};
 use source_kernel::resources::Workspace;
 
 use super::{
@@ -5,7 +6,6 @@ use super::{
     lineage_completion::{self, PageAdvance},
     RuntimeError,
 };
-use crate::evidence_lineage::{LineagePublicationError, RecoveredLineage};
 
 pub(super) struct PendingInvestigation {
     lineage: RecoveredLineage,

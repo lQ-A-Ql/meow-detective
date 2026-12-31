@@ -125,7 +125,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         false,
     )
     .unwrap();
-    let recovered = structure_runtime::evidence_lineage_service::recover_pending_for_run(
+    let recovered = evidence_lineage::recover_pending_for_run(
         &mut case.connection,
         case.root.path(),
         &owner,
@@ -146,7 +146,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         0
     );
     assert_eq!(
-        structure_runtime::evidence_lineage_service::recover_pending_for_run(
+        evidence_lineage::recover_pending_for_run(
             &mut case.connection,
             case.root.path(),
             &owner,
@@ -233,7 +233,7 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         .unwrap();
     }
     for expected_completed in [1, 0] {
-        let recovered = structure_runtime::evidence_lineage_service::recover_pending_for_run(
+        let recovered = evidence_lineage::recover_pending_for_run(
             &mut case.connection,
             case.root.path(),
             &owner,

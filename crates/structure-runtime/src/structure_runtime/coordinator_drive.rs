@@ -260,7 +260,7 @@ impl Coordinator<'_> {
                 .result
                 .as_ref()
                 .map_err(|_| RuntimeError::InvalidOutput)?;
-            let workspace = match crate::evidence_lineage::worker_resources(
+            let workspace = match crate::lineage_adapter::worker_resources(
                 output,
                 self.start.request.resource_policy.page_bytes,
             )?

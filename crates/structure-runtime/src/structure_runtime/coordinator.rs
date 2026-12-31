@@ -132,7 +132,7 @@ pub(crate) fn run_validated(
         limit,
         start.request.resource_policy.page_bytes as usize,
     )
-    .map_err(crate::evidence_lineage::LineagePublicationError::from)?;
+    .map_err(evidence_lineage::LineagePublicationError::from)?;
     projection.lease_duration_ms = lease_duration_ms;
     let mut runtime = Coordinator {
         authorized_captures: start

@@ -1,5 +1,5 @@
-use crate::evidence_lineage::{checkpoint_for_intent, LineageCheckpoint, LineageManifest};
 use domain::structure::RunOwner;
+use evidence_lineage::{checkpoint_for_intent, LineageCheckpoint, LineageManifest};
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 

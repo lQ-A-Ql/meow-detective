@@ -124,7 +124,7 @@ impl<'case> Coordinator<'case> {
 pub(super) struct PendingPublication {
     pub key: String,
     output: ActivityOutput,
-    lineage: Option<crate::evidence_lineage::RecoveredLineage>,
+    lineage: Option<evidence_lineage::RecoveredLineage>,
     permit: Workspace,
 }
 
@@ -166,7 +166,7 @@ impl<'case> Coordinator<'case> {
         } = *pending.take().ok_or(RuntimeError::InvalidOutput)?;
         let investigation = if self.release_output(&key, output)? {
             lineage
-                .and_then(crate::evidence_lineage::RecoveredLineage::into_investigation)
+                .and_then(evidence_lineage::RecoveredLineage::into_investigation)
                 .map(|lineage| Box::new(PendingInvestigation::new(lineage, permit)))
         } else {
             None
@@ -363,7 +363,7 @@ fn commit_success(
     output: &mut ActivityOutput,
     inputs: &[std::sync::Arc<super::ActivityProof>],
     checkpoint: &persistence_sqlite::repositories::RunCheckpoint,
-    lineage: Option<&crate::evidence_lineage::PreparedLineage>,
+    lineage: Option<&evidence_lineage::PreparedLineage>,
 ) -> Result<(), RuntimeError> {
     let guards = inputs
         .iter()
