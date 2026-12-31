@@ -67,10 +67,10 @@ pub enum LeafCacheError {
     StatisticsCounterExhausted,
     #[error("leaf cache clear requires a nonempty case/source identity")]
     InvalidScope,
-    #[error(transparent)]
-    Io(Arc<io::Error>),
-    #[error(transparent)]
-    Resource(Arc<ResourceError>),
+    #[error("{0}")]
+    Io(#[source] Arc<io::Error>),
+    #[error("{0}")]
+    Resource(#[source] Arc<ResourceError>),
 }
 
 impl From<io::Error> for LeafCacheError {

@@ -1,7 +1,6 @@
 use evidence_access::source_runtime::open_factory;
-use source_kernel::resources::clear_e01_reader_cache_for_case;
+use image_access::e01_reader_cache::{clear_e01_reader_cache_for_case, open_e01_reader_cached};
 use source_kernel::resources::global_pool;
-use source_kernel::resources::open_e01_reader_cached;
 use std::{
     io::{Read, Seek, SeekFrom},
     sync::Mutex,

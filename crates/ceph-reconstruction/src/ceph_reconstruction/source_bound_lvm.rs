@@ -236,7 +236,7 @@ impl SourceBoundEvidenceOpener for CaseScopedFilesystemEvidenceOpener<'_> {
     ) -> Result<Box<dyn EvidenceReader>, BoundEvidenceOpenError> {
         match kind {
             DataSourceKind::E01 => {
-                source_kernel::resources::open_e01_reader_cached(path, self.case_id)
+                image_access::e01_reader_cache::open_e01_reader_cached(path, self.case_id)
                     .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>)
                     .map_err(|_| BoundEvidenceOpenError {
                         kind: io::ErrorKind::Other,

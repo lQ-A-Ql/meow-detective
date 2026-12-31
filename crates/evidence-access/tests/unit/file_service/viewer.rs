@@ -13,15 +13,14 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
+use image_access::e01_reader_cache::{open_e01_reader_cached, E01_READER_CACHE_PER_CASE_MAX_SIZE};
+use image_access::partition_probe::{
+    ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
+};
 use persistence_source::repositories::DataSourceRepo;
 use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use persistence_source::SourceWriteSession;
-use source_kernel::partition_probe::{
-    ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
-};
-use source_kernel::resources::E01_READER_CACHE_PER_CASE_MAX_SIZE;
-use source_kernel::resources::{open_e01_reader_cached, E01_READER_CACHE};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -2598,32 +2597,6 @@ fn e01_reader_cache_is_bucketed_by_case() {
     // Clearing case A must not evict case B's reader.
     clear_e01_reader_cache_for_case("case-a");
     let mut r = open_e01_reader_cached(&path, "case-b").unwrap();
-    let mut buf = [0u8; 14];
-    r.read_exact(&mut buf).unwrap();
-    assert_eq!(&buf, b"E01-CACHE-TEST");
-
-    clear_e01_reader_cache();
-}
-
-#[test]
-fn cache_clear_on_poison() {
-    clear_e01_reader_cache();
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("poison-test.E01");
-    write_tiny_e01(&path).unwrap();
-
-    // Populate the cache
-    let _r = open_e01_reader_cached(&path, "").unwrap();
-
-    // Poison the mutex by panicking while holding the lock
-    let result = std::panic::catch_unwind(|| {
-        let _lock = E01_READER_CACHE.lock().unwrap();
-        panic!("simulated cache panic");
-    });
-    assert!(result.is_err());
-
-    // After poison, the cache should be cleared and a new open should work
-    let mut r = open_e01_reader_cached(&path, "").unwrap();
     let mut buf = [0u8; 14];
     r.read_exact(&mut buf).unwrap();
     assert_eq!(&buf, b"E01-CACHE-TEST");

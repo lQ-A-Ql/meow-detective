@@ -944,7 +944,7 @@ fn borrowed_e01_reader_survives_metadata_cache_eviction_and_releases_its_owner_l
         factory.clone(),
     );
     let mut reader = runtime.open_reader().unwrap();
-    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
     drop(runtime);
     drop(factory);
     let mut actual = vec![0; bytes.len()];
@@ -952,7 +952,7 @@ fn borrowed_e01_reader_survives_metadata_cache_eviction_and_releases_its_owner_l
     assert_eq!(actual, bytes);
     invalidate_case(&fixture.case_id.0);
     assert!(reader.seek(SeekFrom::Start(0)).is_err());
-    source_kernel::resources::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&fixture.case_id.0);
 }
 
 #[test]

@@ -137,6 +137,7 @@ dependencies = [
  "flate2",
  "fs-ntfs",
  "hex",
+ "image-access",
  "image-e01",
  "infrastructure",
  "persistence-source",
@@ -292,6 +293,7 @@ dependencies = [
  "fs-ntfs",
  "fs-xfs",
  "hex",
+ "image-access",
  "image-android",
  "image-e01",
  "import-core",
@@ -1027,6 +1029,7 @@ dependencies = [
  "evidence-core",
  "fs-lvm",
  "hex",
+ "image-access",
  "image-e01",
  "infrastructure",
  "persistence-source",
@@ -2053,6 +2056,7 @@ dependencies = [
  "fs-ntfs",
  "fs-xfs",
  "hex",
+ "image-access",
  "image-e01",
  "infrastructure",
  "lru 0.19.0",
@@ -2188,6 +2192,7 @@ dependencies = [
  "fs-ntfs",
  "fs-xfs",
  "hex",
+ "image-access",
  "image-android",
  "image-e01",
  "image-inspection",
@@ -3492,6 +3497,24 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "image-access"
+version = "0.1.1"
+dependencies = [
+ "domain",
+ "evidence-core",
+ "fs-lvm",
+ "image-e01",
+ "persistence-sqlite",
+ "reader-budget",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5691,6 +5714,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "reader-budget"
+version = "0.1.1"
+dependencies = [
+ "domain",
+ "evidence-core",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6733,11 +6770,11 @@ dependencies = [
  "domain",
  "evidence-core",
  "flate2",
- "fs-lvm",
  "hex",
  "image-e01",
  "persistence-source",
  "persistence-sqlite",
+ "reader-budget",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6928,6 +6965,7 @@ dependencies = [
  "flate2",
  "fs-lvm",
  "hex",
+ "image-access",
  "image-e01",
  "import-core",
  "infrastructure",

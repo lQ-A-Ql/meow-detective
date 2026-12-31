@@ -35,7 +35,7 @@ pub(super) fn open_candidate_block_reader(
     let source_path = Path::new(&descriptor.source_path);
     let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
     let mut open_reader =
-        |path: &Path, member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>| {
+        |path: &Path, member: Option<&image_access::partition_probe::LvmPhysicalVolumeSource>| {
             match member {
                 Some(member) => {
                     let kind = member.source_kind.as_ref().ok_or_else(|| {

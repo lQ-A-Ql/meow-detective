@@ -9,7 +9,7 @@ use crate::ceph_reconstruction::{
     RbdObjectProviderError, RbdObjectReadOutcome, RbdObjectReadRequest, RbdReadContext,
     RBD_FEATURE_JOURNALING,
 };
-use source_kernel::partition_probe::{ImageFilesystemKind, ImageFilesystemSource, PartitionStatus};
+use image_access::partition_probe::{ImageFilesystemKind, ImageFilesystemSource, PartitionStatus};
 
 const OBJECT_SIZE: usize = 4096;
 const IMAGE_SIZE: usize = OBJECT_SIZE * 32;
@@ -90,7 +90,7 @@ fn detects_an_mbr_ext4_partition_across_rbd_objects() {
 
     let mut reader = open_rbd_head_image(&descriptor(0), Box::new(provider))
         .expect("open synthetic RBD head image");
-    let probe = source_kernel::partition_probe::detect_image_filesystem(&mut reader)
+    let probe = image_access::partition_probe::detect_image_filesystem(&mut reader)
         .expect("detect synthetic RBD filesystem");
 
     assert_eq!(probe.candidates.len(), 1);

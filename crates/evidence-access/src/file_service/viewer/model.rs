@@ -2,8 +2,8 @@ use persistence_source::{SourceReadAccess, SourceReadView};
 use std::io::Read;
 use std::path::Path;
 
+use image_access::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 use serde::{Deserialize, Serialize};
-use source_kernel::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 
 pub(crate) const FILE_HANDLE_PREFIX: &str = "file:";
 
@@ -117,7 +117,7 @@ pub trait PreviewReadContext {
         let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
         let mut open_reader =
             |path: &Path,
-             member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>| {
+             member: Option<&image_access::partition_probe::LvmPhysicalVolumeSource>| {
                 if path != source_path
                     || member.is_some_and(|member| {
                         member

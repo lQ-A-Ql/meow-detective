@@ -95,7 +95,7 @@ fn frozen_e01_reopens_in_the_consumer_after_the_probe_workspace_retires() {
         std::io::ErrorKind::Interrupted
     );
     assert_eq!(pool.snapshot().0.readers, 0);
-    source_kernel::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&fixture.case_id.0);
 }
 
 #[test]
@@ -120,8 +120,9 @@ fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() 
     let frozen =
         FrozenCollectionSource::registered(&fixture.conn, fixture.root.path(), &capture, &cancel)
             .unwrap();
-    let plan = source_kernel::resources::acquire_analysis_plan(&path, &fixture.case_id.0, &cancel)
-        .unwrap();
+    let plan =
+        image_access::e01_reader_cache::acquire_analysis_plan(&path, &fixture.case_id.0, &cancel)
+            .unwrap();
     let reservation = evidence_access::file_service::source_read_session_reservation();
     let _buffers = pool
         .try_acquire(
@@ -134,14 +135,15 @@ fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() 
         )
         .unwrap();
     drop(frozen);
-    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
     let metadata = pool.snapshot().0.metadata;
-    let mut reader = source_kernel::open_e01_reader_cached(&path, &fixture.case_id.0).unwrap();
+    let mut reader =
+        image_access::e01_reader_cache::open_e01_reader_cached(&path, &fixture.case_id.0).unwrap();
     assert_eq!(pool.snapshot().0.metadata, metadata);
     let mut bytes = [0; 4096];
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(bytes, expected[..bytes.len()]);
-    source_kernel::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&fixture.case_id.0);
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(bytes, expected[4096..8192]);
     drop(plan);
@@ -197,7 +199,7 @@ fn segmented_e01_keeps_borrowed_reader_and_buffer_permits_until_the_last_owner_r
     let acquired = pool.snapshot().0;
     assert!(acquired.readers > 0);
     assert!(acquired.handles >= 4);
-    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
+    image_access::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
     assert_eq!(pool.snapshot().0.readers, acquired.readers);
     reader.seek(SeekFrom::Start(1024 * 1024 + 13)).unwrap();
     let mut sample = [0; 4096];

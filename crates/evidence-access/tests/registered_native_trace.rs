@@ -415,7 +415,7 @@ fn actual_e01_checksum_failure_settles_the_physical_service_and_releases_admissi
     file.write_all(&[expected[64] ^ 0xff]).unwrap();
     file.sync_all().unwrap();
     drop(file);
-    source_kernel::clear_e01_reader_cache();
+    image_access::e01_reader_cache::clear_e01_reader_cache();
     let cancel = AtomicBool::new(false);
     let access = evidence_access::structure_access::plan_registered_access(
         &fixture.conn,

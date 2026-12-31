@@ -6,7 +6,7 @@ use std::{
 use evidence_core::EvidenceReader;
 
 use crate::datasource_service::normalize_lvm_uuid_for_match;
-use source_kernel::partition_probe::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
+use image_access::partition_probe::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 
 pub struct LvmPoolRequestCache {
     pools: HashMap<LvmPoolCacheKey, fs_lvm::LvmPool>,

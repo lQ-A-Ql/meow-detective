@@ -12,7 +12,6 @@ use domain::{
 use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
-use persistence_sqlite::repositories::LinuxClusterQueryRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunInputRepo;
@@ -202,8 +201,8 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
                 super::runtime_evidence::assert_linux_processing(&outputs);
             }
         }
-        let set = LinuxClusterQueryRepo::new(&*connection)
-            .import_set(&case.meta.id, &plan.import_set_id)
+        let set = LinuxImportSetRepo::new(&*connection)
+            .batch(&case.meta.id.0, &plan.import_set_id)
             .unwrap()
             .expect("registered collection outcome");
         let (set_state, ready_count, failed_count) = (set.state, set.ready_count, set.failed_count);

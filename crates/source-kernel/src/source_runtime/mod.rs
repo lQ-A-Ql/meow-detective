@@ -12,7 +12,6 @@ pub(crate) mod object_version;
 pub(crate) mod publication_guard;
 pub(crate) mod range_view;
 pub(crate) mod read_scope;
-pub(crate) mod resources;
 pub(crate) mod snapshot_analysis;
 pub(crate) mod verification;
 pub(crate) mod work_admission;
@@ -54,9 +53,8 @@ pub use read_scope::{
     binding_for_scope, catalog_generation, physical_file_identity, physical_file_observation,
     require_generation, require_match, BindingError, ScopedEvidenceReader, SourceReadScope,
 };
-pub use resources::{
-    open_e01_plan, BudgetedReader, CaseReaderAdmission, ReaderBudget, ResourceRoute, SharedPlan,
-    WorkspaceAdmission,
+pub use reader_budget::reader::{
+    BudgetedReader, CaseReaderAdmission, ReaderBudget, ResourceRoute, WorkspaceAdmission,
 };
 pub use snapshot_analysis::{
     acquire_published_scope, SnapshotAnalysisProof, SnapshotAnalysisSession,

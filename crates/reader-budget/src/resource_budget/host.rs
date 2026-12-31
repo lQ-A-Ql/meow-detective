@@ -162,7 +162,6 @@ pub(crate) fn reclaim_idle() {
     for reclaimer in reclaimers {
         reclaimer.reclaim_idle();
     }
-    crate::e01_reader_cache::clear_e01_reader_cache();
 }
 
 #[cfg(test)]

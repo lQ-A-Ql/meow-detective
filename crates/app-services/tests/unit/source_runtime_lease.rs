@@ -309,7 +309,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
         .unwrap();
     let preview_pool = preview_workspace.pool();
     let routing = preview_pool.enter();
-    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = image_access::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
     drop(routing);
     assert_eq!(preview_pool.snapshot().0.bytes, resident);
     assert_eq!(preview_pool.snapshot().0.readers, 1);
@@ -326,7 +326,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     actual.clear();
     imported.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
     drop(runtime);
     drop(factory);
     assert_eq!(pool.snapshot().0, imported_charge);

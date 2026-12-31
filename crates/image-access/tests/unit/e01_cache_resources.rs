@@ -4,6 +4,30 @@ use std::io::Read;
 
 static CACHE_TEST: Mutex<()> = Mutex::new(());
 
+#[test]
+fn cache_clear_on_poison() {
+    let _serial = CACHE_TEST.lock().unwrap();
+    let (path, plan) = fixture_plan(Arc::new(AtomicBool::new(false)));
+    let mut expected = [0; 14];
+    plan.open_reader()
+        .unwrap()
+        .read_exact(&mut expected)
+        .unwrap();
+    let _reader = open_e01_reader_cached(&path, "poison").unwrap();
+    assert!(std::panic::catch_unwind(|| {
+        let _lock = E01_READER_CACHE.lock().unwrap();
+        panic!("poison the registry lock");
+    })
+    .is_err());
+    let mut actual = [0; 14];
+    open_e01_reader_cached(&path, "poison")
+        .unwrap()
+        .read_exact(&mut actual)
+        .unwrap();
+    assert_eq!(actual, expected);
+    clear_e01_reader_cache_for_case("poison");
+}
+
 struct ReaderSlot;
 impl ReaderAdmission for ReaderSlot {
     fn acquire(&self) -> std::io::Result<Arc<dyn ReaderResourceHold>> {
@@ -66,10 +90,7 @@ fn borrowed_reader_keeps_shared_plan_hold_after_cache_eviction_until_last_drop()
 
 #[test]
 fn analysis_reuses_metadata_but_replaces_a_retired_factory_reader_route() {
-    use crate::{
-        resource_budget::global_pool,
-        source_runtime::{open_e01_plan, ResourceRoute, SharedPlan},
-    };
+    use reader_budget::reader::ResourceRoute;
     let _serial = CACHE_TEST.lock().unwrap();
     let root = global_pool();
     let previous = root.bounded_scope(root.static_limits(), None).unwrap();
@@ -114,10 +135,10 @@ fn analysis_reuses_metadata_but_replaces_a_retired_factory_reader_route() {
     drop((analysis, original, next_reader, borrowed));
     assert_eq!(
         next_pool.snapshot().0,
-        crate::resource_budget::Resources::default()
+        reader_budget::resource_budget::Resources::default()
     );
     assert_eq!(
         previous_pool.snapshot().0,
-        crate::resource_budget::Resources::default()
+        reader_budget::resource_budget::Resources::default()
     );
 }

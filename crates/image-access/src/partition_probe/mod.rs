@@ -1,9 +1,4 @@
-//! Business-neutral partition and filesystem probe model.
-//!
-//! The probe reads on-disk metadata only: it never mounts, never writes, and
-//! never resolves application-level data-source state. Application services
-//! re-export these items so existing `crate::datasource_service::*` paths stay
-//! stable.
+//! Read-only partition and filesystem discovery.
 
 pub(crate) mod bluestore;
 pub(crate) mod direct_ntfs_volume;

@@ -1,7 +1,7 @@
 use crate::datasource_service::{self, ImageFilesystemCandidate};
 use domain::DataSourceKind;
 use evidence_core::EvidenceReader;
-use source_kernel::partition_probe::LvmPhysicalVolumeSource;
+use image_access::partition_probe::LvmPhysicalVolumeSource;
 use std::path::Path;
 
 pub fn open_image_candidate(

@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::FileEntry;
 use evidence_core::EvidenceReader;
-use source_kernel::partition_probe::ImageFilesystemKind;
+use image_access::partition_probe::ImageFilesystemKind;
 
 use crate::file_service::{
     open_block_filesystem_with_scratch,

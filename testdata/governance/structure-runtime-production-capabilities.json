@@ -144,7 +144,7 @@
         ]
       },
       {
-        "id": "registry.filesystem-kinds", "code": {"path": "crates/source-kernel/src/partition_probe/types.rs", "anchor": "pub enum ImageFilesystemKind"}, "symbol": "ImageFilesystemKind",
+        "id": "registry.filesystem-kinds", "code": {"path": "crates/image-access/src/partition_probe/types.rs", "anchor": "pub enum ImageFilesystemKind"}, "symbol": "ImageFilesystemKind",
         "members": [
           {"key": "Ntfs", "producer_ids": ["fs_ntfs::NtfsReader", "import_core::parallel_enum::ntfs"]},
           {"key": "Fat", "producer_ids": ["fs_fat::FatReader"]},

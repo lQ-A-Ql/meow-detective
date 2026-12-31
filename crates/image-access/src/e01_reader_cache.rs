@@ -1,6 +1,7 @@
 //! Handle-free, byte-bounded E01 plans; resource waits never hold the cache lock.
-use crate::resource_budget::MIB;
+use crate::e01_plan::{open_e01_plan, SharedPlan};
 use image_e01::{E01OpenPlan, E01Reader};
+use reader_budget::resource_budget::{global_pool, register_reclaimer, PressureReclaimer, MIB};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -23,11 +24,11 @@ struct Bucket {
     used: u64,
     cancel: Arc<AtomicBool>,
 }
-pub struct E01ReaderCacheRegistry {
+struct E01ReaderCacheRegistry {
     buckets: HashMap<String, Bucket>,
     flags: HashMap<String, Weak<AtomicBool>>,
     clock: u64,
-    factories: HashMap<(String, PathBuf), Vec<Weak<crate::source_runtime::resources::SharedPlan>>>,
+    factories: HashMap<(String, PathBuf), Vec<Weak<SharedPlan>>>,
     detached: Vec<E01OpenPlan>,
 }
 impl E01ReaderCacheRegistry {
@@ -108,18 +109,14 @@ impl E01ReaderCacheRegistry {
     ) -> std::io::Result<()> {
         if cancel.load(Ordering::Acquire) {
             self.detached.push(plan);
-            return Err(std::io::Error::other(
-                crate::source_runtime::SourceInvalidated,
-            ));
+            return Err(std::io::Error::other(reader_budget::SourceInvalidated));
         }
         let used = self.clock.wrapping_add(1);
         let mut detached = Vec::new();
         let bucket = self.bucket(case);
         if !Arc::ptr_eq(cancel, &bucket.cancel) {
             self.detached.push(plan);
-            return Err(std::io::Error::other(
-                crate::source_runtime::SourceInvalidated,
-            ));
+            return Err(std::io::Error::other(reader_budget::SourceInvalidated));
         }
         if plan.metadata_bytes() > CASE_BYTES {
             self.detached.push(plan);
@@ -204,8 +201,19 @@ impl E01ReaderCacheRegistry {
         self.flags.retain(|_, flag| flag.strong_count() > 0);
     }
 }
-pub static E01_READER_CACHE: LazyLock<Mutex<E01ReaderCacheRegistry>> =
-    LazyLock::new(|| Mutex::new(E01ReaderCacheRegistry::new()));
+struct CacheReclaimer;
+
+impl PressureReclaimer for CacheReclaimer {
+    fn reclaim_idle(&self) {
+        clear_e01_reader_cache();
+    }
+}
+
+static E01_READER_CACHE: LazyLock<Mutex<E01ReaderCacheRegistry>> = LazyLock::new(|| {
+    static RECLAIMER: LazyLock<Arc<CacheReclaimer>> = LazyLock::new(|| Arc::new(CacheReclaimer));
+    register_reclaimer(RECLAIMER.clone());
+    Mutex::new(E01ReaderCacheRegistry::new())
+});
 // The guard detaches cache owners while locked and always releases their
 // potentially large metadata allocations only after dropping the registry lock.
 struct RegistryGuard(Option<std::sync::MutexGuard<'static, E01ReaderCacheRegistry>>);
@@ -242,7 +250,7 @@ pub fn clear_e01_reader_cache() {
 pub fn clear_e01_reader_cache_for_case(case_id: &str) {
     registry().clear_case(case_id);
     // Case cancellation shares the resource notification with reader/work waiters.
-    crate::resource_budget::global_pool().changes().notify();
+    global_pool().changes().notify();
 }
 pub fn evict_e01_plans_for_case(case_id: &str) {
     registry().evict_case(case_id);
@@ -250,7 +258,7 @@ pub fn evict_e01_plans_for_case(case_id: &str) {
 pub fn register_factory_plan(
     case: &str,
     path: &Path,
-    plan: &Arc<crate::source_runtime::resources::SharedPlan>,
+    plan: &Arc<SharedPlan>,
 ) -> std::io::Result<()> {
     let mut cache = registry();
     cache.factories.retain(|_, refs| {
@@ -275,12 +283,7 @@ fn case_plan(
     let plan = match cached {
         Some(plan) => plan,
         None => {
-            let plan = crate::source_runtime::resources::open_e01_plan(
-                &path,
-                operation,
-                Some(cancel.clone()),
-                Default::default(),
-            )?;
+            let plan = open_e01_plan(&path, operation, Some(cancel.clone()), Default::default())?;
             registry().insert(&path, case, plan.clone(), &cancel)?;
             plan
         }
@@ -292,14 +295,14 @@ pub fn acquire_analysis_plan(
     path: &Path,
     case: &str,
     cancel: &AtomicBool,
-) -> std::io::Result<Arc<crate::source_runtime::resources::SharedPlan>> {
+) -> std::io::Result<Arc<SharedPlan>> {
     let path = path.canonicalize()?;
     let (plan, case_cancel) = case_plan(&path, case, Some(cancel))?;
     plan.validate_snapshot()?;
     // Only immutable metadata is shared with a previous factory. Reader work
     // belongs to this caller, not to a potentially retired cached task route.
     let admission = case_reader_admission(&plan, case_cancel);
-    let plan = Arc::new(crate::source_runtime::resources::SharedPlan {
+    let plan = Arc::new(SharedPlan {
         plan: plan.with_reader_admission(admission),
     });
     register_factory_plan(case, &path, &plan)?;
@@ -310,8 +313,8 @@ fn case_reader_admission(
     plan: &E01OpenPlan,
     cancel: Arc<AtomicBool>,
 ) -> Arc<dyn evidence_core::reader::ReaderAdmission> {
-    use crate::source_runtime::resources::{CaseReaderAdmission, ReaderBudget, ResourceRoute};
-    let route = crate::resource_budget::global_pool()
+    use reader_budget::reader::{CaseReaderAdmission, ReaderBudget, ResourceRoute};
+    let route = global_pool()
         .routed()
         .map(ResourceRoute::for_pool)
         .unwrap_or_default();

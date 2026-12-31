@@ -6,8 +6,8 @@ use crate::file_service::{
 };
 use crate::partition_query_service::PartitionQueryRepo;
 use domain::FileEntry;
+use image_access::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 use persistence_source::SourceReadAccess;
-use source_kernel::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 
 pub(crate) fn published_partition_candidates(
     conn: &(impl SourceReadAccess + ?Sized),

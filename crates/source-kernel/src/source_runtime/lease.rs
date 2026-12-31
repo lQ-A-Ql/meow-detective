@@ -62,9 +62,7 @@ impl SourceReadLease {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("Evidence source scope changed or is no longer available")]
-pub struct SourceInvalidated;
+pub use reader_budget::SourceInvalidated;
 
 #[derive(Clone)]
 pub struct SourcePublicationLease {
@@ -157,7 +155,7 @@ impl SourcePublicationLease {
 
     pub fn bind_pool(&self, pool: crate::resource_budget::ResourcePool) {
         if let Some(factory) = &self.factory {
-            factory.bind_reader_scope(Arc::new(super::resources::WorkspaceAdmission(pool.clone())));
+            factory.bind_reader_scope(Arc::new(super::WorkspaceAdmission(pool.clone())));
         }
         *self.pool.lock().unwrap_or_else(|p| p.into_inner()) = Some(pool);
     }

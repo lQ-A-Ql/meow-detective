@@ -15,7 +15,7 @@ use persistence_sqlite::CaseWriteSession;
 
 use crate::resource_budget::{ResourcePool, Resources, MIB};
 use crate::source_runtime::read_scope::SourceReadScope;
-use crate::source_runtime::resources::{BudgetedReader, ReaderBudget, ResourceRoute};
+use crate::source_runtime::{BudgetedReader, ReaderBudget, ResourceRoute};
 
 use super::{invalidate_case, invalidate_source, SourcePublicationLease};
 
@@ -117,9 +117,9 @@ fn reader_verification_uses_its_workspace_and_releases_the_memory() {
         )
         .unwrap();
     let factory = build_factory(&path, MIB, true);
-    factory.bind_reader_scope(Arc::new(
-        crate::source_runtime::resources::WorkspaceAdmission(workspace.pool()),
-    ));
+    factory.bind_reader_scope(Arc::new(crate::source_runtime::WorkspaceAdmission(
+        workspace.pool(),
+    )));
     let reader = factory.open_reader().unwrap();
     let proof = reader.reserve_work(256 * MIB).unwrap().unwrap();
     assert_eq!(workspace.pool().snapshot().0.bytes, 257 * MIB);

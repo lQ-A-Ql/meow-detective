@@ -1,4 +1,5 @@
 use super::*;
+use reader_budget::reader::{ReaderBudget, ResourceRoute};
 
 fn limits() -> Resources {
     Resources {
@@ -28,8 +29,8 @@ fn explicit_reader_route_keeps_one_owner_across_threads_and_retirement() {
         )
         .unwrap(),
     );
-    let route = crate::source_runtime::ResourceRoute::for_pool(pool.clone());
-    let budget = crate::source_runtime::ReaderBudget {
+    let route = ResourceRoute::for_pool(pool.clone());
+    let budget = ReaderBudget {
         bytes: 192,
         handles: 1,
         route: route.clone(),
@@ -53,12 +54,11 @@ fn explicit_e01_plan_owner_does_not_depend_on_reader_thread_tls() {
     let root = ResourcePool::new(limits());
     let owner = root.bounded_scope(root.static_limits(), None).unwrap();
     let pool = owner.pool();
-    let route = crate::source_runtime::ResourceRoute::for_pool(pool.clone());
+    let route = ResourceRoute::for_pool(pool.clone());
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
     let plan =
-        crate::source_runtime::open_e01_plan(&path, Some(&AtomicBool::new(false)), None, route)
-            .unwrap();
+        crate::e01_plan::open_e01_plan(&path, Some(&AtomicBool::new(false)), None, route).unwrap();
     let metadata = plan.metadata_bytes();
     assert_eq!(pool.snapshot().0.bytes, metadata);
     assert_eq!(root.snapshot().0.bytes, metadata);
@@ -227,11 +227,11 @@ fn standard_cached_metadata_plus_e01_prepare_uses_one_floor_and_returns_to_zero(
     let task_pool = task.pool();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
-    let plan = crate::source_runtime::open_e01_plan(
+    let plan = crate::e01_plan::open_e01_plan(
         &path,
         Some(&AtomicBool::new(false)),
         None,
-        crate::source_runtime::ResourceRoute::for_pool(task_pool.clone()),
+        ResourceRoute::for_pool(task_pool.clone()),
     )
     .unwrap();
     assert_eq!(pool.snapshot().1.bytes, 512 * MIB + WORKSPACE_BYTES);
@@ -265,11 +265,11 @@ fn e01_prepare_releases_its_scope_when_the_inventory_cannot_fit() {
     let task = root.bounded_scope(root.static_limits(), None).unwrap();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
-    let error = crate::source_runtime::open_e01_plan(
+    let error = crate::e01_plan::open_e01_plan(
         &path,
         Some(&AtomicBool::new(false)),
         None,
-        crate::source_runtime::ResourceRoute::for_pool(task.pool()),
+        ResourceRoute::for_pool(task.pool()),
     )
     .err()
     .expect("minimum unit exceeds remaining capacity");
@@ -299,13 +299,9 @@ fn e01_open_plan_fits_small_headroom_and_retains_only_reusable_metadata() {
         .unwrap();
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
-    let plan = crate::source_runtime::open_e01_plan(
-        &path,
-        None,
-        None,
-        crate::source_runtime::ResourceRoute::for_pool(root.clone()),
-    )
-    .unwrap();
+    let plan =
+        crate::e01_plan::open_e01_plan(&path, None, None, ResourceRoute::for_pool(root.clone()))
+            .unwrap();
     assert_eq!(root.snapshot().0.bytes, 32 * MIB + plan.metadata_bytes());
     assert_eq!(root.snapshot().0.metadata, plan.metadata_bytes());
     assert_eq!(root.snapshot().0.handles, 0);

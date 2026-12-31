@@ -1,7 +1,6 @@
 use domain::DataSourceKind;
-use source_kernel::resources::clear_e01_reader_cache_for_case;
+use image_access::e01_reader_cache::{clear_e01_reader_cache_for_case, open_e01_reader_cached};
 use source_kernel::resources::global_pool;
-use source_kernel::resources::open_e01_reader_cached;
 use source_kernel::resources::Resources;
 use source_kernel::resources::MIB;
 use std::{io::Read, sync::atomic::AtomicBool};

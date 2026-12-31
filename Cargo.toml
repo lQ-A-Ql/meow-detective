@@ -51,6 +51,8 @@ members = [
   "crates/persistence-source",
   "crates/artifact-storage",
   "crates/source-kernel",
+  "crates/reader-budget",
+  "crates/image-access",
   "crates/ceph-reconstruction",
   "crates/evidence-access",
   "crates/evidence-sqlite",
@@ -263,6 +265,8 @@ persistence-fjall = { path = "crates/persistence-fjall" }
 persistence-source = { path = "crates/persistence-source" }
 artifact-storage = { path = "crates/artifact-storage" }
 source-kernel = { path = "crates/source-kernel" }
+reader-budget = { path = "crates/reader-budget" }
+image-access = { path = "crates/image-access" }
 ceph-reconstruction = { path = "crates/ceph-reconstruction" }
 evidence-access = { path = "crates/evidence-access", default-features = false }
 evidence-sqlite = { path = "crates/evidence-sqlite" }

@@ -14,11 +14,11 @@ fn standard_pool() -> ResourcePool {
 fn open_plan(pool: ResourcePool) -> std::io::Result<image_e01::E01OpenPlan> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");
-    crate::source_runtime::open_e01_plan(
+    crate::e01_plan::open_e01_plan(
         &path,
         Some(&AtomicBool::new(false)),
         None,
-        crate::source_runtime::ResourceRoute::for_pool(pool),
+        reader_budget::reader::ResourceRoute::for_pool(pool),
     )
 }
 
@@ -132,11 +132,11 @@ fn phase_owned_failed_e01_preparation_releases_the_parse_reservation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid.E01");
     std::fs::write(&path, b"invalid public synthetic E01").unwrap();
-    assert!(crate::source_runtime::open_e01_plan(
+    assert!(crate::e01_plan::open_e01_plan(
         &path,
         Some(&AtomicBool::new(false)),
         None,
-        crate::source_runtime::ResourceRoute::for_pool(task.pool()),
+        reader_budget::reader::ResourceRoute::for_pool(task.pool()),
     )
     .is_err());
     assert_eq!(root.snapshot().0, Resources::default());

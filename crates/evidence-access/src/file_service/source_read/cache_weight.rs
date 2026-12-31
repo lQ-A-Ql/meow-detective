@@ -57,7 +57,7 @@ impl CacheWeight for PreviewPartitionCandidate {
                 + identity.lv_name.capacity()
                 + identity.pv_offsets.capacity() * size_of::<u64>()
                 + identity.pv_sources.capacity()
-                    * size_of::<source_kernel::partition_probe::LvmPhysicalVolumeSource>()
+                    * size_of::<image_access::partition_probe::LvmPhysicalVolumeSource>()
                 + identity
                     .pv_sources
                     .iter()

@@ -47,12 +47,6 @@ mod elastic;
 #[path = "resource_budget_notifications.rs"]
 mod notifications;
 
-#[path = "resource_owner.rs"]
-mod owner;
-
-#[path = "resource_phase_progress.rs"]
-mod phases;
-
 #[test]
 fn default_cpu_budget_uses_every_available_processor() {
     let available = std::thread::available_parallelism()

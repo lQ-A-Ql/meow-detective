@@ -261,7 +261,7 @@ fn cached_e01_preview_after_run_completion_keeps_borrowed_import_permits_until_r
     );
     assert!(!cancel.load(Ordering::Acquire));
     let metadata = global_pool().snapshot().0.metadata;
-    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = image_access::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
     assert_eq!(global_pool().snapshot().0.metadata, metadata);
     assert_eq!(global_pool().snapshot().0.readers, baseline.readers + 2);
     assert_eq!(pool.snapshot().0, imported_charge);
@@ -278,7 +278,7 @@ fn cached_e01_preview_after_run_completion_keeps_borrowed_import_permits_until_r
     actual.clear();
     imported.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
     drop(factory);
     assert_eq!(pool.snapshot().0.readers, 1);
     drop(imported);
@@ -318,13 +318,13 @@ fn cancelled_e01_factory_keeps_its_route_while_new_preview_binds_the_current_run
     let preview_run = RunResources::new(&preview_policy).unwrap();
     let preview_pool = preview_run.pool();
     let routing = preview_run.enter();
-    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = image_access::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
     assert_eq!(preview_pool.snapshot().0.readers, 1);
     assert_eq!(preview_pool.snapshot().0.handles, 1);
     assert_eq!(preview_pool.snapshot().0.metadata, 0);
     assert_eq!(pool.snapshot().0, imported_charge);
     assert!(matches!(
-        source_kernel::resources::open_e01_reader_cached(&path, &case),
+        image_access::e01_reader_cache::open_e01_reader_cached(&path, &case),
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
     ));
     drop(routing);
@@ -339,7 +339,7 @@ fn cancelled_e01_factory_keeps_its_route_while_new_preview_binds_the_current_run
     assert!(
         matches!(factory.open_reader(), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
     );
-    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
+    image_access::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
     drop(preview);
     assert_eq!(preview_pool.snapshot().0, Resources::default());
     drop(imported);

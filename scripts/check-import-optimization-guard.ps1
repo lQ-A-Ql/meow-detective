@@ -18,11 +18,7 @@ $stagingMergePath = Join-Path $repoRoot "crates/import-core/src/staging/merge.rs
 $catalogMergePath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog.rs"
 $catalogSqlPath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog_staging.sql"
 $timelineProjectionPath = Join-Path $repoRoot "crates/structure-runtime/src/timeline_projection/fjall.rs"
-# The streamed bounded prefix-replacement primitive moved from import-core's
-# timeline projection into the persistence-fjall TimelineRecordStore during
-# the 63f9e66e constant-cost projection refactor; structure-runtime now pages
-# through the segmented variant on top of it.
-$timelineBatchPath = Join-Path $repoRoot "crates/persistence-fjall/src/timeline/timeline_batch.rs"
+$timelineBatchPath = Join-Path $repoRoot "crates/persistence-fjall/src/timeline/timeline_batch/parallel.rs"
 $appStatePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/app_state.rs"
 $caseDatabasePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/case_database.rs"
 $persistenceConnectionPath = Join-Path $repoRoot "crates/persistence-sqlite/src/connection.rs"
@@ -30,8 +26,9 @@ $profileScriptPath = Join-Path $repoRoot "scripts/run-e01-import-profile.ps1"
 $performanceGatePath = Join-Path $repoRoot "scripts/check-e01-import-performance.ps1"
 $catalogAdmissionSources = @(
   "crates/source-kernel/src/resources.rs",
-  "crates/source-kernel/src/resource_budget/hierarchy.rs",
-  "crates/source-kernel/src/source_runtime/resources.rs",
+  "crates/reader-budget/src/resource_budget/hierarchy.rs",
+  "crates/reader-budget/src/reader.rs",
+  "crates/image-access/src/e01_plan.rs",
   "crates/import-core/src/import_pipeline/phases/enumerate.rs",
   "crates/import-core/src/native_catalog_service/execution.rs",
   "crates/evidence-access/src/catalog_build.rs",
@@ -98,8 +95,9 @@ foreach ($pattern in @(
     throw "Timeline projection lost its bounded or platform-specific policy: $pattern"
   }
 }
-if ($timelineBatch -notmatch 'replace_by_parser_prefix_streamed') {
-  throw "Timeline projection lost its bounded streamed prefix replacement primitive in persistence-fjall: replace_by_parser_prefix_streamed"
+if ($timelineBatch -notmatch 'fn replace_by_parser_prefix_parallel' -or
+    $timelineProjection -notmatch 'replace_timeline_by_parser_prefix_parallel') {
+  throw "Timeline projection requires the bounded parallel replacement path"
 }
 foreach ($pattern in @(
     'PRAGMA\s+journal_mode\s*=\s*WAL',

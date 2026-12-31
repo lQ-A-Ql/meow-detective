@@ -43,6 +43,7 @@ source-kernel.workspace = true
 source-reconstruction.workspace = true
 
 [dev-dependencies]
+image-access.workspace = true
 fs-lvm.workspace = true
 transport.workspace = true
 ceph-wire.workspace = true

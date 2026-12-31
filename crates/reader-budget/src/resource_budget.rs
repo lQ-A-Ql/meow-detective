@@ -87,9 +87,6 @@ pub enum ResourceError {
 }
 impl ResourceError {
     pub fn find<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a Self> {
-        use crate::source_runtime::{
-            leaf_admission::LeafAdmissionError, leaf_cache::LeafCacheError,
-        };
         let mut cause = error;
         loop {
             if let Some(error) = cause.downcast_ref::<Self>() {
@@ -100,16 +97,8 @@ impl ResourceError {
             }
             cause = if let Some(error) = cause.downcast_ref::<std::io::Error>() {
                 error.get_ref()?
-            } else if let Some(LeafAdmissionError::Resource(error)) =
-                cause.downcast_ref::<LeafAdmissionError>()
-            {
+            } else if let Some(error) = cause.downcast_ref::<Arc<std::io::Error>>() {
                 error.as_ref()
-            } else if let Some(error) = cause.downcast_ref::<LeafCacheError>() {
-                match error {
-                    LeafCacheError::Resource(error) => error.as_ref(),
-                    LeafCacheError::Io(error) => error.as_ref(),
-                    error => error.source()?,
-                }
             } else {
                 cause.source()?
             };
@@ -433,12 +422,6 @@ impl Drop for Workspace {
         self.0 .0.changes.notify();
     }
 }
-pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -> ResourcePool {
-    lease
-        .map(|l| l.resource_pool())
-        .unwrap_or_else(current_pool)
-}
-
 pub fn global_pool() -> &'static ResourcePool {
     static POOL: LazyLock<ResourcePool> = LazyLock::new(|| {
         let policy = process_resource_policy();

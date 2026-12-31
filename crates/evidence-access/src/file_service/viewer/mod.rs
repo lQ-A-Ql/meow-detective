@@ -24,6 +24,7 @@ mod validation;
 pub use document::document_preview_for_file;
 pub use handle::{get_file_path_for_entry, open_file_handle_real};
 pub use image::image_preview_for_file;
+pub use image_access::e01_reader_cache::{clear_e01_reader_cache, clear_e01_reader_cache_for_case};
 pub use image_metadata::image_metadata_for_file;
 pub use image_steg::image_steg_for_file;
 pub use io::skip_reader_bytes;
@@ -40,8 +41,6 @@ pub use range::{
 pub(crate) use range::{
     read_file_header_for_descriptor_with_context, read_file_header_with_context,
 };
-pub use source_kernel::resources::clear_e01_reader_cache;
-pub use source_kernel::resources::clear_e01_reader_cache_for_case;
 pub use text::text_preview_for_file;
 
 pub(crate) use descriptor::{descriptor_for_file_with_cache, preview_descriptor_for_case};

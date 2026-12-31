@@ -14,7 +14,7 @@ use super::source_identity::{
 };
 use super::unsupported::classify_unsupported_logical_volume;
 use domain::DataSourceKind;
-use source_kernel::partition_probe::{kind_label, read_boot_filesystem};
+use image_access::partition_probe::{kind_label, read_boot_filesystem};
 use std::collections::BTreeSet;
 use std::path::Path;
 

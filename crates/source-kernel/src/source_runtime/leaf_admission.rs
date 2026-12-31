@@ -68,8 +68,8 @@ pub enum LeafAdmissionError {
     ServiceBelowRecorded,
     #[error(transparent)]
     Schedule(Arc<LeafScheduleError>),
-    #[error(transparent)]
-    Resource(Arc<ResourceError>),
+    #[error("{0}")]
+    Resource(#[source] Arc<ResourceError>),
     #[error("leaf input control failed: {0}")]
     Control(#[source] Arc<std::io::Error>),
 }

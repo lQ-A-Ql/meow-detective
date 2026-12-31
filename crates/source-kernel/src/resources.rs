@@ -1,14 +1,8 @@
-//! Process resource budgets, performance metrics, and E01 reader caching.
-
-pub use crate::e01_reader_cache::{
-    acquire_analysis_plan, clear_e01_reader_cache, clear_e01_reader_cache_for_case,
-    evict_e01_plans_for_case, open_e01_reader_cached, register_factory_plan,
-    E01ReaderCacheRegistry, E01_READER_CACHE, E01_READER_CACHE_PER_CASE_MAX_SIZE,
-};
+//! Process resource budgets and performance metrics.
 pub use crate::performance::{elapsed_ms, measure_rows, metric, report, rows_per_sec, PerfSample};
 pub use crate::resource_budget::{
     configure_process_profile, configured_process_resource_policy, current_pool,
-    default_cpu_budget, default_resource_profile, global_pool, host_memory_snapshot, pool_for,
+    default_cpu_budget, default_resource_profile, global_pool, host_memory_snapshot,
     process_resource_policy, register_reclaimer, resolve_analysis_worker_count,
     resolve_analysis_worker_count_for_memory, validate_process_profile, HostMemorySnapshot,
     MemoryCharge, PressureReclaimer, ProcessResourcePolicy, ProfileError, ResourceChange,
@@ -20,3 +14,9 @@ pub use crate::runtime_resources::{
     process_memory_snapshot, start_resource_pressure_monitor, ProcessCounterSnapshot,
     ProcessIoCounters, ProcessMemorySnapshot, ResourcePressureMonitor,
 };
+
+pub fn pool_for(lease: Option<&crate::source_runtime::SourcePublicationLease>) -> ResourcePool {
+    lease
+        .map(|l| l.resource_pool())
+        .unwrap_or_else(current_pool)
+}

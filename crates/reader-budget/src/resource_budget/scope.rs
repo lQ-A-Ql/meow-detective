@@ -48,7 +48,7 @@ impl ResourcePool {
         }
     }
 
-    pub(crate) fn routed(&self) -> Option<Self> {
+    pub fn routed(&self) -> Option<Self> {
         ACTIVE_POOL.with(|active| {
             active
                 .borrow()

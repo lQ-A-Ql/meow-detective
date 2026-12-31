@@ -250,7 +250,7 @@ pub fn open_reader_for_case(
     case: &str,
 ) -> io::Result<Box<dyn EvidenceReader>> {
     if *kind == DataSourceKind::E01 {
-        return source_kernel::resources::open_e01_reader_cached(path, case)
+        return image_access::e01_reader_cache::open_e01_reader_cached(path, case)
             .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>);
     }
     open_factory(path, kind)?.open_reader()
@@ -263,15 +263,15 @@ fn e01_factory(
     route: ResourceRoute,
 ) -> io::Result<SharedReaderFactory> {
     let path = path.canonicalize()?;
-    let plan = super::resources::open_e01_plan(&path, Some(cancel), None, route.clone())?;
+    let plan = image_access::e01_plan::open_e01_plan(&path, Some(cancel), None, route.clone())?;
     let reader_bytes = plan.reader_memory_bound();
     let reader_handles = plan.segment_count() as u64;
     let snapshot = super::snapshot::SourceSnapshot::capture(&plan.segment_paths())?;
     let metadata_identity = Some(snapshot.metadata_identity());
     let size = plan.logical_size();
-    let plan = Arc::new(super::resources::SharedPlan { plan });
+    let plan = Arc::new(image_access::e01_plan::SharedPlan { plan });
     if let Some(case) = case {
-        source_kernel::resources::register_factory_plan(case, &path, &plan)?;
+        image_access::e01_reader_cache::register_factory_plan(case, &path, &plan)?;
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {
