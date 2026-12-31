@@ -9,8 +9,8 @@ param(
     [switch]$DeepParentHash,
     [switch]$ColdArtifactReplay,
     [switch]$CatalogRebuild,
-    [ValidateRange(1, 1800)]
-    [int]$TimeoutSeconds = 1800,
+    [ValidateRange(1, 5400)]
+    [int]$TimeoutSeconds = $(if ([string]::IsNullOrWhiteSpace($ExistingRbdCaseRoot)) { 5400 } else { 1800 }),
     [ValidateRange(1, 64)]
     [int]$TestCpuCapacity = [Math]::Min(64, [int][Math]::Ceiling([Environment]::ProcessorCount * 0.75))
 )

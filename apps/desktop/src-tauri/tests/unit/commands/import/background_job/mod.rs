@@ -1703,34 +1703,47 @@ fn assert_logical_lvm_sources(
     sources: &[DataSource],
     member_sources: &[DataSource],
 ) {
-    let logical_sources = sources
+    let revisions = SourceRevisionRepo::new(case_conn);
+    let rbd = sources
+        .iter()
+        .find(|source| source.kind == domain::DataSourceKind::CephRbd)
+        .expect("the VM disk owns the guest volumes");
+    let mut logical_sources = std::collections::HashMap::new();
+    let mut guest_volumes = HashSet::new();
+    for logical in sources
         .iter()
         .filter(|source| source.kind == domain::DataSourceKind::LvmLogicalVolume)
-        .collect::<Vec<_>>();
+    {
+        let parents = revisions
+            .inputs(&case_id.0, &logical.id.0)
+            .expect("read logical LVM parent sources");
+        let [parent] = parents.as_slice() else {
+            panic!("{} must have exactly one parent revision", logical.name);
+        };
+        revisions.require_current(parent).unwrap();
+        if parent.source_id == rbd.id.0 {
+            assert!(guest_volumes.insert(logical.name.as_str()));
+            assert_guest_volume(case_conn, case_root, case_id, logical);
+        } else {
+            assert!(logical_sources
+                .insert(parent.source_id.clone(), logical)
+                .is_none());
+        }
+    }
     assert_eq!(logical_sources.len(), PVE_HOST_COUNT);
-    let revisions = SourceRevisionRepo::new(case_conn);
+    assert_eq!(
+        guest_volumes,
+        HashSet::from(["LVM centos/root", "LVM centos/home"])
+    );
     let mut file_counts = Vec::new();
     for host_source in member_sources
         .iter()
         .filter(|source| is_host_disk(&source.source_path))
     {
-        let linked = logical_sources
-            .iter()
-            .filter(|logical| {
-                revisions
-                    .inputs(&case_id.0, &logical.id.0)
-                    .expect("read logical LVM parent sources")
-                    .iter()
-                    .any(|input| input.source_id == host_source.id.0)
-            })
-            .copied()
-            .collect::<Vec<_>>();
-        assert_eq!(
-            linked.len(),
-            1,
-            "each imported host disk must publish one logical LVM source"
-        );
-        let logical = linked[0];
+        let logical = logical_sources
+            .get(&host_source.id.0)
+            .expect("each imported host disk must publish one logical LVM source");
+        assert_eq!(logical.name, "LVM pve/root");
         assert_source_database_health(case_root, logical);
         let storage = DataSourceRepo::new(case_conn)
             .find_storage(&logical.id)
@@ -1775,6 +1788,40 @@ fn assert_logical_lvm_sources(
     }
     file_counts.sort_unstable();
     assert_eq!(file_counts, vec![62_365, 62_388, 62_390]);
+}
+
+fn assert_guest_volume(
+    case_conn: &(impl CaseReadAccess + ?Sized),
+    case_root: &Path,
+    case_id: &CaseId,
+    logical: &DataSource,
+) {
+    assert_source_database_health(case_root, logical);
+    let storage = DataSourceRepo::new(case_conn)
+        .find_storage(&logical.id)
+        .unwrap()
+        .expect("guest volume storage");
+    assert_eq!(storage.import_state, "ready");
+    let source = SourceReadSession::open_registered(case_conn, case_root, &logical.id)
+        .expect("open guest volume");
+    let count = FileRepo::new(&source)
+        .count_by_data_source(&logical.id)
+        .unwrap();
+    match logical.name.as_str() {
+        "LVM centos/root" => {
+            assert_eq!(count, 114_360);
+            assert_file_preview(
+                case_conn,
+                case_root,
+                case_id,
+                &source,
+                &logical.id,
+                "/etc/passwd",
+            );
+        }
+        "LVM centos/home" => assert_eq!(count, 2),
+        name => panic!("unexpected guest volume {name}"),
+    }
 }
 
 fn assert_source_database_health(case_root: &Path, source: &DataSource) {
