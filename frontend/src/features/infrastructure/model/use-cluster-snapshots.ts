@@ -111,6 +111,7 @@ export function useClusterSnapshots(caseId: string | undefined, open: boolean) {
     error: error && errorMessage(error),
     refresh: query.refetch,
     hasMore: query.hasNextPage,
-    loadMore: () => void query.fetchNextPage(),
+    fetchingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage({ cancelRefetch: false }),
   };
 }

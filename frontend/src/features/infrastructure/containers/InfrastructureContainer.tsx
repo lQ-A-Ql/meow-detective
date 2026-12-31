@@ -1,13 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { ImportDataSourceDialog } from '@/features/import';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { useClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { useSourceImportEntry } from '../hooks/useSourceImportEntry';
 import { ClusterWorkspace } from '../components/ClusterWorkspace';
 import { NetworkTopologyCanvas } from './NetworkTopologyCanvasContainer';
 
 export function InfrastructureContainer() {
+  const caseId = useCurrentCase().data?.id;
+  return <CaseInfrastructure key={caseId} caseId={caseId} />;
+}
+
+function CaseInfrastructure({ caseId }: { caseId: string | undefined }) {
   const { t } = useTranslation();
-  const model = useClusterWorkspaceModel();
+  const model = useClusterWorkspaceModel(caseId);
   const entry = useSourceImportEntry();
   return (
     <>

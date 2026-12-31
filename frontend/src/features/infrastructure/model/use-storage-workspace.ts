@@ -32,7 +32,7 @@ export function useStorageWorkspace(
           {
             key,
             capture,
-            name: names.get(source.id)!,
+            name: names.get(source.id) ?? source.id,
             kind: sourceKindLabel(source.kind),
             partitions: source.partitions.filter((partition) => partition.length > 0n),
           },

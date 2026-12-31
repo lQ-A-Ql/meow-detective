@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
+import { useDataSources } from '@/lib/query/case-session';
 import { useFileNavigation } from '@/features/files';
 import { getInfrastructureGraph } from '@/lib/api/infrastructure';
 import { getLinuxEvidenceSetSummary, listLinuxEvidenceSets } from '@/lib/api/analysis';
@@ -20,8 +20,7 @@ import { useStorageWorkspace } from './use-storage-workspace';
 import { useClusterSnapshots } from './use-cluster-snapshots';
 import { useStorageDependencies } from './use-storage-dependencies';
 
-export function useClusterWorkspaceModel() {
-  const currentCase = useCurrentCase();
+export function useClusterWorkspaceModel(caseId: string | undefined) {
   const sources = useDataSources();
   const navigate = useNavigate();
   const [panel, setPanel] = useState<'graph' | 'storage' | 'dependencies' | 'snapshots'>('graph');
@@ -31,7 +30,6 @@ export function useClusterWorkspaceModel() {
   const [status, setStatus] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
   const [zoom, setZoom] = useState(1);
-  const caseId = currentCase.data?.id;
   const fileNavigation = useFileNavigation(caseId);
   const sets = useQuery({
     queryKey: ['linux-evidence-sets', caseId ?? null],
@@ -74,7 +72,7 @@ export function useClusterWorkspaceModel() {
         .filter((source) => sourceIds.has(source.id))
         .map((source) => ({
           id: source.id,
-          name: sourceNames.get(source.id)!,
+          name: sourceNames.get(source.id) ?? source.id,
           kindLabel: sourceKindLabel(source.kind),
           selected: selected.node?.sourceIds.includes(source.id) ?? false,
         })),
@@ -110,7 +108,7 @@ export function useClusterWorkspaceModel() {
       },
     },
     hasCase: Boolean(caseId),
-    loading: currentCase.isLoading || graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
+    loading: graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
     error: [graph.error, sets.error, summary.error, fileNavigation.errorText]
       .filter(Boolean)
       .map((error) => errorMessage(error))

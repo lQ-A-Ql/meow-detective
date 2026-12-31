@@ -48,7 +48,7 @@ export function ClusterSnapshots({ model }: { model: ClusterWorkspaceModel['snap
           </Button>
         ))}
         {model.hasMore && (
-          <Button variant="forensicsGhost" size="xs" onClick={model.loadMore}>
+          <Button variant="forensicsGhost" size="xs" disabled={model.fetchingMore} onClick={model.loadMore}>
             {t('storageWorkspace.more')}
           </Button>
         )}
