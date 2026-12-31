@@ -248,6 +248,14 @@ fn duplicate_native_ids_preserve_each_version_bound_to_its_own_parent() {
         objects
             .bind_version("case-a", &derived.source_id, &item)
             .unwrap();
+        assert_eq!(
+            objects
+                .find(&item.storage_object_id)
+                .unwrap()
+                .unwrap()
+                .identity_state,
+            "proven"
+        );
         references.push(EvidenceRef::object_version("case-a", item.id).unwrap());
     }
     for reference in &references {

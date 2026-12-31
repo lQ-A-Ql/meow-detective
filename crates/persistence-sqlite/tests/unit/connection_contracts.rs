@@ -187,30 +187,19 @@ fn failed_migration_is_not_marked_applied() {
             name TEXT NOT NULL UNIQUE,
             applied_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        INSERT INTO schema_migrations (name) VALUES ('0001_cases');
-        CREATE TABLE cases (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            number TEXT,
-            examiner TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE data_sources (
+        CREATE TABLE evidence_digests (
             id TEXT PRIMARY KEY NOT NULL
         );",
     )
     .unwrap();
 
     let err = runner::run_all(&conn).unwrap_err();
-    assert!(format!("{err}").contains("0002_data_sources"));
+    assert!(format!("{err}").contains("format3_evidence"));
 
     let applied: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schema_migrations WHERE name = '0002_data_sources'",
-            [],
-            |row| row.get(0),
-        )
+        .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
         .unwrap();
     assert_eq!(applied, 0);
 }

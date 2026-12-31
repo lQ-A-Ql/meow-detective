@@ -2,17 +2,9 @@ use crate::runner;
 use rusqlite::Connection;
 
 #[test]
-fn case_database_upgrade_installs_graph_ordering_index() {
+fn case_schema_installs_graph_ordering_index() {
     let conn = Connection::open_in_memory().expect("open case database");
-    let index = runner::MIGRATIONS
-        .iter()
-        .position(|m| m.0 == "0036_graph_node_order_index")
-        .unwrap();
-    runner::run_migrations(&conn, &runner::MIGRATIONS[..index]).unwrap();
-    assert_eq!(
-        runner::run_migrations(&conn, &runner::MIGRATIONS[..=index]).unwrap(),
-        1
-    );
+    runner::run_all(&conn).unwrap();
     assert_index_exists(&conn, "idx_graph_nodes_case_created_id");
 }
 

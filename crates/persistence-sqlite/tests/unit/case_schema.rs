@@ -4,12 +4,16 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 #[path = "lineage_reference_binding.rs"]
 mod lineage_reference_binding;
 
+#[path = "case_write_benchmark.rs"]
+mod case_write_benchmark;
+
 #[test]
 fn case_initialization_keeps_foreign_keys_enabled_and_creates_only_active_tables() {
     let mut conn = crate::connection::open_in_memory().unwrap();
     conn.authorizer(Some(|context: AuthContext<'_>| match context.action {
         AuthAction::DropTable { .. }
         | AuthAction::DropTrigger { .. }
+        | AuthAction::AlterTable { .. }
         | AuthAction::Pragma {
             pragma_name: "foreign_keys",
             pragma_value: Some(_),

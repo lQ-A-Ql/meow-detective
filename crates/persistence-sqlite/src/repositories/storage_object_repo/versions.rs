@@ -101,7 +101,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                 case_id,
             ],
         )?;
-        self.reconcile_identity(case_id, version, &native_json)
+        self.reconcile_identity(case_id, version)
     }
 
     pub fn version_for_source(
@@ -176,32 +176,16 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    fn reconcile_identity(
-        &self,
-        case_id: &str,
-        version: &StorageObjectVersion,
-        native_json: &str,
-    ) -> DbResult<()>
+    fn reconcile_identity(&self, case_id: &str, version: &StorageObjectVersion) -> DbResult<()>
     where
         M: crate::CaseWriteMode,
     {
         let conflicting: bool = self.conn.query_row(
-            "SELECT EXISTS(
-                 SELECT 1 FROM storage_object_versions
-                 WHERE storage_object_id=?1
-                   AND native_versions_json=?2
-                   AND mapping_digest<>?3
-                   AND version_kind=?4
-             )",
-            params![
-                version.storage_object_id,
-                native_json,
-                version.mapping_digest,
-                version.version_kind.as_str(),
-            ],
+            "SELECT EXISTS(SELECT 1 FROM storage_mapping_conflicts WHERE id=?1)",
+            [&version.id.0],
             |row| row.get(0),
         )?;
-        if conflicting || version.consistency == RevisionConsistency::Conflicted {
+        if conflicting {
             self.conn.execute(
                 "UPDATE storage_objects
                  SET identity_state='conflicted', updated_at=datetime('now')
