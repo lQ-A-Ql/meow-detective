@@ -185,6 +185,34 @@ The dated lifecycle audit records each affected batch, debugger evidence and
 the remaining publication cost boundaries. Current Debug timings do not
 establish an isolated performance improvement.
 
+## Auditing structure activities
+
+Run the [activity query](../scripts/dev/pve-activity-audit.sql) from the repository
+root against a case database in a dedicated SQLite session.
+
+```sh
+sqlite3 -readonly -batch -csv -header "<case>/app.db" ".read scripts/dev/pve-activity-audit.sql"
+```
+
+Each row groups one run and attempt by stage, operation and adapter. The run's
+activity link names the producing run. The definition digest binds that activity
+to the requested work. Count execution links and projection items separately
+before joining them to activities, since both can have several rows per work key.
+`canonical_items` counts completed execution projection items. `archive_facts`
+counts facts in their registered archives. A page can represent many facts.
+
+`job_seconds` covers the entire job and repeats across groups and attempts.
+`first_link_offset_s` and `last_link_offset_s` locate ledger publications relative
+to job start, with second precision. Groups without an execution link have null
+offsets. Use the worker measurements for discovery, extraction and source reads
+when attributing cost. Concurrent read times can overlap.
+
+Baseline validation and the mutation fence for reuse must refer to the same
+captured generation snapshot. Each processing receipt attests its own record
+sets. `alreadyProjected` describes timeline projection state only. Compare
+source revisions, generations, policies and verified record digests before
+inferring equivalence across receipts or attempts.
+
 ## References
 
 - [Rayon FAQ](https://github.com/rayon-rs/rayon/blob/main/FAQ.md): host-sized workers
