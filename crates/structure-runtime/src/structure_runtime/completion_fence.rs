@@ -321,7 +321,7 @@ impl Coordinator<'_> {
             super::NativeActivityResult::Catalog(_)
             | super::NativeActivityResult::PublishedCatalog(_) => return Ok(()),
             super::NativeActivityResult::Observation(result) => &result.inputs,
-            super::NativeActivityResult::Derived(result) => &result.parents,
+            super::NativeActivityResult::Derived(result) => &result.plan.parents,
             super::NativeActivityResult::Ceph(result) => result.inputs(),
             super::NativeActivityResult::UnlockedCatalog(result) => {
                 std::slice::from_ref(&result.input)

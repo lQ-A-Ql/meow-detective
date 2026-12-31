@@ -37,6 +37,7 @@ pub(super) fn prepare(
                 &value.capture.source,
                 &value.version,
                 value
+                    .plan
                     .parents
                     .iter()
                     .map(|input| input.capture.source.clone())

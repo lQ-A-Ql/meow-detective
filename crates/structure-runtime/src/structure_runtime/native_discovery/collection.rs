@@ -54,27 +54,22 @@ impl StructureOperation for CollectionOperation {
         let state = self.state.lock().map_err(|_| super::state_error())?;
         let mut definitions = Vec::new();
         for (group, inputs) in super::binding::groups(context, &state)? {
-            let bindings = inputs
-                .iter()
-                .map(|input| input.binding.clone())
-                .collect::<Vec<_>>();
+            let parameters = Parameters {
+                group: group.into(),
+                inputs: inputs.iter().map(|input| input.binding.clone()).collect(),
+            };
             let dependencies = inputs.iter().map(|input| input.producer.clone()).collect();
-            let subject = NativeInputBinding::subject(&bindings, &self.descriptor())?;
-            let mut definition = super::binding::definition(
-                self.descriptor(),
+            let descriptor = self.descriptor();
+            let subject = NativeInputBinding::subject(&parameters.inputs, &descriptor)?;
+            definitions.push(super::binding::definition(
+                descriptor,
                 subject,
                 &context.changed.scope_id,
-                &bindings,
+                &parameters.inputs,
                 dependencies,
-                serde_json::to_value(Parameters {
-                    group: group.clone(),
-                    inputs: bindings.clone(),
-                })
-                .map_err(|_| RuntimeError::InvalidDefinition)?,
-            )?;
-            definition.work.version_witness_blake3 =
-                canonical_blake3("native-collection-inputs-v1", &(&group, &bindings))?;
-            definitions.push(definition);
+                serde_json::to_value(&parameters)?,
+                canonical_blake3("native-collection-inputs-v1", &(group, &parameters.inputs))?,
+            )?);
         }
         Ok(BindingDecision::Bound(definitions))
     }
@@ -84,7 +79,7 @@ impl StructureOperation for CollectionOperation {
         activity: &ActivityDefinition,
         context: &ExecutionContext<'_>,
     ) -> Result<ActivityOutput, RuntimeError> {
-        let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
+        let parameters = Parameters::deserialize(&activity.parameters)
             .map_err(|_| RuntimeError::InvalidDefinition)?;
         super::inputs::validate_proofs(&parameters.inputs, activity, context)?;
         if !NativeInputBinding::matches_set(&parameters.inputs, &activity.subject) {
@@ -146,10 +141,17 @@ impl StructureOperation for CollectionOperation {
         let Some(NativeActivityResult::Observation(result)) = &output.native else {
             return Err(RuntimeError::InvalidOutput);
         };
-        let (_, plans) = expected_capabilities(result, &activity.subject, &activity.scope_id)?;
+        let entries = output
+            .capabilities
+            .get(..result.plans.len())
+            .ok_or(RuntimeError::InvalidOutput)?;
+        let producer = activity.key()?;
         let mut state = self.state.lock().map_err(|_| super::state_error())?;
-        for (id, plan) in plans {
-            state.plans.insert(id, (plan, activity.key()?));
+        for (entry, plan) in entries.iter().zip(&result.plans) {
+            state.plans.insert(
+                entry.capability.id.clone(),
+                (plan.clone(), producer.clone()),
+            );
         }
         Ok(())
     }
@@ -203,23 +205,18 @@ fn collection_result(
     })
 }
 
-type CollectionCapabilities = (
-    Vec<CapabilityEntry>,
-    Vec<(String, super::NativePlanReference)>,
-);
-
 pub(super) fn expected_capabilities(
     result: &NativeObservationResult,
     subject: &ActivitySubject,
     scope_id: &str,
-) -> Result<CollectionCapabilities, RuntimeError> {
-    let mut capabilities = Vec::new();
-    let mut plans = Vec::new();
+) -> Result<Vec<CapabilityEntry>, RuntimeError> {
+    let mut capabilities = Vec::with_capacity(result.plans.len());
+    let identity = subject
+        .identity()
+        .map_err(|_| RuntimeError::InvalidOutput)?;
     for plan in &result.plans {
         let capability = CapabilityRef::new(
-            subject
-                .identity()
-                .map_err(|_| RuntimeError::InvalidOutput)?,
+            identity.clone(),
             result.inputs[0].capability.view_id.clone(),
             CapabilityKind::MemberMetadata,
             result.capture.source.revision,
@@ -230,7 +227,6 @@ pub(super) fn expected_capabilities(
             result.inputs[0].capability.coverage.clone(),
         )
         .map_err(|_| RuntimeError::InvalidOutput)?;
-        plans.push((capability.id.clone(), plan.clone()));
         capabilities.push(CapabilityEntry {
             capability,
             scope_id: scope_id.into(),
@@ -240,5 +236,5 @@ pub(super) fn expected_capabilities(
     capabilities.extend(super::catalog_input::collection_candidates(
         result, scope_id,
     )?);
-    Ok((capabilities, plans))
+    Ok(capabilities)
 }

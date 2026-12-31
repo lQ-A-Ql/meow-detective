@@ -30,7 +30,7 @@ pub(super) fn output_capabilities(
     match result.kind {
         NativeObservationKind::Probe => probe::expected_capabilities(result, subject, scope),
         NativeObservationKind::Collection => {
-            collection::expected_capabilities(result, subject, scope).map(|(entries, _)| entries)
+            collection::expected_capabilities(result, subject, scope)
         }
     }
 }
@@ -48,7 +48,7 @@ pub const NATIVE_SOURCE_ROLE: &str = "native-source";
 pub const STORAGE_MEMBER_ROLE: &str = "storage-member";
 pub const FILESYSTEM_CANDIDATE_ROLE: &str = "native-filesystem-candidate";
 pub const BLUESTORE_CANDIDATE_ROLE: &str = "native-bluestore-candidate";
-pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/4";
+pub const NATIVE_ADAPTER_VERSION: &str = "native-discovery/5";
 
 #[derive(Clone)]
 struct PreparedInput {
@@ -94,3 +94,7 @@ fn state_error() -> RuntimeError {
         "native discovery state lock poisoned",
     ))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/native_discovery_bindings.rs"]
+mod tests;

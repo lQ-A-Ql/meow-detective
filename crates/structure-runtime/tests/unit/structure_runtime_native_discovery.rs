@@ -242,8 +242,9 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
             )
         })
         .unwrap();
-    assert_eq!(result.parents.len(), 2);
+    assert_eq!(result.plan.parents.len(), 2);
     assert!(result
+        .plan
         .parents
         .iter()
         .all(|parent| captures.contains(&parent.capture)));
@@ -364,26 +365,25 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         );
     }
     let mut modified = result.clone();
-    modified.parents.pop();
+    modified.plan.parents.pop();
     assert!(modified
         .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
         .is_err());
     let mut incomplete = result.clone();
-    incomplete.parents.pop();
-    incomplete.plan.parents.pop();
     incomplete.version.parent_source_revisions.pop();
     assert!(incomplete
         .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
         .is_err());
     let mut foreign = result.clone();
-    foreign.parents[0].capture.source.case_id = uuid::Uuid::new_v4().to_string();
-    foreign.plan.parents = foreign.parents.clone();
+    foreign.plan.parents[0].capture.source.case_id = uuid::Uuid::new_v4().to_string();
     assert!(foreign
         .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
         .is_err());
     let mut duplicate = result.clone();
-    duplicate.parents.push(duplicate.parents[0].clone());
-    duplicate.plan.parents = duplicate.parents.clone();
+    duplicate
+        .plan
+        .parents
+        .push(duplicate.plan.parents[0].clone());
     assert!(duplicate
         .validate_stored(&fixture.connection, fixture.root.path(), &fixture.cancel)
         .is_err());
@@ -393,13 +393,12 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
     let scope = source_scope_id(&fixture.request(captures.clone())).unwrap();
     let outside_capability = native_source_seed(&fixture.connection, &outside, &scope).unwrap();
     let mut expanded = result.clone();
-    expanded.parents.push(
+    expanded.plan.parents.push(
         structure_runtime::structure_runtime::native_discovery::NativeInputBinding {
             capture: outside.clone(),
             capability: outside_capability.capability.clone(),
         },
     );
-    expanded.plan.parents = expanded.parents.clone();
     expanded
         .version
         .parent_source_revisions

@@ -83,9 +83,11 @@ impl StructureOperation for MaterializeOperation {
         if !plan.selected(&context.request.version_selection)? {
             return Ok(BindingDecision::NotMatched);
         }
+        let descriptor = self.descriptor();
+        let subject = super::NativeInputBinding::subject(&plan.parents, &descriptor)?;
         let mut definition = super::binding::definition(
-            self.descriptor(),
-            super::NativeInputBinding::subject(&plan.parents, &self.descriptor())?,
+            descriptor,
+            subject,
             &context.changed.scope_id,
             &plan.parents,
             BTreeSet::from([producer.clone()]),
@@ -94,13 +96,12 @@ impl StructureOperation for MaterializeOperation {
                 fingerprint: plan.fingerprint.clone(),
             })
             .map_err(|_| RuntimeError::InvalidDefinition)?,
+            canonical_blake3("native-materialization-plan-v1", plan)?,
         )?;
         definition
             .work
             .input_capability_versions
             .insert(context.changed.capability.id.clone());
-        definition.work.version_witness_blake3 =
-            canonical_blake3("native-materialization-plan-v1", plan)?;
         Ok(BindingDecision::Bound(vec![definition]))
     }
 
@@ -300,7 +301,6 @@ fn published_result(
         platform: platform.as_storage_str().into(),
         capture: capture.clone(),
         logical_size: content.logical_size,
-        parents: plan.parents.clone(),
         version,
         publication: publication.into(),
         manifest,
@@ -326,6 +326,7 @@ pub(super) fn validate_publication(
         return Err(RuntimeError::InvalidOutput);
     }
     let mut expected = result
+        .plan
         .parents
         .iter()
         .map(|parent| parent.capture.source.clone())
@@ -339,7 +340,6 @@ pub(super) fn validate_publication(
         || expected != registered
         || expected != version_parents
         || result.version.mapping_digest != result.plan.fingerprint
-        || result.plan.fingerprint != result.plan.plan.fingerprint()?
     {
         return Err(RuntimeError::InvalidOutput);
     }

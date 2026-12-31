@@ -35,6 +35,7 @@ pub(super) fn prepare(
                 .find(|(_, content)| content.source_path() == path)
                 .ok_or(LineagePublicationError::Binding)?;
             let parent = result
+                .plan
                 .parents
                 .get(index)
                 .ok_or(LineagePublicationError::Binding)?;

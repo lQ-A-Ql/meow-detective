@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{
     canonical_blake3, ActivitySubject, CapabilityKind, OrderingRequirement, StructureStage,
@@ -18,6 +18,7 @@ pub(super) fn definition(
     inputs: &[NativeInputBinding],
     dependencies: BTreeSet<String>,
     parameters: serde_json::Value,
+    version_witness_blake3: String,
 ) -> Result<ActivityDefinition, RuntimeError> {
     let definition = ActivityDefinition {
         work: WorkIdentity {
@@ -32,7 +33,7 @@ pub(super) fn definition(
             selector_blake3: subject
                 .selector_digest()
                 .map_err(|_| RuntimeError::InvalidDefinition)?,
-            version_witness_blake3: canonical_blake3("native-input-bindings-v1", inputs)?,
+            version_witness_blake3,
             scope_witness_digest: canonical_blake3("binding-scope-v1", &scope)?,
             ordering: OrderingRequirement::Unordered,
             policy_version: super::NATIVE_ADAPTER_VERSION.into(),
@@ -49,44 +50,37 @@ pub(super) fn definition(
     Ok(definition)
 }
 
-pub(super) fn groups(
+pub(super) fn groups<'a>(
     context: &BindingContext<'_>,
-    state: &NativeState,
-) -> Result<Vec<(String, Vec<PreparedInput>)>, RuntimeError> {
+    state: &'a NativeState,
+) -> Result<BTreeMap<&'a str, Vec<&'a PreparedInput>>, RuntimeError> {
     let prepared = inputs_in_collection(context, state)?;
-    let mut result = Vec::new();
-    let all_groups = prepared
-        .iter()
-        .flat_map(|input| input.groups.iter().cloned())
-        .collect::<BTreeSet<_>>();
-    for group in &all_groups {
-        if group.starts_with("lvm:") {
-            continue;
+    let mut result = BTreeMap::<&str, Vec<&PreparedInput>>::new();
+    let mut groups = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for &input in &prepared {
+        for group in &input.groups {
+            result.entry(group).or_default().push(input);
         }
-        let selected = prepared
-            .iter()
-            .filter(|input| input.groups.contains(group))
-            .cloned()
-            .collect::<Vec<_>>();
-        result.push((group.clone(), selected));
-    }
-    let mut groups = std::collections::BTreeMap::<String, BTreeSet<String>>::new();
-    for input in &prepared {
         for (id, members) in &input.lvm_groups {
             groups
-                .entry(id.clone())
+                .entry(id)
                 .or_default()
-                .extend(members.iter().cloned());
+                .extend(members.iter().map(String::as_str));
         }
     }
     for (id, members) in groups {
         let selected = prepared
             .iter()
-            .filter(|input| !input.lvm_members.is_disjoint(&members))
-            .cloned()
+            .copied()
+            .filter(|input| {
+                input
+                    .lvm_members
+                    .iter()
+                    .any(|pv| members.contains(pv.as_str()))
+            })
             .collect::<Vec<_>>();
         if !selected.is_empty() {
-            result.push((id, selected));
+            result.insert(id, selected);
         }
     }
     Ok(result)
@@ -117,10 +111,10 @@ pub(super) fn collection_is_probed(context: &BindingContext<'_>) -> Result<bool,
     Ok(true)
 }
 
-fn inputs_in_collection(
+fn inputs_in_collection<'a>(
     context: &BindingContext<'_>,
-    state: &NativeState,
-) -> Result<Vec<PreparedInput>, RuntimeError> {
+    state: &'a NativeState,
+) -> Result<Vec<&'a PreparedInput>, RuntimeError> {
     let mut prepared = Vec::new();
     for entry in context.capabilities.matching(&BindingPrerequisite {
         scope_id: context.changed.scope_id.clone(),
@@ -139,7 +133,7 @@ fn inputs_in_collection(
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        prepared.push(input.clone());
+        prepared.push(input);
     }
     prepared.sort_by(|left, right| {
         left.binding

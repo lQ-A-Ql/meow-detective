@@ -14,7 +14,7 @@ impl Coordinator<'_> {
     ) -> Result<(), RuntimeError> {
         use super::super::NativeActivityResult;
         let parents = match native {
-            NativeActivityResult::Derived(result) => result.parents.as_slice(),
+            NativeActivityResult::Derived(result) => result.plan.parents.as_slice(),
             NativeActivityResult::Ceph(result) if result.is_derived() => result.inputs(),
             _ => return Ok(()),
         };

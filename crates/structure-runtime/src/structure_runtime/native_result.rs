@@ -56,8 +56,8 @@ impl NativeActivityResult {
         match self {
             Self::Catalog(result) => &result.capture,
             Self::PublishedCatalog(result) => &result.capture,
-            Self::Observation(result) => result.capture(),
-            Self::Derived(result) => result.capture(),
+            Self::Observation(result) => &result.capture,
+            Self::Derived(result) => &result.capture,
             Self::Ceph(result) => result.source_capture(),
             Self::Namespace(result) => &result.capture,
             Self::UnlockedCatalog(result) => result.source_capture(),
@@ -134,7 +134,7 @@ impl NativeActivityResult {
                     &activity.work.input_capability_versions,
                     capabilities,
                 )?;
-                if result.parents.iter().any(|parent| {
+                if result.plan.parents.iter().any(|parent| {
                     !proof
                         .receipt()
                         .dependency_revisions

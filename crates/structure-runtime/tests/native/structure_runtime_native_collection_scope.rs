@@ -186,8 +186,9 @@ fn selected_members_across_batches_complete_md_lvm_and_btrfs() {
                 _ => None,
             });
         let derived = derived.unwrap_or_else(|| panic!("{profile}: {:?}", report.activities));
-        assert_eq!(derived.parents.len(), 2);
+        assert_eq!(derived.plan.parents.len(), 2);
         assert!(derived
+            .plan
             .parents
             .iter()
             .all(|input| captures.contains(&input.capture)));

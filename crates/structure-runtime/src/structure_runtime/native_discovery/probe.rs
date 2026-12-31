@@ -28,8 +28,8 @@ pub(super) struct ProbeOperation {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Parameters {
-    input: NativeInputBinding,
+pub(super) struct Parameters {
+    pub input: NativeInputBinding,
 }
 
 pub fn native_source_seed(
@@ -84,20 +84,21 @@ impl StructureOperation for ProbeOperation {
             .source_capture_for_view(&context.changed.capability.view_id)?
             .ok_or(RuntimeError::InvalidDefinition)?
             .clone();
-        let input = NativeInputBinding {
-            capture: capture.clone(),
-            capability: context.changed.capability.clone(),
+        let parameters = Parameters {
+            input: NativeInputBinding {
+                capture: capture.clone(),
+                capability: context.changed.capability.clone(),
+            },
         };
+        let inputs = std::slice::from_ref(&parameters.input);
         let definition = super::binding::definition(
             self.descriptor(),
             ActivitySubject::Source { capture },
             &context.changed.scope_id,
-            std::slice::from_ref(&input),
+            inputs,
             BTreeSet::new(),
-            serde_json::to_value(Parameters {
-                input: input.clone(),
-            })
-            .map_err(|_| RuntimeError::InvalidDefinition)?,
+            serde_json::to_value(&parameters)?,
+            canonical_blake3("native-input-bindings-v1", inputs)?,
         )?;
         Ok(BindingDecision::Bound(vec![definition]))
     }
@@ -125,36 +126,7 @@ impl StructureOperation for ProbeOperation {
         let kind = DataSourceRepo::new(&context.connection).source_kind(&domain::DataSourceId(
             result.capture.source.source_id.clone(),
         ))?;
-        let frozen = if matches!(
-            kind,
-            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
-        ) {
-            FrozenCollectionSource::registered(
-                &context.connection,
-                context.case_root,
-                &result.capture,
-                context.cancel,
-            )
-        } else if matches!(
-            kind,
-            domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
-        ) {
-            FrozenCollectionSource::virtual_disk(
-                &context.connection,
-                context.case_root,
-                &result.capture,
-                context.cancel,
-            )
-        } else {
-            FrozenCollectionSource::derived(
-                &context.connection,
-                context.case_root,
-                &result.capture,
-                context.cancel,
-            )
-        }
-        .map_err(super::validation::collection_error)?;
-        let frozen = super::probe_execution::restrict(frozen, context, &result.capture)?;
+        let frozen = super::probe_execution::open_input(context, &result.capture, kind, None)?;
         if frozen
             .identity_blake3()
             .map_err(super::validation::collection_error)?
@@ -200,9 +172,9 @@ impl ProbeOperation {
                     scope_id: activity.scope_id.clone(),
                     producer: activity.key()?,
                     groups: result_groups(result)?,
-                    lvm_members: serde_json::from_value(result.probe["lvmMembers"].clone())
+                    lvm_members: BTreeSet::deserialize(&result.probe["lvmMembers"])
                         .map_err(|_| RuntimeError::InvalidOutput)?,
-                    lvm_groups: serde_json::from_value(result.probe["lvmGroups"].clone())
+                    lvm_groups: std::collections::BTreeMap::deserialize(&result.probe["lvmGroups"])
                         .map_err(|_| RuntimeError::InvalidOutput)?,
                 },
             );
@@ -239,79 +211,56 @@ pub(super) fn expected_capabilities(
     if result.probe["publishedInventory"].is_string() {
         roles.insert(super::super::native_ceph::NATIVE_CEPH_PUBLISHED_ROLE.into());
     }
-    if !groups.is_empty() {
+    let lvm_members = result.probe["lvmMembers"]
+        .as_array()
+        .ok_or(RuntimeError::InvalidOutput)?;
+    if !groups.is_empty() || !lvm_members.is_empty() {
         roles.insert(super::STORAGE_MEMBER_ROLE.into());
     }
-    if !serde_json::from_value::<Vec<String>>(result.probe["lvmMembers"].clone())
-        .map_err(|_| RuntimeError::InvalidOutput)?
-        .is_empty()
-    {
-        roles.insert(super::STORAGE_MEMBER_ROLE.into());
-    }
-    let coverage = input.coverage.clone();
-    let member = CapabilityEntry {
-        capability: CapabilityRef::new(
-            subject
-                .identity()
-                .map_err(|_| RuntimeError::InvalidOutput)?,
+    let identity = subject
+        .identity()
+        .map_err(|_| RuntimeError::InvalidOutput)?;
+    let entry = |kind, native_roles| {
+        let capability = CapabilityRef::new(
+            identity.clone(),
             input.view_id.clone(),
-            CapabilityKind::MemberMetadata,
+            kind,
             result.capture.source.revision,
             integrity.clone(),
-            coverage.clone(),
+            input.coverage.clone(),
         )
-        .map_err(|_| RuntimeError::InvalidOutput)?,
-        scope_id: scope_id.into(),
-        native_roles: roles,
-    };
-    let mut entries = vec![member];
-    if result.probe["catalogCandidate"] == true && result.probe["catalogRegistered"] != true {
-        let probe: evidence_access::datasource_service::ImageFilesystemProbe =
-            serde_json::from_value(result.probe["nativeProbe"].clone())
-                .map_err(|_| RuntimeError::InvalidOutput)?;
-        entries.push(CapabilityEntry {
-            capability: CapabilityRef::new(
-                subject
-                    .identity()
-                    .map_err(|_| RuntimeError::InvalidOutput)?,
-                input.view_id.clone(),
-                input.kind,
-                result.capture.source.revision,
-                integrity,
-                coverage,
-            )
-            .map_err(|_| RuntimeError::InvalidOutput)?,
+        .map_err(|_| RuntimeError::InvalidOutput)?;
+        Ok::<_, RuntimeError>(CapabilityEntry {
+            capability,
             scope_id: scope_id.into(),
-            native_roles: BTreeSet::from([if probe.is_exclusively_bluestore_probe() {
-                super::BLUESTORE_CANDIDATE_ROLE.into()
-            } else {
-                super::FILESYSTEM_CANDIDATE_ROLE.into()
-            }]),
-        });
+            native_roles,
+        })
+    };
+    let mut entries = vec![entry(CapabilityKind::MemberMetadata, roles)?];
+    if result.probe["catalogCandidate"] == true && result.probe["catalogRegistered"] != true {
+        let role = match result.probe["catalogContent"].as_str() {
+            Some("bluestore_metadata") => super::BLUESTORE_CANDIDATE_ROLE,
+            Some("filesystem") => super::FILESYSTEM_CANDIDATE_ROLE,
+            _ => return Err(RuntimeError::InvalidOutput),
+        };
+        entries.push(entry(input.kind, BTreeSet::from([role.into()]))?);
     }
     Ok(entries)
 }
 
 fn result_groups(result: &NativeObservationResult) -> Result<BTreeSet<String>, RuntimeError> {
     let devices: Vec<(u64, pools::BtrfsDeviceIdentity)> =
-        serde_json::from_value(result.probe["btrfsDevices"].clone())
-            .map_err(|_| RuntimeError::InvalidOutput)?;
+        Vec::deserialize(&result.probe["btrfsDevices"]).map_err(|_| RuntimeError::InvalidOutput)?;
     let mut groups = BTreeSet::new();
     for observation in &result.observations {
-        match &observation.version {
-            NativeVersion::Md { .. } => {
-                if let Some(array) = observation
-                    .native_identity
-                    .strip_prefix("md:")
-                    .and_then(|value| value.split(':').next())
-                {
-                    groups.insert(format!("md:{array}"));
-                }
+        if let NativeVersion::Md { .. } = &observation.version {
+            if let Some(array) = observation
+                .native_identity
+                .strip_prefix("md:")
+                .and_then(|value| value.split(':').next())
+            {
+                groups.insert(format!("md:{array}"));
             }
-            NativeVersion::LvmCommitted { vg_uuid, .. } => {
-                groups.insert(format!("lvm:{vg_uuid}"));
-            }
-            _ => {}
         }
     }
     for (_, device) in devices {
@@ -323,30 +272,17 @@ fn result_groups(result: &NativeObservationResult) -> Result<BTreeSet<String>, R
 }
 
 pub(super) fn project_probe(native: &NativeCollectionProbe) -> serde_json::Value {
-    use evidence_access::datasource_service::fs_magic_kind_label as kind_label;
     let probe = &native.probe;
+    let bluestore = probe.is_exclusively_bluestore_probe();
     serde_json::json!({
-        "catalogCandidate": probe.is_exclusively_bluestore_probe() || probe.candidates.iter().any(|candidate| {
+        "catalogCandidate": bluestore || probe.candidates.iter().any(|candidate| {
             candidate.kind != evidence_access::datasource_service::ImageFilesystemKind::LvmPool
                 && !native.btrfs_devices.iter().any(|(offset, device)| *offset == candidate.offset && device.device_count > 1)
         }),
         "nativeProbe": probe,
-        "catalogContent": if probe.is_exclusively_bluestore_probe() { "bluestore_metadata" } else { "filesystem" },
-        "gptDiskGuid": probe.gpt_disk_guid,
-        "candidates": probe.candidates.iter().map(|candidate| serde_json::json!({
-            "partitionIndex": candidate.partition_index, "name": candidate.partition_name,
-            "filesystem": kind_label(candidate.kind), "offset": candidate.offset,
-            "length": candidate.length, "lvmIdentity": candidate.lvm_identity,
-        })).collect::<Vec<_>>(),
-        "partitions": probe.partitions.iter().map(|partition| serde_json::json!({
-            "index": partition.index, "name": partition.name, "kind": partition.kind_label,
-            "offset": partition.offset, "length": partition.length,
-            "partitionUuid": partition.gpt_partition_uuid, "filesystemUuid": partition.filesystem_uuid,
-            "lvmIdentity": partition.lvm_identity,
-        })).collect::<Vec<_>>(),
+        "catalogContent": if bluestore { "bluestore_metadata" } else { "filesystem" },
         "btrfsDevices": native.btrfs_devices,
         "lvmMembers": native.lvm_members,
         "lvmGroups": native.lvm_groups,
-        "warnings": probe.warnings,
     })
 }

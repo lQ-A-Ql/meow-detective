@@ -7,6 +7,7 @@ use evidence_access::datasource_service::{
     FrozenCollectionSource, ImageCollectionCatalogSnapshot, ImageCollectionPlan,
     ImageFilesystemProbe,
 };
+use serde::Deserialize;
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{
@@ -87,7 +88,7 @@ pub fn load_catalog_probe(
     result.validate_stored(&context.connection, context.case_root, context.cancel)?;
     let (probe, collection_plan, member_index) = match result.kind {
         NativeObservationKind::Probe => (
-            serde_json::from_value(result.probe["nativeProbe"].clone())
+            ImageFilesystemProbe::deserialize(&result.probe["nativeProbe"])
                 .map_err(|_| RuntimeError::InvalidOutput)?,
             None,
             None,

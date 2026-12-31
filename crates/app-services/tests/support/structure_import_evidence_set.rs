@@ -390,6 +390,7 @@ impl ImportedSet {
         );
         Self::assert_same_revisions(
             &derived
+                .plan
                 .parents
                 .iter()
                 .map(|input| input.capture.source.clone())
@@ -400,7 +401,7 @@ impl ImportedSet {
             derived.version.acquisition_ids,
             revisions.acquisition_ids(expected).unwrap()
         );
-        for parent in &derived.parents {
+        for parent in &derived.plan.parents {
             revisions.require_current(&parent.capture.source).unwrap();
             assert_eq!(
                 revisions
@@ -477,8 +478,8 @@ impl ImportedSet {
         let domain::structure::ActivitySubject::InputSet { revision } = &definition.subject else {
             panic!("a derived publication must bind its complete input set");
         };
-        assert_eq!(revision.members().len(), derived.parents.len());
-        for parent in &derived.parents {
+        assert_eq!(revision.members().len(), derived.plan.parents.len());
+        for parent in &derived.plan.parents {
             assert!(revision.members().iter().any(|member| {
                 member.capture == parent.capture && member.capability_id == parent.capability.id
             }));

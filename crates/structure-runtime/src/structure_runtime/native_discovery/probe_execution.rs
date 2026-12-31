@@ -1,8 +1,10 @@
 use domain::structure::{SourceCaptureRef, StructureAttemptRef};
+use domain::DataSourceKind::{CephRbd, LvmLogicalVolume, MdRaid, NestedRange, Raw, E01};
 use evidence_access::datasource_service::FrozenCollectionSource;
 use evidence_access::datasource_service::ImageCollectionPlan;
 use evidence_access::source_runtime::CollectionInput;
 use persistence_sqlite::repositories::DataSourceRepo;
+use serde::Deserialize;
 use source_kernel::source_runtime::VerificationBatch;
 
 use super::super::{
@@ -17,8 +19,9 @@ pub(super) fn execute(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let input: NativeInputBinding = serde_json::from_value(activity.parameters["input"].clone())
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let super::probe::Parameters { input } =
+        super::probe::Parameters::deserialize(&activity.parameters)
+            .map_err(|_| RuntimeError::InvalidDefinition)?;
     let capture = &input.capture;
     if activity.subject.source() != Some(capture) {
         return Err(RuntimeError::InvalidDefinition);
@@ -30,7 +33,7 @@ pub(super) fn execute(
     let connection = &context.connection;
     context.require_running_activity(connection, activity)?;
     let scope = super::probe::observation_scope(connection, context.case_root, capture)?;
-    let frozen = load_input(connection, &input, activity, context, &scope)?;
+    let frozen = load_input(&input, activity, context, &scope)?;
     let (mut probe, observations, probed) = observe(&frozen, connection, context)?;
     if matches!(frozen.identity().base(), CollectionInput::Virtual(_)) {
         probe["catalogRegistered"] = true.into();
@@ -113,64 +116,47 @@ fn observe(
 }
 
 fn load_input(
-    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     input: &NativeInputBinding,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
     scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<FrozenCollectionSource, RuntimeError> {
     let capture = &input.capture;
-    let kind = DataSourceRepo::new(connection)
+    let kind = DataSourceRepo::new(&context.connection)
         .source_kind(&domain::DataSourceId(capture.source.source_id.clone()))?;
-    let frozen = match kind {
-        domain::DataSourceKind::Raw | domain::DataSourceKind::E01 => {
-            require_root_or_proof(capture, context)?;
-            FrozenCollectionSource::registered(
-                connection,
-                context.case_root,
-                capture,
-                context.cancel,
-            )
-            .and_then(|frozen| frozen.with_read_tracking(scope.clone(), context.cancel))
+    if matches!(kind, Raw | E01) {
+        require_root_or_proof(capture, context)?;
+    } else if !context.request.source_scope.contains(capture) {
+        super::inputs::validate_proofs(std::slice::from_ref(input), activity, context)?;
+    }
+    open_input(context, capture, kind, Some(scope))
+}
+
+pub(super) fn open_input(
+    context: &ExecutionContext<'_>,
+    capture: &SourceCaptureRef,
+    kind: domain::DataSourceKind,
+    tracking: Option<&source_kernel::source_runtime::SourceReadScope>,
+) -> Result<FrozenCollectionSource, RuntimeError> {
+    let connection = &context.connection;
+    let root = context.case_root;
+    let cancel = context.cancel;
+    let mut frozen = match kind {
+        Raw | E01 => FrozenCollectionSource::registered(connection, root, capture, cancel),
+        CephRbd | NestedRange => {
+            FrozenCollectionSource::virtual_disk(connection, root, capture, cancel)
         }
-        domain::DataSourceKind::MdRaid
-        | domain::DataSourceKind::LvmLogicalVolume
-        | domain::DataSourceKind::CephRbd
-        | domain::DataSourceKind::NestedRange => {
-            if !context.request.source_scope.contains(capture) {
-                super::inputs::validate_proofs(std::slice::from_ref(input), activity, context)?;
-            }
-            if matches!(
-                kind,
-                domain::DataSourceKind::CephRbd | domain::DataSourceKind::NestedRange
-            ) {
-                FrozenCollectionSource::virtual_disk(
-                    connection,
-                    context.case_root,
-                    capture,
-                    context.cancel,
-                )
-                .and_then(|frozen| frozen.with_read_tracking(scope.clone(), context.cancel))
-            } else {
-                FrozenCollectionSource::derived(
-                    connection,
-                    context.case_root,
-                    capture,
-                    context.cancel,
-                )
-            }
+        MdRaid | LvmLogicalVolume => {
+            FrozenCollectionSource::derived(connection, root, capture, cancel)
         }
         _ => return Err(RuntimeError::InvalidDefinition),
     }
     .map_err(super::validation::collection_error)?;
-    restrict(frozen, context, capture)
-}
-
-pub(super) fn restrict(
-    frozen: FrozenCollectionSource,
-    context: &ExecutionContext<'_>,
-    capture: &SourceCaptureRef,
-) -> Result<FrozenCollectionSource, RuntimeError> {
+    if let Some(scope) = tracking.filter(|_| !matches!(kind, MdRaid | LvmLogicalVolume)) {
+        frozen = frozen
+            .with_read_tracking(scope.clone(), cancel)
+            .map_err(super::validation::collection_error)?;
+    }
     match context
         .request
         .version_selection
@@ -204,13 +190,12 @@ pub(super) fn validate_input_result(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
 ) -> Result<(), RuntimeError> {
-    let identity: CollectionInput =
-        serde_json::from_value(result.probe["collectionInput"].clone())?;
+    let identity = CollectionInput::deserialize(&result.probe["collectionInput"])?;
     identity
         .validate_revision(connection, &result.capture.source)
         .map_err(super::inputs::identity_error)?;
-    let ranges: Option<domain::structure::ByteRangeSet> =
-        serde_json::from_value(result.probe["readRanges"].clone())?;
+    let ranges =
+        Option::<domain::structure::ByteRangeSet>::deserialize(&result.probe["readRanges"])?;
     if ranges.as_ref().is_some_and(|ranges| {
         ranges.target_size() != identity.logical_size()
             || ranges
@@ -231,8 +216,9 @@ pub(super) fn validate_input_result(
         return Err(RuntimeError::InvalidOutput);
     }
     if let CollectionInput::MappedVersion(input) = identity.base() {
-        let receipt: domain::structure::VerificationReceipt =
-            serde_json::from_value(result.probe["mappedReadReceipt"].clone())?;
+        let receipt = domain::structure::VerificationReceipt::deserialize(
+            &result.probe["mappedReadReceipt"],
+        )?;
         let scope = super::probe::observation_scope(connection, root, &result.capture)?;
         if receipt.source_revision != result.capture.source
             || receipt.target_fingerprint != input.version.mapping_digest

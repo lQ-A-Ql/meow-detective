@@ -144,7 +144,6 @@ pub struct DerivedPublicationResult {
     pub capture: SourceCaptureRef,
     pub platform: String,
     pub logical_size: u64,
-    pub parents: Vec<NativeInputBinding>,
     pub version: StorageObjectVersion,
     pub publication: NativeCatalogPublication,
     pub manifest: persistence_source::store::SourceGenerationManifest,
@@ -154,8 +153,8 @@ pub struct DerivedPublicationResult {
 
 impl NativeObservationResult {
     pub fn collection_snapshot(&self) -> Result<ImageCollectionCatalogSnapshot, RuntimeError> {
-        let snapshot: ImageCollectionCatalogSnapshot =
-            serde_json::from_value(self.probe["nativeCollection"].clone())?;
+        let snapshot =
+            ImageCollectionCatalogSnapshot::deserialize(&self.probe["nativeCollection"])?;
         if snapshot.observations.len() != self.inputs.len()
             || snapshot.probes.len() != self.inputs.len()
             || snapshot.sources.len() != self.inputs.len()
@@ -163,10 +162,6 @@ impl NativeObservationResult {
             return Err(RuntimeError::InvalidOutput);
         }
         Ok(snapshot)
-    }
-
-    pub fn capture(&self) -> &SourceCaptureRef {
-        &self.capture
     }
 
     pub fn validate_binding(
@@ -235,25 +230,20 @@ impl NativeObservationResult {
 }
 
 impl DerivedPublicationResult {
-    pub fn capture(&self) -> &SourceCaptureRef {
-        &self.capture
-    }
-
     pub fn validate_binding(
         &self,
         subject: &ActivitySubject,
         input_ids: &BTreeSet<String>,
         capabilities: &[CapabilityEntry],
     ) -> Result<(), RuntimeError> {
-        if !NativeInputBinding::matches_set(&self.parents, subject)
-            || self.parents != self.plan.parents
+        if !NativeInputBinding::matches_set(&self.plan.parents, subject)
             || self.publication.source_id != self.capture.source.source_id
             || self.version.mapping_digest != self.plan.fingerprint
             || self.plan.fingerprint != self.plan.plan.fingerprint()?
         {
             return Err(RuntimeError::InvalidOutput);
         }
-        super::validation::bindings(&self.parents, input_ids)?;
+        super::validation::bindings(&self.plan.parents, input_ids)?;
         let scope = capabilities
             .first()
             .ok_or(RuntimeError::InvalidOutput)?

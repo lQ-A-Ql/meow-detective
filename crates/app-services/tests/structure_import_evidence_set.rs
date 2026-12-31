@@ -298,7 +298,7 @@ fn unified_evidence_set_rediscovers_lvm_from_published_md_blocks_with_native_ora
         .iter()
         .find(|entry| entry.capability.kind == CapabilityKind::MemberMetadata)
         .unwrap();
-    assert_eq!(lv.parents[0].capability, member_capability.capability);
+    assert_eq!(lv.plan.parents[0].capability, member_capability.capability);
     for parent in &expected_dependencies {
         assert!(imported
             .derived_record(lv)
