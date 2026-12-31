@@ -12,7 +12,7 @@ pub(in crate::repositories::evidence_lineage_repo) struct NativeConsistencyEvide
     source: SourceRevisionRef,
     observations: Vec<NativeObservation>,
     mapping: Option<StorageObjectVersion>,
-    members: Vec<super::native_members::MemberEvidence>,
+    pub(super) members: Vec<super::native_members::MemberEvidence>,
 }
 
 #[derive(Deserialize)]
@@ -29,12 +29,6 @@ struct MappingOutput {
     version: StorageObjectVersion,
 }
 
-#[derive(Deserialize)]
-struct CephOutput {
-    operation: String,
-    result: Value,
-}
-
 impl NativeConsistencyEvidence {
     pub(super) fn new(
         receipt: &SnapshotAnalysisReceipt,
@@ -43,7 +37,7 @@ impl NativeConsistencyEvidence {
     ) -> LineageRepoResult<Option<Self>> {
         let value = match kind {
             "observation" => {
-                let output: ObservationOutput = serde_json::from_value(payload.clone())?;
+                let output = ObservationOutput::deserialize(payload)?;
                 Self {
                     source: output.capture.source,
                     observations: output.observations,
@@ -53,11 +47,13 @@ impl NativeConsistencyEvidence {
             }
             "derived" => Self::mapping(payload, true)?,
             "ceph" => {
-                let output: CephOutput = serde_json::from_value(payload.clone())?;
-                if output.operation != "rbd" {
+                let operation = payload["operation"]
+                    .as_str()
+                    .ok_or(LineageRepoError::Binding("native Ceph operation"))?;
+                if operation != "rbd" {
                     return Ok(None);
                 }
-                Self::mapping(&output.result, false)?
+                Self::mapping(&payload["result"], false)?
             }
             _ => return Ok(None),
         };
@@ -128,9 +124,9 @@ impl NativeConsistencyEvidence {
     }
 
     fn mapping(payload: &Value, derived: bool) -> LineageRepoResult<Self> {
-        let output: MappingOutput = serde_json::from_value(payload.clone())?;
+        let output = MappingOutput::deserialize(payload)?;
         let members = if derived {
-            super::native_members::collect(payload)?
+            super::native_members::collect(&payload["plan"], &output.version)?
         } else {
             vec![]
         };

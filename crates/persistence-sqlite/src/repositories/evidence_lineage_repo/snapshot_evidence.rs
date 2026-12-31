@@ -6,7 +6,7 @@ pub use analysis::AnalysisRecordSetVerifier;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::evidence_lineage::EvidenceScope;
+use domain::evidence_lineage::{EvidenceRef, EvidenceScope};
 use domain::structure::{SnapshotAnalysisReceipt, TargetCoverage};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -123,6 +123,15 @@ impl SnapshotExecutionEvidence {
 
     pub fn requires_timeline(&self) -> bool {
         self.timeline.is_some()
+    }
+
+    pub fn native_member(&self, index: usize) -> LineageRepoResult<(&Value, &[EvidenceRef])> {
+        let member = self
+            .native_consistency
+            .as_ref()
+            .and_then(|mapping| mapping.members.get(index))
+            .ok_or(LineageRepoError::Binding("native mapping member"))?;
+        Ok((&member.payload, &member.inputs))
     }
 
     pub fn timeline_record(&mut self, record: &Value) -> LineageRepoResult<Vec<u8>> {

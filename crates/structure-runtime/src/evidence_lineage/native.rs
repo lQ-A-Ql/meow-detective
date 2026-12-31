@@ -43,7 +43,7 @@ pub(super) fn prepare(
                     .map(|input| input.capture.source.clone())
                     .collect(),
             )?;
-            super::native_members::prepare(value, prepared)?;
+            super::native_members::prepare(value, &evidence, prepared)?;
         }
         NativeActivityResult::Ceph(
             crate::structure_runtime::native_ceph::NativeCephResult::Rbd(value),

@@ -12,6 +12,85 @@ use persistence_sqlite::{
 };
 
 #[test]
+fn md_lineage_resolves_direct_and_logical_members_from_the_bound_plan() {
+    use domain::structure::{SnapshotAnalysisReceipt, SourceCaptureRef, StructureAttemptRef};
+    use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+    use serde_json::{json, Value};
+    use sha2::{Digest, Sha256};
+
+    let conn = setup();
+    let revisions = SourceRevisionRepo::new(&conn);
+    let acquisition = AcquisitionId("physical".into());
+    let disk = revisions
+        .bind(
+            "case-a",
+            "physical",
+            &SourceRevisionContent::observed(acquisition.clone(), 4096, None),
+            true,
+        )
+        .unwrap();
+    let parent = SourceCaptureRef::new(disk.clone(), acquisition).unwrap();
+    let source = bind_derived(&conn, "md-one");
+    revisions
+        .bind_inputs("case-a", &source.source_id, std::slice::from_ref(&disk))
+        .unwrap();
+    let version = version(disk.clone(), 4, "b".repeat(64));
+    let capture =
+        SourceCaptureRef::new(source.clone(), AcquisitionId("acquisition:md-one".into())).unwrap();
+    let snapshot = |payload: &Value| {
+        let receipt = SnapshotAnalysisReceipt::new(
+            source.clone(),
+            vec![source.clone(), disk.clone()],
+            "md-one".into(),
+            ["member".into()].into(),
+            "generation".into(),
+            version.mapping_digest.clone(),
+            hex::encode(Sha256::digest(serde_json::to_vec(payload).unwrap())),
+            StructureAttemptRef {
+                attempt_id: "attempt".into(),
+                owner: "owner".into(),
+            },
+            "native".into(),
+            version.policy_version.clone(),
+        )
+        .unwrap();
+        SnapshotExecutionEvidence::native(&receipt, "derived", payload)
+    };
+    let mut payload = json!({
+        "capture": capture,
+        "version": version,
+        "plan": {
+            "parents": [{"capture": parent}],
+            "plan": {"kind":"md", "plan":{
+                "sourceContent":[{"input":{"sourcePath":"p.raw"},"windows":[{"start":0,"length":4096}]}],
+                "members":[
+                    {"origin":{"kind":"direct","source_path":"p.raw"}},
+                    {"origin":{"kind":"lvm","identity":{"pvSources":[
+                        {"sourcePath":"p.raw","offset":0},{"sourcePath":"p.raw","offset":2048}
+                    ]}}}
+                ]
+            }}
+        }
+    });
+    let evidence = snapshot(&payload).unwrap();
+    let expected = EvidenceRef::source_revision(disk.clone()).unwrap();
+    for index in 0..2 {
+        let (member, inputs) = evidence.native_member(index).unwrap();
+        assert_eq!(member, &payload["plan"]["plan"]["plan"]["members"][index]);
+        assert_eq!(inputs, std::slice::from_ref(&expected));
+    }
+    assert!(evidence.native_member(2).is_err());
+    payload["plan"]["plan"]["plan"]["sourceContent"][0] = json!({"sourcePath":"unbound.raw"});
+    assert!(snapshot(&payload).is_err());
+    payload["plan"]["plan"]["plan"]["sourceContent"][0] = json!({"sourcePath":"p.raw"});
+    assert!(snapshot(&payload).is_ok());
+    payload["plan"]["parents"][0]["capture"]["source"]["revision"] = (disk.revision + 1).into();
+    assert!(snapshot(&payload).is_err());
+    payload["plan"]["parents"] = json!([]);
+    assert!(snapshot(&payload).is_err());
+}
+
+#[test]
 fn object_identity_stays_stable_while_versions_accumulate() {
     let conn = setup();
     let revisions = SourceRevisionRepo::new(&conn);
