@@ -55,8 +55,8 @@ pub fn prepare(
             deadline_unix_ms: prepared.deadline_unix_ms(),
         }
         .prepare(inputs)?;
+        evidence.begin_membership_page();
         for fact in completed {
-            evidence.begin_membership_page();
             evidence.timeline_record(
                 fact.fact()
                     .record

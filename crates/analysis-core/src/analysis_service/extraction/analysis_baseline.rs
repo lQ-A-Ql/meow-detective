@@ -102,21 +102,28 @@ impl AnalysisBaseline {
                 "analysis baseline catalog changed".into(),
             ));
         }
-        if let Some((confirmed, result)) = selected.as_ref() {
-            verify_confirmed_generation(
-                root,
-                &capture.source.source_id,
-                confirmed,
-                result,
-                cancel,
-            )?;
-        }
+        // For same-generation reuse, retain the snapshot and update sequence
+        // whose record sets were verified.
+        let current_result = match selected.as_ref() {
+            Some((confirmed, result)) if confirmed.generation == current_generation => Some(result),
+            Some((confirmed, result)) => {
+                verify_confirmed_generation(
+                    root,
+                    &capture.source.source_id,
+                    confirmed,
+                    result,
+                    cancel,
+                )?;
+                None
+            }
+            None => None,
+        };
         let store = Arc::new(handle.read_handle());
         let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
             &store,
             &handle,
             &capture.source.source_id,
-            None,
+            current_result,
             cancel,
         )?;
         let (reference, categories) = selected.map_or_else(
@@ -300,7 +307,7 @@ fn confirmed_baseline(
             "artifact result receipt differs".into(),
         ));
     }
-    let output: BaselineOutput = serde_json::from_value(result.output.clone())
+    let output = <BaselineOutput as serde::Deserialize>::deserialize(&result.output)
         .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
     if row.result_generation_name.as_deref() != Some(output.manifest.generation.as_str()) {
         return Err(AnalysisServiceError::InvalidInput(

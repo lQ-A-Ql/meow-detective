@@ -114,7 +114,8 @@ $nativeWriteRoutes = @{
     'sources.case_id(&source_id)? != case_id',
     'storage.import_state != "ready"',
     'DataSourcePlatform::from_storage_str(Some(&storage.platform))?',
-    'admit_kind(request.kind, platform)?',
+    'if !request.kind.supports(platform)',
+    'super::artifact_categories::artifact_extraction_categories(platform).is_some()',
     'source_kernel::source_runtime::binding_for_scope(&request.scope)',
     'SourcePublicationLease::acquire_verified_scope(scope.clone())?'
   )
@@ -296,14 +297,14 @@ if (Test-Path -LiteralPath $extractorPolicyPath -PathType Leaf) {
   }
 }
 
-$relativePath = 'crates/structure-runtime/src/native_processing_service/artifact_execution.rs'
+$relativePath = 'crates/structure-runtime/src/native_processing_service/artifacts.rs'
 $absolutePath = Join-Path $repoRoot $relativePath
 if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
   $content = Read-StrictUtf8 $absolutePath
   foreach ($required in @(
-    'input: &mut AnalysisInput',
-    'super::artifact_categories::artifact_extraction_categories(input.platform())',
-    'analysis_service::run_bound_analysis(input, request, progress)'
+    'let mut analysis = AnalysisInput::new(',
+    'super::artifact_categories::selected(request.kind, analysis.platform())',
+    'analysis_service::run_bound_analysis(&mut analysis, extraction,'
   )) {
     if (-not $content.Contains($required)) {
       $errors.Add("native artifact execution bypasses its bound platform input: $relativePath ($required)")
@@ -454,16 +455,17 @@ foreach ($relativePath in @(
   }
 }
 
-foreach ($relativePath in @(
-  'crates/app-services/src/artifact_service/family_facets.rs',
-  'crates/app-services/src/timeline_service/fjall.rs',
-  'crates/app-services/src/timeline_service/facets/mod.rs'
+foreach ($route in @(
+  @{ Path = 'crates/app-services/src/artifact_service/family_facets.rs'; Call = 'source_db::verified_ready_sources(' },
+  @{ Path = 'crates/app-services/src/timeline_service/sources.rs'; Call = 'source_db::verified_ready_sources(' },
+  @{ Path = 'crates/app-services/src/timeline_service/fjall.rs'; Call = 'super::sources::source_ids(case_conn, case_root, case_id, query.batch_id)' },
+  @{ Path = 'crates/app-services/src/timeline_service/facets/mod.rs'; Call = 'super::sources::source_ids(case_conn, case_root, case_id, request.batch_id.as_deref())' }
 )) {
-  $content = Read-StrictUtf8 (Join-Path $repoRoot $relativePath)
-  if (-not $content.Contains('source_db::verified_ready_sources(') -or
+  $content = Read-StrictUtf8 (Join-Path $repoRoot $route.Path)
+  if (-not $content.Contains($route.Call) -or
       $content.Contains('source_db::ready_data_sources(') -or
       $content -match 'import_state\s*==\s*"failed"') {
-    $errors.Add("native aggregation must verify derived catalog publication: $relativePath")
+    $errors.Add("native aggregation must verify derived catalog publication: $($route.Path)")
   }
 }
 

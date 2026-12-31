@@ -10,6 +10,7 @@ use persistence_source::{
 };
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+use serde::Deserialize;
 
 use super::{
     definition::{append, Fact},
@@ -30,8 +31,7 @@ pub(super) fn prepare(
     let mut inputs = vec![];
     let mut baseline_reference = None;
     if result.profile_id == crate::structure_runtime::native_processing::NATIVE_PROCESSING_ADAPTER {
-        let processing: crate::runs::NativeProcessingResult =
-            serde_json::from_value(result.details.clone())?;
+        let processing = crate::runs::NativeProcessingResult::deserialize(&result.details)?;
         if let Some(baseline) = processing.manifest.baseline {
             let stored = persistence_source::analysis_results::read_analysis_result(
                 root,
@@ -151,6 +151,7 @@ fn artifacts(
                 error => LineagePublicationError::Storage(error),
             })?;
         let mut checked_files = HashSet::new();
+        evidence.begin_membership_page();
         for record in &page.records {
             if let Some(id) = record.source_object_id.as_deref() {
                 if checked_files.insert(id)
@@ -182,7 +183,6 @@ fn append_artifact(
 ) -> LineagePublicationResult<()> {
     let source = &result.source_revision;
     let raw_record = serde_json::to_value(record)?;
-    evidence.begin_membership_page();
     let bytes = evidence.artifact_record(&raw_record)?;
     let record_sha256 = infrastructure::hashing::sha256_bytes(&bytes);
     let generation = prepared.receipt.generation().clone();

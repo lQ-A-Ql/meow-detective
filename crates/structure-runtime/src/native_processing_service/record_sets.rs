@@ -15,40 +15,23 @@ pub(super) fn collect(
     input: &ProcessingInput,
     native: &ReadOnlySourceStorageHandle,
     snapshot: &SourceReadSnapshot,
+    plugin_policy: Option<&str>,
 ) -> Result<Vec<NativeProcessingRecordSet>, NativeProcessingError> {
     let mut output = Vec::new();
-    if matches!(
-        request.kind,
-        NativeProcessingKind::Artifacts
-            | NativeProcessingKind::Email
-            | NativeProcessingKind::Plugins
-    ) {
-        let policy = if matches!(
-            request.kind,
-            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
-        ) {
-            request.read_runtime.plugin_policy_identity(input.platform)
-        } else {
-            analysis_core::analysis_service::analysis_extraction_policy_identity().to_owned()
-        };
-        output.push(digest_pages("artifacts", &policy, request, |cursor| {
-            let page = native.artifact_list_by_source(
+    if request.kind.extracts_artifacts() {
+        let policy = plugin_policy.unwrap_or_else(|| request.kind.producer_policy());
+        output.push(digest_pages("artifacts", policy, request, |cursor| {
+            let page = native.artifact_list_by_source_bounded(
                 snapshot,
                 &input.source_id.0,
                 cursor,
-                ScanDirection::Forward,
                 512,
+                4 * 1024 * 1024,
             )?;
-            Ok((page.records, page.next_cursor))
+            Ok((page.records.into_iter().map(Ok), page.next_cursor))
         })?);
     }
-    if matches!(
-        request.kind,
-        NativeProcessingKind::Artifacts
-            | NativeProcessingKind::Email
-            | NativeProcessingKind::Plugins
-            | NativeProcessingKind::Timeline
-    ) {
+    if request.kind.extracts_artifacts() || request.kind == NativeProcessingKind::Timeline {
         output.push(digest_pages(
             "timeline",
             "timeline-records-v2",
@@ -61,11 +44,7 @@ pub(super) fn collect(
                     512,
                     4 * 1024 * 1024,
                 )?;
-                let records = page
-                    .records
-                    .into_iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()?;
+                let records = page.records.into_iter().map(serde_json::to_value);
                 Ok((records, page.next_cursor))
             },
         )?);
@@ -84,30 +63,32 @@ pub(super) fn collect(
                     ScanDirection::Forward,
                     512,
                 )?;
-                Ok((page.records, page.next_cursor))
+                Ok((page.records.into_iter().map(Ok), page.next_cursor))
             },
         )?);
     }
     Ok(output)
 }
 
-fn digest_pages<T: serde::Serialize>(
+fn digest_pages<T: serde::Serialize, I: Iterator<Item = serde_json::Result<T>>>(
     collection: &str,
     producer_policy: &str,
     request: &NativeProcessingRequest<'_>,
-    mut fetch: impl FnMut(Option<&[u8]>) -> Result<(Vec<T>, Option<Vec<u8>>), NativeProcessingError>,
+    mut fetch: impl FnMut(Option<&[u8]>) -> Result<(I, Option<Vec<u8>>), NativeProcessingError>,
 ) -> Result<NativeProcessingRecordSet, NativeProcessingError> {
     let mut digest = Sha256::new();
     let mut cursor = None;
     let mut count = 0u64;
+    let mut bytes = Vec::new();
     loop {
         check_cancel(&request.cancel)?;
         let (records, next) = fetch(cursor.as_deref())?;
         for record in records {
             check_cancel(&request.cancel)?;
-            let bytes = serde_json::to_vec(&record)?;
+            bytes.clear();
+            serde_json::to_writer(&mut bytes, &record?)?;
             digest.update((bytes.len() as u64).to_le_bytes());
-            digest.update(bytes);
+            digest.update(&bytes);
             count = count
                 .checked_add(1)
                 .ok_or(NativeProcessingError::CountOverflow)?;

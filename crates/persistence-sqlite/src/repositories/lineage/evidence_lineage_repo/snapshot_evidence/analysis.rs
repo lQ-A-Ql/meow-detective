@@ -8,8 +8,7 @@ use sha2::{Digest, Sha256};
 use super::super::{LineageRepoError, LineageRepoResult};
 
 pub struct AnalysisRecordSetVerifier {
-    collection: String,
-    source: SourceRevisionRef,
+    source_id: String,
     expected_count: u64,
     expected_digest: String,
     count: u64,
@@ -53,84 +52,80 @@ impl AnalysisRecordSetVerifier {
         receipt: &SnapshotAnalysisReceipt,
         payload: &Value,
     ) -> LineageRepoResult<Self> {
-        receipt
-            .validate()
-            .map_err(|_| LineageRepoError::Binding("snapshot lineage receipt"))?;
-        if hex::encode(Sha256::digest(serde_json::to_vec(payload)?)) != receipt.output_sha256 {
-            return Err(LineageRepoError::Binding("snapshot lineage payload digest"));
-        }
-        Self::new(receipt, payload, "artifacts")?
+        super::verify_payload(receipt, payload)?;
+        Self::from_manifest(receipt, payload)?
+            .0
             .ok_or(LineageRepoError::Binding("artifact lineage record set"))
     }
 
     pub fn record_artifact(&mut self, payload: &Value) -> LineageRepoResult<()> {
-        let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
-        if record.data_source_id != self.source.source_id {
-            return Err(LineageRepoError::Binding("analysis record membership"));
-        }
-        self.push_bytes(&serde_json::to_vec(&record)?)
+        self.artifact(payload, None).map(|_| ())
     }
 
-    pub(super) fn new(
+    pub(super) fn from_manifest(
         receipt: &SnapshotAnalysisReceipt,
         payload: &Value,
-        collection: &str,
-    ) -> LineageRepoResult<Option<Self>> {
-        let output: Output = serde_json::from_value(payload.clone())?;
+    ) -> LineageRepoResult<(Option<Self>, Option<Self>)> {
+        let output = Output::deserialize(payload)?;
         if output.source_revision != receipt.source_revision {
             return Err(LineageRepoError::Binding("analysis lineage source"));
         }
-        let matching = output
-            .manifest
-            .record_sets
-            .iter()
-            .filter(|record| record.collection == collection)
-            .collect::<Vec<_>>();
-        match matching.as_slice() {
-            [] => Ok(None),
-            [record] => Ok(Some(Self {
-                collection: collection.into(),
-                source: receipt.source_revision.clone(),
+        let mut artifacts = None;
+        let mut timeline = None;
+        for record in output.manifest.record_sets {
+            let slot = match record.collection.as_str() {
+                "artifacts" => &mut artifacts,
+                "timeline" => &mut timeline,
+                _ => continue,
+            };
+            if slot.is_some() {
+                return Err(LineageRepoError::Binding("duplicate analysis record set"));
+            }
+            *slot = Some(Self {
+                source_id: receipt.source_revision.source_id.clone(),
                 expected_count: record.record_count,
-                expected_digest: record.records_sha256.clone(),
+                expected_digest: record.records_sha256,
                 count: 0,
                 digest: Sha256::new(),
-            })),
-            _ => Err(LineageRepoError::Binding("duplicate analysis record set")),
+            });
         }
+        Ok((artifacts, timeline))
     }
 
-    pub(super) fn record(
+    pub(super) fn artifact(
         &mut self,
         payload: &Value,
-        source: &SourceRevisionRef,
-        records: &mut BTreeMap<String, Option<String>>,
+        records: Option<&mut BTreeMap<String, Option<String>>>,
     ) -> LineageRepoResult<Vec<u8>> {
-        let (id, source_id, parent, bytes) = if self.collection == "artifacts" {
-            let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
-            let bytes = serde_json::to_vec(&record)?;
-            (
-                record.id,
-                record.data_source_id,
-                record.source_object_id,
-                bytes,
-            )
-        } else {
-            let record: domain::TimelineEvent = serde_json::from_value(payload.clone())?;
-            let source_id = payload["data_source_id"]
-                .as_str()
-                .ok_or(LineageRepoError::Binding("timeline source"))?
-                .to_owned();
-            (
-                record.id.0,
-                source_id,
-                Some(record.source_object_id),
-                serde_json::to_vec(payload)?,
-            )
-        };
-        if source_id != source.source_id || records.insert(id, parent).is_some() {
+        let record = ArtifactRecord::deserialize(payload)?;
+        if record.data_source_id != self.source_id {
             return Err(LineageRepoError::Binding("analysis record membership"));
         }
+        let bytes = serde_json::to_vec(&record)?;
+        if records.is_some_and(|rows| rows.insert(record.id, record.source_object_id).is_some()) {
+            return Err(LineageRepoError::Binding("analysis record membership"));
+        }
+        self.push_bytes(&bytes)?;
+        Ok(bytes)
+    }
+
+    pub(super) fn timeline(
+        &mut self,
+        payload: &Value,
+        records: &mut BTreeMap<String, Option<String>>,
+    ) -> LineageRepoResult<Vec<u8>> {
+        let record = domain::TimelineEvent::deserialize(payload)?;
+        let source_id = payload["data_source_id"]
+            .as_str()
+            .ok_or(LineageRepoError::Binding("timeline source"))?;
+        if source_id != self.source_id
+            || records
+                .insert(record.id.0, Some(record.source_object_id))
+                .is_some()
+        {
+            return Err(LineageRepoError::Binding("analysis record membership"));
+        }
+        let bytes = serde_json::to_vec(payload)?;
         self.push_bytes(&bytes)?;
         Ok(bytes)
     }

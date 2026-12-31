@@ -26,41 +26,19 @@ pub(super) fn execute(
         )?;
         let extraction = AnalysisRequest {
             baseline,
-            categories: &[],
+            categories: super::artifact_categories::selected(request.kind, analysis.platform())?,
             runtime: &runtime,
             cancel: request.cancel.clone(),
             run_id: request.run_id,
             browser_password: None,
         };
-        if matches!(
-            request.kind,
-            NativeProcessingKind::Email | NativeProcessingKind::Plugins
-        ) {
-            let categories: &'static [&'static str] =
-                if request.kind == NativeProcessingKind::Plugins {
-                    &["PluginArtifacts"]
-                } else {
-                    &["Email"]
-                };
-            super::artifact_execution::execute_selected(
-                &mut analysis,
-                extraction,
-                categories,
-                |update| {
-                    if let Some(progress) = progress {
-                        progress.analysis(update);
-                    }
-                },
-            )?
-        } else {
-            super::artifact_execution::execute(&mut analysis, extraction, |update| {
-                if let Some(progress) = progress {
-                    progress.analysis(update);
-                }
-            })?
-        }
+        analysis_service::run_bound_analysis(&mut analysis, extraction, |update| {
+            if let Some(progress) = progress {
+                progress.analysis(update);
+            }
+        })?
     };
-    if super::artifact_execution::has_retryable_failures(&execution) {
+    if execution.retryable_failure_count > 0 {
         return Err(NativeProcessingError::ArtifactReadFailures {
             count: execution.retryable_failure_count,
             diagnostics: execution.dto.warnings,

@@ -4,12 +4,9 @@ use std::{
 };
 
 use crate::runs::NativeProcessingKind;
-use domain::{
-    structure::{
-        CapabilityKind, CapabilityRef, SourceCaptureRef, StructureGoal, StructureStage,
-        TargetCoverage, VersionSelection,
-    },
-    DataSourcePlatform,
+use domain::structure::{
+    CapabilityKind, CapabilityRef, SourceCaptureRef, StructureGoal, StructureStage, TargetCoverage,
+    VersionSelection,
 };
 use serde::{Deserialize, Serialize};
 
@@ -84,30 +81,21 @@ impl StructureOperation for ProcessingOperation {
         };
         let settings = self.settings(capture, &context.request.resource_policy)?;
         let platform = self.platform(capture, &context.changed.native_roles)?;
-        if (matches!(
-            self.kind,
-            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
-        ) && !matches!(
-            platform,
-            DataSourcePlatform::Windows | DataSourcePlatform::Linux
-        )) || (self.kind == NativeProcessingKind::Android
-            && platform != DataSourcePlatform::Android)
-        {
+        if !self.kind.supports(platform) {
             return Ok(BindingDecision::NotMatched);
         }
         let definition = super::definition::build(
             self,
             &context.changed.scope_id,
-            Parameters {
+            &Parameters {
                 capture: capture.clone(),
                 input: context.changed.capability.clone(),
                 native_roles: context.changed.native_roles.clone(),
                 settings,
-                plugin_policy: matches!(
-                    self.kind,
-                    NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
-                )
-                .then(|| self.read_runtime.plugin_policy_identity(platform)),
+                plugin_policy: self
+                    .kind
+                    .uses_plugins()
+                    .then(|| self.read_runtime.plugin_policy_identity(platform)),
             },
         )?;
         Ok(BindingDecision::Bound(vec![definition]))

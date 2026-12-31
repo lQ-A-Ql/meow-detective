@@ -3,7 +3,6 @@
 mod admission;
 mod android;
 mod artifact_categories;
-mod artifact_execution;
 mod artifact_metrics;
 mod artifacts;
 mod error;
@@ -49,6 +48,14 @@ pub enum NativeProcessingKind {
 }
 
 impl NativeProcessingKind {
+    pub(crate) fn uses_plugins(self) -> bool {
+        matches!(self, Self::Artifacts | Self::Plugins)
+    }
+
+    pub(super) fn extracts_artifacts(self) -> bool {
+        self.uses_plugins() || self == Self::Email
+    }
+
     pub fn producer_policy(self) -> &'static str {
         match self {
             Self::Graph => "source-file-graph-v1",

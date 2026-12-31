@@ -11,13 +11,9 @@ pub fn execute_native_processing(
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let _budget = request.run_budget.enter();
     let mut input = admission::open(&request)?;
-    let artifact_processing = matches!(
-        request.kind,
-        NativeProcessingKind::Artifacts
-            | NativeProcessingKind::Email
-            | NativeProcessingKind::Plugins
-    );
-    let baseline = artifact_processing
+    let baseline = request
+        .kind
+        .extracts_artifacts()
         .then(|| {
             analysis_core::analysis_service::AnalysisBaseline::resolve(
                 &*request.case_conn,
@@ -27,11 +23,10 @@ pub fn execute_native_processing(
             )
         })
         .transpose()?;
-    let plugin_policy = matches!(
-        request.kind,
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
-    )
-    .then(|| request.read_runtime.plugin_policy_identity(input.platform));
+    let plugin_policy = request
+        .kind
+        .uses_plugins()
+        .then(|| request.read_runtime.plugin_policy_identity(input.platform));
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let before = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
@@ -92,8 +87,17 @@ fn finish_result(
         native_handle.timeline_count_by_time(&snapshot, &input.source_id.0, None, None)?;
     let artifact_revision = native_handle.artifact_cursor_revision(&snapshot)?;
     let timeline_revision = native_handle.timeline_cursor_revision(&snapshot)?;
-    let record_sets = record_sets::collect(request, &input, &native_handle, &snapshot)?;
-    let selected_categories = selected_categories(request.kind, input.platform)?;
+    let record_sets = record_sets::collect(
+        request,
+        &input,
+        &native_handle,
+        &snapshot,
+        plugin_policy.as_deref(),
+    )?;
+    let selected_categories = super::artifact_categories::selected(request.kind, input.platform)?
+        .iter()
+        .map(|category| (*category).to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
     let mut covered_categories = baseline
         .as_ref()
         .map(|baseline| baseline.covered_categories().clone())
@@ -154,25 +158,6 @@ fn finish_result(
         },
         details: output.details,
     })
-}
-
-fn selected_categories(
-    kind: NativeProcessingKind,
-    platform: domain::DataSourcePlatform,
-) -> Result<std::collections::BTreeSet<String>, NativeProcessingError> {
-    let categories: &[&str] = match kind {
-        NativeProcessingKind::Plugins => &["PluginArtifacts"],
-        NativeProcessingKind::Email => &["Email"],
-        NativeProcessingKind::Artifacts => {
-            super::artifact_categories::artifact_extraction_categories(platform)
-                .ok_or(NativeProcessingError::UnsupportedInput { kind })?
-        }
-        _ => &[],
-    };
-    Ok(categories
-        .iter()
-        .map(|category| (*category).to_owned())
-        .collect())
 }
 
 fn execute_kind(

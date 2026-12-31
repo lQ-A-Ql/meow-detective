@@ -72,7 +72,9 @@ pub(super) fn open(
         return Err(NativeProcessingError::CatalogUnavailable);
     }
     let platform = DataSourcePlatform::from_storage_str(Some(&storage.platform))?;
-    admit_kind(request.kind, platform)?;
+    if !request.kind.supports(platform) {
+        return Err(NativeProcessingError::UnsupportedInput { kind: request.kind });
+    }
     let revision = request.capture.source.clone();
     let scope = request.scope.clone();
     let source =
@@ -91,28 +93,15 @@ pub(super) fn open(
     })
 }
 
-fn admit_kind(
-    kind: NativeProcessingKind,
-    platform: DataSourcePlatform,
-) -> Result<(), NativeProcessingError> {
-    let admitted = match kind {
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins => {
-            matches!(
-                platform,
-                DataSourcePlatform::Windows | DataSourcePlatform::Linux
-            )
+impl NativeProcessingKind {
+    pub(crate) fn supports(self, platform: DataSourcePlatform) -> bool {
+        match self {
+            Self::Artifacts | Self::Plugins => {
+                super::artifact_categories::artifact_extraction_categories(platform).is_some()
+            }
+            Self::Email => platform == DataSourcePlatform::Windows,
+            Self::Android => cfg!(feature = "android") && platform == DataSourcePlatform::Android,
+            Self::Graph | Self::Platform | Self::Search | Self::Timeline => true,
         }
-        NativeProcessingKind::Email => platform == DataSourcePlatform::Windows,
-        NativeProcessingKind::Android => {
-            cfg!(feature = "android") && platform == DataSourcePlatform::Android
-        }
-        NativeProcessingKind::Graph
-        | NativeProcessingKind::Platform
-        | NativeProcessingKind::Search
-        | NativeProcessingKind::Timeline => true,
-    };
-    if !admitted {
-        return Err(NativeProcessingError::UnsupportedInput { kind });
     }
-    Ok(())
 }

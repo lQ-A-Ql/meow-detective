@@ -31,6 +31,11 @@ pub fn publish_processing_capability(
         NativeProcessingKind::Timeline => "timeline",
         NativeProcessingKind::Email => return Ok(()),
     };
+    let complete = if result.kind.uses_plugins() {
+        result.artifacts_complete()
+    } else {
+        result.is_complete()
+    };
     let progress_done = i64::try_from(result.counts.scanned_inputs).map_err(|_| {
         ProcessingPublicationError::CountOutOfRange {
             field: "scanned_inputs",
@@ -46,14 +51,7 @@ pub fn publish_processing_capability(
             && result.platform == DataSourcePlatform::Unknown
         {
             "notApplicable"
-        } else if if matches!(
-            result.kind,
-            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
-        ) {
-            result.artifacts_complete()
-        } else {
-            result.is_complete()
-        } {
+        } else if complete {
             "ready"
         } else {
             "partial"

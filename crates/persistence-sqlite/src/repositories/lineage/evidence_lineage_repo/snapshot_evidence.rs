@@ -13,6 +13,16 @@ use sha2::{Digest, Sha256};
 
 use super::{LineageRepoError, LineageRepoResult};
 
+fn verify_payload(receipt: &SnapshotAnalysisReceipt, payload: &Value) -> LineageRepoResult<()> {
+    receipt
+        .validate()
+        .map_err(|_| LineageRepoError::Binding("snapshot lineage receipt"))?;
+    if receipt.output_sha256 != hex::encode(Sha256::digest(serde_json::to_vec(payload)?)) {
+        return Err(LineageRepoError::Binding("snapshot lineage payload digest"));
+    }
+    Ok(())
+}
+
 pub struct SnapshotExecutionEvidence {
     pub(super) receipt: SnapshotAnalysisReceipt,
     pub(super) native_kind: Option<String>,
@@ -69,8 +79,8 @@ impl SnapshotExecutionEvidence {
         let mut value = Self::new(receipt, payload)?;
         value.analysis_profile = Some(profile.into());
         if profile == "native-processing" {
-            value.analysis = AnalysisRecordSetVerifier::new(receipt, payload, "artifacts")?;
-            value.timeline = AnalysisRecordSetVerifier::new(receipt, payload, "timeline")?;
+            (value.analysis, value.timeline) =
+                AnalysisRecordSetVerifier::from_manifest(receipt, payload)?;
             value.complete = value.analysis.is_none() && value.timeline.is_none();
         }
         Ok(value)
@@ -97,7 +107,7 @@ impl SnapshotExecutionEvidence {
             .analysis
             .as_mut()
             .ok_or(LineageRepoError::Binding("artifact lineage record set"))?;
-        analysis.record(record, &self.receipt.source_revision, &mut self.artifacts)
+        analysis.artifact(record, Some(&mut self.artifacts))
     }
 
     pub fn finish(&mut self) -> LineageRepoResult<()> {
@@ -139,17 +149,11 @@ impl SnapshotExecutionEvidence {
         self.timeline
             .as_mut()
             .ok_or(LineageRepoError::Binding("timeline record set"))?
-            .record(record, &self.receipt.source_revision, &mut self.timelines)
+            .timeline(record, &mut self.timelines)
     }
 
     fn new(receipt: &SnapshotAnalysisReceipt, payload: &Value) -> LineageRepoResult<Self> {
-        receipt
-            .validate()
-            .map_err(|_| LineageRepoError::Binding("snapshot lineage receipt"))?;
-        let digest = hex::encode(Sha256::digest(serde_json::to_vec(payload)?));
-        if receipt.output_sha256 != digest {
-            return Err(LineageRepoError::Binding("snapshot lineage payload digest"));
-        }
+        verify_payload(receipt, payload)?;
         Ok(Self {
             receipt: receipt.clone(),
             native_kind: None,

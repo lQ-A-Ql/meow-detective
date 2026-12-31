@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use std::collections::BTreeSet;
 
 use domain::structure::{
@@ -12,7 +13,7 @@ use super::{
 pub(super) fn build(
     operation: &ProcessingOperation,
     scope_id: &str,
-    parameters: Parameters,
+    parameters: &Parameters,
 ) -> Result<ActivityDefinition, RuntimeError> {
     validate_input(&parameters.capture, &parameters.input)?;
     let subject = ActivitySubject::Source {
@@ -63,20 +64,19 @@ pub(super) fn parameters(
     activity: &ActivityDefinition,
     context: &super::super::ExecutionContext<'_>,
 ) -> Result<Parameters, RuntimeError> {
-    let parameters: Parameters = serde_json::from_value(activity.parameters.clone())
+    let parameters = Parameters::deserialize(&activity.parameters)
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     let platform = operation.platform(&parameters.capture, &parameters.native_roles)?;
-    let expected_plugins = matches!(
-        operation.kind,
-        crate::runs::NativeProcessingKind::Artifacts | crate::runs::NativeProcessingKind::Plugins
-    )
-    .then(|| operation.read_runtime.plugin_policy_identity(platform));
+    let expected_plugins = operation
+        .kind
+        .uses_plugins()
+        .then(|| operation.read_runtime.plugin_policy_identity(platform));
     if !matches_request(context.request, &parameters.input.view_id)
         || parameters.capture.source.case_id != context.request.case_id
         || parameters.settings
             != operation.settings(&parameters.capture, &context.request.resource_policy)?
         || parameters.plugin_policy != expected_plugins
-        || build(operation, &activity.scope_id, parameters.clone())? != *activity
+        || build(operation, &activity.scope_id, &parameters)? != *activity
     {
         return Err(RuntimeError::InvalidDefinition);
     }

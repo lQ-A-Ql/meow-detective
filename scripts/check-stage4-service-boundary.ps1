@@ -392,8 +392,8 @@ Assert-MaskedPattern `
   '\bceph_reconstruction\b' `
   'derived_source_service must retain the native Ceph materialization use case'
 Assert-MaskedPattern `
-  'crates/structure-runtime/src/native_processing_service/artifact_execution.rs' `
-  '\banalysis_service\b' `
+  'crates/structure-runtime/src/native_processing_service/artifacts.rs' `
+  '\banalysis_service\s*::\s*run_bound_analysis\b' `
   'native artifact execution must delegate through analysis_service'
 Assert-MaskedPattern `
   'crates/structure-runtime/src/native_processing_service/graph.rs' `
