@@ -25,7 +25,7 @@ pub(crate) mod native_ceph;
 pub(crate) mod native_discovery;
 mod native_output;
 pub(crate) mod native_processing;
-pub(crate) mod native_read_trace;
+pub(crate) use evidence_lineage::native_read_trace;
 mod native_result;
 pub(crate) mod native_topology;
 pub(crate) mod native_unlocked_catalog;

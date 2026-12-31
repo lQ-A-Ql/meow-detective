@@ -62,6 +62,7 @@ members = [
   "crates/import-core",
   "crates/source-reconstruction",
   "crates/structure-runtime",
+  "crates/evidence-lineage",
   "crates/mcp-adapter",
 ]
 exclude = [
@@ -277,6 +278,7 @@ emulation-services = { path = "crates/emulation-services" }
 import-core = { path = "crates/import-core", default-features = false }
 source-reconstruction = { path = "crates/source-reconstruction" }
 structure-runtime = { path = "crates/structure-runtime", default-features = false }
+evidence-lineage = { path = "crates/evidence-lineage" }
 
 [profile.dev.package.xxhash-rust]
 opt-level = 3

@@ -1,0 +1,31 @@
+[lints]
+workspace = true
+
+[package]
+name = "evidence-lineage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+blake3.workspace = true
+domain.workspace = true
+evidence-core.workspace = true
+infrastructure.workspace = true
+persistence-source.workspace = true
+persistence-sqlite.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+source-kernel.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+evidence-access.workspace = true
+persistence-source = { workspace = true, features = ["test-fixtures"] }
+persistence-sqlite = { workspace = true, features = ["test-fixtures"] }
+tempfile.workspace = true

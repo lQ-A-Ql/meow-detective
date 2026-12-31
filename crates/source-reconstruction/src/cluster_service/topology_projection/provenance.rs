@@ -1,5 +1,4 @@
-use super::facts::TopologyAssertionRecord;
-use super::SourceTopologyFacts;
+use super::{SourceTopologyFacts, TopologyAssertionRecord};
 
 pub(super) fn collect(facts: &SourceTopologyFacts) -> Vec<TopologyAssertionRecord> {
     let source = &facts.capture.source;

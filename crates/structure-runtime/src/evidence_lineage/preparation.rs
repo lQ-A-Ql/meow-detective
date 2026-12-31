@@ -1,9 +1,8 @@
-use std::{ops::Deref, path::Path, sync::atomic::AtomicBool};
+use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::ReceiptRef;
 use domain::structure::{RunOwner, StructureResourcePolicy};
-use persistence_source::analysis_results::SourcePageStorage;
-use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+pub(super) use evidence_lineage::LineagePreparation;
 
 use crate::structure_runtime::{
     native_catalog::NativeNamespacePages, ActivityDefinition, ActivityOutput, ActivityProof,
@@ -11,33 +10,7 @@ use crate::structure_runtime::{
 };
 use source_kernel::{resources::Resources, source_runtime::FileNamespaceSnapshot};
 
-use super::{
-    encoded_fact::EncodedLineageFact,
-    page_writer::{PageWriter, SealedPages},
-    pages::{LineageBinding, LineageManifest},
-    LineagePublicationError, LineagePublicationResult,
-};
-
-pub struct PreparedLineage {
-    pub(super) pages: SealedPages,
-    pub(super) snapshot: Option<SnapshotExecutionEvidence>,
-}
-
-pub(super) struct LineagePreparation<'storage> {
-    binding: LineageBinding,
-    pub(super) native: &'storage SourcePageStorage,
-    writer: PageWriter,
-    pub snapshot: Option<SnapshotExecutionEvidence>,
-    deadline_unix_ms: Option<u64>,
-}
-
-impl Deref for LineagePreparation<'_> {
-    type Target = LineageBinding;
-
-    fn deref(&self) -> &Self::Target {
-        &self.binding
-    }
-}
+use super::{LineageBinding, LineagePublicationError, LineagePublicationResult, PreparedLineage};
 
 pub(crate) fn worker_resources(
     output: &ActivityOutput,
@@ -51,7 +24,7 @@ pub(crate) fn worker_resources(
             0,
         ),
         Some(_) => (
-            PageWriter::working_set_bytes(page_bytes).ok_or(RuntimeError::Capacity)?,
+            LineagePreparation::working_set_bytes(page_bytes).ok_or(RuntimeError::Capacity)?,
             0,
             0,
         ),
@@ -75,7 +48,7 @@ fn namespace_preparation_bytes(lineage_page: u64, namespace_page: u64) -> Option
     // Lineage construction keeps its writer, input page and encoded facts together.
     let validation = FileNamespaceSnapshot::working_set_bytes(namespace_page)?;
     let lineage = NativeNamespacePages::working_set_bytes(namespace_page)?
-        .checked_add(PageWriter::working_set_bytes(lineage_page)?)?
+        .checked_add(LineagePreparation::working_set_bytes(lineage_page)?)?
         .checked_add(super::namespace::fact_working_set_bytes(lineage_page)?)?;
     Some(validation.max(lineage))
 }
@@ -101,59 +74,38 @@ pub fn prepare(
     let binding = binding(owner, activity, output)?;
     let origin = super::origin::from_output(connection, root, output)?;
     let verification = super::origin::verification(output)?;
-    let writer = PageWriter::new(binding.clone(), origin, verification, policy, cancel)?;
-    let native = SourcePageStorage::open(
+    let prepared = LineagePreparation::build(
         root,
-        binding.receipt.generation().source_revision(),
-        writer.manifest.origin.scope(),
-        output.proof.attempt(),
-    )?;
-    match output.proof.as_ref() {
-        ActivityProof::Range(proof) => native.require_range_inputs(proof.receipt())?,
-        ActivityProof::Snapshot(proof) => native.require_snapshot_inputs(proof.receipt())?,
-    }
-    let mut prepared = LineagePreparation {
         binding,
-        native: &native,
-        writer,
-        snapshot: None,
-        deadline_unix_ms: policy.deadline_unix_ms,
-    };
-    match output.proof.as_ref() {
-        ActivityProof::Range(proof) => {
-            super::range::prepare(activity, proof.receipt(), &mut prepared)?;
-            super::range_trace::prepare(
-                connection,
-                activity,
-                proof.receipt(),
-                cancel,
-                &mut prepared,
-            )?;
-        }
-        ActivityProof::Snapshot(proof) => {
-            if let Some(native) = &output.native {
-                super::native::prepare(
-                    connection,
-                    root,
-                    native,
-                    proof.receipt(),
-                    cancel,
-                    &mut prepared,
-                )?;
-            } else if let Some(analysis) = &output.analysis {
-                super::analysis::prepare(connection, root, analysis, cancel, &mut prepared)?;
-            } else {
-                return Err(LineagePublicationError::Binding);
+        origin,
+        verification,
+        policy,
+        cancel,
+        |prepared| match output.proof.as_ref() {
+            ActivityProof::Range(proof) => {
+                prepared.range(connection, &activity.subject, proof.receipt(), cancel)
             }
-        }
-    }
-    let LineagePreparation {
-        writer, snapshot, ..
-    } = prepared;
-    let pages = writer.finish(native)?;
-    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+            ActivityProof::Snapshot(proof) => {
+                prepared.require_snapshot_inputs(proof.receipt())?;
+                if let Some(native) = &output.native {
+                    super::native::prepare(
+                        connection,
+                        root,
+                        native,
+                        proof.receipt(),
+                        cancel,
+                        prepared,
+                    )
+                } else if let Some(analysis) = &output.analysis {
+                    super::analysis::prepare(connection, root, analysis, cancel, prepared)
+                } else {
+                    Err(LineagePublicationError::Binding)
+                }
+            }
+        },
+    )?;
     output.proof.validate()?;
-    Ok(PreparedLineage { pages, snapshot })
+    Ok(prepared)
 }
 
 fn binding(
@@ -194,34 +146,6 @@ fn binding(
         parser_version,
         policy_version,
     })
-}
-
-impl LineagePreparation<'_> {
-    pub(super) fn push_fact(&mut self, fact: EncodedLineageFact) -> LineagePublicationResult<()> {
-        self.writer.push(self.native, fact)
-    }
-
-    pub(super) fn page_rows(&self) -> usize {
-        self.writer.manifest.page_rows as usize
-    }
-
-    pub(super) fn page_bytes(&self) -> u64 {
-        self.writer.manifest.page_bytes
-    }
-
-    pub(super) fn deadline_unix_ms(&self) -> Option<u64> {
-        self.deadline_unix_ms
-    }
-}
-
-impl PreparedLineage {
-    pub fn checkpoint(&self) -> LineagePublicationResult<super::manifest::LineageCheckpoint> {
-        self.pages.identity.checkpoint(super::manifest::PROJECTION)
-    }
-
-    pub fn manifest(&self) -> &LineageManifest {
-        &self.pages.manifest
-    }
 }
 
 #[cfg(test)]

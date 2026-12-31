@@ -574,7 +574,7 @@
       "code": [
         {"path": "crates/structure-runtime/src/structure_runtime/native_topology.rs", "anchor": "pub fn register_native_topology("},
         {"path": "crates/source-reconstruction/src/cluster_service/topology_projection.rs", "anchor": "pub fn observe_source_topology("},
-        {"path": "crates/structure-runtime/src/evidence_lineage/topology_projection.rs", "anchor": "fn project_source("},
+        {"path": "crates/evidence-lineage/src/topology_projection.rs", "anchor": "fn project("},
         {"path": "crates/source-reconstruction/src/cluster_service/kubernetes_dispatch.rs", "anchor": "pub fn parse_kubernetes_artifact("}
       ],
       "boundaries": ["Projection validates explicitly selected published source revisions and does not require all evidence-set members to succeed", "Scope membership and observed/declared evidence are distinct", "etcd page inventory and WAL framing do not establish decoded Kubernetes state"]

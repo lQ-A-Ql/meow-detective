@@ -15,7 +15,7 @@ use import_core::processing::ImportAnalysisMode;
 
 use super::{ExecutableRegistry, RuntimeError};
 
-pub const NATIVE_PROCESSING_ADAPTER: &str = "native-processing";
+pub use evidence_lineage::NATIVE_PROCESSING_ADAPTER;
 pub const NATIVE_PROCESSING_VERSION: &str = "native-processing/1";
 pub use selection::NativeProcessingSelection;
 pub use settings::ProcessingSettings as NativeProcessingSettings;

@@ -87,7 +87,14 @@ pub(super) fn prepare(
         artifacts(connection, root, result, cancel, prepared, &mut evidence)?;
     }
     if evidence.requires_timeline() {
-        super::timeline::prepare(root, result, cancel, prepared, &mut evidence)?;
+        evidence_lineage::prepare_timeline(
+            root,
+            &result.source_revision,
+            &result.details["kind"],
+            cancel,
+            prepared,
+            &mut evidence,
+        )?;
     }
     evidence.finish()?;
     prepared.snapshot = Some(evidence);

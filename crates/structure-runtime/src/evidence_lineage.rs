@@ -1,62 +1,43 @@
-//! Publishes native execution facts through the existing lineage repository.
+//! Convert runtime outputs into evidence facts at the activity boundary.
 
 mod analysis;
-mod definition;
-mod encoded_fact;
-mod error;
-mod investigation;
-mod manifest;
 mod namespace;
 mod native;
 mod native_mapping;
 mod native_members;
 mod native_observations;
 mod origin;
-mod page_prefetch;
-mod page_storage;
-mod page_writer;
-mod pages;
-mod pending;
 mod preparation;
-mod projection;
-mod projection_pipeline;
-mod publication;
-mod range;
-mod range_trace;
-mod record_batch;
-mod recovery;
-mod recovery_manifest;
-mod recovery_state;
-mod restore;
 mod source_metadata;
-mod timeline;
-mod timeline_batch;
 mod topology;
-mod topology_projection;
-
-pub use error::LineagePublicationError;
-pub use manifest::LineageCheckpoint;
-pub use pages::{
-    LineageBinding, LineageManifest, LineageOrigin, LineagePageCursor, LineageVerification,
+use ::evidence_lineage::definition;
+pub use ::evidence_lineage::{
+    checkpoint_for_intent, drain, recover, recover_pending_for_run, LineageBinding,
+    LineageCheckpoint, LineageDrainReport, LineageManifest, LineageOrigin, LineagePageCursor,
+    LineagePublicationError, LineagePublicationResult, LineageVerification, PreparedLineage,
+    RecoveredLineage, RunLineageRecoveryReport, NATIVE_LINEAGE_PROJECTION,
 };
-pub(crate) use pending::RecoveryCursor;
-pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
+pub(crate) use ::evidence_lineage::{projection_now_ms, RecoveryCursor};
+pub use preparation::prepare;
 pub(crate) use preparation::worker_resources;
-pub use preparation::{prepare, PreparedLineage};
-pub use projection::{drain, drain_in_session, LineageDrainReport};
-pub use publication::stage_in_transaction;
-pub use recovery::{recover, RecoveredLineage};
-pub use recovery_manifest::checkpoint_for_intent;
-pub const NATIVE_LINEAGE_PROJECTION: &str = manifest::PROJECTION;
 
-pub type LineagePublicationResult<T> = Result<T, LineagePublicationError>;
-
-pub(crate) fn projection_now_ms() -> LineagePublicationResult<u64> {
-    u64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(std::io::Error::other)?
-            .as_millis(),
+pub fn stage_in_transaction(
+    transaction: &persistence_sqlite::CaseWriteTx<'_>,
+    owner: &domain::structure::RunOwner,
+    activity: &crate::structure_runtime::ActivityDefinition,
+    output: &crate::structure_runtime::ActivityOutput,
+    prepared: &PreparedLineage,
+) -> LineagePublicationResult<LineageCheckpoint> {
+    ::evidence_lineage::stage_in_transaction(
+        transaction,
+        owner,
+        &activity
+            .key()
+            .map_err(|_| LineagePublicationError::Binding)?,
+        &activity
+            .definition_digest()
+            .map_err(|_| LineagePublicationError::Binding)?,
+        output.proof.id(),
+        prepared,
     )
-    .map_err(|_| LineagePublicationError::Binding)
 }

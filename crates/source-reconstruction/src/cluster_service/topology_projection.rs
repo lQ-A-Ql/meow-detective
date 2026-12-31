@@ -6,7 +6,6 @@ use persistence_source::repositories::FileRepo;
 
 mod ceph;
 mod configuration;
-mod facts;
 mod helpers;
 mod kubernetes;
 mod provenance;
@@ -14,7 +13,7 @@ mod pve;
 mod resources;
 mod system;
 
-pub use facts::{SourceTopologyFacts, TopologyAssertionRecord};
+pub use evidence_lineage::{SourceTopologyFacts, TopologyAssertionRecord};
 
 /// Observe one published source without changing source or case storage.
 ///

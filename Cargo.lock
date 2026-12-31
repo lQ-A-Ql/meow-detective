@@ -2264,6 +2264,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "evidence-lineage"
+version = "0.1.1"
+dependencies = [
+ "blake3",
+ "chrono",
+ "domain",
+ "evidence-access",
+ "evidence-core",
+ "infrastructure",
+ "persistence-source",
+ "persistence-sqlite",
+ "rayon",
+ "serde",
+ "serde_json",
+ "source-kernel",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "evidence-mount"
 version = "0.1.1"
 dependencies = [
@@ -6802,6 +6824,7 @@ dependencies = [
  "domain",
  "evidence-access",
  "evidence-core",
+ "evidence-lineage",
  "flate2",
  "fs-btrfs",
  "fs-ext4",
@@ -6962,6 +6985,7 @@ dependencies = [
  "domain",
  "evidence-access",
  "evidence-core",
+ "evidence-lineage",
  "flate2",
  "fs-lvm",
  "hex",

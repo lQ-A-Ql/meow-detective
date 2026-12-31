@@ -97,10 +97,12 @@ pub(super) fn prepare(
             });
         }
         let binding: &super::LineageBinding = prepared;
-        let facts =
-            super::record_batch::prepare(facts, cancel, prepared.deadline_unix_ms(), |fact| {
-                super::definition::prepare(binding, fact)
-            })?;
+        let facts = evidence_lineage::prepare_records(
+            facts,
+            cancel,
+            prepared.deadline_unix_ms(),
+            |fact| super::definition::prepare(binding, fact),
+        )?;
         for fact in facts {
             prepared.push_fact(fact)?;
         }

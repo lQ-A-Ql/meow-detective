@@ -12,7 +12,7 @@ use super::{
     LayerAnalysisResult, RuntimeError, StructureOperation,
 };
 
-pub const NATIVE_TOPOLOGY_ADAPTER: &str = "native-topology";
+pub use evidence_lineage::NATIVE_TOPOLOGY_ADAPTER;
 pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/4";
 
 #[derive(Serialize, Deserialize)]

@@ -3,26 +3,27 @@ use std::path::Path;
 use domain::DataSourceId;
 use persistence_source::analysis_results::{read_analysis_result_with_scope, AnalysisResultScope};
 use persistence_sqlite::repositories::DataSourceRepo;
-use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use crate::structure_runtime::{ActivityOutput, ActivityProof, NativeActivityResult};
 
-use super::{pages::LineageOrigin, LineagePublicationError, LineagePublicationResult};
+use super::{
+    LineageOrigin, LineagePublicationError, LineagePublicationResult, LineageVerification,
+};
 
 pub(super) fn verification(
     output: &ActivityOutput,
-) -> LineagePublicationResult<super::pages::LineageVerification> {
+) -> LineagePublicationResult<LineageVerification> {
     use domain::evidence_lineage::{EvidenceScope, VerificationKind};
     let (kind, scope) = match output.proof.as_ref() {
         ActivityProof::Range(proof) => (
-            super::range_trace::verification(proof.receipt()),
+            evidence_lineage::range_verification(proof.receipt()),
             EvidenceScope::bytes(proof.receipt().ranges.clone())?,
         ),
         ActivityProof::Snapshot(_) => {
             (VerificationKind::MetadataAnalysis, EvidenceScope::subject())
         }
     };
-    Ok(super::pages::LineageVerification {
+    Ok(LineageVerification {
         kind,
         scope,
         coverage: None,
@@ -76,44 +77,4 @@ pub(super) fn from_output(
             .as_ref()
             .map(|analysis| analysis.profile_id.clone()),
     })
-}
-
-pub(super) fn restore(
-    root: &Path,
-    manifest: &super::LineageManifest,
-) -> LineagePublicationResult<Option<SnapshotExecutionEvidence>> {
-    let LineageOrigin::Snapshot {
-        reference,
-        scope,
-        native_kind,
-        analysis_profile,
-    } = &manifest.origin
-    else {
-        return Ok(None);
-    };
-    let stored = read_analysis_result_with_scope(
-        root,
-        manifest.binding.receipt.generation().source_revision(),
-        manifest.binding.receipt.id(),
-        *scope,
-    )?;
-    if stored.reference != *reference
-        || domain::evidence_lineage::ReceiptRef::from_snapshot(&stored.receipt)?
-            != manifest.binding.receipt
-    {
-        return Err(LineagePublicationError::Binding);
-    }
-    match (native_kind, analysis_profile) {
-        (Some(kind), None) => Ok(Some(SnapshotExecutionEvidence::native(
-            &stored.receipt,
-            kind,
-            &stored.output,
-        )?)),
-        (None, Some(profile)) => Ok(Some(SnapshotExecutionEvidence::analysis(
-            &stored.receipt,
-            profile,
-            &stored.output,
-        )?)),
-        _ => Err(LineagePublicationError::Binding),
-    }
 }

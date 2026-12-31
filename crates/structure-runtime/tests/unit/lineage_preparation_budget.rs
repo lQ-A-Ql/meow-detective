@@ -1,4 +1,4 @@
-use super::{namespace_preparation_bytes, NativeNamespacePages, PageWriter};
+use super::{namespace_preparation_bytes, LineagePreparation, NativeNamespacePages};
 use source_kernel::resources::{ResourceError, ResourcePool, Resources};
 use std::sync::atomic::AtomicBool;
 
@@ -48,7 +48,7 @@ fn native_namespace_reservation_defers_before_paging_and_covers_overlapping_gran
     let writer = child
         .try_acquire(
             Resources {
-                bytes: PageWriter::working_set_bytes(page).unwrap(),
+                bytes: LineagePreparation::working_set_bytes(page).unwrap(),
                 ..Default::default()
             },
             None,

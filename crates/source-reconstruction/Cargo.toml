@@ -38,6 +38,7 @@ ceph-wire.workspace = true
 evidence-access.workspace = true
 tempfile.workspace = true
 evidence-core.workspace = true
+evidence-lineage.workspace = true
 
 [dev-dependencies]
 source-reconstruction = { path = ".", features = ["test-fixtures"] }

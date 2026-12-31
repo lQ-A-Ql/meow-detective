@@ -585,7 +585,7 @@ fn execute(
     .unwrap();
     session.lease_duration_ms = scenario.lease_ms;
     if phase == "during_projection" {
-        let first = evidence_lineage::drain_in_session(
+        let first = ::evidence_lineage::drain_in_session(
             connection,
             &mut recovered,
             "first-projector",
@@ -600,7 +600,7 @@ fn execute(
         persistence_sqlite::test_fixtures::exit_before_projection_completion(connection, 73)
             .unwrap();
     }
-    evidence_lineage::drain_in_session(
+    ::evidence_lineage::drain_in_session(
         connection,
         &mut recovered,
         "first-projector",
