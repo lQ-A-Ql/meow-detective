@@ -1,5 +1,6 @@
 mod error;
 mod external_evidence;
+mod import_batch;
 mod submission;
 
 use std::sync::Arc;
@@ -32,10 +33,10 @@ pub use error::AnalysisError;
 pub use external_evidence::{
     list_external_evidence_sets, register_external_evidence_manifest, ExternalEvidenceServiceError,
 };
+pub use import_batch::{get_import_batch_summary, list_import_batches};
 pub use source_reconstruction::cluster_service::{
-    get_linux_evidence_events, get_source_kubernetes_cluster_summary,
+    get_import_batch_events, get_source_kubernetes_cluster_summary,
 };
-pub use structure_runtime::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 
 #[derive(Default)]
 pub struct AnalysisService;

@@ -158,26 +158,24 @@ export async function getLinuxArtifactSummary(request: AnalysisExtractionPageReq
   return analysisProjection(Linux.LinuxArtifactSummarySchema, protobufValue(response.result));
 }
 
-export async function getLinuxEvidenceSetSummary(caseId: string, importSetId: string) {
+export async function getImportBatchSummary(caseId: string, batchId: string) {
   const response = await apiClient.requestProto(
-    COMMANDS.analysis.GET_LINUX_EVIDENCE_SET_SUMMARY,
-    Cluster.LinuxEvidenceSetRequestSchema,
-    { caseId, importSetId },
-    Cluster.LinuxEvidenceSetSummaryResponseSchema,
+    COMMANDS.analysis.GET_IMPORT_BATCH_SUMMARY,
+    Cluster.ImportBatchRequestSchema,
+    { caseId, batchId },
+    Cluster.ImportBatchSummaryResponseSchema,
   );
-  return analysisProjection(Cluster.LinuxEvidenceSetSummarySchema, protobufValue(response.result));
+  return protobufValue(response.result);
 }
 
-export async function listLinuxEvidenceSets(caseId: string) {
+export async function listImportBatches(caseId: string) {
   const response = await apiClient.requestProto(
-    COMMANDS.analysis.LIST_LINUX_EVIDENCE_SETS,
+    COMMANDS.analysis.LIST_IMPORT_BATCHES,
     CaseRequestSchema,
     { caseId },
-    Cluster.LinuxEvidenceSetsResponseSchema,
+    Cluster.ImportBatchesResponseSchema,
   );
-  return protobufValue(response.result).items.map((value) =>
-    analysisProjection(Cluster.LinuxEvidenceSetListItemSchema, value),
-  );
+  return protobufValue(response.result).items;
 }
 
 export async function registerExternalEvidenceManifest(caseId: string, manifestJson: string) {

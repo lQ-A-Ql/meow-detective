@@ -51,19 +51,3 @@ message EvtxApplicationEvent {
 message EvtxEventSummaryResponse {
   oneof result { EvtxEventSummary value = 1; meow.common.v1.RpcError error = 2; }
 }
-message LinuxEvidenceEventsRequest {
-  string case_id = 1; string import_set_id = 2; uint64 offset = 3; uint32 limit = 4;
-}
-message LinuxEvidenceEvent {
-  string event_id = 1; string data_source_id = 2; string source_object_id = 3; string event_type = 4;
-  EvidenceTime event_time = 5; EvidenceTime observed_time = 6; EvidenceTime ingest_time = 7;
-  optional string timezone = 8; optional sint64 clock_skew_seconds = 9; optional string native_sequence = 10;
-  optional string actor = 11; optional string resource = 12; optional string action = 13;
-  optional string outcome = 14; optional string parser_id = 15; optional string parser_version = 16;
-  optional string raw_digest = 17; optional float confidence = 18;
-  string completeness = 19; string title = 20; string description = 21;
-}
-message LinuxEvidenceEvents { repeated LinuxEvidenceEvent items = 1; }
-message LinuxEvidenceEventsResponse {
-  oneof result { LinuxEvidenceEvents value = 1; meow.common.v1.RpcError error = 2; }
-}

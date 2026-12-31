@@ -66,9 +66,9 @@ $policies = [ordered]@{
     "get_android_package_summary",
     "get_evidence_classification_summary"
   )
-  "analysis_commands/linux_cluster.rs" = @(
-    "get_linux_evidence_set_summary",
-    "list_linux_evidence_sets"
+  "analysis_commands/import_batch.rs" = @(
+    "get_import_batch_summary",
+    "list_import_batches"
   )
   "analysis_commands/external_evidence.rs" = @("list_external_evidence_sets")
   "analysis_commands/classification.rs" = @(

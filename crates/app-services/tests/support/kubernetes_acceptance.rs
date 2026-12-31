@@ -143,8 +143,10 @@ pub fn process_and_verify(
         artifacts > 0,
         "automatic Linux artifact analysis must publish artifacts"
     );
-    let summary =
-        structure_runtime::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
+    let summary = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn)
+        .batch(&case.0, import_set)
+        .unwrap()
+        .unwrap();
     assert_eq!(summary.member_count, 4);
     assert_eq!(summary.ready_count, 4);
     eprintln!("[k8s-import][complete] members=4 root_lvs=4 automatic_artifacts={artifacts}");

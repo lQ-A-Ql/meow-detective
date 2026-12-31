@@ -136,7 +136,7 @@ export function useImportWizardModel({
 
   const sourceOptions = useMemo(() => {
     const options: ImportSourceKind[] = ['auto'];
-    if (platform === 'linux') options.push('linuxEvidenceSet');
+    if (platform === 'linux') options.push('imageBatch');
     if (platform === 'windows') options.push('localDisk');
     return options;
   }, [platform]);
@@ -144,7 +144,7 @@ export function useImportWizardModel({
   const sourceLabel = t(`importDataSource.modes.${sourceKind === 'auto' ? 'single' : sourceKind}`);
   const selectedDisk = sourceKind === 'localDisk' ? disks.find((disk) => disk.path === path) : undefined;
   const partitionsValue =
-    sourceKind === 'linuxEvidenceSet'
+    sourceKind === 'imageBatch'
       ? t('importDataSource.confirmValues.partitionsSet')
       : sourceKind === 'localDisk'
         ? t('importDataSource.confirmValues.partitionsDisk')

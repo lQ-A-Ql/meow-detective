@@ -58,7 +58,7 @@ fn explicit_source_kinds_require_their_supported_platform() {
     }
     let input = request(
         "D:/cluster",
-        wire::SourceKind::LinuxEvidenceSet,
+        wire::SourceKind::ImageBatch,
         wire::TargetPlatform::Linux,
     );
     assert!(imports::validate_request(&input).is_ok());

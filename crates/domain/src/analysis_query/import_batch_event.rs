@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LinuxEvidenceEventDto {
+pub struct ImportBatchEventDto {
     pub event_id: String,
     pub data_source_id: String,
     pub source_object_id: String,

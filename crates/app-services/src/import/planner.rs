@@ -10,7 +10,7 @@ pub(super) struct ImportPlan {
 }
 
 pub(super) fn plan(request: &ImportRequest) -> Result<ImportPlan, ImportError> {
-    if request.source_kind == ImportSourceKind::LinuxEvidenceSet {
+    if request.source_kind == ImportSourceKind::ImageBatch {
         let plan = source_reconstruction::cluster_service::plan_linux_evidence_set_import(
             &request.source_path,
             request.profile.clone(),

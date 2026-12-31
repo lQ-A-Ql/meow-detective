@@ -5,8 +5,6 @@
 mod evidence_lineage;
 pub mod evidence_lineage_service;
 pub mod intake;
-mod linux_cluster;
-pub use linux_cluster::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 mod native_processing_service;
 mod opaque_cursor;
 mod postprocess_timing;

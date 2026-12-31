@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
-import type { EvidenceTime, ParseStatus } from './common_pb';
+import type { ParseStatus } from './common_pb';
 import { file_meow_analysis_v1_common } from './common_pb';
 import type { RpcError } from '../../common/v1/error_pb';
 import { file_meow_common_v1_error } from '../../common/v1/error_pb';
@@ -16,7 +16,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_cluster: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch5tZW93L2FuYWx5c2lzL3YxL2NsdXN0ZXIucHJvdG8SEG1lb3cuYW5hbHlzaXMudjEiQgoXS3ViZXJuZXRlc1NvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSJBChdMaW51eEV2aWRlbmNlU2V0UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhUKDWltcG9ydF9zZXRfaWQYAiABKAkijwEKGExpbnV4RXZpZGVuY2VTZXRMaXN0SXRlbRIVCg1pbXBvcnRfc2V0X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFc3RhdGUYAyABKAkSFAoMbWVtYmVyX2NvdW50GAQgASgNEhMKC3JlYWR5X2NvdW50GAUgASgNEhQKDGZhaWxlZF9jb3VudBgGIAEoDSLtBAoXTGludXhFdmlkZW5jZVNldFN1bW1hcnkSFQoNaW1wb3J0X3NldF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBXN0YXRlGAMgASgJEhQKDG1lbWJlcl9jb3VudBgEIAEoDRITCgtyZWFkeV9jb3VudBgFIAEoDRIUCgxmYWlsZWRfY291bnQYBiABKA0SGAoQY2FwYWJpbGl0eV9sZXZlbBgHIAEoCRIcCg9tYW5pZmVzdF9kaWdlc3QYCCABKAlIAIgBARIkChdtYW5pZmVzdF9zY2hlbWFfdmVyc2lvbhgJIAEoDUgBiAEBEjQKDGNvbGxlY3RlZF9hdBgKIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lEkAKB21lbWJlcnMYCyADKAsyLy5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRNZW1iZXJTdW1tYXJ5EjsKBnNjb3BlcxgMIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neVNjb3BlU3VtbWFyeRI5CgVlZGdlcxgNIAMoCzIqLm1lb3cuYW5hbHlzaXMudjEuTGludXhUb3BvbG9neUVkZ2VTdW1tYXJ5EkQKD2Rlcml2ZWRfc291cmNlcxgOIAMoCzIrLm1lb3cuYW5hbHlzaXMudjEuTGludXhEZXJpdmVkU291cmNlU3VtbWFyeRITCgtkaWFnbm9zdGljcxgQIAMoCUISChBfbWFuaWZlc3RfZGlnZXN0QhoKGF9tYW5pZmVzdF9zY2hlbWFfdmVyc2lvbkoECA8QECL3AwodTGludXhFdmlkZW5jZVNldE1lbWJlclN1bW1hcnkSFAoMbWVtYmVyX2luZGV4GAEgASgNEhsKDmRhdGFfc291cmNlX2lkGAIgASgJSACIAQESEwoLc291cmNlX25hbWUYAyABKAkSEwoLc291cmNlX3BhdGgYBCABKAkSEwoLc291cmNlX2tpbmQYBSABKAkSFAoMaW1wb3J0X3N0YXRlGAYgASgJEhMKC2hhc2hfc3RhdHVzGAcgASgJEhkKEXByb3ZlbmFuY2Vfc3RhdHVzGAggASgJEhUKCGhvc3RuYW1lGAkgASgJSAGIAQESHQoQb3BlcmF0aW5nX3N5c3RlbRgKIAEoCUgCiAEBEhcKCm9zX3ZlcnNpb24YCyABKAlIA4gBARIbCg5rZXJuZWxfdmVyc2lvbhgMIAEoCUgEiAEBEhEKCWFkZHJlc3NlcxgNIAMoCRINCgVyb2xlcxgOIAMoCRIQCghzZXJ2aWNlcxgPIAMoCRISCgpjb250YWluZXJzGBAgAygJEhMKC2RpYWdub3N0aWNzGBEgAygJQhEKD19kYXRhX3NvdXJjZV9pZEILCglfaG9zdG5hbWVCEwoRX29wZXJhdGluZ19zeXN0ZW1CDQoLX29zX3ZlcnNpb25CEQoPX2tlcm5lbF92ZXJzaW9uIpQCChlMaW51eFRvcG9sb2d5U2NvcGVTdW1tYXJ5EgoKAmlkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRIWCg5pZGVudGl0eV9zdGF0ZRgEIAEoCRIOCgZzdGF0dXMYBSABKAkSHQoVZXZpZGVuY2VfY29tcGxldGVuZXNzGAYgASgJEhQKDG1lbWJlcl9jb3VudBgHIAEoDRIZChFtZW1iZXJfc291cmNlX2lkcxgIIAMoCRJCCgxtZW1iZXJfcm9sZXMYCSADKAsyLC5tZW93LmFuYWx5c2lzLnYxLkxpbnV4VG9wb2xvZ3lNZW1iZXJTdW1tYXJ5EhMKC2RpYWdub3N0aWNzGAogAygJIoIBChpMaW51eFRvcG9sb2d5TWVtYmVyU3VtbWFyeRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIMCgRyb2xlGAIgASgJEhkKDG1lbWJlcl9pbmRleBgDIAEoDUgAiAEBEhIKCmNvbmZpZGVuY2UYBCABKAlCDwoNX21lbWJlcl9pbmRleCKCAQoYTGludXhUb3BvbG9neUVkZ2VTdW1tYXJ5EhcKD3NvdXJjZV9zY29wZV9pZBgBIAEoCRIXCg90YXJnZXRfc2NvcGVfaWQYAiABKAkSDAoEa2luZBgDIAEoCRISCgpjb25maWRlbmNlGAQgASgJEhIKCnByb3ZlbmFuY2UYBSABKAkihwEKGUxpbnV4RGVyaXZlZFNvdXJjZVN1bW1hcnkSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSDAoEa2luZBgCIAEoCRIUCgxpbXBvcnRfc3RhdGUYAyABKAkSGQoRcHJvdmVuYW5jZV9zdGF0dXMYBCABKAkSEwoLc291cmNlX3BhdGgYBSABKAkiTgoRTGludXhFdmlkZW5jZVNldHMSOQoFaXRlbXMYASADKAsyKi5tZW93LmFuYWx5c2lzLnYxLkxpbnV4RXZpZGVuY2VTZXRMaXN0SXRlbSKGAQoZTGludXhFdmlkZW5jZVNldHNSZXNwb25zZRI0CgV2YWx1ZRgBIAEoCzIjLm1lb3cuYW5hbHlzaXMudjEuTGludXhFdmlkZW5jZVNldHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IpIBCh9MaW51eEV2aWRlbmNlU2V0U3VtbWFyeVJlc3BvbnNlEjoKBXZhbHVlGAEgASgLMikubWVvdy5hbmFseXNpcy52MS5MaW51eEV2aWRlbmNlU2V0U3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiugMKGEt1YmVybmV0ZXNDbHVzdGVyU3VtbWFyeRItCgZzdGF0dXMYASABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhUKCHNjb3BlX2lkGAIgASgJSACIAQESFwoKc2NvcGVfbmFtZRgDIAEoCUgBiAEBEh8KF3NlbGVjdGVkX2RhdGFfc291cmNlX2lkGAQgASgJEh0KFWV4cGVjdGVkX21lbWJlcl9jb3VudBgFIAEoDRIaChJyZWFkeV9tZW1iZXJfY291bnQYBiABKA0SIgoaY29udHJvbF9wbGFuZV9tZW1iZXJfY291bnQYByABKA0SFgoOYXJ0aWZhY3RfY291bnQYCCABKAQSNgoFbm9kZXMYCSADKAsyJy5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyTm9kZRI+CglhcnRpZmFjdHMYCiADKAsyKy5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyQXJ0aWZhY3QSEwoLZGlhZ25vc3RpY3MYCyADKAlCCwoJX3Njb3BlX2lkQg0KC19zY29wZV9uYW1lIpsCChVLdWJlcm5ldGVzQ2x1c3Rlck5vZGUSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSEwoLc291cmNlX25hbWUYAiABKAkSFgoJbm9kZV9uYW1lGAMgASgJSACIAQESFQoNY29udHJvbF9wbGFuZRgEIAEoCBIWCg5hcnRpZmFjdF9jb3VudBgFIAEoBBIdChVwYXJzZWRfYXJ0aWZhY3RfY291bnQYBiABKAQSHQoVZmFpbGVkX2FydGlmYWN0X2NvdW50GAcgASgEEi0KBnN0YXR1cxgIIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSEwoLZGlhZ25vc3RpY3MYCSADKAlCDAoKX25vZGVfbmFtZSL2AQoZS3ViZXJuZXRlc0NsdXN0ZXJBcnRpZmFjdBIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIPCgdmaWxlX2lkGAIgASgJEgwKBHBhdGgYAyABKAkSDAoEa2luZBgEIAEoCRIMCgRzaXplGAUgASgEEg8KB2RlbGV0ZWQYBiABKAgSEQoJZW5jcnlwdGVkGAcgASgIEi0KBnN0YXR1cxgIIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSEwoGZGV0YWlsGAkgASgJSACIAQESEwoLZGlhZ25vc3RpY3MYCiADKAlCCQoHX2RldGFpbCKUAQogS3ViZXJuZXRlc0NsdXN0ZXJTdW1tYXJ5UmVzcG9uc2USOwoFdmFsdWUYASABKAsyKi5tZW93LmFuYWx5c2lzLnYxLkt1YmVybmV0ZXNDbHVzdGVyU3VtbWFyeUgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiSQofUmVnaXN0ZXJFeHRlcm5hbEV2aWRlbmNlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhUKDW1hbmlmZXN0X2pzb24YAiABKAkirwEKGkV4dGVybmFsRXZpZGVuY2VTZXRTdW1tYXJ5Eg8KB2Nhc2VfaWQYASABKAkSDgoGc2V0X2lkGAIgASgJEhAKCHByb3ZpZGVyGAMgASgJEgwKBGtpbmQYBCABKAkSDQoFc3RhdGUYBSABKAkSFwoPbWFuaWZlc3RfYmxha2UzGAYgASgJEhQKDG1lbWJlcl9jb3VudBgHIAEoDRISCgpjcmVhdGVkX2F0GAggASgJIpYBCiBSZWdpc3RlckV4dGVybmFsRXZpZGVuY2VSZXNwb25zZRI9CgV2YWx1ZRgBIAEoCzIsLm1lb3cuYW5hbHlzaXMudjEuRXh0ZXJuYWxFdmlkZW5jZVNldFN1bW1hcnlIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IlMKFEV4dGVybmFsRXZpZGVuY2VTZXRzEjsKBWl0ZW1zGAEgAygLMiwubWVvdy5hbmFseXNpcy52MS5FeHRlcm5hbEV2aWRlbmNlU2V0U3VtbWFyeSKMAQocTGlzdEV4dGVybmFsRXZpZGVuY2VSZXNwb25zZRI3CgV2YWx1ZRgBIAEoCzImLm1lb3cuYW5hbHlzaXMudjEuRXh0ZXJuYWxFdmlkZW5jZVNldHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
+    'Ch5tZW93L2FuYWx5c2lzL3YxL2NsdXN0ZXIucHJvdG8SEG1lb3cuYW5hbHlzaXMudjEiQgoXS3ViZXJuZXRlc1NvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSI3ChJJbXBvcnRCYXRjaFJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIQCghiYXRjaF9pZBgCIAEoCSKFAQoTSW1wb3J0QmF0Y2hMaXN0SXRlbRIQCghiYXRjaF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBXN0YXRlGAMgASgJEhQKDG1lbWJlcl9jb3VudBgEIAEoDRITCgtyZWFkeV9jb3VudBgFIAEoDRIUCgxmYWlsZWRfY291bnQYBiABKA0imwEKEkltcG9ydEJhdGNoU3VtbWFyeRIQCghiYXRjaF9pZBgBIAEoCRIYChBjYXBhYmlsaXR5X2xldmVsGAIgASgJEhwKD21hbmlmZXN0X2RpZ2VzdBgDIAEoCUgAiAEBEhIKCnNvdXJjZV9pZHMYBCADKAkSEwoLZGlhZ25vc3RpY3MYBSADKAlCEgoQX21hbmlmZXN0X2RpZ2VzdCJFCg1JbXBvcnRCYXRjaGVzEjQKBWl0ZW1zGAEgAygLMiUubWVvdy5hbmFseXNpcy52MS5JbXBvcnRCYXRjaExpc3RJdGVtIn4KFUltcG9ydEJhdGNoZXNSZXNwb25zZRIwCgV2YWx1ZRgBIAEoCzIfLm1lb3cuYW5hbHlzaXMudjEuSW1wb3J0QmF0Y2hlc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiiAEKGkltcG9ydEJhdGNoU3VtbWFyeVJlc3BvbnNlEjUKBXZhbHVlGAEgASgLMiQubWVvdy5hbmFseXNpcy52MS5JbXBvcnRCYXRjaFN1bW1hcnlIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IroDChhLdWJlcm5ldGVzQ2x1c3RlclN1bW1hcnkSLQoGc3RhdHVzGAEgASgOMh0ubWVvdy5hbmFseXNpcy52MS5QYXJzZVN0YXR1cxIVCghzY29wZV9pZBgCIAEoCUgAiAEBEhcKCnNjb3BlX25hbWUYAyABKAlIAYgBARIfChdzZWxlY3RlZF9kYXRhX3NvdXJjZV9pZBgEIAEoCRIdChVleHBlY3RlZF9tZW1iZXJfY291bnQYBSABKA0SGgoScmVhZHlfbWVtYmVyX2NvdW50GAYgASgNEiIKGmNvbnRyb2xfcGxhbmVfbWVtYmVyX2NvdW50GAcgASgNEhYKDmFydGlmYWN0X2NvdW50GAggASgEEjYKBW5vZGVzGAkgAygLMicubWVvdy5hbmFseXNpcy52MS5LdWJlcm5ldGVzQ2x1c3Rlck5vZGUSPgoJYXJ0aWZhY3RzGAogAygLMisubWVvdy5hbmFseXNpcy52MS5LdWJlcm5ldGVzQ2x1c3RlckFydGlmYWN0EhMKC2RpYWdub3N0aWNzGAsgAygJQgsKCV9zY29wZV9pZEINCgtfc2NvcGVfbmFtZSKbAgoVS3ViZXJuZXRlc0NsdXN0ZXJOb2RlEhYKDmRhdGFfc291cmNlX2lkGAEgASgJEhMKC3NvdXJjZV9uYW1lGAIgASgJEhYKCW5vZGVfbmFtZRgDIAEoCUgAiAEBEhUKDWNvbnRyb2xfcGxhbmUYBCABKAgSFgoOYXJ0aWZhY3RfY291bnQYBSABKAQSHQoVcGFyc2VkX2FydGlmYWN0X2NvdW50GAYgASgEEh0KFWZhaWxlZF9hcnRpZmFjdF9jb3VudBgHIAEoBBItCgZzdGF0dXMYCCABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhMKC2RpYWdub3N0aWNzGAkgAygJQgwKCl9ub2RlX25hbWUi9gEKGUt1YmVybmV0ZXNDbHVzdGVyQXJ0aWZhY3QSFgoOZGF0YV9zb3VyY2VfaWQYASABKAkSDwoHZmlsZV9pZBgCIAEoCRIMCgRwYXRoGAMgASgJEgwKBGtpbmQYBCABKAkSDAoEc2l6ZRgFIAEoBBIPCgdkZWxldGVkGAYgASgIEhEKCWVuY3J5cHRlZBgHIAEoCBItCgZzdGF0dXMYCCABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhMKBmRldGFpbBgJIAEoCUgAiAEBEhMKC2RpYWdub3N0aWNzGAogAygJQgkKB19kZXRhaWwilAEKIEt1YmVybmV0ZXNDbHVzdGVyU3VtbWFyeVJlc3BvbnNlEjsKBXZhbHVlGAEgASgLMioubWVvdy5hbmFseXNpcy52MS5LdWJlcm5ldGVzQ2x1c3RlclN1bW1hcnlIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IkkKH1JlZ2lzdGVyRXh0ZXJuYWxFdmlkZW5jZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJIq8BChpFeHRlcm5hbEV2aWRlbmNlU2V0U3VtbWFyeRIPCgdjYXNlX2lkGAEgASgJEg4KBnNldF9pZBgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIMCgRraW5kGAQgASgJEg0KBXN0YXRlGAUgASgJEhcKD21hbmlmZXN0X2JsYWtlMxgGIAEoCRIUCgxtZW1iZXJfY291bnQYByABKA0SEgoKY3JlYXRlZF9hdBgIIAEoCSKWAQogUmVnaXN0ZXJFeHRlcm5hbEV2aWRlbmNlUmVzcG9uc2USPQoFdmFsdWUYASABKAsyLC5tZW93LmFuYWx5c2lzLnYxLkV4dGVybmFsRXZpZGVuY2VTZXRTdW1tYXJ5SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCJTChRFeHRlcm5hbEV2aWRlbmNlU2V0cxI7CgVpdGVtcxgBIAMoCzIsLm1lb3cuYW5hbHlzaXMudjEuRXh0ZXJuYWxFdmlkZW5jZVNldFN1bW1hcnkijAEKHExpc3RFeHRlcm5hbEV2aWRlbmNlUmVzcG9uc2USNwoFdmFsdWUYASABKAsyJi5tZW93LmFuYWx5c2lzLnYxLkV4dGVybmFsRXZpZGVuY2VTZXRzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
     [file_meow_analysis_v1_common, file_meow_common_v1_error],
   );
 
@@ -44,36 +44,36 @@ export const KubernetesSourceRequestSchema: GenMessage<KubernetesSourceRequest> 
   messageDesc(file_meow_analysis_v1_cluster, 0);
 
 /**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetRequest
+ * @generated from message meow.analysis.v1.ImportBatchRequest
  */
-export type LinuxEvidenceSetRequest = Message<'meow.analysis.v1.LinuxEvidenceSetRequest'> & {
+export type ImportBatchRequest = Message<'meow.analysis.v1.ImportBatchRequest'> & {
   /**
    * @generated from field: string case_id = 1;
    */
   caseId: string;
 
   /**
-   * @generated from field: string import_set_id = 2;
+   * @generated from field: string batch_id = 2;
    */
-  importSetId: string;
+  batchId: string;
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetRequest.
- * Use `create(LinuxEvidenceSetRequestSchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatchRequest.
+ * Use `create(ImportBatchRequestSchema)` to create a new message.
  */
-export const LinuxEvidenceSetRequestSchema: GenMessage<LinuxEvidenceSetRequest> =
+export const ImportBatchRequestSchema: GenMessage<ImportBatchRequest> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 1);
 
 /**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetListItem
+ * @generated from message meow.analysis.v1.ImportBatchListItem
  */
-export type LinuxEvidenceSetListItem = Message<'meow.analysis.v1.LinuxEvidenceSetListItem'> & {
+export type ImportBatchListItem = Message<'meow.analysis.v1.ImportBatchListItem'> & {
   /**
-   * @generated from field: string import_set_id = 1;
+   * @generated from field: string batch_id = 1;
    */
-  importSetId: string;
+  batchId: string;
 
   /**
    * @generated from field: string name = 2;
@@ -102,454 +102,134 @@ export type LinuxEvidenceSetListItem = Message<'meow.analysis.v1.LinuxEvidenceSe
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetListItem.
- * Use `create(LinuxEvidenceSetListItemSchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatchListItem.
+ * Use `create(ImportBatchListItemSchema)` to create a new message.
  */
-export const LinuxEvidenceSetListItemSchema: GenMessage<LinuxEvidenceSetListItem> =
+export const ImportBatchListItemSchema: GenMessage<ImportBatchListItem> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 2);
 
 /**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetSummary
+ * @generated from message meow.analysis.v1.ImportBatchSummary
  */
-export type LinuxEvidenceSetSummary = Message<'meow.analysis.v1.LinuxEvidenceSetSummary'> & {
+export type ImportBatchSummary = Message<'meow.analysis.v1.ImportBatchSummary'> & {
   /**
-   * @generated from field: string import_set_id = 1;
+   * @generated from field: string batch_id = 1;
    */
-  importSetId: string;
+  batchId: string;
 
   /**
-   * @generated from field: string name = 2;
-   */
-  name: string;
-
-  /**
-   * @generated from field: string state = 3;
-   */
-  state: string;
-
-  /**
-   * @generated from field: uint32 member_count = 4;
-   */
-  memberCount: number;
-
-  /**
-   * @generated from field: uint32 ready_count = 5;
-   */
-  readyCount: number;
-
-  /**
-   * @generated from field: uint32 failed_count = 6;
-   */
-  failedCount: number;
-
-  /**
-   * @generated from field: string capability_level = 7;
+   * @generated from field: string capability_level = 2;
    */
   capabilityLevel: string;
 
   /**
-   * @generated from field: optional string manifest_digest = 8;
+   * @generated from field: optional string manifest_digest = 3;
    */
   manifestDigest?: string | undefined;
 
   /**
-   * @generated from field: optional uint32 manifest_schema_version = 9;
+   * @generated from field: repeated string source_ids = 4;
    */
-  manifestSchemaVersion?: number | undefined;
+  sourceIds: string[];
 
   /**
-   * @generated from field: meow.analysis.v1.EvidenceTime collected_at = 10;
-   */
-  collectedAt?: EvidenceTime | undefined;
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxEvidenceSetMemberSummary members = 11;
-   */
-  members: LinuxEvidenceSetMemberSummary[];
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxTopologyScopeSummary scopes = 12;
-   */
-  scopes: LinuxTopologyScopeSummary[];
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxTopologyEdgeSummary edges = 13;
-   */
-  edges: LinuxTopologyEdgeSummary[];
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxDerivedSourceSummary derived_sources = 14;
-   */
-  derivedSources: LinuxDerivedSourceSummary[];
-
-  /**
-   * @generated from field: repeated string diagnostics = 16;
+   * @generated from field: repeated string diagnostics = 5;
    */
   diagnostics: string[];
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetSummary.
- * Use `create(LinuxEvidenceSetSummarySchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatchSummary.
+ * Use `create(ImportBatchSummarySchema)` to create a new message.
  */
-export const LinuxEvidenceSetSummarySchema: GenMessage<LinuxEvidenceSetSummary> =
+export const ImportBatchSummarySchema: GenMessage<ImportBatchSummary> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 3);
 
 /**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetMemberSummary
+ * @generated from message meow.analysis.v1.ImportBatches
  */
-export type LinuxEvidenceSetMemberSummary = Message<'meow.analysis.v1.LinuxEvidenceSetMemberSummary'> & {
+export type ImportBatches = Message<'meow.analysis.v1.ImportBatches'> & {
   /**
-   * @generated from field: uint32 member_index = 1;
+   * @generated from field: repeated meow.analysis.v1.ImportBatchListItem items = 1;
    */
-  memberIndex: number;
-
-  /**
-   * @generated from field: optional string data_source_id = 2;
-   */
-  dataSourceId?: string | undefined;
-
-  /**
-   * @generated from field: string source_name = 3;
-   */
-  sourceName: string;
-
-  /**
-   * @generated from field: string source_path = 4;
-   */
-  sourcePath: string;
-
-  /**
-   * @generated from field: string source_kind = 5;
-   */
-  sourceKind: string;
-
-  /**
-   * @generated from field: string import_state = 6;
-   */
-  importState: string;
-
-  /**
-   * @generated from field: string hash_status = 7;
-   */
-  hashStatus: string;
-
-  /**
-   * @generated from field: string provenance_status = 8;
-   */
-  provenanceStatus: string;
-
-  /**
-   * @generated from field: optional string hostname = 9;
-   */
-  hostname?: string | undefined;
-
-  /**
-   * @generated from field: optional string operating_system = 10;
-   */
-  operatingSystem?: string | undefined;
-
-  /**
-   * @generated from field: optional string os_version = 11;
-   */
-  osVersion?: string | undefined;
-
-  /**
-   * @generated from field: optional string kernel_version = 12;
-   */
-  kernelVersion?: string | undefined;
-
-  /**
-   * @generated from field: repeated string addresses = 13;
-   */
-  addresses: string[];
-
-  /**
-   * @generated from field: repeated string roles = 14;
-   */
-  roles: string[];
-
-  /**
-   * @generated from field: repeated string services = 15;
-   */
-  services: string[];
-
-  /**
-   * @generated from field: repeated string containers = 16;
-   */
-  containers: string[];
-
-  /**
-   * @generated from field: repeated string diagnostics = 17;
-   */
-  diagnostics: string[];
+  items: ImportBatchListItem[];
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetMemberSummary.
- * Use `create(LinuxEvidenceSetMemberSummarySchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatches.
+ * Use `create(ImportBatchesSchema)` to create a new message.
  */
-export const LinuxEvidenceSetMemberSummarySchema: GenMessage<LinuxEvidenceSetMemberSummary> =
+export const ImportBatchesSchema: GenMessage<ImportBatches> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 4);
 
 /**
- * @generated from message meow.analysis.v1.LinuxTopologyScopeSummary
+ * @generated from message meow.analysis.v1.ImportBatchesResponse
  */
-export type LinuxTopologyScopeSummary = Message<'meow.analysis.v1.LinuxTopologyScopeSummary'> & {
+export type ImportBatchesResponse = Message<'meow.analysis.v1.ImportBatchesResponse'> & {
   /**
-   * @generated from field: string id = 1;
+   * @generated from oneof meow.analysis.v1.ImportBatchesResponse.result
    */
-  id: string;
-
-  /**
-   * @generated from field: string kind = 2;
-   */
-  kind: string;
-
-  /**
-   * @generated from field: string name = 3;
-   */
-  name: string;
-
-  /**
-   * @generated from field: string identity_state = 4;
-   */
-  identityState: string;
-
-  /**
-   * @generated from field: string status = 5;
-   */
-  status: string;
-
-  /**
-   * @generated from field: string evidence_completeness = 6;
-   */
-  evidenceCompleteness: string;
-
-  /**
-   * @generated from field: uint32 member_count = 7;
-   */
-  memberCount: number;
-
-  /**
-   * @generated from field: repeated string member_source_ids = 8;
-   */
-  memberSourceIds: string[];
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxTopologyMemberSummary member_roles = 9;
-   */
-  memberRoles: LinuxTopologyMemberSummary[];
-
-  /**
-   * @generated from field: repeated string diagnostics = 10;
-   */
-  diagnostics: string[];
+  result:
+    | {
+        /**
+         * @generated from field: meow.analysis.v1.ImportBatches value = 1;
+         */
+        value: ImportBatches;
+        case: 'value';
+      }
+    | {
+        /**
+         * @generated from field: meow.common.v1.RpcError error = 2;
+         */
+        value: RpcError;
+        case: 'error';
+      }
+    | { case: undefined; value?: undefined };
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxTopologyScopeSummary.
- * Use `create(LinuxTopologyScopeSummarySchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatchesResponse.
+ * Use `create(ImportBatchesResponseSchema)` to create a new message.
  */
-export const LinuxTopologyScopeSummarySchema: GenMessage<LinuxTopologyScopeSummary> =
+export const ImportBatchesResponseSchema: GenMessage<ImportBatchesResponse> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 5);
 
 /**
- * @generated from message meow.analysis.v1.LinuxTopologyMemberSummary
+ * @generated from message meow.analysis.v1.ImportBatchSummaryResponse
  */
-export type LinuxTopologyMemberSummary = Message<'meow.analysis.v1.LinuxTopologyMemberSummary'> & {
+export type ImportBatchSummaryResponse = Message<'meow.analysis.v1.ImportBatchSummaryResponse'> & {
   /**
-   * @generated from field: string data_source_id = 1;
+   * @generated from oneof meow.analysis.v1.ImportBatchSummaryResponse.result
    */
-  dataSourceId: string;
-
-  /**
-   * @generated from field: string role = 2;
-   */
-  role: string;
-
-  /**
-   * @generated from field: optional uint32 member_index = 3;
-   */
-  memberIndex?: number | undefined;
-
-  /**
-   * @generated from field: string confidence = 4;
-   */
-  confidence: string;
+  result:
+    | {
+        /**
+         * @generated from field: meow.analysis.v1.ImportBatchSummary value = 1;
+         */
+        value: ImportBatchSummary;
+        case: 'value';
+      }
+    | {
+        /**
+         * @generated from field: meow.common.v1.RpcError error = 2;
+         */
+        value: RpcError;
+        case: 'error';
+      }
+    | { case: undefined; value?: undefined };
 };
 
 /**
- * Describes the message meow.analysis.v1.LinuxTopologyMemberSummary.
- * Use `create(LinuxTopologyMemberSummarySchema)` to create a new message.
+ * Describes the message meow.analysis.v1.ImportBatchSummaryResponse.
+ * Use `create(ImportBatchSummaryResponseSchema)` to create a new message.
  */
-export const LinuxTopologyMemberSummarySchema: GenMessage<LinuxTopologyMemberSummary> =
+export const ImportBatchSummaryResponseSchema: GenMessage<ImportBatchSummaryResponse> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_cluster, 6);
-
-/**
- * @generated from message meow.analysis.v1.LinuxTopologyEdgeSummary
- */
-export type LinuxTopologyEdgeSummary = Message<'meow.analysis.v1.LinuxTopologyEdgeSummary'> & {
-  /**
-   * @generated from field: string source_scope_id = 1;
-   */
-  sourceScopeId: string;
-
-  /**
-   * @generated from field: string target_scope_id = 2;
-   */
-  targetScopeId: string;
-
-  /**
-   * @generated from field: string kind = 3;
-   */
-  kind: string;
-
-  /**
-   * @generated from field: string confidence = 4;
-   */
-  confidence: string;
-
-  /**
-   * @generated from field: string provenance = 5;
-   */
-  provenance: string;
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxTopologyEdgeSummary.
- * Use `create(LinuxTopologyEdgeSummarySchema)` to create a new message.
- */
-export const LinuxTopologyEdgeSummarySchema: GenMessage<LinuxTopologyEdgeSummary> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 7);
-
-/**
- * @generated from message meow.analysis.v1.LinuxDerivedSourceSummary
- */
-export type LinuxDerivedSourceSummary = Message<'meow.analysis.v1.LinuxDerivedSourceSummary'> & {
-  /**
-   * @generated from field: string data_source_id = 1;
-   */
-  dataSourceId: string;
-
-  /**
-   * @generated from field: string kind = 2;
-   */
-  kind: string;
-
-  /**
-   * @generated from field: string import_state = 3;
-   */
-  importState: string;
-
-  /**
-   * @generated from field: string provenance_status = 4;
-   */
-  provenanceStatus: string;
-
-  /**
-   * @generated from field: string source_path = 5;
-   */
-  sourcePath: string;
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxDerivedSourceSummary.
- * Use `create(LinuxDerivedSourceSummarySchema)` to create a new message.
- */
-export const LinuxDerivedSourceSummarySchema: GenMessage<LinuxDerivedSourceSummary> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 8);
-
-/**
- * @generated from message meow.analysis.v1.LinuxEvidenceSets
- */
-export type LinuxEvidenceSets = Message<'meow.analysis.v1.LinuxEvidenceSets'> & {
-  /**
-   * @generated from field: repeated meow.analysis.v1.LinuxEvidenceSetListItem items = 1;
-   */
-  items: LinuxEvidenceSetListItem[];
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxEvidenceSets.
- * Use `create(LinuxEvidenceSetsSchema)` to create a new message.
- */
-export const LinuxEvidenceSetsSchema: GenMessage<LinuxEvidenceSets> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 9);
-
-/**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetsResponse
- */
-export type LinuxEvidenceSetsResponse = Message<'meow.analysis.v1.LinuxEvidenceSetsResponse'> & {
-  /**
-   * @generated from oneof meow.analysis.v1.LinuxEvidenceSetsResponse.result
-   */
-  result:
-    | {
-        /**
-         * @generated from field: meow.analysis.v1.LinuxEvidenceSets value = 1;
-         */
-        value: LinuxEvidenceSets;
-        case: 'value';
-      }
-    | {
-        /**
-         * @generated from field: meow.common.v1.RpcError error = 2;
-         */
-        value: RpcError;
-        case: 'error';
-      }
-    | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetsResponse.
- * Use `create(LinuxEvidenceSetsResponseSchema)` to create a new message.
- */
-export const LinuxEvidenceSetsResponseSchema: GenMessage<LinuxEvidenceSetsResponse> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 10);
-
-/**
- * @generated from message meow.analysis.v1.LinuxEvidenceSetSummaryResponse
- */
-export type LinuxEvidenceSetSummaryResponse = Message<'meow.analysis.v1.LinuxEvidenceSetSummaryResponse'> & {
-  /**
-   * @generated from oneof meow.analysis.v1.LinuxEvidenceSetSummaryResponse.result
-   */
-  result:
-    | {
-        /**
-         * @generated from field: meow.analysis.v1.LinuxEvidenceSetSummary value = 1;
-         */
-        value: LinuxEvidenceSetSummary;
-        case: 'value';
-      }
-    | {
-        /**
-         * @generated from field: meow.common.v1.RpcError error = 2;
-         */
-        value: RpcError;
-        case: 'error';
-      }
-    | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message meow.analysis.v1.LinuxEvidenceSetSummaryResponse.
- * Use `create(LinuxEvidenceSetSummaryResponseSchema)` to create a new message.
- */
-export const LinuxEvidenceSetSummaryResponseSchema: GenMessage<LinuxEvidenceSetSummaryResponse> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 11);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterSummary
@@ -617,7 +297,7 @@ export type KubernetesClusterSummary = Message<'meow.analysis.v1.KubernetesClust
  */
 export const KubernetesClusterSummarySchema: GenMessage<KubernetesClusterSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 12);
+  messageDesc(file_meow_analysis_v1_cluster, 7);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterNode
@@ -675,7 +355,7 @@ export type KubernetesClusterNode = Message<'meow.analysis.v1.KubernetesClusterN
  */
 export const KubernetesClusterNodeSchema: GenMessage<KubernetesClusterNode> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 13);
+  messageDesc(file_meow_analysis_v1_cluster, 8);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterArtifact
@@ -738,7 +418,7 @@ export type KubernetesClusterArtifact = Message<'meow.analysis.v1.KubernetesClus
  */
 export const KubernetesClusterArtifactSchema: GenMessage<KubernetesClusterArtifact> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 14);
+  messageDesc(file_meow_analysis_v1_cluster, 9);
 
 /**
  * @generated from message meow.analysis.v1.KubernetesClusterSummaryResponse
@@ -771,7 +451,7 @@ export type KubernetesClusterSummaryResponse = Message<'meow.analysis.v1.Kuberne
  */
 export const KubernetesClusterSummaryResponseSchema: GenMessage<KubernetesClusterSummaryResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 15);
+  messageDesc(file_meow_analysis_v1_cluster, 10);
 
 /**
  * @generated from message meow.analysis.v1.RegisterExternalEvidenceRequest
@@ -794,7 +474,7 @@ export type RegisterExternalEvidenceRequest = Message<'meow.analysis.v1.Register
  */
 export const RegisterExternalEvidenceRequestSchema: GenMessage<RegisterExternalEvidenceRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 16);
+  messageDesc(file_meow_analysis_v1_cluster, 11);
 
 /**
  * @generated from message meow.analysis.v1.ExternalEvidenceSetSummary
@@ -847,7 +527,7 @@ export type ExternalEvidenceSetSummary = Message<'meow.analysis.v1.ExternalEvide
  */
 export const ExternalEvidenceSetSummarySchema: GenMessage<ExternalEvidenceSetSummary> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 17);
+  messageDesc(file_meow_analysis_v1_cluster, 12);
 
 /**
  * @generated from message meow.analysis.v1.RegisterExternalEvidenceResponse
@@ -880,7 +560,7 @@ export type RegisterExternalEvidenceResponse = Message<'meow.analysis.v1.Registe
  */
 export const RegisterExternalEvidenceResponseSchema: GenMessage<RegisterExternalEvidenceResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 18);
+  messageDesc(file_meow_analysis_v1_cluster, 13);
 
 /**
  * @generated from message meow.analysis.v1.ExternalEvidenceSets
@@ -898,7 +578,7 @@ export type ExternalEvidenceSets = Message<'meow.analysis.v1.ExternalEvidenceSet
  */
 export const ExternalEvidenceSetsSchema: GenMessage<ExternalEvidenceSets> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 19);
+  messageDesc(file_meow_analysis_v1_cluster, 14);
 
 /**
  * @generated from message meow.analysis.v1.ListExternalEvidenceResponse
@@ -931,4 +611,4 @@ export type ListExternalEvidenceResponse = Message<'meow.analysis.v1.ListExterna
  */
 export const ListExternalEvidenceResponseSchema: GenMessage<ListExternalEvidenceResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_cluster, 20);
+  messageDesc(file_meow_analysis_v1_cluster, 15);

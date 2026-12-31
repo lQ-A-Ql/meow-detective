@@ -2,6 +2,7 @@ use crate::connection::DbResult;
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod member_source;
+mod summary;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxImportSetRecord {

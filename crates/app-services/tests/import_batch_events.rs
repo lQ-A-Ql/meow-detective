@@ -143,7 +143,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         (4600, 8),
         (u64::MAX, 5),
     ] {
-        let actual = cluster_service::get_linux_evidence_events(
+        let actual = cluster_service::get_import_batch_events(
             &*conn,
             &case.case_root,
             &case.meta.id,
@@ -166,7 +166,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
             expected
         );
     }
-    assert!(cluster_service::get_linux_evidence_events(
+    assert!(cluster_service::get_import_batch_events(
         &*conn,
         &case.case_root,
         &CaseId("other-case".into()),
@@ -182,7 +182,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
             Some("injected source failure"),
         )
         .unwrap();
-    assert!(cluster_service::get_linux_evidence_events(
+    assert!(cluster_service::get_import_batch_events(
         &*conn,
         &case.case_root,
         &case.meta.id,
@@ -195,7 +195,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
         .update_import_state(&DataSourceId("set-a-0".into()), "ready", None)
         .unwrap();
     persistence_sqlite::test_fixtures::fail_import_set_member(&*conn, "set-a", 1).unwrap();
-    assert!(cluster_service::get_linux_evidence_events(
+    assert!(cluster_service::get_import_batch_events(
         &*conn,
         &case.case_root,
         &case.meta.id,

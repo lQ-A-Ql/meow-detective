@@ -3,17 +3,13 @@ import type {
   InfrastructureGraph,
   InfrastructureGraphNode,
   InfrastructureNetworkFact,
-  LinuxEvidenceSetSummary,
 } from '@/types/models';
 import { sameFileReference } from '@/lib/evidence-reference';
 
 export type ClusterGraphView = 'structure' | 'network';
 
-export function clusterSourceIds(sources: DataSourceSummary[], summary?: LinuxEvidenceSetSummary) {
-  if (!summary) return new Set(sources.map((source) => source.id));
-  const ids = new Set(summary.members.flatMap((member) => (member.dataSourceId ? [member.dataSourceId] : [])));
-  for (const source of summary.derivedSources) ids.add(source.dataSourceId);
-  return ids;
+export function clusterSourceIds(sources: DataSourceSummary[], batchIds?: readonly string[]) {
+  return new Set(batchIds ?? sources.map((source) => source.id));
 }
 
 export function clusterGraphView(

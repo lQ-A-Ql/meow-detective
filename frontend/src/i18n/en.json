@@ -1191,12 +1191,12 @@
     },
     "modes": {
       "single": "Single Image",
-      "linuxEvidenceSet": "Linux image batch import",
+      "imageBatch": "Linux image batch import",
       "localDisk": "Local Physical Disk"
     },
     "hints": {
       "single": "Import one image or logical directory.",
-      "linuxEvidenceSet": "Select a folder with one or more E01 or RAW images. You can select sources from different batches in Storage Reconstruction.",
+      "imageBatch": "Select a folder with one or more E01 or RAW images. You can select sources from different batches in Storage Reconstruction.",
       "localDisk": "Import a Windows host physical disk read-only. Administrator access is required; enter \\\\.\\PhysicalDriveN."
     },
     "errors": {
@@ -1561,7 +1561,7 @@
   },
   "clusterWorkspace": {
     "allSources": "All sources",
-    "evidenceSet": "Evidence set",
+    "evidenceSet": "Import batch",
     "timeline": "Timeline",
     "sources": "Members and derived sources ({{count}})",
     "manifest": "Evidence manifest digest",
@@ -2064,7 +2064,7 @@
       "expandSource": "Expand data source",
       "deletedRecovery": "Deleted recovery",
       "linuxOverview": "Overview",
-      "linuxEvidenceSet": "Linux evidence set",
+      "imageBatch": "Image batch",
       "linuxJournal": "System logs",
       "linuxLogin": "Login records",
       "linuxCommands": "Command history",

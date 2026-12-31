@@ -1,4 +1,4 @@
-use domain::analysis_query::LinuxEvidenceEventDto;
+use domain::analysis_query::ImportBatchEventDto;
 use domain::CaseId;
 
 use std::cmp::Ordering;
@@ -6,14 +6,14 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use super::{ClusterServiceError, Result};
 
-pub fn get_linux_evidence_events(
+pub fn get_import_batch_events(
     case_connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_root: &std::path::Path,
     case_id: &CaseId,
     import_set_id: &str,
     offset: u64,
     limit: u32,
-) -> Result<Vec<LinuxEvidenceEventDto>> {
+) -> Result<Vec<ImportBatchEventDto>> {
     let members =
         super::member_binding::ready_import_members(case_connection, case_id, import_set_id)?;
     if limit == 0 {
@@ -154,12 +154,12 @@ impl Ord for HeapEvent {
 fn event_from_fjall_record(
     source_id: &str,
     record: persistence_source::store::TimelineRecord,
-) -> LinuxEvidenceEventDto {
+) -> ImportBatchEventDto {
     let attrs = serde_json::to_value(record.attrs)
         .ok()
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_default();
-    LinuxEvidenceEventDto {
+    ImportBatchEventDto {
         event_id: record.id,
         data_source_id: source_id.to_owned(),
         source_object_id: record.source_object_id,

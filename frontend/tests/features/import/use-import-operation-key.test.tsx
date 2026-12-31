@@ -66,7 +66,7 @@ describe('import request operation identity', () => {
   it.each([
     { sourcePath: 'D:/evidence/other.raw' },
     { platform: 'windows' as const },
-    { sourceKind: 'linuxEvidenceSet' as const },
+    { sourceKind: 'imageBatch' as const },
     { profile: 'another-host' },
   ])('assigns another key when an unknown request changes input %j', async (change) => {
     mocks.importDataSource.mockRejectedValue(new Error('unknown response'));

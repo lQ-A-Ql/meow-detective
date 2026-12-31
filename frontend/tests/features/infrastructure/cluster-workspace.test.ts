@@ -11,12 +11,7 @@ import {
   selectedClusterNode,
   networkFactsForNode,
 } from '@/features/infrastructure/logic/cluster-workspace';
-import type {
-  DataSourceSummary,
-  InfrastructureGraph,
-  InfrastructureGraphNode,
-  LinuxEvidenceSetSummary,
-} from '@/types/models';
+import type { DataSourceSummary, InfrastructureGraph, InfrastructureGraphNode } from '@/types/models';
 import { fileReference } from '../../support/evidence-reference';
 
 describe('snapshot review', () => {
@@ -168,48 +163,14 @@ const graph: InfrastructureGraph = {
 };
 
 describe('cluster workspace projections', () => {
-  it('uses the backend evidence-set membership for derived sources', () => {
-    const summary: LinuxEvidenceSetSummary = {
-      importSetId: 'set',
-      name: 'Set',
-      state: 'ready',
-      memberCount: 2,
-      readyCount: 2,
-      failedCount: 0,
-      capabilityLevel: 'complete',
-      scopes: [],
-      edges: [],
-      derivedSources: [
-        {
-          dataSourceId: 'lv',
-          kind: 'lvm_logical_volume',
-          importState: 'ready',
-          provenanceStatus: 'recorded',
-          sourcePath: 'lv',
-        },
-      ],
-      diagnostics: [],
-      members: ['a', 'b'].map((id, index) => ({
-        memberIndex: index,
-        dataSourceId: id,
-        sourceName: id,
-        sourcePath: id,
-        sourceKind: 'raw',
-        importState: 'ready',
-        hashStatus: 'unknown',
-        provenanceStatus: 'recorded',
-        addresses: [],
-        roles: [],
-        services: [],
-        containers: [],
-        diagnostics: [],
-      })),
-    };
+  it('limits the graph to batch members and their fully owned derived sources', () => {
     const ids = clusterSourceIds(
       [source('a'), source('b'), source('c'), source('lv', ['a', 'b']), source('external', ['a', 'c'])],
-      summary,
+      ['a', 'b', 'lv'],
     );
     expect([...ids]).toEqual(['a', 'b', 'lv']);
+    expect(clusterSourceIds([source('a')], []).size).toBe(0);
+    expect([...clusterSourceIds([source('a')])]).toEqual(['a']);
   });
 
   it('switches structure and network views using one scoped graph', () => {

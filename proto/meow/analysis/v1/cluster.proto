@@ -7,51 +7,24 @@ import "meow/common/v1/error.proto";
 
 message KubernetesSourceRequest { string case_id = 1; string data_source_id = 2; }
 
-message LinuxEvidenceSetRequest { string case_id = 1; string import_set_id = 2; }
-message LinuxEvidenceSetListItem {
-  string import_set_id = 1; string name = 2; string state = 3;
+message ImportBatchRequest { string case_id = 1; string batch_id = 2; }
+message ImportBatchListItem {
+  string batch_id = 1; string name = 2; string state = 3;
   uint32 member_count = 4; uint32 ready_count = 5; uint32 failed_count = 6;
 }
-message LinuxEvidenceSetSummary {
-  string import_set_id = 1; string name = 2; string state = 3;
-  uint32 member_count = 4; uint32 ready_count = 5; uint32 failed_count = 6;
-  string capability_level = 7; optional string manifest_digest = 8; optional uint32 manifest_schema_version = 9;
-  EvidenceTime collected_at = 10; repeated LinuxEvidenceSetMemberSummary members = 11;
-  repeated LinuxTopologyScopeSummary scopes = 12; repeated LinuxTopologyEdgeSummary edges = 13;
-  repeated LinuxDerivedSourceSummary derived_sources = 14;
-  reserved 15;
-  repeated string diagnostics = 16;
+message ImportBatchSummary {
+  string batch_id = 1;
+  string capability_level = 2;
+  optional string manifest_digest = 3;
+  repeated string source_ids = 4;
+  repeated string diagnostics = 5;
 }
-message LinuxEvidenceSetMemberSummary {
-  uint32 member_index = 1; optional string data_source_id = 2; string source_name = 3;
-  string source_path = 4; string source_kind = 5; string import_state = 6;
-  string hash_status = 7; string provenance_status = 8; optional string hostname = 9;
-  optional string operating_system = 10; optional string os_version = 11; optional string kernel_version = 12;
-  repeated string addresses = 13; repeated string roles = 14; repeated string services = 15;
-  repeated string containers = 16; repeated string diagnostics = 17;
+message ImportBatches { repeated ImportBatchListItem items = 1; }
+message ImportBatchesResponse {
+  oneof result { ImportBatches value = 1; meow.common.v1.RpcError error = 2; }
 }
-message LinuxTopologyScopeSummary {
-  string id = 1; string kind = 2; string name = 3; string identity_state = 4; string status = 5;
-  string evidence_completeness = 6; uint32 member_count = 7; repeated string member_source_ids = 8;
-  repeated LinuxTopologyMemberSummary member_roles = 9; repeated string diagnostics = 10;
-}
-message LinuxTopologyMemberSummary {
-  string data_source_id = 1; string role = 2; optional uint32 member_index = 3; string confidence = 4;
-}
-message LinuxTopologyEdgeSummary {
-  string source_scope_id = 1; string target_scope_id = 2; string kind = 3;
-  string confidence = 4; string provenance = 5;
-}
-message LinuxDerivedSourceSummary {
-  string data_source_id = 1; string kind = 2; string import_state = 3;
-  string provenance_status = 4; string source_path = 5;
-}
-message LinuxEvidenceSets { repeated LinuxEvidenceSetListItem items = 1; }
-message LinuxEvidenceSetsResponse {
-  oneof result { LinuxEvidenceSets value = 1; meow.common.v1.RpcError error = 2; }
-}
-message LinuxEvidenceSetSummaryResponse {
-  oneof result { LinuxEvidenceSetSummary value = 1; meow.common.v1.RpcError error = 2; }
+message ImportBatchSummaryResponse {
+  oneof result { ImportBatchSummary value = 1; meow.common.v1.RpcError error = 2; }
 }
 message KubernetesClusterSummary {
   ParseStatus status = 1; optional string scope_id = 2; optional string scope_name = 3;

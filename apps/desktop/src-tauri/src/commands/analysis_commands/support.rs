@@ -50,14 +50,11 @@ pub(super) fn evtx_request(
     Ok((require_case(state, &request.page.source.case_id)?, request))
 }
 
-pub(super) fn set_request(
+pub(super) fn batch_request(
     state: &AppState,
     request: &Request<'_>,
 ) -> Result<(ActiveCaseSnapshot, String), CommandError> {
-    let request = crate::commands::protobuf::decode::<wire::LinuxEvidenceSetRequest>(request)?;
-    requests::required(&request.import_set_id, "importSetId")?;
-    Ok((
-        require_case(state, &request.case_id)?,
-        request.import_set_id,
-    ))
+    let request = crate::commands::protobuf::decode::<wire::ImportBatchRequest>(request)?;
+    requests::required(&request.batch_id, "batchId")?;
+    Ok((require_case(state, &request.case_id)?, request.batch_id))
 }

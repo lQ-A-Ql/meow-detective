@@ -205,8 +205,10 @@ fn assert_import(
     let processing = super::runtime_evidence::processing(conn, root, owner, &logical.id);
     super::runtime_evidence::assert_linux_processing(&processing);
     assert!(source_db::ready_source_artifact_count(root, &logical.id).unwrap() > 0);
-    let summary =
-        structure_runtime::get_linux_evidence_set_summary(conn, root, case, import_set).unwrap();
+    let summary = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn)
+        .batch(&case.0, import_set)
+        .unwrap()
+        .unwrap();
     assert_eq!(summary.state, "ready");
     assert_eq!(summary.member_count, 4);
     assert_eq!(summary.ready_count, 4);

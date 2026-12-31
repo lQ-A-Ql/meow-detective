@@ -35,15 +35,15 @@ export function ClusterWorkspace({
             <ToggleGroupItem value="dependencies">{t('storageTrace.title')}</ToggleGroupItem>
             <ToggleGroupItem value="snapshots">{t('clusterSnapshots.title')}</ToggleGroupItem>
           </ToggleGroup>
-          {model.panel === 'graph' && model.sets.length ? (
-            <Select value={model.selectedSetId ?? 'all'} onValueChange={model.selectSet}>
+          {model.panel === 'graph' && model.batches.length ? (
+            <Select value={model.selectedBatch ?? 'all'} onValueChange={model.selectBatch}>
               <SelectTrigger className="mr-auto w-56" aria-label={t('clusterWorkspace.evidenceSet')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('clusterWorkspace.allSources')}</SelectItem>
-                {model.sets.map((item) => (
-                  <SelectItem key={item.importSetId} value={item.importSetId}>
+                {model.batches.map((item) => (
+                  <SelectItem key={item.batchId} value={item.batchId}>
                     {item.name}
                   </SelectItem>
                 ))}

@@ -64,9 +64,6 @@ export const projectionQueryKeys = {
   analysis: ['analysis'] as const,
   graph: ['graph'] as const,
   capabilities: CAPABILITY_MATRIX_QUERY_KEY,
-  linuxEvidenceSets: ['linux-evidence-sets'] as const,
-  linuxEvidenceSetSummary: ['linux-evidence-set-summary'] as const,
-  linuxEvidenceSetEvents: ['linux-evidence-set-events'] as const,
   emulationPreflight: ['emulation', 'preflight'] as const,
   infrastructure: ['infrastructure'] as const,
 } as const;
@@ -85,9 +82,6 @@ const importProjectionKeys: ProjectionKey[] = [
   'analysis',
   'graph',
   'capabilities',
-  'linuxEvidenceSets',
-  'linuxEvidenceSetSummary',
-  'linuxEvidenceSetEvents',
   'infrastructure',
 ];
 

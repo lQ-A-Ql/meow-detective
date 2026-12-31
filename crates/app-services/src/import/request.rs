@@ -6,7 +6,7 @@ use super::ImportError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportSourceKind {
     Auto,
-    LinuxEvidenceSet,
+    ImageBatch,
     LocalDisk,
 }
 
@@ -14,7 +14,7 @@ impl ImportSourceKind {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
-            Self::LinuxEvidenceSet => "linuxEvidenceSet",
+            Self::ImageBatch => "imageBatch",
             Self::LocalDisk => "localDisk",
         }
     }
@@ -50,7 +50,7 @@ impl ImportRequest {
         {
             return Err(ImportError::Request("client request key is invalid"));
         }
-        if self.source_kind == ImportSourceKind::LinuxEvidenceSet
+        if self.source_kind == ImportSourceKind::ImageBatch
             && self.platform != DataSourcePlatform::Linux
         {
             return Err(ImportError::Request(

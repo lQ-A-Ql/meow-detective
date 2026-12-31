@@ -23,7 +23,7 @@ export async function importDataSource(request: ImportDataSourceRequest): Promis
       sourcePath: request.sourcePath,
       sourceKind: {
         auto: SourceKind.AUTO,
-        linuxEvidenceSet: SourceKind.LINUX_EVIDENCE_SET,
+        imageBatch: SourceKind.IMAGE_BATCH,
         localDisk: SourceKind.LOCAL_DISK,
       }[request.sourceKind ?? 'auto'],
       platform: { windows: TargetPlatform.WINDOWS, linux: TargetPlatform.LINUX, android: TargetPlatform.ANDROID }[

@@ -523,16 +523,16 @@ pub struct KubernetesSourceRequest {
     pub data_source_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxEvidenceSetRequest {
+pub struct ImportBatchRequest {
     #[prost(string, tag = "1")]
     pub case_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
-    pub import_set_id: ::prost::alloc::string::String,
+    pub batch_id: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxEvidenceSetListItem {
+pub struct ImportBatchListItem {
     #[prost(string, tag = "1")]
-    pub import_set_id: ::prost::alloc::string::String,
+    pub batch_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -544,167 +544,50 @@ pub struct LinuxEvidenceSetListItem {
     #[prost(uint32, tag = "6")]
     pub failed_count: u32,
 }
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceSetSummary {
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ImportBatchSummary {
     #[prost(string, tag = "1")]
-    pub import_set_id: ::prost::alloc::string::String,
+    pub batch_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub state: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "4")]
-    pub member_count: u32,
-    #[prost(uint32, tag = "5")]
-    pub ready_count: u32,
-    #[prost(uint32, tag = "6")]
-    pub failed_count: u32,
-    #[prost(string, tag = "7")]
     pub capability_level: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "8")]
+    #[prost(string, optional, tag = "3")]
     pub manifest_digest: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint32, optional, tag = "9")]
-    pub manifest_schema_version: ::core::option::Option<u32>,
-    #[prost(message, optional, tag = "10")]
-    pub collected_at: ::core::option::Option<EvidenceTime>,
-    #[prost(message, repeated, tag = "11")]
-    pub members: ::prost::alloc::vec::Vec<LinuxEvidenceSetMemberSummary>,
-    #[prost(message, repeated, tag = "12")]
-    pub scopes: ::prost::alloc::vec::Vec<LinuxTopologyScopeSummary>,
-    #[prost(message, repeated, tag = "13")]
-    pub edges: ::prost::alloc::vec::Vec<LinuxTopologyEdgeSummary>,
-    #[prost(message, repeated, tag = "14")]
-    pub derived_sources: ::prost::alloc::vec::Vec<LinuxDerivedSourceSummary>,
-    #[prost(string, repeated, tag = "16")]
-    pub diagnostics: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxEvidenceSetMemberSummary {
-    #[prost(uint32, tag = "1")]
-    pub member_index: u32,
-    #[prost(string, optional, tag = "2")]
-    pub data_source_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, tag = "3")]
-    pub source_name: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub source_path: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub source_kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub import_state: ::prost::alloc::string::String,
-    #[prost(string, tag = "7")]
-    pub hash_status: ::prost::alloc::string::String,
-    #[prost(string, tag = "8")]
-    pub provenance_status: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "9")]
-    pub hostname: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "10")]
-    pub operating_system: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "11")]
-    pub os_version: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "12")]
-    pub kernel_version: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "13")]
-    pub addresses: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "14")]
-    pub roles: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "15")]
-    pub services: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "16")]
-    pub containers: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "17")]
+    #[prost(string, repeated, tag = "4")]
+    pub source_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "5")]
     pub diagnostics: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxTopologyScopeSummary {
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub identity_state: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub status: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub evidence_completeness: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "7")]
-    pub member_count: u32,
-    #[prost(string, repeated, tag = "8")]
-    pub member_source_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "9")]
-    pub member_roles: ::prost::alloc::vec::Vec<LinuxTopologyMemberSummary>,
-    #[prost(string, repeated, tag = "10")]
-    pub diagnostics: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxTopologyMemberSummary {
-    #[prost(string, tag = "1")]
-    pub data_source_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub role: ::prost::alloc::string::String,
-    #[prost(uint32, optional, tag = "3")]
-    pub member_index: ::core::option::Option<u32>,
-    #[prost(string, tag = "4")]
-    pub confidence: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxTopologyEdgeSummary {
-    #[prost(string, tag = "1")]
-    pub source_scope_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub target_scope_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub confidence: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub provenance: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxDerivedSourceSummary {
-    #[prost(string, tag = "1")]
-    pub data_source_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub import_state: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub provenance_status: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub source_path: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceSets {
+pub struct ImportBatches {
     #[prost(message, repeated, tag = "1")]
-    pub items: ::prost::alloc::vec::Vec<LinuxEvidenceSetListItem>,
+    pub items: ::prost::alloc::vec::Vec<ImportBatchListItem>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceSetsResponse {
-    #[prost(oneof = "linux_evidence_sets_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<linux_evidence_sets_response::Result>,
+pub struct ImportBatchesResponse {
+    #[prost(oneof = "import_batches_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<import_batches_response::Result>,
 }
-/// Nested message and enum types in `LinuxEvidenceSetsResponse`.
-pub mod linux_evidence_sets_response {
+/// Nested message and enum types in `ImportBatchesResponse`.
+pub mod import_batches_response {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Result {
         #[prost(message, tag = "1")]
-        Value(super::LinuxEvidenceSets),
+        Value(super::ImportBatches),
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceSetSummaryResponse {
-    #[prost(oneof = "linux_evidence_set_summary_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<linux_evidence_set_summary_response::Result>,
+pub struct ImportBatchSummaryResponse {
+    #[prost(oneof = "import_batch_summary_response::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<import_batch_summary_response::Result>,
 }
-/// Nested message and enum types in `LinuxEvidenceSetSummaryResponse`.
-pub mod linux_evidence_set_summary_response {
+/// Nested message and enum types in `ImportBatchSummaryResponse`.
+pub mod import_batch_summary_response {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Result {
         #[prost(message, tag = "1")]
-        Value(super::LinuxEvidenceSetSummary),
+        Value(super::ImportBatchSummary),
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }
@@ -1161,82 +1044,6 @@ pub mod evtx_event_summary_response {
     pub enum Result {
         #[prost(message, tag = "1")]
         Value(::prost::alloc::boxed::Box<super::EvtxEventSummary>),
-        #[prost(message, tag = "2")]
-        Error(super::super::super::common::v1::RpcError),
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LinuxEvidenceEventsRequest {
-    #[prost(string, tag = "1")]
-    pub case_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub import_set_id: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "3")]
-    pub offset: u64,
-    #[prost(uint32, tag = "4")]
-    pub limit: u32,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceEvent {
-    #[prost(string, tag = "1")]
-    pub event_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub data_source_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub source_object_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub event_type: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "5")]
-    pub event_time: ::core::option::Option<EvidenceTime>,
-    #[prost(message, optional, tag = "6")]
-    pub observed_time: ::core::option::Option<EvidenceTime>,
-    #[prost(message, optional, tag = "7")]
-    pub ingest_time: ::core::option::Option<EvidenceTime>,
-    #[prost(string, optional, tag = "8")]
-    pub timezone: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(sint64, optional, tag = "9")]
-    pub clock_skew_seconds: ::core::option::Option<i64>,
-    #[prost(string, optional, tag = "10")]
-    pub native_sequence: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "11")]
-    pub actor: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "12")]
-    pub resource: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "13")]
-    pub action: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "14")]
-    pub outcome: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "15")]
-    pub parser_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "16")]
-    pub parser_version: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "17")]
-    pub raw_digest: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(float, optional, tag = "18")]
-    pub confidence: ::core::option::Option<f32>,
-    #[prost(string, tag = "19")]
-    pub completeness: ::prost::alloc::string::String,
-    #[prost(string, tag = "20")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(string, tag = "21")]
-    pub description: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceEvents {
-    #[prost(message, repeated, tag = "1")]
-    pub items: ::prost::alloc::vec::Vec<LinuxEvidenceEvent>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LinuxEvidenceEventsResponse {
-    #[prost(oneof = "linux_evidence_events_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<linux_evidence_events_response::Result>,
-}
-/// Nested message and enum types in `LinuxEvidenceEventsResponse`.
-pub mod linux_evidence_events_response {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Result {
-        #[prost(message, tag = "1")]
-        Value(super::LinuxEvidenceEvents),
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }

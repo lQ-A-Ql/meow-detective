@@ -8,13 +8,13 @@ mod analysis_evtx;
 mod analysis_identity;
 mod analysis_kubernetes;
 mod analysis_linux;
-mod analysis_linux_cluster;
-mod analysis_linux_events;
 mod analysis_plugin;
 mod analysis_registry;
 mod analysis_system;
 mod case_overview;
 mod correlation;
+mod import_batch;
+mod import_batch_event;
 pub use crate::external_evidence::ExternalEvidenceSetSummary;
 pub use case_overview::{
     BatchStatusDto, CaseOverviewSnapshotDto, CorrelationOverviewDto, PlatformCoverageDto,
@@ -81,8 +81,8 @@ pub use self::analysis_system::{
     AnalysisBootRecordDto, AnalysisNetworkAdapterDto, AnalysisSystemInfoDto,
 };
 pub use analysis_linux::LinuxSystemConfigPageDto;
-pub use analysis_linux_cluster::*;
-pub use analysis_linux_events::LinuxEvidenceEventDto;
+pub use import_batch::{ImportBatchListItemDto, ImportBatchSummaryDto};
+pub use import_batch_event::ImportBatchEventDto;
 pub use registry::RegistryRunKeyDto;
 
 #[cfg(test)]

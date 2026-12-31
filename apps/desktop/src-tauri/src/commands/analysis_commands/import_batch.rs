@@ -5,25 +5,25 @@ use tauri::{
 };
 use transport::CommandError;
 
-use super::support::{case_request, run_bound_read, set_request};
+use super::support::{batch_request, case_request, run_bound_read};
 use crate::state::AppState;
 
 #[tauri::command(async)]
-pub fn get_linux_evidence_set_summary(
+pub fn get_import_batch_summary(
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let request = set_request(state.inner(), &request);
+    let request = batch_request(state.inner(), &request);
     let state = state.inner().clone();
     async move {
         let result = match request {
-            Ok((active, import_set_id)) => {
+            Ok((active, batch_id)) => {
                 run_bound_read(state, active, move |connection, active| {
-                    analysis_service::get_linux_evidence_set_summary(
+                    analysis_service::get_import_batch_summary(
                         connection,
                         &active.case_root,
                         &active.meta.id,
-                        &import_set_id,
+                        &batch_id,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })
@@ -31,12 +31,12 @@ pub fn get_linux_evidence_set_summary(
             }
             Err(error) => Err(error),
         };
-        Response::new(transport::analysis::linux_set(result))
+        Response::new(transport::analysis::import_batch(result))
     }
 }
 
 #[tauri::command(async)]
-pub fn list_linux_evidence_sets(
+pub fn list_import_batches(
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
@@ -46,13 +46,13 @@ pub fn list_linux_evidence_sets(
         let result = match request {
             Ok(active) => {
                 run_bound_read(state, active, |connection, active| {
-                    analysis_service::list_linux_evidence_sets(connection, &active.meta.id)
+                    analysis_service::list_import_batches(connection, &active.meta.id)
                         .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }
             Err(error) => Err(error),
         };
-        Response::new(transport::analysis::linux_sets(result))
+        Response::new(transport::analysis::import_batches(result))
     }
 }

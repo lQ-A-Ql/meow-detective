@@ -60,9 +60,6 @@ describe('projection cache invalidation', () => {
       ['analysis'],
       ['graph'],
       ['capability', 'matrix'],
-      ['linux-evidence-sets'],
-      ['linux-evidence-set-summary'],
-      ['linux-evidence-set-events'],
       ['infrastructure'],
     ]);
   });
@@ -83,9 +80,6 @@ describe('projection cache invalidation', () => {
       ['analysis'],
       ['graph'],
       ['capability', 'matrix'],
-      ['linux-evidence-sets'],
-      ['linux-evidence-set-summary'],
-      ['linux-evidence-set-events'],
       ['infrastructure'],
     ]);
   });
@@ -142,13 +136,12 @@ describe('projection cache invalidation', () => {
     invalidateEventProjectionQueries(queryClient, 'job-cancelled');
 
     const keys = invalidatedKeys(invalidateSpy);
-    expect(keys).toHaveLength(42);
+    expect(keys).toHaveLength(33);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'analysis')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'jobs')).toHaveLength(0);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'artifacts')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'graph')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'capability')).toHaveLength(3);
-    expect(keys.filter((key) => Array.isArray(key) && key[0] === 'linux-evidence-sets')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'infrastructure')).toHaveLength(3);
   });
 });

@@ -1186,12 +1186,12 @@
     },
     "modes": {
       "single": "单源镜像",
-      "linuxEvidenceSet": "Linux 镜像批量导入",
+      "imageBatch": "Linux 镜像批量导入",
       "localDisk": "本地物理磁盘"
     },
     "hints": {
       "single": "按单个镜像或逻辑目录导入。",
-      "linuxEvidenceSet": "选择包含一份或多份 E01、RAW 镜像的文件夹。可以在存储重建中选择不同批次的来源。",
+      "imageBatch": "选择包含一份或多份 E01、RAW 镜像的文件夹。可以在存储重建中选择不同批次的来源。",
       "localDisk": "以只读方式导入 Windows 主机物理磁盘。需要管理员权限，输入 \\\\.\\PhysicalDriveN。"
     },
     "errors": {
@@ -1556,7 +1556,7 @@
   },
   "clusterWorkspace": {
     "allSources": "全部来源",
-    "evidenceSet": "证据集合",
+    "evidenceSet": "导入批次",
     "timeline": "时间线",
     "sources": "成员与派生来源（{{count}}）",
     "manifest": "证据集合清单摘要",
@@ -2059,7 +2059,7 @@
       "expandSource": "展开数据源",
       "deletedRecovery": "删除恢复",
       "linuxOverview": "概览",
-      "linuxEvidenceSet": "Linux 证据集合",
+      "imageBatch": "镜像批次",
       "linuxJournal": "系统日志",
       "linuxLogin": "登录记录",
       "linuxCommands": "命令历史",

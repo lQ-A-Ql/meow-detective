@@ -87,25 +87,18 @@ response!(
     LinuxArtifactSummary
 );
 response!(
-    linux_events,
-    Vec<model::LinuxEvidenceEventDto>,
-    LinuxEvidenceEventsResponse,
-    linux_evidence_events_response,
-    LinuxEvidenceEvents
+    import_batch,
+    model::ImportBatchSummaryDto,
+    ImportBatchSummaryResponse,
+    import_batch_summary_response,
+    ImportBatchSummary
 );
 response!(
-    linux_set,
-    model::LinuxEvidenceSetSummaryDto,
-    LinuxEvidenceSetSummaryResponse,
-    linux_evidence_set_summary_response,
-    LinuxEvidenceSetSummary
-);
-response!(
-    linux_sets,
-    Vec<model::LinuxEvidenceSetListItemDto>,
-    LinuxEvidenceSetsResponse,
-    linux_evidence_sets_response,
-    LinuxEvidenceSets
+    import_batches,
+    Vec<model::ImportBatchListItemDto>,
+    ImportBatchesResponse,
+    import_batches_response,
+    ImportBatches
 );
 response!(
     kubernetes_summary,

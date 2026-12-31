@@ -72,7 +72,7 @@ export type ExtractFileRequest = Omit<MessageInitShape<typeof ExtractFileRequest
 export type NtfsTechnicalFile = TechnicalFile;
 
 export type ImportTargetPlatform = 'windows' | 'linux' | 'android';
-export type ImportSourceKind = 'auto' | 'linuxEvidenceSet' | 'localDisk';
+export type ImportSourceKind = 'auto' | 'imageBatch' | 'localDisk';
 
 export type ImportDataSourceRequest = Omit<
   MessageInitShape<typeof ImportDataSourceRequestSchema>,

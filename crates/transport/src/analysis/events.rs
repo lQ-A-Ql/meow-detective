@@ -26,11 +26,3 @@ message!(EvtxApplicationEventDto => EvtxApplicationEvent {
     source_path: direct, application: direct, fault_module: direct, product_name: direct,
     manufacturer: direct, details: map,
 });
-message!(LinuxEvidenceEventDto => LinuxEvidenceEvent {
-    event_id: direct, data_source_id: direct, source_object_id: direct, event_type: direct,
-    event_time: time, observed_time: optional_time, ingest_time: optional_time, timezone: direct,
-    clock_skew_seconds: direct, native_sequence: direct, actor: direct, resource: direct,
-    action: direct, outcome: direct, parser_id: direct, parser_version: direct, raw_digest: direct,
-    confidence: direct, completeness: direct, title: direct, description: direct,
-});
-collection!(LinuxEvidenceEventDto => LinuxEvidenceEvents);

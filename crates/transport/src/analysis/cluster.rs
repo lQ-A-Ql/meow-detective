@@ -1,32 +1,10 @@
 use super::{model, wire, CommandError};
 
-message!(LinuxEvidenceSetListItemDto => LinuxEvidenceSetListItem {
-    import_set_id: direct, name: direct, state: direct, member_count: direct, ready_count: direct, failed_count: direct,
+message!(ImportBatchListItemDto => ImportBatchListItem {
+    batch_id: direct, name: direct, state: direct, member_count: direct, ready_count: direct, failed_count: direct,
 });
-message!(LinuxEvidenceSetSummaryDto => LinuxEvidenceSetSummary {
-    import_set_id: direct, name: direct, state: direct, member_count: direct, ready_count: direct,
-    failed_count: direct, capability_level: direct, manifest_digest: direct, manifest_schema_version: direct,
-    collected_at: optional_time, members: list, scopes: list, edges: list, derived_sources: list,
-    diagnostics: direct,
-});
-message!(LinuxEvidenceSetMemberSummaryDto => LinuxEvidenceSetMemberSummary {
-    member_index: direct, data_source_id: direct, source_name: direct, source_path: direct,
-    source_kind: direct, import_state: direct, hash_status: direct, provenance_status: direct,
-    hostname: direct, operating_system: direct, os_version: direct, kernel_version: direct,
-    addresses: direct, roles: direct, services: direct, containers: direct, diagnostics: direct,
-});
-message!(LinuxTopologyScopeSummaryDto => LinuxTopologyScopeSummary {
-    id: direct, kind: direct, name: direct, identity_state: direct, status: direct,
-    evidence_completeness: direct, member_count: direct, member_source_ids: direct, member_roles: list, diagnostics: direct,
-});
-message!(LinuxTopologyMemberSummaryDto => LinuxTopologyMemberSummary {
-    data_source_id: direct, role: direct, member_index: direct, confidence: direct,
-});
-message!(LinuxTopologyEdgeSummaryDto => LinuxTopologyEdgeSummary {
-    source_scope_id: direct, target_scope_id: direct, kind: direct, confidence: direct, provenance: direct,
-});
-message!(LinuxDerivedSourceSummaryDto => LinuxDerivedSourceSummary {
-    data_source_id: direct, kind: direct, import_state: direct, provenance_status: direct, source_path: direct,
+message!(ImportBatchSummaryDto => ImportBatchSummary {
+    batch_id: direct, capability_level: direct, manifest_digest: direct, source_ids: direct, diagnostics: direct,
 });
 message!(KubernetesClusterSummaryDto => KubernetesClusterSummary {
     status: status, scope_id: direct, scope_name: direct, selected_data_source_id: direct, expected_member_count: direct,
@@ -44,5 +22,5 @@ message!(ExternalEvidenceSetSummary => ExternalEvidenceSetSummary {
     case_id: direct, set_id: direct, provider: label, kind: label, state: direct,
     manifest_blake3: direct, member_count: direct, created_at: direct,
 });
-collection!(LinuxEvidenceSetListItemDto => LinuxEvidenceSets);
+collection!(ImportBatchListItemDto => ImportBatches);
 collection!(ExternalEvidenceSetSummary => ExternalEvidenceSets);

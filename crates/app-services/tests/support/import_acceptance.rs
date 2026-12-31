@@ -56,7 +56,7 @@ impl Fixture {
         ImportRequest {
             client_request_key: key.into(),
             source_path: self.images.to_str().unwrap().into(),
-            source_kind: ImportSourceKind::LinuxEvidenceSet,
+            source_kind: ImportSourceKind::ImageBatch,
             platform: DataSourcePlatform::Linux,
             profile: None,
             settings: ImportSettings {

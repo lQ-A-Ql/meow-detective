@@ -181,17 +181,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         emulation_services::emulation_plan::EmulationPlanError::Unsupported(reason)
             if reason == "no supported initramfs storage driver was found"
     ));
-    let summary = structure_runtime::get_linux_evidence_set_summary(
+    let summary = app_services::analysis::get_import_batch_summary(
         &*connection,
         &case.case_root,
         &case.meta.id,
         &plan.import_set_id,
     )
     .unwrap();
-    assert!(summary
-        .derived_sources
-        .iter()
-        .any(|source| source.data_source_id == logical.id.0));
+    assert!(summary.source_ids.contains(&logical.id.0));
     let graph =
         app_services::graph::get_infrastructure_graph(&*connection, &case.case_root, &case.meta.id)
             .unwrap();

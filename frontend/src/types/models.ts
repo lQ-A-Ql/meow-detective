@@ -13,7 +13,7 @@ export * from './analysisBrowser';
 export * from './analysisEmail';
 export * from './eventLog';
 export * from './linuxArtifacts';
-export * from './linuxCluster';
+export * from './kubernetes';
 export * from './pluginArtifacts';
 export * from './caseOverview';
 export * from './files';

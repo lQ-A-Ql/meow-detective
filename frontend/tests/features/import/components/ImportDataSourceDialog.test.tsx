@@ -76,7 +76,7 @@ describe('ImportDataSourceDialog', () => {
     expect(baseProps.onImport).toHaveBeenCalledWith({
       clientRequestKey: expect.any(String),
       sourcePath: 'L:/RAID',
-      sourceKind: 'linuxEvidenceSet',
+      sourceKind: 'imageBatch',
       platform: 'linux',
       profile: undefined,
     });
@@ -140,7 +140,7 @@ describe('ImportDataSourceDialog', () => {
     });
   });
 
-  it('submits the linuxEvidenceSet source kind for a Linux image batch', () => {
+  it('submits the imageBatch source kind for a Linux image batch', () => {
     render(createElement(ImportDataSourceDialog, baseProps));
 
     fireEvent.click(screen.getByLabelText('Linux'));
@@ -156,7 +156,7 @@ describe('ImportDataSourceDialog', () => {
     expect(baseProps.onImport).toHaveBeenCalledWith({
       clientRequestKey: expect.any(String),
       sourcePath: 'D:/pve/images',
-      sourceKind: 'linuxEvidenceSet',
+      sourceKind: 'imageBatch',
       platform: 'linux',
       profile: 'pve-cluster',
     });

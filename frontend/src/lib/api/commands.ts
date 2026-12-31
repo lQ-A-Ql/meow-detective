@@ -161,8 +161,8 @@ export const COMMANDS = {
   },
   analysis: {
     GET_SYSTEM_INFO: 'get_system_info',
-    GET_LINUX_EVIDENCE_SET_SUMMARY: 'get_linux_evidence_set_summary',
-    LIST_LINUX_EVIDENCE_SETS: 'list_linux_evidence_sets',
+    GET_IMPORT_BATCH_SUMMARY: 'get_import_batch_summary',
+    LIST_IMPORT_BATCHES: 'list_import_batches',
     REGISTER_EXTERNAL_EVIDENCE_MANIFEST: 'register_external_evidence_manifest',
     LIST_EXTERNAL_EVIDENCE_SETS: 'list_external_evidence_sets',
     GET_ANDROID_DEVICE_INFO: 'get_android_device_info',

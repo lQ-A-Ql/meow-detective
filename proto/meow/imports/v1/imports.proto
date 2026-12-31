@@ -8,7 +8,7 @@ import "meow/structure/v1/run.proto";
 enum SourceKind {
   SOURCE_KIND_UNSPECIFIED = 0;
   SOURCE_KIND_AUTO = 1;
-  SOURCE_KIND_LINUX_EVIDENCE_SET = 2;
+  SOURCE_KIND_IMAGE_BATCH = 2;
   SOURCE_KIND_LOCAL_DISK = 3;
 }
 

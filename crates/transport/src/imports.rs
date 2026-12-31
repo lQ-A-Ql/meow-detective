@@ -15,9 +15,9 @@ pub fn validate_request(value: &wire::ImportDataSourceRequest) -> Result<(), Com
         .ok()
         .filter(|platform| *platform != wire::TargetPlatform::Unspecified)
         .ok_or_else(|| CommandError::unsupported("unsupported data source platform"))?;
-    if kind == wire::SourceKind::LinuxEvidenceSet && platform != wire::TargetPlatform::Linux {
+    if kind == wire::SourceKind::ImageBatch && platform != wire::TargetPlatform::Linux {
         return Err(CommandError::invalid_input(
-            "linuxEvidenceSet imports must use platform linux",
+            "image batch imports must use platform linux",
         ));
     }
     if kind == wire::SourceKind::LocalDisk && platform != wire::TargetPlatform::Windows {
@@ -29,7 +29,7 @@ pub fn validate_request(value: &wire::ImportDataSourceRequest) -> Result<(), Com
         wire::SourceKind::LocalDisk => {
             crate::commands::validate_local_disk_source_path(&value.source_path)
         }
-        wire::SourceKind::Auto | wire::SourceKind::LinuxEvidenceSet => {
+        wire::SourceKind::Auto | wire::SourceKind::ImageBatch => {
             crate::commands::validate_import_source_path(&value.source_path)
         }
         wire::SourceKind::Unspecified => {

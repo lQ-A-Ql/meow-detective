@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { useDataSources } from '@/lib/query/case-session';
 import { useFileNavigation } from '@/features/files';
 import { getInfrastructureGraph } from '@/lib/api/infrastructure';
-import { getLinuxEvidenceSetSummary, listLinuxEvidenceSets } from '@/lib/api/analysis';
+import { getImportBatchSummary, listImportBatches } from '@/lib/api/analysis';
 import { dataSourceQualifiedName, sourceKindLabel } from '@/lib/data-source-utils';
 import { errorMessage } from '@/lib/errors';
 import {
@@ -24,23 +24,23 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
   const sources = useDataSources();
   const navigate = useNavigate();
   const [panel, setPanel] = useState<'graph' | 'storage' | 'dependencies' | 'snapshots'>('graph');
-  const [setId, setSetId] = useState('');
+  const [batchId, setBatchId] = useState('');
   const [view, setView] = useState<ClusterGraphView>('structure');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
   const [zoom, setZoom] = useState(1);
   const fileNavigation = useFileNavigation(caseId);
-  const sets = useQuery({
-    queryKey: ['linux-evidence-sets', caseId ?? null],
-    queryFn: () => listLinuxEvidenceSets(caseId!),
+  const batches = useQuery({
+    queryKey: ['infrastructure', 'batches', caseId],
+    queryFn: () => listImportBatches(caseId!),
     enabled: Boolean(caseId) && panel === 'graph',
   });
-  const selectedSetId = sets.data?.find((item) => item.importSetId === setId)?.importSetId;
+  const selectedBatch = batches.data?.find((item) => item.batchId === batchId)?.batchId;
   const summary = useQuery({
-    queryKey: ['linux-evidence-set-summary', caseId ?? null, selectedSetId ?? null],
-    queryFn: () => getLinuxEvidenceSetSummary(caseId!, selectedSetId!),
-    enabled: Boolean(caseId && selectedSetId) && panel === 'graph',
+    queryKey: ['infrastructure', 'batch', caseId, selectedBatch],
+    queryFn: () => getImportBatchSummary(caseId!, selectedBatch!),
+    enabled: Boolean(caseId && selectedBatch) && panel === 'graph',
   });
   const graph = useQuery({
     queryKey: ['infrastructure', 'graph', caseId ?? null],
@@ -56,7 +56,10 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
   const trace = useStorageDependencies(caseId, allSources, sourceNames, panel === 'dependencies');
   const snapshots = useClusterSnapshots(caseId, panel === 'snapshots');
   const activeGraph = panel === 'graph' ? graph.data : undefined;
-  const sourceIds = useMemo(() => clusterSourceIds(allSources, summary.data), [allSources, summary.data]);
+  const sourceIds = useMemo(
+    () => clusterSourceIds(allSources, selectedBatch ? (summary.data?.sourceIds ?? []) : undefined),
+    [allSources, selectedBatch, summary.data],
+  );
   const visible = useMemo(
     () => clusterGraphView(activeGraph, sourceIds, view, query, status),
     [activeGraph, sourceIds, view, query, status],
@@ -108,16 +111,16 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
       },
     },
     hasCase: Boolean(caseId),
-    loading: graph.isLoading || sets.isLoading || Boolean(selectedSetId && summary.isLoading),
-    error: [graph.error, sets.error, summary.error, fileNavigation.errorText]
+    loading: graph.isLoading || batches.isLoading || Boolean(selectedBatch && summary.isLoading),
+    error: [graph.error, batches.error, summary.error, fileNavigation.errorText]
       .filter(Boolean)
       .map((error) => errorMessage(error))
       .join(' · '),
-    sets: sets.data ?? [],
-    selectedSetId,
+    batches: batches.data ?? [],
+    selectedBatch,
     summary: summary.data,
-    selectSet: (id: string) => {
-      setSetId(id);
+    selectBatch: (id: string) => {
+      setBatchId(id);
       setSelectedId(undefined);
       setQuery('');
     },
@@ -146,20 +149,15 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
     openEvidence: (item: InfrastructureEvidence) => {
       if (item.evidenceRef) fileNavigation.jump(item.evidenceRef);
     },
-    openTimeline: () =>
-      navigate(
-        panel === 'graph' && selectedSetId
-          ? `/timeline?scope=importSet&id=${encodeURIComponent(selectedSetId)}`
-          : '/timeline',
-      ),
+    openTimeline: () => navigate('/timeline'),
     refresh: () => {
       void sources.refetch();
       if (panel === 'storage') return void storage.refresh();
       if (panel === 'dependencies') return trace.refresh();
       if (panel === 'snapshots') return void snapshots.refresh();
       void graph.refetch();
-      if (selectedSetId) void summary.refetch();
-      void sets.refetch();
+      if (selectedBatch) void summary.refetch();
+      void batches.refetch();
     },
   };
 }

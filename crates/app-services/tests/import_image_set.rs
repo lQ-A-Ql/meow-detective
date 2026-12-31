@@ -47,7 +47,7 @@ fn check_set(count: usize, workers: Option<usize>, remove_one: bool) {
     let request = ImportRequest {
         client_request_key: "independent-images".into(),
         source_path: inputs.to_str().unwrap().into(),
-        source_kind: ImportSourceKind::LinuxEvidenceSet,
+        source_kind: ImportSourceKind::ImageBatch,
         platform: DataSourcePlatform::Linux,
         profile: None,
         settings: ImportSettings {

@@ -10,7 +10,7 @@ pub(super) fn import_request(
     transport::imports::validate_request(&request)?;
     let source_kind = match wire::SourceKind::try_from(request.source_kind) {
         Ok(wire::SourceKind::Auto) => ImportSourceKind::Auto,
-        Ok(wire::SourceKind::LinuxEvidenceSet) => ImportSourceKind::LinuxEvidenceSet,
+        Ok(wire::SourceKind::ImageBatch) => ImportSourceKind::ImageBatch,
         Ok(wire::SourceKind::LocalDisk) => ImportSourceKind::LocalDisk,
         _ => {
             return Err(CommandError::invalid_input(

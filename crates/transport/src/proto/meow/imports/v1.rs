@@ -79,7 +79,7 @@ pub mod list_local_disks_response {
 pub enum SourceKind {
     Unspecified = 0,
     Auto = 1,
-    LinuxEvidenceSet = 2,
+    ImageBatch = 2,
     LocalDisk = 3,
 }
 impl SourceKind {
@@ -91,7 +91,7 @@ impl SourceKind {
         match self {
             Self::Unspecified => "SOURCE_KIND_UNSPECIFIED",
             Self::Auto => "SOURCE_KIND_AUTO",
-            Self::LinuxEvidenceSet => "SOURCE_KIND_LINUX_EVIDENCE_SET",
+            Self::ImageBatch => "SOURCE_KIND_IMAGE_BATCH",
             Self::LocalDisk => "SOURCE_KIND_LOCAL_DISK",
         }
     }
@@ -100,7 +100,7 @@ impl SourceKind {
         match value {
             "SOURCE_KIND_UNSPECIFIED" => Some(Self::Unspecified),
             "SOURCE_KIND_AUTO" => Some(Self::Auto),
-            "SOURCE_KIND_LINUX_EVIDENCE_SET" => Some(Self::LinuxEvidenceSet),
+            "SOURCE_KIND_IMAGE_BATCH" => Some(Self::ImageBatch),
             "SOURCE_KIND_LOCAL_DISK" => Some(Self::LocalDisk),
             _ => None,
         }

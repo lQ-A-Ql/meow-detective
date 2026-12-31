@@ -1,4 +1,4 @@
-use app_services::analysis::get_linux_evidence_set_summary;
+use app_services::analysis::get_import_batch_summary;
 use app_services::cases as case_service;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
@@ -41,7 +41,7 @@ fn event_query_requires_every_declared_member_and_its_source_to_be_ready() {
         })
         .unwrap();
     let query =
-        || cluster_service::get_linux_evidence_events(&*conn, &case.case_root, id, "events", 0, 0);
+        || cluster_service::get_import_batch_events(&*conn, &case.case_root, id, "events", 0, 0);
     for (index, name) in [(0, "first"), (1, "second")] {
         assert!(matches!(
             query(),
@@ -303,9 +303,8 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
         .unwrap();
 
     let summary =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
-            .unwrap();
-    assert_eq!(summary.derived_sources[0].data_source_id, source_id.0);
+        get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, import_set_id).unwrap();
+    assert!(summary.source_ids.contains(&source_id.0));
     assert!(!persistence_source::control::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
@@ -380,22 +379,11 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
             })
             .unwrap();
     }
-    let summary =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
-            .unwrap();
-    assert_eq!(summary.scopes.len(), 2);
-    assert_eq!(summary.edges.len(), 1);
-    assert_eq!(
-        summary.edges[0].target_scope_id,
-        format!("scope:os:{import_set_id}:0")
-    );
-    assert!(summary.scopes.iter().all(|scope| scope.member_count == 1));
-    assert_eq!(summary.derived_sources.len(), 1);
-    let other =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
-    assert!(other.scopes.is_empty());
-    assert!(other.edges.is_empty());
-    assert!(other.derived_sources.is_empty());
+    let projected =
+        get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, import_set_id).unwrap();
+    assert_eq!(projected, summary);
+    let other = get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, &sibling).unwrap();
+    assert!(other.source_ids.is_empty());
     assert_eq!(other.capability_level, "metadata_only");
 
     let mut outside = plan.clone();
@@ -426,9 +414,9 @@ fn batch_summary_lists_only_derived_sources_whose_parents_belong_to_the_batch() 
         .insert_with_storage(&case.meta.id, &other_source, &other_storage)
         .unwrap();
     let summary =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, import_set_id)
-            .unwrap();
-    assert_eq!(summary.derived_sources.len(), 1);
+        get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, import_set_id).unwrap();
+    assert_eq!(summary.source_ids.len(), 2);
+    assert!(!summary.source_ids.contains(&other_source.id.0));
     assert_eq!(summary.capability_level, "metadata_only");
 }
 
@@ -451,7 +439,7 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
     let manifest =
         cluster_service::write_linux_evidence_set_manifest(&case.case_root, &plan).unwrap();
     let summary =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
+        get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
             .unwrap();
     assert!(summary.manifest_digest.is_some());
     assert!(summary
@@ -462,7 +450,7 @@ fn summary_rejects_manifest_contents_with_an_unchanged_digest() {
     document["members"][0]["sourceSizeBytes"] = 7.into();
     std::fs::write(&manifest, serde_json::to_vec(&document).unwrap()).unwrap();
     let summary =
-        get_linux_evidence_set_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
+        get_import_batch_summary(&*conn, &case.case_root, &case.meta.id, &plan.import_set_id)
             .unwrap();
     assert!(summary.manifest_digest.is_none());
     assert!(summary
@@ -515,30 +503,29 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
     }
     let changes = writer.total_changes();
     let reader = persistence_sqlite::CaseReadSession::open(&first.db_path()).unwrap();
-    let sets = analysis::list_linux_evidence_sets(&reader, &first.meta.id).unwrap();
+    let sets = analysis::list_import_batches(&reader, &first.meta.id).unwrap();
     assert_eq!(sets.len(), 1);
-    assert_eq!(sets[0].import_set_id, "set-a");
-    let summary = analysis::get_linux_evidence_set_summary(
-        &reader,
-        &first.case_root,
-        &first.meta.id,
-        "set-a",
-    )
-    .unwrap();
+    assert_eq!(sets[0].batch_id, "set-a");
+    let summary =
+        analysis::get_import_batch_summary(&reader, &first.case_root, &first.meta.id, "set-a")
+            .unwrap();
     assert_eq!(summary.manifest_digest, None);
-    assert_eq!(summary.manifest_schema_version, None);
-    assert_eq!(summary.member_count, 1);
-    assert_eq!(summary.ready_count, 0);
-    assert_eq!(summary.members.len(), 1);
-    assert_eq!(summary.members[0].member_index, 0);
-    assert_eq!(summary.members[0].data_source_id, None);
-    assert_eq!(summary.members[0].import_state, "pending");
+    assert_eq!(sets[0].member_count, 1);
+    assert_eq!(sets[0].ready_count, 0);
+    assert!(summary.source_ids.is_empty());
+    let members = LinuxImportSetRepo::new(&reader)
+        .find_members("set-a")
+        .unwrap();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].member_index, 0);
+    assert_eq!(members[0].data_source_id, None);
+    assert_eq!(members[0].import_state, "pending");
     assert!(summary
         .diagnostics
         .iter()
         .any(|value| value.contains("manifest")));
     assert!(matches!(
-        analysis::get_linux_evidence_events(
+        analysis::get_import_batch_events(
             &reader,
             &first.case_root,
             &first.meta.id,
@@ -550,23 +537,11 @@ fn analysis_query_facade_keeps_case_ownership_and_empty_cluster_values() {
     ));
     for set in ["set-b", "missing"] {
         assert!(matches!(
-            analysis::get_linux_evidence_set_summary(
-                &reader,
-                &first.case_root,
-                &first.meta.id,
-                set,
-            ),
+            analysis::get_import_batch_summary(&reader, &first.case_root, &first.meta.id, set),
             Err(ClusterServiceError::InvalidClusterId)
         ));
         assert!(matches!(
-            analysis::get_linux_evidence_events(
-                &reader,
-                &first.case_root,
-                &first.meta.id,
-                set,
-                0,
-                0,
-            ),
+            analysis::get_import_batch_events(&reader, &first.case_root, &first.meta.id, set, 0, 0),
             Err(ClusterServiceError::InvalidClusterId)
         ));
     }

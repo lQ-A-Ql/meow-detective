@@ -50,7 +50,7 @@ beforeEach(() => {
   client.setQueryData(['case', 'current'], { id: 'a' });
   for (const id of ['a', 'b']) {
     client.setQueryData(['case', 'data-sources', id], [disk(id)]);
-    client.setQueryData(['linux-evidence-sets', id], []);
+    client.setQueryData(['infrastructure', 'batches', id], []);
     client.setQueryData(['infrastructure', 'graph', id], create(InfrastructureGraphSchema));
     const snapshot = create(ClusterSnapshotPageSchema, {
       snapshots: [
