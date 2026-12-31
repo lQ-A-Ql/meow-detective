@@ -126,7 +126,7 @@ pub fn first_ceph_scope_id(session: &(impl CaseReadAccess + ?Sized)) -> DbResult
     use rusqlite::OptionalExtension;
     Ok(crate::session::read_conn(session)
         .query_row(
-            "SELECT id FROM linux_topology_scopes WHERE scope_kind='ceph' ORDER BY id LIMIT 1",
+            "SELECT id FROM topology_scopes WHERE scope_kind='ceph' ORDER BY id LIMIT 1",
             [],
             |row| row.get(0),
         )

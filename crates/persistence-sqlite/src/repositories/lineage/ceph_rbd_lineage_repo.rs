@@ -247,7 +247,7 @@ fn validate_ownership(conn: &Connection, aggregate: &CephRbdLineageAggregate) ->
     let derived_matches: bool = conn.query_row(
         "SELECT COUNT(*) = 1
          FROM data_sources AS derived
-         JOIN linux_topology_scopes AS scope
+         JOIN topology_scopes AS scope
            ON scope.id = ?2 AND scope.case_id = derived.case_id
           AND scope.scope_kind = 'ceph'
          WHERE derived.id = ?1 AND derived.kind = 'ceph_rbd'",
@@ -275,7 +275,7 @@ fn validate_ownership(conn: &Connection, aggregate: &CephRbdLineageAggregate) ->
         let replica_matches: bool = conn.query_row(
             "SELECT COUNT(*) = 1
              FROM data_sources AS source
-             JOIN linux_topology_memberships AS membership
+             JOIN topology_memberships AS membership
                ON membership.scope_id = ?2 AND membership.data_source_id = source.id
              WHERE source.id = ?1",
             params![replica.source_data_source_id, lineage.parent_ceph_scope_id],

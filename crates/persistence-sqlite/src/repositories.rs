@@ -80,15 +80,6 @@ pub use investigation_step_repo::StepFilters;
 pub use investigation_step_repo::{InvestigationStep, InvestigationStepRepo};
 pub use job_repo::{JobRepo, JobSummaryRow};
 pub use ledger_repo::{LedgerEntry, LedgerEventInput, LedgerRepo, LedgerVerification};
-pub use linux_topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo};
-pub use linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo};
-pub use linux_topology_membership_repo::{
-    LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-};
-pub use linux_topology_scope_repo::{
-    LinuxTopologyScopeMembership, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
-    LinuxTopologyScopeSummary,
-};
 pub use mcp_task_binding_repo::{JobAdmissionRow, McpTaskBinding, McpTaskBindingRepo};
 pub use nested_evidence_repo::{NestedEvidenceDerivedRow, NestedEvidenceRepo, NestedRangeLocator};
 pub use processing_phase_repo::{
@@ -142,4 +133,11 @@ pub use structure_run_repo::{
     MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES, MAX_REGISTRATION_DEPENDENCIES,
 };
 pub use structure_view_attempt_repo::StructureViewAttemptRepo;
+pub use topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo};
+pub use topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo};
+pub use topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo};
 pub use topology_projection_repo::TopologyProjectionRepo;
+pub use topology_scope_repo::{
+    LinuxTopologyScopeMembership, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
+    LinuxTopologyScopeSummary,
+};

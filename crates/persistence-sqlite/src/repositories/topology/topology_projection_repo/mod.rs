@@ -31,7 +31,7 @@ impl<'a, M: CaseAccessMode> TopologyProjectionRepo<'a, M> {
 
     pub fn membership_exists(&self, scope_id: &str, source_id: &str, role: &str) -> DbResult<bool> {
         Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM linux_topology_memberships
+            "SELECT EXISTS(SELECT 1 FROM topology_memberships
              WHERE scope_id=?1 AND data_source_id=?2 AND role=?3)",
             rusqlite::params![scope_id, source_id, role],
             |row| row.get(0),
@@ -45,7 +45,7 @@ impl<'a, M: CaseAccessMode> TopologyProjectionRepo<'a, M> {
         kind: &str,
     ) -> DbResult<bool> {
         Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM linux_topology_edges
+            "SELECT EXISTS(SELECT 1 FROM topology_edges
              WHERE source_scope_id=?1 AND target_scope_id=?2 AND edge_kind=?3)",
             rusqlite::params![source_scope, target_scope, kind],
             |row| row.get(0),

@@ -85,7 +85,7 @@ BEGIN
           AND json_extract(e.value,'$.storageVersion')=OLD.version_id
     );
 END;
-CREATE TRIGGER topology_member_removed AFTER DELETE ON linux_topology_memberships
+CREATE TRIGGER topology_member_removed AFTER DELETE ON topology_memberships
 BEGIN
     DELETE FROM topology_snapshot_heads WHERE scope_id=OLD.scope_id AND EXISTS (
         SELECT 1 FROM topology_snapshots s JOIN json_each(s.members) m

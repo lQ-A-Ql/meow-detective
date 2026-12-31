@@ -39,8 +39,8 @@ pub struct PublicationCounts {
 
 pub fn publication_counts(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<PublicationCounts> {
     Ok(read_conn(session).query_row(
-        "SELECT (SELECT COUNT(*) FROM linux_topology_scopes),(SELECT COUNT(*) FROM linux_topology_memberships),
-         (SELECT COUNT(*) FROM linux_topology_artifacts),(SELECT COUNT(*) FROM environment_objects),
+        "SELECT (SELECT COUNT(*) FROM topology_scopes),(SELECT COUNT(*) FROM topology_memberships),
+         (SELECT COUNT(*) FROM topology_artifacts),(SELECT COUNT(*) FROM environment_objects),
          (SELECT COUNT(*) FROM provenance_assertion_versions),
          (SELECT COUNT(*) FROM execution_evidence_links),(SELECT COUNT(*) FROM structure_receipt_bodies),
          (SELECT COUNT(*) FROM structure_receipt_runs),(SELECT COUNT(*) FROM forensic_ledger)",[],|row|Ok(PublicationCounts{
@@ -56,8 +56,9 @@ pub fn membership_provenance(
     source_id: &str,
 ) -> DbResult<String> {
     Ok(read_conn(session).query_row(
-        "SELECT provenance_json FROM linux_topology_memberships WHERE scope_id=?1 AND data_source_id=?2",
-        params![scope_id,source_id],|row|row.get(0),
+        "SELECT provenance_json FROM topology_memberships WHERE scope_id=?1 AND data_source_id=?2",
+        params![scope_id, source_id],
+        |row| row.get(0),
     )?)
 }
 
@@ -111,10 +112,10 @@ pub fn verified_range_link_count(session: &(impl CaseReadAccess + ?Sized)) -> Db
 
 pub fn artifact_present(
     session: &(impl CaseReadAccess + ?Sized),
-    artifact: &crate::repositories::linux_topology_artifact_repo::LinuxTopologyArtifactRecord,
+    artifact: &crate::repositories::LinuxTopologyArtifactRecord,
 ) -> DbResult<bool> {
     Ok(read_conn(session).query_row(
-        "SELECT EXISTS(SELECT 1 FROM linux_topology_artifacts WHERE scope_id=?1 AND data_source_id=?2 AND file_id=?3
+        "SELECT EXISTS(SELECT 1 FROM topology_artifacts WHERE scope_id=?1 AND data_source_id=?2 AND file_id=?3
          AND artifact_kind=?4 AND parser=?5 AND status=?6)",params![artifact.scope_id,artifact.data_source_id,
             artifact.file_id,artifact.artifact_kind,artifact.parser,artifact.status],|row|row.get(0),
     )?)

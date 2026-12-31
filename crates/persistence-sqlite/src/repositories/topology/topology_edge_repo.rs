@@ -33,8 +33,8 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyEdgeRepo<'a, M> {
     {
         let same_case: bool = self.conn.query_row(
             "SELECT COUNT(*) = 1
-             FROM linux_topology_scopes AS source
-             JOIN linux_topology_scopes AS target ON target.id = ?2
+             FROM topology_scopes AS source
+             JOIN topology_scopes AS target ON target.id = ?2
              WHERE source.id = ?1 AND source.case_id = target.case_id",
             params![record.source_scope_id, record.target_scope_id],
             |row| row.get(0),
@@ -52,7 +52,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyEdgeRepo<'a, M> {
             ));
         }
         self.conn.execute(
-            "INSERT INTO linux_topology_edges (
+            "INSERT INTO topology_edges (
                 source_scope_id, target_scope_id, edge_kind, confidence, provenance_json
              ) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![

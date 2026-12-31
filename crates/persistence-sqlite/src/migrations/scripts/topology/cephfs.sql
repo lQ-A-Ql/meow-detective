@@ -3,7 +3,7 @@ CREATE TABLE ceph_fs_derived_lineage (
         REFERENCES data_sources(id) ON DELETE CASCADE,
     parent_storage_object_id TEXT NOT NULL REFERENCES storage_objects(id) ON DELETE RESTRICT,
     parent_ceph_scope_id TEXT NOT NULL
-        REFERENCES linux_topology_scopes(id) ON DELETE RESTRICT,
+        REFERENCES topology_scopes(id) ON DELETE RESTRICT,
     cluster_identity TEXT NOT NULL,
     filesystem_identity TEXT NOT NULL,
     filesystem_id INTEGER NOT NULL CHECK (filesystem_id >= 0),

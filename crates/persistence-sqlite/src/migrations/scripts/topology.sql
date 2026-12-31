@@ -1,4 +1,4 @@
-CREATE TABLE linux_topology_scopes (
+CREATE TABLE topology_scopes (
     id TEXT PRIMARY KEY NOT NULL,
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     scope_kind TEXT NOT NULL CHECK (scope_kind IN (
@@ -20,11 +20,10 @@ CREATE TABLE linux_topology_scopes (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_linux_topology_scopes_case_kind
-ON linux_topology_scopes(case_id, scope_kind, status);
+CREATE INDEX idx_topology_scopes_case_kind ON topology_scopes(case_id, scope_kind, status);
 
-CREATE TABLE IF NOT EXISTS linux_topology_memberships (
-    scope_id TEXT NOT NULL REFERENCES linux_topology_scopes(id) ON DELETE CASCADE,
+CREATE TABLE topology_memberships (
+    scope_id TEXT NOT NULL REFERENCES topology_scopes(id) ON DELETE CASCADE,
     data_source_id TEXT NOT NULL REFERENCES data_sources(id) ON DELETE CASCADE,
     role TEXT NOT NULL,
     member_index INTEGER,
@@ -36,12 +35,11 @@ CREATE TABLE IF NOT EXISTS linux_topology_memberships (
     CHECK (member_index IS NULL OR member_index >= 0)
 );
 
-CREATE INDEX IF NOT EXISTS idx_linux_topology_memberships_source
-ON linux_topology_memberships(data_source_id, scope_id);
+CREATE INDEX idx_topology_memberships_source ON topology_memberships(data_source_id, scope_id);
 
-CREATE TABLE IF NOT EXISTS linux_topology_edges (
-    source_scope_id TEXT NOT NULL REFERENCES linux_topology_scopes(id) ON DELETE CASCADE,
-    target_scope_id TEXT NOT NULL REFERENCES linux_topology_scopes(id) ON DELETE CASCADE,
+CREATE TABLE topology_edges (
+    source_scope_id TEXT NOT NULL REFERENCES topology_scopes(id) ON DELETE CASCADE,
+    target_scope_id TEXT NOT NULL REFERENCES topology_scopes(id) ON DELETE CASCADE,
     edge_kind TEXT NOT NULL CHECK (edge_kind IN (
         'hosts', 'provides_storage', 'boots', 'runs', 'manages',
         'consumes_storage', 'derived_from'
@@ -54,11 +52,10 @@ CREATE TABLE IF NOT EXISTS linux_topology_edges (
     CHECK (source_scope_id <> target_scope_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_linux_topology_edges_target
-ON linux_topology_edges(target_scope_id, edge_kind);
+CREATE INDEX idx_topology_edges_target ON topology_edges(target_scope_id, edge_kind);
 
-CREATE TABLE IF NOT EXISTS linux_topology_artifacts (
-    scope_id TEXT NOT NULL REFERENCES linux_topology_scopes(id) ON DELETE CASCADE,
+CREATE TABLE topology_artifacts (
+    scope_id TEXT NOT NULL REFERENCES topology_scopes(id) ON DELETE CASCADE,
     data_source_id TEXT NOT NULL REFERENCES data_sources(id) ON DELETE CASCADE,
     file_id TEXT,
     layer TEXT NOT NULL CHECK (layer IN (
@@ -75,5 +72,4 @@ CREATE TABLE IF NOT EXISTS linux_topology_artifacts (
     FOREIGN KEY (data_source_id) REFERENCES data_sources(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_linux_topology_artifacts_source_layer
-ON linux_topology_artifacts(data_source_id, layer, status);
+CREATE INDEX idx_topology_artifacts_source_layer ON topology_artifacts(data_source_id, layer, status);

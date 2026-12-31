@@ -3,10 +3,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::TopologyProjectionRepo;
 use crate::{
-    repositories::{
-        linux_topology_artifact_repo::LinuxTopologyArtifactRecord,
-        linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
-    },
+    repositories::{LinuxTopologyArtifactRecord, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
     CaseWriteMode, DbResult,
 };
 
@@ -15,7 +12,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
         let existing: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT case_id,scope_kind FROM linux_topology_scopes WHERE id=?1",
+                "SELECT case_id,scope_kind FROM topology_scopes WHERE id=?1",
                 [&record.id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -27,7 +24,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
                     return Ok(false);
                 }
                 self.conn.execute(
-                    "UPDATE linux_topology_scopes SET name=?2,identity_state=?3,
+                    "UPDATE topology_scopes SET name=?2,identity_state=?3,
                         identity_fingerprint=?4,status=?5,evidence_completeness=?6,
                         diagnostics_json=?7
                      WHERE id=?1 AND identity_state IN ('unproven','candidate')
@@ -49,7 +46,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
 
     pub fn upsert_artifact(&self, record: &LinuxTopologyArtifactRecord) -> DbResult<()> {
         self.conn.execute(
-            "INSERT INTO linux_topology_artifacts (
+            "INSERT INTO topology_artifacts (
                 scope_id,data_source_id,file_id,layer,artifact_kind,parser,
                 status,diagnostics_json,content_digest
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)

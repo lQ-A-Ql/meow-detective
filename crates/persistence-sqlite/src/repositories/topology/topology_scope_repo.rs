@@ -30,8 +30,8 @@ impl LinuxTopologyScopeSummary {
 }
 
 const SUMMARY: &str = "SELECT s.id, s.scope_kind, s.name, s.status,
-    (SELECT COUNT(*) FROM linux_topology_memberships m WHERE m.scope_id=s.id)
-    FROM linux_topology_scopes s WHERE s.case_id=?1";
+    (SELECT COUNT(*) FROM topology_memberships m WHERE m.scope_id=s.id)
+    FROM topology_scopes s WHERE s.case_id=?1";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinuxTopologyScopeSummary> {
     Ok(LinuxTopologyScopeSummary {
@@ -64,8 +64,8 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         let mut statement = self.conn.prepare(
             "SELECT scope.id, scope.scope_kind, scope.name, member.data_source_id,
                     member.confidence, member.provenance_json
-             FROM linux_topology_scopes AS scope
-             JOIN linux_topology_memberships AS member ON member.scope_id = scope.id
+             FROM topology_scopes AS scope
+             JOIN topology_memberships AS member ON member.scope_id = scope.id
              WHERE scope.case_id = ?1 ORDER BY scope.id, member.data_source_id",
         )?;
         let rows = statement.query_map([case_id], |row| {
@@ -86,7 +86,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
         M: crate::CaseWriteMode,
     {
         self.conn.execute(
-            "INSERT INTO linux_topology_scopes (
+            "INSERT INTO topology_scopes (
                 id, case_id, scope_kind, name, identity_state, identity_fingerprint,
                 status, evidence_completeness, diagnostics_json
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -109,10 +109,8 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
     where
         M: crate::CaseWriteMode,
     {
-        self.conn.execute(
-            "DELETE FROM linux_topology_scopes WHERE id = ?1",
-            [scope_id],
-        )?;
+        self.conn
+            .execute("DELETE FROM topology_scopes WHERE id = ?1", [scope_id])?;
         Ok(())
     }
 
@@ -138,7 +136,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyScopeRepo<'a, M> {
             .conn
             .prepare_cached(&format!(
                 "{SUMMARY} AND s.scope_kind=?2 AND s.id IN (
-                    SELECT scope_id FROM linux_topology_memberships WHERE data_source_id=?3
+                    SELECT scope_id FROM topology_memberships WHERE data_source_id=?3
                  ) ORDER BY s.id LIMIT 1"
             ))?
             .query_row(params![case_id, scope_kind, data_source_id], summary)
@@ -156,5 +154,5 @@ pub struct LinuxTopologyScopeMembership {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/repositories/linux_topology_repo.rs"]
+#[path = "../../../tests/unit/repositories/topology_repo.rs"]
 mod tests;

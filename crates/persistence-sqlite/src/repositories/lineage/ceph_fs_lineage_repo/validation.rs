@@ -123,7 +123,7 @@ pub(super) fn validate_ownership(
     let derived_matches: bool = conn.query_row(
         "SELECT COUNT(*) = 1
          FROM data_sources AS derived
-         JOIN linux_topology_scopes AS scope
+         JOIN topology_scopes AS scope
            ON scope.id = ?2 AND scope.case_id = derived.case_id
          WHERE derived.id = ?1
            AND derived.kind = 'ceph_fs'
@@ -165,9 +165,9 @@ pub(super) fn validate_ownership(
         let source_matches: bool = conn.query_row(
             "SELECT COUNT(*) = 1
              FROM data_sources AS source
-             JOIN linux_topology_memberships AS membership
+             JOIN topology_memberships AS membership
                ON membership.data_source_id = source.id
-             JOIN linux_topology_scopes AS scope
+             JOIN topology_scopes AS scope
                ON scope.id = membership.scope_id
              WHERE source.id = ?1
                AND scope.id = ?2

@@ -37,7 +37,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
         }
         let same_case: bool = self.conn.query_row(
             "SELECT COUNT(*) = 1
-             FROM linux_topology_scopes AS scope
+             FROM topology_scopes AS scope
              JOIN data_sources AS source ON source.id = ?2
              WHERE scope.id = ?1 AND scope.case_id = source.case_id",
             params![record.scope_id, record.data_source_id],
@@ -50,7 +50,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyMembershipRepo<'a, M> {
             return invalid("proven topology relationship requires provenance");
         }
         self.conn.execute(
-            "INSERT INTO linux_topology_memberships (
+            "INSERT INTO topology_memberships (
                 scope_id, data_source_id, role, member_index, confidence, provenance_json
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![

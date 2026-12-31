@@ -37,7 +37,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyArtifactRepo<'a, M> {
     {
         let same_case: bool = self.conn.query_row(
             "SELECT COUNT(*) = 1
-             FROM linux_topology_scopes AS scope
+             FROM topology_scopes AS scope
              JOIN data_sources AS source ON source.id = ?2
              WHERE scope.id = ?1 AND scope.case_id = source.case_id",
             params![record.scope_id, record.data_source_id],
@@ -49,7 +49,7 @@ impl<'a, M: crate::CaseAccessMode> LinuxTopologyArtifactRepo<'a, M> {
             ));
         }
         self.conn.execute(
-            "INSERT OR REPLACE INTO linux_topology_artifacts (
+            "INSERT OR REPLACE INTO topology_artifacts (
                 scope_id, data_source_id, file_id, layer, artifact_kind, parser,
                 status, diagnostics_json, content_digest
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",

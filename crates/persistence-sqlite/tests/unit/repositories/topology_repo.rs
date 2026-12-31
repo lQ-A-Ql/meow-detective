@@ -1,7 +1,6 @@
 use crate::repositories::{
-    linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo},
-    linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
-    linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
+    LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo, LinuxTopologyMembershipRecord,
+    LinuxTopologyMembershipRepo, LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
 };
 use crate::session::{read_conn, write_conn};
 
@@ -77,14 +76,10 @@ fn topology_scopes_memberships_and_edges_are_layered_and_case_bound() {
         .unwrap();
 
     let scopes: i64 = read_conn(&conn)
-        .query_row("SELECT COUNT(*) FROM linux_topology_scopes", [], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT COUNT(*) FROM topology_scopes", [], |row| row.get(0))
         .unwrap();
     let edges: i64 = read_conn(&conn)
-        .query_row("SELECT COUNT(*) FROM linux_topology_edges", [], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT COUNT(*) FROM topology_edges", [], |row| row.get(0))
         .unwrap();
     assert_eq!(scopes, 2);
     assert_eq!(edges, 1);

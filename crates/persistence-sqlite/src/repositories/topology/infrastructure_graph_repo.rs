@@ -54,7 +54,7 @@ impl<'a, M: crate::CaseAccessMode> InfrastructureGraphRepo<'a, M> {
                         json_object('scopeId', scope_id, 'dataSourceId', data_source_id,
                                     'fileId', file_id, 'parser', parser),
                         NULL AS version
-                 FROM linux_topology_artifacts
+                 FROM topology_artifacts
                  WHERE data_source_id IN (SELECT id FROM data_sources WHERE case_id = ?1)
              )
              ORDER BY domain, kind, id",

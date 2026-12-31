@@ -7,7 +7,11 @@ use std::sync::{
 };
 
 pub fn first_ceph_scope_id(session: &impl CaseReadAccess, case: &str) -> DbResult<String> {
-    Ok(crate::session::read_conn(session).query_row("SELECT id FROM linux_topology_scopes WHERE case_id=?1 AND scope_kind='ceph' ORDER BY id LIMIT 1", [case], |row| row.get(0))?)
+    Ok(crate::session::read_conn(session).query_row(
+        "SELECT id FROM topology_scopes WHERE case_id=?1 AND scope_kind='ceph' ORDER BY id LIMIT 1",
+        [case],
+        |row| row.get(0),
+    )?)
 }
 
 pub fn registered_cephfs_source_count(session: &impl CaseReadAccess) -> DbResult<u64> {

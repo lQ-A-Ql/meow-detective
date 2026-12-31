@@ -13,7 +13,7 @@ pub fn seed_lineage_case(
     let conn = write_conn(session);
     conn.execute("INSERT INTO cases (id, name) VALUES ('case-1', 'PVE')", [])?;
     conn.execute(
-        "INSERT INTO linux_topology_scopes (
+        "INSERT INTO topology_scopes (
             id, case_id, scope_kind, name, identity_state, status,
             evidence_completeness, diagnostics_json
          ) VALUES (?1, 'case-1', 'ceph', 'Ceph', 'unproven', 'ready', 'complete', '[]')",
@@ -29,7 +29,7 @@ pub fn seed_lineage_case(
         )?;
         if !derived {
             conn.execute(
-                "INSERT INTO linux_topology_memberships (
+                "INSERT INTO topology_memberships (
                     scope_id, data_source_id, role, member_index, confidence, provenance_json
                  ) VALUES (?1, ?2, 'storage_node', 0, 'candidate', '{}')",
                 params![scope_id, source_id],

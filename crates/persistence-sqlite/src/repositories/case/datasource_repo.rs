@@ -186,8 +186,8 @@ impl<'a, M: crate::CaseAccessMode> DataSourceRepo<'a, M> {
     ) -> DbResult<Vec<DataSourceId>> {
         let mut statement = self.conn.prepare(
             "SELECT membership.data_source_id
-             FROM linux_topology_memberships AS membership
-             JOIN linux_topology_scopes AS scope ON scope.id = membership.scope_id
+             FROM topology_memberships AS membership
+             JOIN topology_scopes AS scope ON scope.id = membership.scope_id
              WHERE scope.id = ?1 AND scope.case_id = ?2
              ORDER BY membership.member_index ASC, membership.data_source_id ASC",
         )?;

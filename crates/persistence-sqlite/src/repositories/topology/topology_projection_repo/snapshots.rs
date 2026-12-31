@@ -16,9 +16,9 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
              )
              SELECT s.id,s.case_id,s.scope_kind,s.name,s.identity_state,s.identity_fingerprint,
                     s.status,s.evidence_completeness,s.diagnostics_json
-             FROM linux_topology_scopes s JOIN topology_snapshot_heads h ON h.scope_id=s.id
+             FROM topology_scopes s JOIN topology_snapshot_heads h ON h.scope_id=s.id
              JOIN topology_snapshots t ON t.id=h.snapshot_id
-             WHERE EXISTS (SELECT 1 FROM linux_topology_memberships m
+             WHERE EXISTS (SELECT 1 FROM topology_memberships m
                  WHERE m.scope_id=s.id AND m.data_source_id IN affected)
              OR EXISTS (SELECT 1 FROM json_each(t.relations) e
                  JOIN storage_version_publications p ON p.version_id=json_extract(e.value,'$.storageVersion')
@@ -32,7 +32,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
         let mut query = self.conn.prepare_cached(
             "SELECT DISTINCT s.id,s.case_id,s.scope_kind,s.name,s.identity_state,s.identity_fingerprint,
                     s.status,s.evidence_completeness,s.diagnostics_json
-             FROM linux_topology_scopes s JOIN linux_topology_memberships m ON m.scope_id=s.id
+             FROM topology_scopes s JOIN topology_memberships m ON m.scope_id=s.id
              WHERE s.case_id=?1 AND EXISTS (
                SELECT 1 FROM json_each(m.provenance_json,'$.relations') e
                JOIN storage_version_publications p ON p.source_id IN (SELECT value FROM json_each(?2))
@@ -66,7 +66,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
             "SELECT m.data_source_id,r.revision,m.role,m.confidence,
                     json_extract(m.provenance_json,'$.assertionVersionId'),
                     json_extract(m.provenance_json,'$.relations')
-             FROM linux_topology_memberships m
+             FROM topology_memberships m
              JOIN source_revisions r ON r.case_id=?1 AND r.source_id=m.data_source_id
                 AND r.revision=json_extract(m.provenance_json,'$.sourceRevision.revision')
              WHERE m.scope_id=?2 AND r.revision=(SELECT MAX(revision) FROM source_revisions

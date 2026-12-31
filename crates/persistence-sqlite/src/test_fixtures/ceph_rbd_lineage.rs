@@ -10,7 +10,7 @@ pub fn seed_rbd_lineage(
 ) -> DbResult<()> {
     let conn = write_conn(session);
     conn.execute(
-        "INSERT INTO linux_topology_scopes (
+        "INSERT INTO topology_scopes (
             id, case_id, scope_kind, name, status, evidence_completeness
          ) VALUES (?1, 'case-1', 'ceph', 'Ceph', 'ready', 'complete')",
         [scope_id],
@@ -43,7 +43,7 @@ pub fn seed_rbd_lineage(
         .enumerate()
     {
         conn.execute(
-            "INSERT INTO linux_topology_memberships (
+            "INSERT INTO topology_memberships (
                 scope_id, data_source_id, role, member_index, confidence, provenance_json
              ) VALUES (?1, ?2, 'storage_node', ?3, 'proven', '{}')",
             rusqlite::params![scope_id, source_id, index as i64],
