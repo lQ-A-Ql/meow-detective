@@ -180,6 +180,10 @@ fn invalid_identifiers_ordinals_duplicates_and_counts_are_rejected() {
     missing.lineage.image_id.clear();
     assert!(repo.insert_aggregate(&missing).is_err());
 
+    let mut unbound = aggregate();
+    unbound.lineage.replica_policy_fingerprint.clear();
+    assert!(repo.insert_aggregate(&unbound).is_err());
+
     let mut non_contiguous = aggregate();
     non_contiguous.replicas[1].ordinal = 2;
     assert!(repo.insert_aggregate(&non_contiguous).is_err());

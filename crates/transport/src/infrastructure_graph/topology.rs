@@ -33,13 +33,8 @@ pub fn judgment_request(
             valid_from: input.valid_from,
             valid_until: input.valid_until,
             role: input.role,
-            decision: match input.decision.as_str() {
-                "confirm" => JudgmentDecision::Confirm,
-                "reject" => JudgmentDecision::Reject,
-                "revoke" => JudgmentDecision::Revoke,
-                "dismiss" => JudgmentDecision::Dismiss,
-                _ => return Err(CommandError::invalid_input("Invalid judgment decision")),
-            },
+            decision: JudgmentDecision::parse(&input.decision)
+                .ok_or_else(|| CommandError::invalid_input("Invalid judgment decision"))?,
             actor: actor.into(),
             reason: reason.into(),
             previous_event: input.previous_event,
@@ -47,32 +42,26 @@ pub fn judgment_request(
     ))
 }
 
-fn snapshot(value: ClusterSnapshot) -> wire::ClusterSnapshot {
-    let judgments = value
-        .judgments
-        .iter()
+fn snapshot(mut value: ClusterSnapshot) -> wire::ClusterSnapshot {
+    let judgments = std::mem::take(&mut value.judgments)
+        .into_iter()
         .map(|event| {
-            let item = &event.judgment;
+            let review_state = value.review_state(&event).into();
+            let item = event.judgment;
             wire::JudgmentEvent {
                 sequence: event.sequence,
-                recorded_at: event.recorded_at.clone(),
-                review_state: value.review_state(event).into(),
+                recorded_at: event.recorded_at,
+                review_state,
                 judgment: Some(wire::TopologyJudgment {
-                    snapshot_id: item.snapshot_id.clone(),
-                    source_id: item.source_id.clone(),
-                    target_id: item.target_id.clone(),
+                    snapshot_id: item.snapshot_id,
+                    source_id: item.source_id,
+                    target_id: item.target_id,
                     valid_from: item.valid_from,
                     valid_until: item.valid_until,
-                    role: item.role.clone(),
-                    decision: match item.decision {
-                        JudgmentDecision::Confirm => "confirm",
-                        JudgmentDecision::Reject => "reject",
-                        JudgmentDecision::Revoke => "revoke",
-                        JudgmentDecision::Dismiss => "dismiss",
-                    }
-                    .into(),
-                    actor: item.actor.clone(),
-                    reason: item.reason.clone(),
+                    role: item.role,
+                    decision: item.decision.as_str().into(),
+                    actor: item.actor,
+                    reason: item.reason,
                     previous_event: item.previous_event,
                 }),
             }

@@ -159,7 +159,6 @@ pub struct StorageObjectRow {
     pub history_count: u64,
     pub object_id: String,
     pub version_id: String,
-    pub name: String,
     pub state: String,
     pub inventory: StorageInventory,
     pub publication_sources: Vec<String>,

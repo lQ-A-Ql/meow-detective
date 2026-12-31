@@ -210,9 +210,7 @@ pub fn validate_aggregate(aggregate: &CephRbdLineageAggregate) -> DbResult<()> {
     if lineage.expected_replica_count == 0 {
         return invalid("RBD expected replica count must be positive");
     }
-    if !lineage.replica_policy_fingerprint.is_empty()
-        && !domain::digest::is_valid_sha256(&lineage.replica_policy_fingerprint)
-    {
+    if !domain::digest::is_valid_sha256(&lineage.replica_policy_fingerprint) {
         return invalid("RBD replica policy fingerprint is not canonical SHA-256");
     }
     if aggregate.replicas.len() != lineage.expected_replica_count as usize {

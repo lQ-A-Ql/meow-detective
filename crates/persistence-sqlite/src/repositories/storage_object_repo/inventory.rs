@@ -122,21 +122,16 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
         if ids.is_empty() || ids.len() != inventory.members.len() {
             return Err(DbError::System("missing storage inventory inputs".into()));
         }
-        let name = format!("{} {}", inventory.kind, inventory.native_id);
         let created = self.conn.execute(
-            "INSERT INTO storage_inventory(case_id,object_id,version_id,published_version,name,state,proposal_json,missing_devices,protection)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(case_id,version_id) DO NOTHING",
-            params![case, object, version, publication.map(|item| &item.id.0), name, state,
+            "INSERT INTO storage_inventory(case_id,object_id,version_id,state,proposal_json,missing_devices,protection)
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(case_id,version_id) DO NOTHING",
+            params![case, object, version, state,
                 proposal.map(serde_json::to_string).transpose().map_err(|e| DbError::System(e.to_string()))?,
                 serde_json::to_string(&inventory.missing_devices).map_err(|e| DbError::System(e.to_string()))?,
                 serde_json::to_string(&inventory.protection).map_err(|e| DbError::System(e.to_string()))?],
         )?;
-        let sequence: i64 = self.conn.query_row(
-            "SELECT sequence FROM storage_inventory WHERE case_id=?1 AND version_id=?2 AND object_id=?3",
-            params![case, version, object],
-            |row| row.get(0),
-        )?;
-        if created > 0 {
+        let sequence = if created > 0 {
+            let sequence = self.conn.last_insert_rowid();
             let mut insert = self.conn.prepare_cached(
                 "INSERT INTO storage_inventory_members(inventory_id,ordinal,member_id)
                  VALUES (?1,?2,?3)",
@@ -144,7 +139,14 @@ impl<M: crate::CaseWriteMode> StorageObjectRepo<'_, M> {
             for (ordinal, id) in ids.iter().enumerate() {
                 insert.execute(params![sequence, ordinal, id])?;
             }
-        }
+            sequence
+        } else {
+            self.conn.query_row(
+                "SELECT sequence FROM storage_inventory WHERE case_id=?1 AND version_id=?2 AND object_id=?3",
+                params![case, version, object],
+                |row| row.get(0),
+            )?
+        };
         self.conn.execute(
             "INSERT INTO storage_inventory_evidence(inventory_id,receipt_id)
              SELECT ?1,r.receipt_id FROM storage_inventory_members m

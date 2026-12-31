@@ -38,9 +38,10 @@ CREATE TABLE storage_inventory (
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     object_id TEXT NOT NULL,
     version_id TEXT NOT NULL,
-    published_version TEXT REFERENCES storage_object_versions(id),
-    name TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('candidate','conflict','missing','planned','published')),
+    published_version TEXT GENERATED ALWAYS AS (
+        CASE WHEN state='published' THEN version_id END
+    ) VIRTUAL REFERENCES storage_object_versions(id),
     proposal_json TEXT CHECK(proposal_json IS NULL OR json_valid(proposal_json)),
     missing_devices TEXT NOT NULL CHECK(json_type(missing_devices)='array'),
     protection TEXT NOT NULL CHECK(json_type(protection)='array'),

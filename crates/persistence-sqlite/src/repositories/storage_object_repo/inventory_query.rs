@@ -38,11 +38,11 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         history: bool,
         version: Option<&str>,
     ) -> DbResult<StorageObjectPage> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "WITH invalid(source_id) AS (
                  SELECT source_id FROM storage_invalid_views WHERE case_id=?1
              ), entries AS (
-                 SELECT i.*,
+                 SELECT i.sequence,i.object_id,i.version_id,
                    CASE WHEN i.published_version IS NOT NULL AND NOT EXISTS(
                        SELECT 1 FROM storage_version_publications p WHERE p.version_id=i.published_version
                    ) THEN 'retired'
@@ -60,8 +60,11 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                    ) THEN 'conflict'
                    ELSE i.state END AS effective
                  FROM storage_inventory i WHERE i.case_id=?1
+                   AND (?5 IS NULL OR i.object_id=(
+                       SELECT object_id FROM storage_inventory WHERE case_id=?1 AND version_id=?5
+                   ))
              ), classified AS (
-               SELECT sequence,object_id,version_id,name,effective,missing_devices,protection,
+               SELECT sequence,object_id,version_id,effective,
                effective NOT IN ('retired','invalidated') AND (
                  effective IN ('published','conflict') OR NOT EXISTS(
                     SELECT 1 FROM entries other WHERE other.object_id=i.object_id
@@ -83,55 +86,60 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
                SELECT *, COUNT(*) FILTER (WHERE NOT is_current)
                  OVER (PARTITION BY object_id) AS history_count FROM classified
              )
-             SELECT sequence,object_id,version_id,name,effective,is_current,history_count,missing_devices,protection
-             FROM counted WHERE (?2 IS NULL OR sequence<?2) AND (?3 OR is_current)
-               AND (?5 IS NULL OR version_id=?5)
-             ORDER BY sequence DESC LIMIT ?4",
+             SELECT c.sequence,c.object_id,c.version_id,c.effective,c.is_current,c.history_count,
+                    i.missing_devices,i.protection
+             FROM counted c JOIN storage_inventory i ON i.sequence=c.sequence
+             WHERE (?2 IS NULL OR c.sequence<?2) AND (?3 OR c.is_current)
+               AND (?5 IS NULL OR c.version_id=?5)
+             ORDER BY c.sequence DESC LIMIT ?4",
         )?;
         let mut rows = statement.query(params![case, before, history, PAGE_SIZE + 1, version])?;
-        let mut objects = Vec::new();
+        let mut objects = Vec::<StorageObjectRow>::new();
         let mut next_sequence = None;
         while let Some(row) = rows.next()? {
             if objects.len() == PAGE_SIZE {
-                next_sequence = objects.last().map(|row: &StorageObjectRow| row.sequence);
+                next_sequence = objects.last().map(|row| row.sequence);
                 break;
             }
-            let sequence = row.get(0)?;
-            let version_id: String = row.get(2)?;
-            let state: String = row.get(4)?;
-            let publication_sources = if state == "published" {
-                self.conn
-                    .prepare_cached(
-                        "SELECT source_id FROM storage_version_publications WHERE version_id=?1 ORDER BY source_id",
-                    )?
-                    .query_map([&version_id], |row| row.get(0))?
-                    .collect::<Result<Vec<String>, _>>()?
-            } else {
-                Vec::new()
-            };
-            let evidence_ids = self
-                .conn
-                .prepare_cached(
-                    "SELECT receipt_id FROM storage_inventory_evidence WHERE inventory_id=?1 ORDER BY receipt_id",
-                )?
-                .query_map([sequence], |row| row.get(0))?
-                .collect::<Result<Vec<String>, _>>()?;
-            objects.push(StorageObjectRow {
-                sequence,
-                current: row.get(5)?,
-                history_count: row.get(6)?,
-                object_id: row.get(1)?,
-                version_id,
-                name: row.get(3)?,
-                state,
-                inventory: self.inventory(sequence, row.get(7)?, row.get(8)?)?,
-                publication_sources,
-                evidence_ids,
-            });
+            objects.push(self.storage_row(row)?);
         }
         Ok(StorageObjectPage {
             objects,
             next_sequence,
+        })
+    }
+
+    fn storage_row(&self, row: &rusqlite::Row<'_>) -> DbResult<StorageObjectRow> {
+        let sequence = row.get(0)?;
+        let version_id: String = row.get(2)?;
+        let state: String = row.get(3)?;
+        let publication_sources = if state == "published" {
+            self.conn
+                .prepare_cached(
+                    "SELECT source_id FROM storage_version_publications WHERE version_id=?1 ORDER BY source_id",
+                )?
+                .query_map([&version_id], |row| row.get(0))?
+                .collect::<Result<_, _>>()?
+        } else {
+            Vec::new()
+        };
+        let evidence_ids = self
+            .conn
+            .prepare_cached(
+                "SELECT receipt_id FROM storage_inventory_evidence WHERE inventory_id=?1 ORDER BY receipt_id",
+            )?
+            .query_map([sequence], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(StorageObjectRow {
+            sequence,
+            current: row.get(4)?,
+            history_count: row.get(5)?,
+            object_id: row.get(1)?,
+            version_id,
+            state,
+            inventory: self.inventory(sequence, row.get(6)?, row.get(7)?)?,
+            publication_sources,
+            evidence_ids,
         })
     }
 
@@ -147,26 +155,27 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
              WHERE m.inventory_id=?1 ORDER BY m.ordinal",
         )?;
         let mut rows = statement.query([sequence])?;
-        let mut inventory = None;
+        let first = rows
+            .next()?
+            .ok_or_else(|| DbError::System("storage inventory is empty".into()))?;
+        let kind = first.get(0)?;
+        let native_id = first.get(1)?;
+        let parse = |row: &rusqlite::Row<'_>| {
+            serde_json::from_str(&row.get::<_, String>(2)?)
+                .map_err(|error| DbError::System(error.to_string()))
+        };
+        let mut members = vec![parse(first)?];
         while let Some(row) = rows.next()? {
-            let record = inventory.get_or_insert(StorageInventory {
-                protection: Vec::new(),
-                missing_devices: Default::default(),
-                kind: row.get(0)?,
-                native_id: row.get(1)?,
-                members: Vec::new(),
-            });
-            record.members.push(
-                serde_json::from_str(&row.get::<_, String>(2)?)
-                    .map_err(|error| DbError::System(error.to_string()))?,
-            );
+            members.push(parse(row)?);
         }
-        let mut inventory =
-            inventory.ok_or_else(|| DbError::System("storage inventory is empty".into()))?;
-        inventory.missing_devices =
-            serde_json::from_str(&missing).map_err(|error| DbError::System(error.to_string()))?;
-        inventory.protection = serde_json::from_str(&protection)
-            .map_err(|error| DbError::System(error.to_string()))?;
-        Ok(inventory)
+        Ok(StorageInventory {
+            kind,
+            native_id,
+            members,
+            missing_devices: serde_json::from_str(&missing)
+                .map_err(|error| DbError::System(error.to_string()))?,
+            protection: serde_json::from_str(&protection)
+                .map_err(|error| DbError::System(error.to_string()))?,
+        })
     }
 }

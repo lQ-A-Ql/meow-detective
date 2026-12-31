@@ -134,12 +134,6 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
 
     pub fn record_judgment(&self, case: &str, judgment: &TopologyJudgment) -> DbResult<u64> {
         let tx = crate::atomic::AtomicWrite::new(self.conn)?;
-        let decision = match judgment.decision {
-            JudgmentDecision::Confirm => "confirm",
-            JudgmentDecision::Reject => "reject",
-            JudgmentDecision::Revoke => "revoke",
-            JudgmentDecision::Dismiss => "dismiss",
-        };
         let sequence = tx
             .query_row(
                 "INSERT INTO topology_judgments(case_id,scope_id,snapshot_id,source_id,
@@ -158,7 +152,7 @@ impl<M: CaseWriteMode> TopologyProjectionRepo<'_, M> {
                     judgment.snapshot_id,
                     judgment.source_id,
                     judgment.role,
-                    decision,
+                    judgment.decision.as_str(),
                     judgment.actor,
                     judgment.reason,
                     judgment.previous_event,
@@ -271,13 +265,8 @@ impl<M: CaseAccessMode> TopologyProjectionRepo<'_, M> {
                     snapshot_id: row.get(2)?,
                     source_id: row.get(3)?,
                     role: row.get(4)?,
-                    decision: match row.get::<_, String>(5)?.as_str() {
-                        "confirm" => JudgmentDecision::Confirm,
-                        "reject" => JudgmentDecision::Reject,
-                        "revoke" => JudgmentDecision::Revoke,
-                        "dismiss" => JudgmentDecision::Dismiss,
-                        _ => return Err(rusqlite::Error::InvalidQuery),
-                    },
+                    decision: JudgmentDecision::parse(&row.get::<_, String>(5)?)
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                     actor: row.get(6)?,
                     reason: row.get(7)?,
                     previous_event: row.get(8)?,

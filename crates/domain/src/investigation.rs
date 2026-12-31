@@ -109,6 +109,27 @@ pub enum JudgmentDecision {
     Dismiss,
 }
 
+impl JudgmentDecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Confirm => "confirm",
+            Self::Reject => "reject",
+            Self::Revoke => "revoke",
+            Self::Dismiss => "dismiss",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "confirm" => Some(Self::Confirm),
+            "reject" => Some(Self::Reject),
+            "revoke" => Some(Self::Revoke),
+            "dismiss" => Some(Self::Dismiss),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgmentEvent {
     pub sequence: u64,

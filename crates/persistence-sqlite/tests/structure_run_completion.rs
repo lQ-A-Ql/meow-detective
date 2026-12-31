@@ -520,6 +520,15 @@ fn a_more_complete_inventory_supersedes_subsets_but_not_conflicting_md_events() 
     let history = list(true);
     assert_eq!(history.len(), 3);
     assert!(!history[2].current);
+    for row in &history {
+        let exact = repository
+            .list_storage_objects("case", None, true, Some(&row.version_id))
+            .unwrap();
+        assert_eq!(exact.objects.len(), 1);
+        assert_eq!(exact.objects[0].sequence, row.sequence);
+        assert_eq!(exact.objects[0].current, row.current);
+        assert_eq!(exact.objects[0].history_count, 1);
+    }
     let page = repository
         .list_storage_objects("case", Some(current[1].sequence), true, None)
         .unwrap();
