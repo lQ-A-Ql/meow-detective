@@ -52,21 +52,14 @@ pub(super) fn register(
         imported_at: chrono::Utc::now(),
         provenance: Default::default(),
     };
-    conn.with_immediate_tx(|transaction| {
-        DataSourceRepo::new(transaction).insert_with_storage(
-            case_id,
-            &source,
-            &persistence_source::control::source_storage(
-                &source.id.0,
-                Some("linux"),
-                Some("btrfs_pool".into()),
-            ),
-        )?;
-        SourceRevisionRepo::new(transaction).bind_inputs(&case_id.0, &source.id.0, &parents)?;
-        bind_version(transaction, case_id, &source, plan, &fingerprint, &parents)?;
-
-        Ok::<_, BtrfsSourceError>(())
-    })?;
+    crate::storage::registration::bind_source(
+        conn,
+        case_id,
+        &source,
+        Some("btrfs_pool"),
+        &parents,
+        |tx| bind_version(tx, case_id, &source, plan, &fingerprint, &parents),
+    )?;
     Ok((source, fingerprint))
 }
 

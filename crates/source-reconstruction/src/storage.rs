@@ -4,6 +4,7 @@ mod btrfs_materialization;
 mod lvm_materialization;
 mod mdraid_materialization;
 mod publication_guard;
+mod registration;
 
 pub use btrfs_materialization::materialize_btrfs_pool_with_guard;
 #[cfg(feature = "test-fixtures")]

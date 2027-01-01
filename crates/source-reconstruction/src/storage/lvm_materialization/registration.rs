@@ -36,33 +36,32 @@ pub(super) fn register_lvm_volume(
     let logical_size = open_lvm_volume_reader(plan, &cancelled)?.info().size;
     let fingerprint = lvm_volume_fingerprint(plan)?;
     let id = source_id(plan, &fingerprint, inputs);
-    let repo = DataSourceRepo::new(conn);
-    if let Some(existing) = repo.find_by_id(case_id, &id)? {
-        if repo.case_id(&id)? != *case_id || existing.kind != DataSourceKind::LvmLogicalVolume {
+    let existing = DataSourceRepo::new(conn).find_by_id(case_id, &id)?;
+    let new_storage = existing.is_none().then_some("lvm_logical_volume");
+    let source = if let Some(existing) = existing {
+        if existing.kind != DataSourceKind::LvmLogicalVolume
+            || read_lvm_descriptor(&existing.source_path)? != *plan
+        {
             return Err(LvmPlanError::InvalidPublication);
         }
-        let persisted = read_lvm_descriptor(&existing.source_path)?;
-        if persisted != *plan {
-            return Err(LvmPlanError::InvalidPublication);
-        }
-        persistence_sqlite::repositories::SourceRevisionRepo::new(conn).bind_inputs(
-            &case_id.0,
-            &existing.id.0,
-            inputs,
-        )?;
-        super::object_version::bind(
-            conn,
-            case_id,
-            &existing,
-            plan,
-            &fingerprint,
-            inputs,
-            &physical,
-        )?;
-        return Ok(existing);
-    }
+        existing
+    } else {
+        new_source(id, case_root, plan, logical_size)?
+    };
+    crate::storage::registration::bind_source(conn, case_id, &source, new_storage, inputs, |tx| {
+        super::object_version::bind(tx, case_id, &source, plan, &fingerprint, inputs, &physical)
+    })?;
+    Ok(source)
+}
+
+fn new_source(
+    id: DataSourceId,
+    case_root: &std::path::Path,
+    plan: &LvmVolumePlan,
+    logical_size: u64,
+) -> Result<DataSource, LvmPlanError> {
     let descriptor_path = write_lvm_descriptor(case_root, plan)?;
-    let source = DataSource {
+    Ok(DataSource {
         id,
         name: format!("LVM {}/{}", plan.vg_name, plan.lv_name),
         kind: DataSourceKind::LvmLogicalVolume,
@@ -77,33 +76,5 @@ pub(super) fn register_lvm_volume(
             provenance_status: DataSourceProvenanceStatus::Recorded,
             warnings: Vec::new(),
         },
-    };
-    conn.with_immediate_tx(|transaction| {
-        DataSourceRepo::new(transaction).insert_with_storage(
-            case_id,
-            &source,
-            &persistence_source::control::source_storage(
-                &source.id.0,
-                Some("linux"),
-                Some("lvm_logical_volume".to_string()),
-            ),
-        )?;
-        persistence_sqlite::repositories::SourceRevisionRepo::new(transaction).bind_inputs(
-            &case_id.0,
-            &source.id.0,
-            inputs,
-        )?;
-        super::object_version::bind(
-            transaction,
-            case_id,
-            &source,
-            plan,
-            &fingerprint,
-            inputs,
-            &physical,
-        )?;
-
-        Ok::<_, LvmPlanError>(())
-    })?;
-    Ok(source)
+    })
 }

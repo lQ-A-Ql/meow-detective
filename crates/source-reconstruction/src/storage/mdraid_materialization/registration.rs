@@ -7,6 +7,7 @@ use domain::{
 };
 use evidence_access::storage_pools::mdraid_array_fingerprint;
 use evidence_access::storage_pools::open_mdraid_reader;
+use evidence_access::storage_pools::read_mdraid_descriptor;
 use evidence_access::storage_pools::write_mdraid_descriptor;
 use evidence_access::storage_pools::MdRaidArrayPlan;
 use evidence_access::storage_pools::MdRaidPlanError;
@@ -37,39 +38,45 @@ pub(super) fn register_mdraid_array(
     let logical_size = open_mdraid_reader(plan, cancel)?.logical_size();
     let fingerprint = mdraid_array_fingerprint(plan)?;
     let id = source_id(plan, &fingerprint, inputs);
-    let repo = DataSourceRepo::new(conn);
-    if let Some(existing) = repo.find_by_id(case_id, &id)? {
-        if repo.case_id(&id)? != *case_id || existing.kind != DataSourceKind::MdRaid {
+    let existing = DataSourceRepo::new(conn).find_by_id(case_id, &id)?;
+    let new_storage = existing.is_none().then_some("mdraid");
+    let source = if let Some(existing) = existing {
+        if existing.kind != DataSourceKind::MdRaid
+            || read_mdraid_descriptor(&existing.source_path)? != *plan
+        {
             return Err(MdRaidPlanError::InvalidPublication);
         }
-        let persisted =
-            evidence_access::storage_pools::read_mdraid_descriptor(&existing.source_path)?;
-        if persisted != *plan {
-            return Err(MdRaidPlanError::InvalidPublication);
-        }
-        persistence_sqlite::repositories::SourceRevisionRepo::new(conn).bind_inputs(
-            &case_id.0,
-            &existing.id.0,
-            inputs,
-        )?;
+        existing
+    } else {
+        new_source(id, case_root, plan, logical_size)?
+    };
+    crate::storage::registration::bind_source(conn, case_id, &source, new_storage, inputs, |tx| {
         super::object_version::bind(
-            conn,
+            tx,
             case_id,
-            &existing,
+            &source,
             plan,
             &fingerprint,
             logical_size,
             inputs,
-        )?;
-        return Ok(existing);
-    }
+        )
+    })?;
+    Ok(source)
+}
+
+fn new_source(
+    id: DataSourceId,
+    case_root: &std::path::Path,
+    plan: &MdRaidArrayPlan,
+    logical_size: u64,
+) -> Result<DataSource, MdRaidPlanError> {
     let descriptor_path = write_mdraid_descriptor(case_root, plan)?;
     let level = if plan.level == -1 {
         "linear".to_string()
     } else {
         plan.level.to_string()
     };
-    let source = DataSource {
+    Ok(DataSource {
         id,
         name: format!("MD RAID{level} {}", hex::encode(plan.array_uuid)),
         kind: DataSourceKind::MdRaid,
@@ -84,33 +91,5 @@ pub(super) fn register_mdraid_array(
             provenance_status: DataSourceProvenanceStatus::Recorded,
             warnings: Vec::new(),
         },
-    };
-    conn.with_immediate_tx(|transaction| {
-        DataSourceRepo::new(transaction).insert_with_storage(
-            case_id,
-            &source,
-            &persistence_source::control::source_storage(
-                &source.id.0,
-                Some("linux"),
-                Some("mdraid".to_string()),
-            ),
-        )?;
-        persistence_sqlite::repositories::SourceRevisionRepo::new(transaction).bind_inputs(
-            &case_id.0,
-            &source.id.0,
-            inputs,
-        )?;
-        super::object_version::bind(
-            transaction,
-            case_id,
-            &source,
-            plan,
-            &fingerprint,
-            logical_size,
-            inputs,
-        )?;
-
-        Ok::<_, MdRaidPlanError>(())
-    })?;
-    Ok(source)
+    })
 }
