@@ -14,9 +14,9 @@ use crate::lineage_archive::reader::verified_cache::VerifiedIndexCache;
 use domain::evidence_lineage::{AssertionIdentity, LineageRelationKind};
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    HistoricalAssertion, LineageArchiveRegistration as Registration,
+    HistoricalAssertion, HistoricalAssertionLookup, LineageArchiveRegistration as Registration,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use serde::Deserialize;
 
 use super::super::{reader::scratch::ScratchSqlite, scan, Error, Index, Result};
@@ -204,53 +204,56 @@ impl AssertionHistoryStore {
         Ok(())
     }
 
-    fn lookup(
+    fn lookup_many(
         &self,
         index: Index,
-        id: &str,
+        ids: &[&str],
         max_sequence: i64,
-    ) -> Result<Option<HistoricalAssertion>> {
+    ) -> Result<HashMap<String, HistoricalAssertion>> {
         let sql = match index {
             Index::Head => {
-                "SELECT case_id, version_id, content_sha256, relation FROM heads
-                 WHERE id = ?1 AND seq <= ?2
-                 ORDER BY seq DESC, ordinal DESC
-                 LIMIT 1"
+                "SELECT h.id,h.case_id,h.version_id,h.content_sha256,h.relation
+                 FROM json_each(?1) w CROSS JOIN heads h
+                 WHERE h.id=w.value AND (h.seq,h.ordinal)=(
+                   SELECT seq,ordinal FROM heads WHERE id=w.value AND seq<=?2
+                   ORDER BY seq DESC,ordinal DESC LIMIT 1)"
             }
             Index::Version => {
-                "SELECT case_id, logical_key, content_sha256, relation FROM versions
-                 WHERE id = ?1 AND seq <= ?2
-                 ORDER BY seq ASC, ordinal ASC
-                 LIMIT 1"
+                "SELECT v.id,v.case_id,v.logical_key,v.content_sha256,v.relation
+                 FROM json_each(?1) w CROSS JOIN versions v
+                 WHERE v.id=w.value AND (v.seq,v.ordinal)=(
+                   SELECT seq,ordinal FROM versions WHERE id=w.value AND seq<=?2
+                   ORDER BY seq ASC,ordinal ASC LIMIT 1)"
             }
             _ => return Err(Error::Invalid("archive history index")),
         };
-        let row: Option<(i64, String, Vec<u8>, u8)> = self
-            .scratch
-            .connection
-            .prepare_cached(sql)?
-            .query_row(params![id, max_sequence], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .optional()?;
-        row.map(|(case_row_id, other_id, digest_bytes, relation)| {
+        let mut statement = self.scratch.connection.prepare_cached(sql)?;
+        let mut rows = statement.query(params![serde_json::to_string(ids)?, max_sequence])?;
+        let mut matches = HashMap::with_capacity(ids.len());
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let case_row_id: i64 = row.get(1)?;
+            let other_id: String = row.get(2)?;
             let case_id = self
                 .case_names
                 .get(&case_row_id)
                 .ok_or(Error::Conflict("archive history case"))?
                 .clone();
-            let content_sha256 = decode_sha256(&digest_bytes)?;
+            let content_sha256 = decode_sha256(&row.get::<_, Vec<u8>>(3)?)?;
             let identity = match index {
-                Index::Head => AssertionIdentity::new(case_id, id, other_id)?,
-                _ => AssertionIdentity::new(case_id, other_id, id)?,
+                Index::Head => AssertionIdentity::new(case_id, &id, other_id)?,
+                _ => AssertionIdentity::new(case_id, other_id, &id)?,
             };
-            Ok(HistoricalAssertion {
-                identity,
-                content_sha256,
-                relation: decode_relation(relation)?,
-            })
-        })
-        .transpose()
+            matches.insert(
+                id,
+                HistoricalAssertion {
+                    identity,
+                    content_sha256,
+                    relation: decode_relation(row.get(4)?)?,
+                },
+            );
+        }
+        Ok(matches)
     }
 }
 
@@ -260,22 +263,34 @@ pub(in crate::lineage_archive) struct AssertionArchiveHistory {
     store: Option<Rc<RefCell<AssertionHistoryStore>>>,
 }
 
-impl AssertionArchiveHistory {
-    pub(in crate::lineage_archive) fn lookup(
-        &mut self,
+impl HistoricalAssertionLookup for AssertionArchiveHistory {
+    fn lookup_many(
+        &self,
         index: Index,
-        id: &str,
-    ) -> Result<Option<HistoricalAssertion>> {
+        ids: &[&str],
+    ) -> Result<HashMap<String, HistoricalAssertion>> {
         if !matches!(index, Index::Head | Index::Version) {
             return Err(Error::Invalid("archive history index"));
         }
-        if self.keys.excludes(index, id) {
-            return Ok(None);
-        }
         let Some(store) = self.store.as_ref() else {
-            return Ok(None);
+            return Ok(HashMap::new());
         };
-        store.borrow().lookup(index, id, self.max_sequence)
+        let mut keys: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|id| !self.keys.excludes(index, id))
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut results = HashMap::new();
+        for chunk in keys.chunks(256) {
+            results.extend(
+                store
+                    .borrow()
+                    .lookup_many(index, chunk, self.max_sequence)?,
+            );
+        }
+        Ok(results)
     }
 }
 

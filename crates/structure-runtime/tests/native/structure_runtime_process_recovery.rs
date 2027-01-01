@@ -611,7 +611,7 @@ fn assert_archive_version_chain(
         1024 * 1024,
     )
     .unwrap();
-    let mut indexed = session
+    let indexed = session
         .prepare_assertion_history(
             connection,
             vec![prior.clone()],
@@ -633,7 +633,7 @@ fn assert_archive_version_chain(
         .unwrap()
         .1;
         assert_eq!(
-            indexed(index, key).unwrap().unwrap().identity,
+            indexed.lookup(index, key).unwrap().unwrap().identity,
             *exact.version.identity()
         );
     }
@@ -641,10 +641,12 @@ fn assert_archive_version_chain(
     instrumentation::enable();
     instrumentation::reset();
     for _ in 0..1024 {
-        assert!(indexed(Index::Head, "absent-from-history")
+        assert!(indexed
+            .lookup(Index::Head, "absent-from-history")
             .unwrap()
             .is_none());
-        assert!(indexed(Index::Version, "absent-from-history")
+        assert!(indexed
+            .lookup(Index::Version, "absent-from-history")
             .unwrap()
             .is_none());
     }
@@ -652,8 +654,7 @@ fn assert_archive_version_chain(
     instrumentation::disable();
     assert_eq!(misses.scan_calls, 0);
     assert_eq!(misses.point_reads, 0);
-    let indexed = std::cell::RefCell::new(indexed);
-    let history = |index, key: &str| (indexed.borrow_mut())(index, key);
+    let history = |index, key: &str| indexed.lookup(index, key);
     let build = |version: AssertionSemanticVersion, position, page: &str| {
         let execution = ExecutionEvidenceLink::new(
             EvidenceRef::assertion(version.identity().clone()).unwrap(),

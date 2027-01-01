@@ -1,5 +1,6 @@
 use super::*;
 use crate::lineage_archive::{family, index_key, open_store, NativeRecord};
+use persistence_sqlite::repositories::HistoricalAssertionLookup;
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 #[test]
@@ -154,7 +155,7 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     let cancel = AtomicBool::new(false);
     let mut memo = AssertionHistoryMemo::default();
 
-    let mut old_heads = memo
+    let old_heads = memo
         .prepare_with_verified(
             dir.path(),
             Arc::clone(&store),
@@ -163,7 +164,7 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
             None,
         )
         .unwrap();
-    let mut extended = memo
+    let extended = memo
         .prepare_with_verified(
             dir.path(),
             Arc::clone(&store),
@@ -186,7 +187,7 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     assert_eq!(stats.scan_calls, 0);
     assert_eq!(stats.point_reads, 0);
 
-    let mut rewound = memo
+    let rewound = memo
         .prepare_with_verified(
             dir.path(),
             Arc::clone(&store),
@@ -198,7 +199,7 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     assert!(rewound.lookup(Index::Head, "k1").unwrap().is_some());
     assert!(rewound.lookup(Index::Head, "k2").unwrap().is_none());
 
-    let mut diverged = memo
+    let diverged = memo
         .prepare_with_verified(dir.path(), store, vec![first, branch], &cancel, None)
         .unwrap();
     assert!(diverged.lookup(Index::Head, "k3").unwrap().is_some());
@@ -237,7 +238,7 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
         FileEntryId,
     };
 
-    const COUNT: usize = 120;
+    const COUNT: usize = 513;
     let dir = tempfile::tempdir().unwrap();
     let source = SourceRevisionRef {
         case_id: "case-many".into(),
@@ -326,7 +327,7 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
     let store = open_store(dir.path(), false).unwrap();
     let cancel = AtomicBool::new(false);
     let mut memo = AssertionHistoryMemo::default();
-    let mut history = memo
+    let history = memo
         .prepare_with_verified(
             dir.path(),
             Arc::clone(&store),
@@ -335,12 +336,19 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
             None,
         )
         .unwrap();
+    let mut keys: Vec<_> = expected.iter().map(|row| row.0.as_str()).collect();
+    keys.extend([expected[0].0.as_str(), "unknown"]);
+    let versions: Vec<_> = expected.iter().map(|row| row.1.as_str()).collect();
+    let heads = history.lookup_many(Index::Head, &keys).unwrap();
+    let by_version = history.lookup_many(Index::Version, &versions).unwrap();
+    assert_eq!(heads.len(), expected.len());
+    assert_eq!(by_version.len(), expected.len());
     for (logical_key, version_id, content_sha256) in &expected {
-        let head = history.lookup(Index::Head, logical_key).unwrap().unwrap();
+        let head = &heads[logical_key];
         assert_eq!(head.identity.case_id(), "case-many");
         assert_eq!(head.identity.version_id(), version_id);
         assert_eq!(&head.content_sha256, content_sha256);
-        let ver = history.lookup(Index::Version, version_id).unwrap().unwrap();
+        let ver = &by_version[version_id];
         assert_eq!(ver.identity.logical_key(), logical_key);
         assert_eq!(&ver.content_sha256, content_sha256);
     }

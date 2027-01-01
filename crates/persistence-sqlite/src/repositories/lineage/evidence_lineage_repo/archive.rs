@@ -126,8 +126,17 @@ pub struct HistoricalAssertion {
     pub relation: LineageRelationKind,
 }
 
-pub type HistoricalAssertionLookup =
-    dyn FnMut(Index, &str) -> LineageRepoResult<Option<HistoricalAssertion>>;
+pub trait HistoricalAssertionLookup {
+    fn lookup_many(
+        &self,
+        index: Index,
+        ids: &[&str],
+    ) -> LineageRepoResult<std::collections::HashMap<String, HistoricalAssertion>>;
+
+    fn lookup(&self, index: Index, id: &str) -> LineageRepoResult<Option<HistoricalAssertion>> {
+        Ok(self.lookup_many(index, &[id])?.remove(id))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivedOutputAssertion {
@@ -193,7 +202,7 @@ pub trait ArchiveRead {
         &self,
         registrations: Vec<Registration>,
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<Box<HistoricalAssertionLookup>>;
+    ) -> LineageRepoResult<Box<dyn HistoricalAssertionLookup>>;
 
     fn latest_head(
         &self,
@@ -375,7 +384,7 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
         {
             return Err(LineageRepoError::Binding("archive record scope"));
         }
-        validate_archive_object_version(self.conn, definition, generation, object_version)?;
+        validate_archive_object_version(definition, object_version)?;
         validate_archive_fact_shape(definition, fact.relation, evidence)?;
         self.require_snapshot_member(
             execution,
@@ -387,20 +396,13 @@ impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
 }
 
 fn validate_archive_object_version(
-    conn: &rusqlite::Connection,
     definition: &domain::evidence_lineage::AssertionDefinition,
-    generation: &domain::evidence_lineage::GenerationRef,
     object_version: Option<&domain::structure::StorageObjectVersion>,
 ) -> LineageRepoResult<()> {
     let inputs = &definition.fixed_inputs;
     let mapping_matches = match object_version {
         Some(version) => {
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_version_publications
-                 WHERE version_id=?1 AND source_id=?2)",
-                [&version.id.0, &generation.source_revision().source_id],
-                |row| row.get::<_, bool>(0),
-            )? && inputs
+            inputs
                 .iter()
                 .filter(|input| input.object_version_id().is_some())
                 .count()

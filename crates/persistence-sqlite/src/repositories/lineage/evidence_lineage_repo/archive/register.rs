@@ -207,6 +207,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             let case = &authority.claim.case_id;
             let ids = archive_output_candidates(case, generation, batch)?;
+            super::register_support::require_object_publications(self.conn, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
             let present = registration_batch(self.conn, case, &ids)?;
             if let Some(start) = started {

@@ -18,14 +18,16 @@ use super::super::{
 };
 use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
 
+mod history;
+use history::HistoryBatch;
+
 const ARCHIVE_QUANTUM: Duration = Duration::from_millis(25);
-const CHUNK_ROWS: usize = 256;
-const CHUNK_BYTES: usize = 1024 * 1024;
 
 pub(in super::super) struct ArchivePage {
     verified: VerifiedLineagePage,
     membership: PreparedSnapshotPage,
     remaining: usize,
+    history: Option<HistoryBatch>,
     _permit: Option<ResourcePermit>,
 }
 
@@ -40,6 +42,7 @@ impl ArchivePage {
             .prepare_page(&verified)?;
         Ok(Self {
             remaining: verified.page().facts.len(),
+            history: None,
             verified,
             membership,
             _permit: permit,
@@ -107,7 +110,7 @@ pub(super) fn investigate(
 
 pub(in super::super) struct ArchiveBuild {
     writer: ArchiveWriter,
-    previous: Option<Box<persistence_sqlite::repositories::HistoricalAssertionLookup>>,
+    previous: Option<Box<dyn persistence_sqlite::repositories::HistoricalAssertionLookup>>,
     object_version: Option<domain::structure::StorageObjectVersion>,
     _permit: ResourcePermit,
 }
@@ -307,14 +310,15 @@ impl ArchiveBuild {
         let evidence = membership.evidence();
         let repo = EvidenceLineageRepo::new(connection);
         let page = verified.page();
-        let mut bytes = 0;
-        for _ in 0..CHUNK_ROWS.min(*remaining) {
+        if current.history.is_none() {
+            current.history = Some(measure_wall("lineageArchiveHistoryBatch", || {
+                HistoryBatch::prepare(verified, *remaining, self.previous.as_deref())
+            })?);
+        }
+        let history = current.history.as_ref().ok_or(Error::Binding)?;
+        while *remaining > history.start {
             evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
             let pos = *remaining - 1;
-            let size = verified.fact_byte_len(pos).ok_or(Error::Binding)?;
-            if bytes > 0 && (bytes + size > CHUNK_BYTES || expired(until)) {
-                break;
-            }
             // The single summary fact is the target/analysis receipt used by ordinary reports.
             if page.index == 0 && pos == 0 {
                 *remaining = 0;
@@ -333,13 +337,15 @@ impl ArchiveBuild {
                     previous: None,
                     first_publication: false,
                 },
-                |index, key| match &mut self.previous {
-                    Some(history) => history(index, key),
-                    None => Ok(None),
-                },
+                |index, key| history.get(index, key),
             )?;
             *remaining = pos;
-            bytes += size;
+            if expired(until) {
+                break;
+            }
+        }
+        if *remaining == history.start {
+            current.history = None;
         }
         if *remaining == 0 {
             self.writer.complete_page()?;

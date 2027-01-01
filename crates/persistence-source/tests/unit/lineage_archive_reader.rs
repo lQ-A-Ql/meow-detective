@@ -392,7 +392,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     let (_, mut old_lookup) = reader
         .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
         .unwrap();
-    let mut old_heads = reader
+    let old_heads = reader
         .prepare_assertion_history(vec![first.clone()], &cancel)
         .unwrap();
     let (_, mut same_lookup) = reader
@@ -406,7 +406,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         lookup_one(&mut *same_lookup, &id_a).unwrap(),
         Some(file_a.clone())
     );
-    assert!(old_heads(Index::Head, "first").unwrap().is_some());
+    assert!(old_heads.lookup(Index::Head, "first").unwrap().is_some());
 
     let (second, file_b) = build(&source, "second", 2, 1, "namespace");
     let id_b = file_b.canonical_id().unwrap();
@@ -477,12 +477,12 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     assert!(matches
         .get(&id_b)
         .is_some_and(|saved| saved.matches(&file_b)));
-    let mut heads = reader
+    let heads = reader
         .prepare_assertion_history(changed.to_vec(), &cancel)
         .unwrap();
-    assert!(heads(Index::Head, "first").unwrap().is_some());
-    assert!(heads(Index::Head, "second").unwrap().is_some());
-    assert!(old_heads(Index::Head, "second").unwrap().is_none());
+    assert!(heads.lookup(Index::Head, "first").unwrap().is_some());
+    assert!(heads.lookup(Index::Head, "second").unwrap().is_some());
+    assert!(old_heads.lookup(Index::Head, "second").unwrap().is_none());
 
     // A changed prefix does not expose records from a registration outside the list.
     let (_, mut rewound) = reader
@@ -493,10 +493,10 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         Some(file_a.clone())
     );
     assert!(lookup_one(&mut *rewound, &id_b).unwrap().is_none());
-    let mut heads = reader
+    let heads = reader
         .prepare_assertion_history(vec![first], &cancel)
         .unwrap();
-    assert!(heads(Index::Head, "second").unwrap().is_none());
+    assert!(heads.lookup(Index::Head, "second").unwrap().is_none());
     assert!(reader
         .prepare_reference_lookup(
             &SourceRevisionRef {
@@ -520,10 +520,10 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             lookup_one(&mut *lookup, &file.canonical_id().unwrap()).unwrap(),
             Some(file)
         );
-        let mut branch = reader
+        let branch = reader
             .prepare_assertion_history(vec![archive], &cancel)
             .unwrap();
-        assert!(branch(Index::Head, "first").unwrap().is_some());
+        assert!(branch.lookup(Index::Head, "first").unwrap().is_some());
     }
     // Rotating through more than the old caps cannot evict this source.
     assert_eq!(lookup_one(&mut *rewound, &id_a).unwrap(), Some(file_a));

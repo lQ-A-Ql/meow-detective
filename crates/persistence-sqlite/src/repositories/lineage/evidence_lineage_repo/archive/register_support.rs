@@ -149,6 +149,34 @@ pub(super) fn archive_output_candidates<'a>(
     Ok(ids.into_iter().collect())
 }
 
+pub(super) fn require_object_publications(
+    conn: &rusqlite::Connection,
+    generation: &domain::evidence_lineage::GenerationRef,
+    batch: &[super::ArchiveRegistrationInput<'_>],
+) -> LineageRepoResult<()> {
+    let mut versions = HashSet::new();
+    for input in batch.iter().flat_map(|record| record.fixed_inputs) {
+        let Some(id) = input.object_version_id() else {
+            continue;
+        };
+        if !versions.insert(id.0.as_str()) {
+            continue;
+        }
+        let published = conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM storage_version_publications
+                 WHERE version_id=?1 AND source_id=?2)",
+            )?
+            .query_row([&id.0, &generation.source_revision().source_id], |row| {
+                row.get::<_, bool>(0)
+            })?;
+        if !published || input.case_id() != generation.case_id() {
+            return Err(LineageRepoError::Binding("archive object version"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
     repo: &super::super::EvidenceLineageRepo<'_, M>,
     case: &str,

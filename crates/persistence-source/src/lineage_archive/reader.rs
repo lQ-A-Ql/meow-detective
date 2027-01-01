@@ -300,15 +300,15 @@ impl ArchiveRead for Reader {
         &self,
         registrations: Vec<Registration>,
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<Box<HistoricalAssertionLookup>> {
-        let mut history = self.assertion_history.borrow_mut().prepare_with_verified(
+    ) -> Result<Box<dyn HistoricalAssertionLookup>> {
+        let history = self.assertion_history.borrow_mut().prepare_with_verified(
             &self.root,
             Arc::clone(&self.store),
             registrations,
             cancel,
             Some(&self.verified_indexes),
         )?;
-        Ok(Box::new(move |index, key| history.lookup(index, key)))
+        Ok(Box::new(history))
     }
 
     fn latest_head(
