@@ -156,11 +156,11 @@ fn required_kinds(
     };
     match selection {
         NativeProcessingSelection::All => [
-            Some(NativeProcessingKind::Graph),
             Some(NativeProcessingKind::Platform),
-            Some(NativeProcessingKind::Search),
-            Some(NativeProcessingKind::Timeline),
+            Some(NativeProcessingKind::Graph),
             guest,
+            Some(NativeProcessingKind::Timeline),
+            Some(NativeProcessingKind::Search),
         ]
         .into_iter()
         .flatten()

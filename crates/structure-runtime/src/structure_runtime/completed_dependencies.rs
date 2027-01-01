@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use domain::structure::ActivityState;
 use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{coordinator::Coordinator, ActivityDefinition, RuntimeError};
@@ -32,9 +33,14 @@ impl Coordinator<'_> {
                 .window
                 .completed_dependencies
                 .insert(key.clone(), activity.state);
-            if repository
-                .activity_unavailability(&self.start.owner.key, &self.start.owner.attempt_id, key)?
-                .is_some()
+            if activity.state == ActivityState::Succeeded
+                && repository
+                    .activity_unavailability(
+                        &self.start.owner.key,
+                        &self.start.owner.attempt_id,
+                        key,
+                    )?
+                    .is_some()
             {
                 self.target_control
                     .window

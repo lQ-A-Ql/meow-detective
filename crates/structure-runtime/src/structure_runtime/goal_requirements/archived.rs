@@ -64,10 +64,14 @@ pub(super) fn evaluate(
         }
         found = true;
         let activity = &stored.registration.activity;
+        if activity.state != ActivityState::Succeeded {
+            outputs::record(activity, None, result)?;
+            continue;
+        }
         let key = &activity.work_key;
         let failure = repository.activity_unavailability(&owner.key, &owner.attempt_id, key)?;
         outputs::record(activity, failure.as_ref(), result)?;
-        if activity.state != ActivityState::Succeeded || failure.is_some() {
+        if failure.is_some() {
             continue;
         }
         if let Some(kind) = kind {

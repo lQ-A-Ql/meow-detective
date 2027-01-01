@@ -26,15 +26,20 @@ use std::{
 
 #[test]
 fn retiring_actual_search_keeps_native_support_with_metadata_input() {
-    assert_native_search_retirement(true);
+    assert_native_search_retirement(true, false);
 }
 
 #[test]
 fn retiring_actual_search_keeps_native_support_without_metadata_input() {
-    assert_native_search_retirement(false);
+    assert_native_search_retirement(false, false);
 }
 
-fn assert_native_search_retirement(with_metadata: bool) {
+#[test]
+fn retired_failed_analysis_preserves_its_failure_without_a_success_receipt() {
+    assert_native_search_retirement(false, true);
+}
+
+fn assert_native_search_retirement(with_metadata: bool, fail_analysis: bool) {
     let mut fixture = Fixture::new();
     let input = fixture.observed_directory_with_files("retired-native-search", &[
         ("home/analyst/.bash_history", b"whoami\n"),
@@ -195,6 +200,29 @@ fn assert_native_search_retirement(with_metadata: bool) {
         assert_eq!(definition.work.operation_id, operation);
         let key = definition.key().unwrap();
         runtime.prepare_activity(&key).unwrap();
+        if fail_analysis && operation == "process-artifacts" {
+            use domain::structure::{StructureGoalFailure, TargetFailure, TargetStatus};
+            runtime
+                .fail(&key, ActivityState::Failed, TargetFailure::IoUnavailable)
+                .unwrap();
+            runtime.retire_completed_window().unwrap();
+            assert!(runtime.dag.get(&key).is_none());
+            let report = runtime.report().unwrap();
+            let goal = report
+                .goal_results
+                .iter()
+                .find(|goal| goal.goal == StructureGoal::Analyze && goal.consumer_id == consumer)
+                .unwrap();
+            assert_eq!(goal.status, TargetStatus::Partial);
+            assert!(goal.work_keys.contains(&key));
+            assert_eq!(
+                goal.error,
+                Some(StructureGoalFailure::Target {
+                    failure: TargetFailure::IoUnavailable,
+                })
+            );
+            return;
+        }
         publish_actual_metadata_output(&mut runtime, &key, &definition);
         assert_eq!(runtime.states[&key], ActivityState::Succeeded);
         let receipt = runtime.analysis_results[&key].receipt.id.clone();
