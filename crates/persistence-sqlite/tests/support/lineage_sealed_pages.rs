@@ -205,12 +205,17 @@ fn verified_page_chain_advances_only_after_the_page_transaction_commits() {
     let mut projection = evidence
         .seal_lineage_projection("a".repeat(64), Some(last_cursor))
         .unwrap();
-    assert!(projection.page(&first).is_err());
-    drop(projection.page(&last).unwrap());
-    projection.page(&last).unwrap().committed();
-    assert!(projection.page(&last).is_err());
-    projection.page(&first).unwrap().committed();
-    assert!(projection.page(&first).is_err());
+    let mut first_page = projection.prepare_page(&first).unwrap();
+    let mut last_page = projection.prepare_page(&last).unwrap();
+    assert!(projection.resume_page(&mut first_page).is_err());
+    drop(projection.resume_page(&mut last_page).unwrap());
+    assert!(projection.resume_page(&mut first_page).is_err());
+    projection.resume_page(&mut last_page).unwrap().committed();
+    assert!(projection.resume_page(&mut last_page).is_err());
+    let mut repeated = projection.prepare_page(&last).unwrap();
+    assert!(projection.resume_page(&mut repeated).is_err());
+    projection.resume_page(&mut first_page).unwrap().committed();
+    assert!(projection.resume_page(&mut first_page).is_err());
 }
 
 #[test]

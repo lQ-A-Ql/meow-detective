@@ -14,8 +14,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-mod blocks;
+mod build;
 mod inspect;
+mod records;
 
 const CACHE_KIB: u32 = 65_536;
 const SCHEMA_SQL: &str = "
@@ -26,10 +27,6 @@ const SCHEMA_SQL: &str = "
         ordinal INTEGER NOT NULL,
         PRIMARY KEY(family,id,archive,ordinal)
     ) WITHOUT ROWID;
-    CREATE TABLE records(
-        id INTEGER PRIMARY KEY,
-        bytes BLOB NOT NULL
-    );
 ";
 
 fn family_code(index: Index) -> Option<u8> {
@@ -54,9 +51,9 @@ fn family_name_code(name: &str) -> Option<u8> {
 pub(super) struct PreparedIndex {
     locator: Option<ScratchSqlite>,
     registrations: Vec<Registration>,
-    slot_bases: Vec<i64>,
-    next_record_id: i64,
-    block_cache: blocks::BlockCache,
+    pending: Option<build::PendingArchive>,
+    replacement: Option<Box<PreparedIndex>>,
+    records: records::RecordWindow,
     last_record: Option<(usize, u64, NativeRecord)>,
     serial: u64,
     verified_meta_epoch: Option<u64>,
@@ -145,9 +142,9 @@ pub(super) fn prepare(
     registrations: &[Registration],
     cancel: &AtomicBool,
 ) -> Result<Rc<dyn PreparedArchiveLookup>> {
-    let serial = history
-        .borrow_mut()
-        .update(root, &store, verified, registrations, cancel)?;
+    let mut index = history.borrow_mut();
+    index.advance(root, &store, verified, registrations, cancel, None)?;
+    let serial = index.serial;
     Ok(Rc::new(PreparedLookupHandle {
         index: Rc::clone(history),
         view: Rc::clone(view),
@@ -158,78 +155,153 @@ pub(super) fn prepare(
 }
 
 impl PreparedIndex {
-    fn update(
+    pub(super) fn advance(
         &mut self,
         root: &Path,
         store: &SourceStore,
         verified: &VerifiedIndexCache,
         registrations: &[Registration],
         cancel: &AtomicBool,
-    ) -> Result<u64> {
+        until: Option<std::time::Instant>,
+    ) -> Result<bool> {
         check_cancel(cancel)?;
-        let (stable_epoch, snapshot) = store.database().read_meta_snapshot();
-        for registration in registrations {
-            check_cancel(cancel)?;
-            validate_seal(&snapshot, &registration.seal)?;
-        }
+        let stable_epoch = store.database().meta_mutation_epoch();
         let epoch_matches = self.verified_meta_epoch == Some(stable_epoch);
         if epoch_matches && self.registrations.starts_with(registrations) {
             self.warned_live_fallback = false;
-            return Ok(self.serial);
+            return Ok(true);
         }
+        let mismatch = self.pending.as_ref().is_some_and(|pending| {
+            registrations.get(self.registrations.len()) != Some(&pending.registration)
+        });
+        if !epoch_matches || !registrations.starts_with(&self.registrations) || mismatch {
+            return self.replace_history(root, store, verified, registrations, cancel, until);
+        }
+        self.extend(root, store, verified, registrations, cancel, until)
+    }
+
+    fn extend(
+        &mut self,
+        root: &Path,
+        store: &SourceStore,
+        verified: &VerifiedIndexCache,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: Option<std::time::Instant>,
+    ) -> Result<bool> {
+        let stable_epoch = self
+            .verified_meta_epoch
+            .ok_or(Error::ArchiveHistoryChanged)?;
         if self.locator.is_none() {
             self.locator = Some(ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?);
         }
-        let reset = !epoch_matches || !registrations.starts_with(&self.registrations);
-        let start = if reset { 0 } else { self.registrations.len() };
-        let mut slot_bases = if reset {
-            Vec::new()
-        } else {
-            self.slot_bases.clone()
-        };
-        let mut next_id = if reset { 0 } else { self.next_record_id };
+        let start = self.registrations.len();
+        for (slot, registration) in registrations.iter().enumerate().skip(start) {
+            if self.pending.is_none() {
+                let (epoch, snapshot) = store.database().read_meta_snapshot();
+                if epoch != stable_epoch {
+                    return Err(Error::ArchiveHistoryChanged);
+                }
+                validate_seal(&snapshot, &registration.seal)?;
+                self.pending = Some(build::PendingArchive::new(
+                    registration.clone(),
+                    snapshot,
+                    verified.contains(epoch, &registration.seal.storage_key),
+                ));
+            }
+            let complete = match self.advance_slot(slot, cancel, until) {
+                Ok(complete) => complete,
+                Err(error) => {
+                    self.discard_pending()?;
+                    return Err(error);
+                }
+            };
+            if !complete {
+                return Ok(false);
+            }
+            if store.database().meta_mutation_epoch() != stable_epoch {
+                self.discard_pending()?;
+                return Err(Error::ArchiveHistoryChanged);
+            }
+            // Committed scratch rows for the current slot stay outside every
+            // lookup's prefix until both the index digest and Merkle root pass.
+            verified.record(stable_epoch, &registration.seal.storage_key);
+            self.registrations.push(registration.clone());
+            self.pending = None;
+            if until.is_some_and(|end| std::time::Instant::now() >= end) {
+                break;
+            }
+        }
+        self.warned_live_fallback = false;
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
+            reused_archives = start, indexed_archives = self.registrations.len() - start,
+            "prepared exact archive locations");
+        Ok(self.registrations.len() == registrations.len())
+    }
+
+    fn advance_slot(
+        &mut self,
+        slot: usize,
+        cancel: &AtomicBool,
+        until: Option<std::time::Instant>,
+    ) -> Result<bool> {
         let tx = self
             .locator
             .as_mut()
-            .expect("initialized archive locator")
+            .expect("archive locator")
             .connection
             .transaction()?;
-        if reset {
-            tx.execute("DELETE FROM locations", [])?;
-            tx.execute("DELETE FROM records", [])?;
-        }
-        for (slot, registration) in registrations.iter().enumerate().skip(start) {
-            blocks::index_archive_into(
-                &tx,
-                &snapshot,
-                registration,
-                slot,
-                &mut slot_bases,
-                &mut next_id,
-                stable_epoch,
-                verified,
-                cancel,
-            )?;
-        }
+        let pending = self.pending.as_mut().expect("current archive");
+        let done = pending.advance(&tx, slot, &mut self.records, cancel, until)?;
         check_cancel(cancel)?;
         tx.commit()?;
-        if reset {
-            self.serial = self
-                .serial
-                .checked_add(1)
-                .ok_or(Error::Limit("archive lookup history"))?;
-            self.last_record = None;
-            self.block_cache.clear();
+        Ok(done)
+    }
+
+    fn discard_pending(&mut self) -> Result<()> {
+        if let Some(locator) = &self.locator {
+            locator.connection.execute(
+                "DELETE FROM locations WHERE archive=?1",
+                [self.registrations.len()],
+            )?;
         }
-        self.slot_bases = slot_bases;
-        self.next_record_id = next_id;
-        self.verified_meta_epoch = Some(stable_epoch);
-        self.warned_live_fallback = false;
-        self.registrations = registrations.to_vec();
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
-            reused_archives = start, indexed_archives = registrations.len() - start,
-            "prepared exact archive locations");
-        Ok(self.serial)
+        self.pending = None;
+        self.records = records::RecordWindow::default();
+        Ok(())
+    }
+
+    fn replace_history(
+        &mut self,
+        root: &Path,
+        store: &SourceStore,
+        verified: &VerifiedIndexCache,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: Option<std::time::Instant>,
+    ) -> Result<bool> {
+        let epoch = store.database().meta_mutation_epoch();
+        let mut next = self.replacement.take().unwrap_or_default();
+        if next.verified_meta_epoch != Some(epoch)
+            || !registrations.starts_with(&next.registrations)
+            || next.pending.as_ref().is_some_and(|pending| {
+                registrations.get(next.registrations.len()) != Some(&pending.registration)
+            })
+        {
+            *next = Self {
+                verified_meta_epoch: Some(epoch),
+                ..Self::default()
+            };
+        }
+        if !next.extend(root, store, verified, registrations, cancel, until)? {
+            self.replacement = Some(next);
+            return Ok(false);
+        }
+        next.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or(Error::Limit("archive lookup history"))?;
+        *self = *next;
+        Ok(true)
     }
 
     fn lookup(
@@ -362,7 +434,7 @@ impl PreparedIndex {
         id: &str,
         ordinal: u64,
     ) -> Result<NativeRecord> {
-        if self.is_cache_valid(store) {
+        if self.is_cache_valid(store) && self.records.get(slot, ordinal).is_some() {
             return self.read_cached_record(slot, index, id, ordinal);
         }
         let seal = &self.registrations[slot].seal;
@@ -395,32 +467,10 @@ impl PreparedIndex {
         ordinal: u64,
         decode: impl FnOnce(&persistence_sqlite::repositories::ArchiveSeal, &[u8]) -> Result<T>,
     ) -> Result<T> {
-        let base = self
-            .slot_bases
-            .get(slot)
-            .copied()
-            .ok_or(Error::Conflict("archive cached record slot"))?;
-        let zero_based = ordinal
-            .checked_sub(1)
-            .ok_or(Error::Invalid("archive ordinal"))?;
-        let block_offset = i64::try_from(zero_based / blocks::RECORDS_PER_BLOCK)
-            .map_err(|_| Error::Invalid("archive ordinal"))?;
-        let in_block = (zero_based % blocks::RECORDS_PER_BLOCK) as usize;
-        let row_id = base
-            .checked_add(block_offset)
-            .ok_or(Error::Limit("archive lookup record count"))?;
-        let locator = self.locator.as_ref().expect("prepared archive locator");
-        let block = self.block_cache.get_or_load(row_id, || {
-            let compressed: Vec<u8> = locator
-                .connection
-                .prepare_cached("SELECT bytes FROM records WHERE id=?1")?
-                .query_row(params![row_id], |row| row.get(0))
-                .optional()?
-                .ok_or(Error::Conflict("archive cached record"))?;
-            lz4_flex::decompress_size_prepended(&compressed)
-                .map_err(|_| Error::Conflict("archive cached record"))
-        })?;
-        let bytes = blocks::slice_record(block, in_block)?;
+        let bytes = self
+            .records
+            .get(slot, ordinal)
+            .ok_or(Error::Conflict("archive record"))?;
         let seal = &self.registrations[slot].seal;
         decode(seal, bytes)
     }

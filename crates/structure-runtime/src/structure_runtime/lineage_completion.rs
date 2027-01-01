@@ -79,13 +79,9 @@ pub(super) fn drain_page(
     session: &mut persistence_sqlite::repositories::ProjectionSession,
     namespace_writer_outstanding: bool,
 ) -> Result<PageAdvance, RuntimeError> {
-    if namespace_writer_outstanding && recovered.archive_registration_ready() {
-        return Ok(PageAdvance::WriterPending);
-    }
     crate::postprocess_timing::measure_with_outcome(
         "lineagePublishTurn",
         || {
-            let before = recovered.completed_page_count();
             let outcome = recovered.drain_scheduler_turn(
                 &mut *start.connection,
                 &start.owner.owner_id,
@@ -96,7 +92,7 @@ pub(super) fn drain_page(
             );
             match outcome {
                 Ok(report) if report.complete => Ok(PageAdvance::Complete),
-                Ok(report) if report.completed_pages == before => Ok(PageAdvance::WriterPending),
+                Ok(report) if report.waiting_for_writer => Ok(PageAdvance::WriterPending),
                 Ok(_) => Ok(PageAdvance::Advanced),
                 Err(LineagePublicationError::PrefetchPending) => Ok(PageAdvance::PrefetchPending),
                 Err(error) => {

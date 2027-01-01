@@ -1344,13 +1344,9 @@ fn cancelled_second_page_rolls_back_batch_and_reopens_at_prior_checkpoint() {
         &AtomicBool::new(false),
     )
     .unwrap();
-    assert!(scenario
-        .recovered
-        .snapshot
-        .as_mut()
-        .unwrap()
-        .page(&first)
-        .is_ok());
+    let snapshot = scenario.recovered.snapshot.as_mut().unwrap();
+    let mut prepared = snapshot.prepare_page(&first).unwrap();
+    assert!(snapshot.resume_page(&mut prepared).is_ok());
     let claim = scenario.recovered.claim.take();
     drop(scenario.recovered);
     drop(scenario.conn);

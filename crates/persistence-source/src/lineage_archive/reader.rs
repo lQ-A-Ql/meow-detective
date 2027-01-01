@@ -263,6 +263,22 @@ pub(super) fn scan_index(
 }
 
 impl ArchiveRead for Reader {
+    fn advance_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: std::time::Instant,
+    ) -> Result<bool> {
+        self.lookup.borrow_mut().advance(
+            &self.root,
+            &self.store,
+            &self.verified_indexes,
+            registrations,
+            cancel,
+            Some(until),
+        )
+    }
+
     fn prepare_lookup(
         &self,
         registrations: &[Registration],

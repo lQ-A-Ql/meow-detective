@@ -92,12 +92,13 @@ fn record_scan_verifies_the_complete_sequence() {
         .unwrap();
     let snapshot = store.database().read_snapshot();
     let mut seen = Vec::new();
-    super::super::scan::walk_records(&snapshot, &seal, |ordinal, bytes| {
+    let complete = super::super::scan::walk_from(&snapshot, &seal, 0, None, |ordinal, bytes| {
         assert_eq!(bytes, ordinal.to_be_bytes());
         seen.push(ordinal);
         Ok(())
     })
     .unwrap();
+    assert!(complete);
     assert_eq!(seen, [1, 2, 3, 4]);
 }
 
@@ -1122,7 +1123,16 @@ fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_stil
 }
 
 #[test]
-fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_subjects() {
+fn prepared_lookup_serves_verified_small_archives_without_point_reads() {
+    inspect_archive::<70>();
+}
+
+#[test]
+fn prepared_lookup_resumes_across_windows_and_checks_every_batched_subject() {
+    inspect_archive::<513>();
+}
+
+fn inspect_archive<const COUNT: usize>() {
     use domain::{
         evidence_lineage::{
             AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
@@ -1133,7 +1143,6 @@ fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_s
         ArtifactId, FileEntryId,
     };
 
-    const COUNT: usize = 70;
     let dir = tempfile::tempdir().unwrap();
     let source = SourceRevisionRef {
         case_id: "case".into(),
@@ -1222,6 +1231,19 @@ fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_s
     };
     let reader = open(dir.path()).unwrap();
     let cancel = AtomicBool::new(false);
+    let mut turns = 0;
+    while !reader
+        .advance_lookup(
+            std::slice::from_ref(&reg),
+            &cancel,
+            std::time::Instant::now(),
+        )
+        .unwrap()
+    {
+        turns += 1;
+        assert!(turns < COUNT, "stalled historical prefix");
+    }
+    assert!(turns >= COUNT / 32);
     let lookup = reader
         .prepare_lookup(std::slice::from_ref(&reg), &cancel)
         .unwrap();
@@ -1236,6 +1258,9 @@ fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_s
     let batched = lookup
         .inspect_subjects(&source.case_id, &source, &all_ids)
         .unwrap();
+    let stats = persistence_fjall::instrumentation::snapshot();
+    assert_eq!(stats.point_reads, 0);
+    assert!(stats.scan_calls <= COUNT.div_ceil(32) as u64);
     for ord in [1usize, 32, 33, 64, 65, 70] {
         let (_, _, version_id, _, _) = &entries[ord - 1];
         let (seq, rec) = lookup.lookup_version(version_id).unwrap().unwrap();
@@ -1244,7 +1269,14 @@ fn prepared_lookup_block_cache_handles_multi_block_archive_and_batched_inspect_s
     }
     let point_reads = persistence_fjall::instrumentation::snapshot().point_reads;
     persistence_fjall::instrumentation::disable();
-    assert_eq!(point_reads, 0);
+    if COUNT <= 256 {
+        assert_eq!(point_reads, 0);
+    } else {
+        assert!(
+            point_reads > 0,
+            "evicted records need verified inclusion proofs"
+        );
+    }
     assert_eq!(batched.len(), COUNT);
     for (subject, subject_id, _, file, assertion) in &entries {
         let inspected = batched.get(subject_id).expect("batched subject hit");

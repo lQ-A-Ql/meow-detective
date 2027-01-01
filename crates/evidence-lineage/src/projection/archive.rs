@@ -1,10 +1,13 @@
-use std::sync::atomic::AtomicBool;
+use std::{
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
+};
 
 use domain::structure::StructureResourcePolicy;
 use persistence_source::{ArchiveWriter, ARCHIVE_HISTORY_FILTER_BYTES};
 use persistence_sqlite::repositories::{
-    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, ProjectionProgress,
-    ProjectionSession, SnapshotExecutionEvidence, VerifiedLineagePage,
+    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, PreparedSnapshotPage,
+    ProjectionProgress, ProjectionSession, SnapshotProjectionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::{current_pool, ResourcePermit, Resources};
@@ -14,6 +17,35 @@ use super::super::{
     LineagePublicationResult as Result, RecoveredLineage,
 };
 use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
+
+const ARCHIVE_QUANTUM: Duration = Duration::from_millis(25);
+const CHUNK_ROWS: usize = 256;
+const CHUNK_BYTES: usize = 1024 * 1024;
+
+pub(in super::super) struct ArchivePage {
+    verified: VerifiedLineagePage,
+    membership: PreparedSnapshotPage,
+    remaining: usize,
+    _permit: Option<ResourcePermit>,
+}
+
+impl ArchivePage {
+    fn load(recovered: &mut RecoveredLineage, cancel: &AtomicBool) -> Result<Self> {
+        let cursor = recovered.next.clone().ok_or(Error::Binding)?;
+        let (verified, _, permit) = load_current_page(recovered, &cursor, cancel)?;
+        let membership = recovered
+            .snapshot
+            .as_ref()
+            .ok_or(Error::Binding)?
+            .prepare_page(&verified)?;
+        Ok(Self {
+            remaining: verified.page().facts.len(),
+            verified,
+            membership,
+            _permit: permit,
+        })
+    }
+}
 
 pub(super) fn investigate(
     connection: &mut CaseWriteSession,
@@ -87,6 +119,24 @@ pub(in super::super) struct ArchiveFinalization {
 }
 
 impl ArchiveFinalization {
+    fn prepare_turn(
+        &mut self,
+        connection: &CaseWriteSession,
+        session: &mut ProjectionSession,
+        cancel: &AtomicBool,
+        until: Instant,
+    ) -> Result<()> {
+        if self.seal.kind == "native-processing"
+            && !measure_wall("lineageArchiveLookupTurn", || {
+                session.advance_archive_lookup(connection, cancel, until)
+            })?
+        {
+            return Ok(());
+        }
+        self.prepare(connection, session, cancel)?;
+        Ok(())
+    }
+
     pub(super) fn is_prepared(&self) -> bool {
         self.prepared.is_some()
     }
@@ -130,6 +180,18 @@ pub(super) fn uses_archive(recovered: &RecoveredLineage) -> bool {
 }
 
 impl ArchiveBuild {
+    fn seal(self, manifest: &LineageManifest) -> Result<ArchiveFinalization> {
+        let kind = kind(manifest).ok_or(Error::Binding)?;
+        let seal = measure_wall("lineageArchiveSealTurn", || {
+            self.writer.seal(&manifest.binding.receipt, kind)
+        })?;
+        Ok(ArchiveFinalization {
+            seal,
+            prepared: None,
+            _permit: self._permit,
+        })
+    }
+
     fn start(
         connection: &CaseWriteSession,
         session: &mut ProjectionSession,
@@ -190,23 +252,37 @@ impl ArchiveBuild {
         })
     }
 
-    fn append_page(
+    #[allow(clippy::too_many_arguments)]
+    fn append_chunk(
         &mut self,
         connection: &CaseWriteSession,
         manifest: &LineageManifest,
-        verified: &VerifiedLineagePage,
-        evidence: &SnapshotExecutionEvidence,
+        current: &mut ArchivePage,
+        snapshot: &mut SnapshotProjectionEvidence,
         cancel: &AtomicBool,
-        deadline: Option<u64>,
+        policy: &StructureResourcePolicy,
+        until: Option<Instant>,
     ) -> Result<()> {
+        let verified = &current.verified;
+        let remaining = &mut current.remaining;
+        let membership = snapshot.resume_page(&mut current.membership)?;
+        let evidence = membership.evidence();
         let repo = EvidenceLineageRepo::new(connection);
         let page = verified.page();
-        for (pos, fact) in page.facts.iter().enumerate().rev() {
-            evidence_core::reader::check_read_control(cancel, deadline)?;
+        let mut bytes = 0;
+        for _ in 0..CHUNK_ROWS.min(*remaining) {
+            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+            let pos = *remaining - 1;
+            let size = verified.fact_byte_len(pos).ok_or(Error::Binding)?;
+            if bytes > 0 && (bytes + size > CHUNK_BYTES || expired(until)) {
+                break;
+            }
             // The single summary fact is the target/analysis receipt used by ordinary reports.
             if page.index == 0 && pos == 0 {
-                continue;
+                *remaining = 0;
+                break;
             }
+            let fact = &page.facts[pos];
             let link = super::super::publication::execution_link(&manifest.binding, fact)?;
             repo.validate_archive_record(fact, &link, evidence, self.object_version.as_ref())?;
             self.writer.append_with_assertion_history(
@@ -224,10 +300,18 @@ impl ArchiveBuild {
                     None => Ok(None),
                 },
             )?;
+            *remaining = pos;
+            bytes += size;
         }
-        self.writer.complete_page()?;
+        if *remaining == 0 {
+            self.writer.complete_page()?;
+        }
         Ok(())
     }
+}
+
+fn expired(until: Option<Instant>) -> bool {
+    until.is_some_and(|end| Instant::now() >= end)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -239,8 +323,9 @@ pub(super) fn advance(
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
     limit: Option<u32>,
-    defer_registration: bool,
-) -> Result<()> {
+    one_turn: bool,
+) -> Result<bool> {
+    let until = one_turn.then(|| Instant::now() + ARCHIVE_QUANTUM);
     if recovered.archive.is_none()
         && recovered.archive_finalization.is_none()
         && recovered.completed_pages != 0
@@ -252,52 +337,48 @@ pub(super) fn advance(
     }
     if recovered.archive.is_none() && recovered.archive_finalization.is_none() {
         recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
+        if expired(until) {
+            return Ok(false);
+        }
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let cursor = recovered.next.clone().ok_or(Error::Binding)?;
-        let (page, _, _permit) = load_current_page(recovered, &cursor, cancel)?;
+        if recovered.archive_page.is_none() {
+            recovered.archive_page = Some(ArchivePage::load(recovered, cancel)?);
+        }
+        let current = recovered.archive_page.as_mut().ok_or(Error::Binding)?;
         let manifest = &recovered.pages.manifest;
-        let membership = recovered
-            .snapshot
-            .as_mut()
-            .ok_or(Error::Binding)?
-            .page(&page)?;
-        let last = page.page().previous.is_none();
+        let snapshot = recovered.snapshot.as_mut().ok_or(Error::Binding)?;
+        let last = current.verified.page().previous.is_none();
         if let Some(build) = recovered.archive.as_mut() {
-            measure_wall("lineageArchivePage", || {
-                build.append_page(
-                    connection,
-                    manifest,
-                    &page,
-                    membership.evidence(),
-                    cancel,
-                    policy.deadline_unix_ms,
-                )
-            })?;
+            while current.remaining != 0 {
+                if expired(until) {
+                    return Ok(false);
+                }
+                measure_wall("lineageArchiveChunk", || {
+                    build.append_chunk(
+                        connection, manifest, current, snapshot, cancel, policy, until,
+                    )
+                })?;
+            }
             if last {
                 let build = recovered.archive.take().ok_or(Error::Binding)?;
-                let seal = build.writer.seal(
-                    &manifest.binding.receipt,
-                    kind(manifest).ok_or(Error::Binding)?,
-                )?;
-                recovered.archive_finalization = Some(ArchiveFinalization {
-                    seal,
-                    prepared: None,
-                    _permit: build._permit,
-                });
+                recovered.archive_finalization = Some(build.seal(manifest)?);
+                if one_turn {
+                    return Ok(false);
+                }
             }
         }
+        let membership = snapshot.resume_page(&mut current.membership)?;
+        let page = &current.verified;
         if last {
             let finalization = recovered
                 .archive_finalization
                 .as_mut()
                 .ok_or(Error::Binding)?;
-            if defer_registration {
-                // Finalize the private data while namespace writers are active.
-                // Dropping membership leaves the cursor at this final page.
-                finalization.prepare(connection, session, cancel)?;
-                break;
+            if let Some(end) = until.filter(|_| !finalization.is_prepared()) {
+                finalization.prepare_turn(connection, session, cancel, end)?;
+                return Ok(false);
             }
             let registered = super::archive_finalize::finalize_archive(
                 connection,
@@ -308,26 +389,25 @@ pub(super) fn advance(
                 policy,
                 cancel,
                 session,
-                &page,
+                page,
                 membership.evidence(),
             )?;
-            recovered.archive_finalization = None;
             if !registered {
-                // Another archive of this kind committed while preflight was
-                // parked. Rebuild against its newer head from durable state.
                 drop(membership);
                 recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
-                return Ok(());
+                return Ok(false);
             }
+            recovered.archive_finalization = None;
         }
         membership.committed();
         recovered.next = page.page().previous.clone();
+        recovered.archive_page = None;
         recovered.completed_pages += 1;
-        if recovered.next.is_none() {
+        if recovered.next.is_none() || expired(until) {
             break;
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn recover_interrupted_archive(

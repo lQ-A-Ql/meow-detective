@@ -174,6 +174,13 @@ pub trait PreparedArchiveLookup {
 }
 
 pub trait ArchiveRead {
+    fn advance_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &std::sync::atomic::AtomicBool,
+        until: std::time::Instant,
+    ) -> LineageRepoResult<bool>;
+
     fn prepare_lookup(
         &self,
         registrations: &[Registration],

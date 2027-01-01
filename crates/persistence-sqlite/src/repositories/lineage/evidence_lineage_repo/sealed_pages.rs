@@ -71,7 +71,7 @@ pub struct SnapshotProjectionEvidence {
 
 pub struct SnapshotProjectionPage<'a> {
     projection: &'a mut SnapshotProjectionEvidence,
-    next: Option<SealedLineageCursor>,
+    prepared: &'a mut PreparedSnapshotPage,
 }
 
 #[derive(Default)]
@@ -97,6 +97,23 @@ pub struct PreparedSnapshotPage {
     membership: SnapshotMembership,
 }
 
+impl PreparedSnapshotPage {
+    fn require_cursor(
+        &self,
+        projection: &SnapshotProjectionEvidence,
+        next: &Option<SealedLineageCursor>,
+    ) -> LineageRepoResult<()> {
+        if self.cursor.is_none()
+            || *next != self.cursor
+            || self.binding_blake3 != projection.binding_blake3
+            || self.namespace != (projection.evidence.native_kind.as_deref() == Some("namespace"))
+        {
+            return Err(LineageRepoError::Binding("sealed lineage page chain"));
+        }
+        Ok(())
+    }
+}
+
 /// Temporary page membership and cursor for one SQLite write transaction.
 pub struct SnapshotProjectionBatch<'a> {
     projection: &'a mut SnapshotProjectionEvidence,
@@ -109,14 +126,7 @@ impl SnapshotProjectionBatch<'_> {
         &mut self,
         prepared: &mut PreparedSnapshotPage,
     ) -> LineageRepoResult<&SnapshotExecutionEvidence> {
-        if prepared.cursor.is_none()
-            || self.next != prepared.cursor
-            || prepared.binding_blake3 != self.projection.binding_blake3
-            || prepared.namespace
-                != (self.projection.evidence.native_kind.as_deref() == Some("namespace"))
-        {
-            return Err(LineageRepoError::Binding("sealed lineage page chain"));
-        }
+        prepared.require_cursor(self.projection, &self.next)?;
         prepared.membership.swap(&mut self.projection.evidence);
         prepared.cursor.take();
         self.next = prepared.next.take();
@@ -141,7 +151,14 @@ impl SnapshotProjectionPage<'_> {
     }
 
     pub fn committed(self) {
-        self.projection.next = self.next;
+        self.prepared.cursor.take();
+        self.projection.next = self.prepared.next.take();
+    }
+}
+
+impl Drop for SnapshotProjectionPage<'_> {
+    fn drop(&mut self) {
+        self.prepared.membership.swap(&mut self.projection.evidence);
     }
 }
 
@@ -187,18 +204,15 @@ impl SnapshotExecutionEvidence {
 }
 
 impl SnapshotProjectionEvidence {
-    pub fn page<'a>(
+    pub fn resume_page<'a>(
         &'a mut self,
-        verified: &VerifiedLineagePage,
+        prepared: &'a mut PreparedSnapshotPage,
     ) -> LineageRepoResult<SnapshotProjectionPage<'a>> {
-        if self.next.as_ref() != Some(verified.cursor()) {
-            return Err(LineageRepoError::Binding("sealed lineage page chain"));
-        }
-        let mut prepared = self.prepare_page(verified)?;
+        prepared.require_cursor(self, &self.next)?;
         prepared.membership.swap(&mut self.evidence);
         Ok(SnapshotProjectionPage {
             projection: self,
-            next: prepared.next,
+            prepared,
         })
     }
 
