@@ -5,9 +5,9 @@ use super::super::{
 use super::{
     reference_filter::RegistrationReferenceFilter,
     register_support::{
-        archive_output_candidates, match_subject_inspection, preload_archive_subjects,
-        required_output_subjects, validate_archive_fixed_inputs, FileParent, RegistrationLookup,
-        OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES, SUBJECT_MEMO_ENTRIES,
+        archive_output_candidates, preload_archive_subjects, registration_batch,
+        validate_archive_fixed_inputs, FileParent, RegistrationBatch, RegistrationLookup,
+        OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
     },
     ArchiveSeal, PreparedArchiveRegistration, Registration,
 };
@@ -184,7 +184,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         // SQLite write snapshot that makes the sealed archive visible.
         // The visit only reads reference bodies and catalog membership. The
         // receipt/availability checks below are still evaluated separately.
-        let mut subjects = RegistrationLookup::new(SUBJECT_MEMO_ENTRIES);
         let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
         let (records, filter) = inputs;
         let execution = records
@@ -198,6 +197,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut probe_batches = 0;
         let mut probe_subjects = 0;
         let mut probe_hits = 0;
+        let mut reference_hits = 0;
+        let mut inspection_elapsed = std::time::Duration::ZERO;
+        let mut inspected = 0;
         let result = records.visit_batches(&mut |batch| {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
@@ -205,39 +207,44 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let case = &authority.claim.case_id;
             let ids = archive_output_candidates(case, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
-            let present = required_output_subjects(self.conn, case, &ids)?;
+            let present = registration_batch(self.conn, case, &ids)?;
             if let Some(start) = started {
                 probe_elapsed += start.elapsed();
                 probe_batches += ids.len().div_ceil(OUTPUT_QUERY_SUBJECTS);
                 probe_subjects += ids.len();
-                probe_hits += present.len();
+                probe_hits += present.outputs.len();
+                reference_hits += present.references.len();
             }
-            let mut preloaded_subjects = preload_archive_subjects(
+            let started = profile.then(std::time::Instant::now);
+            let preloaded_subjects = preload_archive_subjects(
                 self,
                 case,
                 generation.source_revision(),
                 filter,
-                &subjects,
+                &present,
                 batch,
             )?;
+            if let Some(start) = started {
+                inspection_elapsed += start.elapsed();
+                inspected += preloaded_subjects.len();
+            }
             for record in batch {
                 self.validate_archive_registration_record(
                     authority,
                     record,
                     generation,
-                    filter,
                     cancel,
                     &catalog_contains,
-                    &mut subjects,
                     &mut parents,
                     &present,
-                    &mut preloaded_subjects,
+                    &preloaded_subjects,
                 )?;
             }
             Ok(())
         });
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveFileOutputProbe",
-            succeeded = result.is_ok(), probe_batches, probe_subjects, probe_hits,
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProbe",
+            succeeded = result.is_ok(), probe_batches, probe_subjects, probe_hits, reference_hits,
+            inspected, inspection_ns = inspection_elapsed.as_nanos() as u64,
             probe_ns = probe_elapsed.as_nanos() as u64, "probed file outputs in archive registration");
         result
     }
@@ -248,13 +255,11 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
         record: &super::ArchiveRegistrationInput<'_>,
         generation: &domain::evidence_lineage::GenerationRef,
-        filter: &RegistrationReferenceFilter,
         cancel: &std::sync::atomic::AtomicBool,
         catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
-        subjects: &mut RegistrationLookup<bool>,
         parents: &mut RegistrationLookup<FileParent>,
-        has_outputs: &HashSet<String>,
-        preloaded_subjects: &mut HashMap<String, super::ArchivedSubjectInspect>,
+        current: &RegistrationBatch,
+        preloaded_subjects: &HashMap<String, super::ArchivedSubjectInspect>,
     ) -> LineageRepoResult<()>
     where
         M: crate::CaseWriteMode,
@@ -280,61 +285,25 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             generation,
             catalog_contains,
             parents,
-            has_outputs,
+            current,
         )?;
         authority.validation.require_receipt_inputs(self, subject)?;
-        let subject_id = subject.canonical_id()?;
-        let lookup = self
-            .archive_lookup
-            .borrow()
-            .as_ref()
-            .filter(|(scope, _)| scope == subject.case_id())
-            .map(|(_, lookup)| std::rc::Rc::clone(lookup));
-        let preloaded = if let Some(inspected) = preloaded_subjects.remove(&subject_id) {
-            match match_subject_inspection(subject, inspected, subjects)? {
-                Some(outputs) => Some(outputs),
-                None => return Ok(()),
+        let subject_id = subject.canonical_id_str();
+        let archived = preloaded_subjects.get(subject_id);
+        let previous = current
+            .references
+            .get(subject_id)
+            .or_else(|| archived.and_then(|row| row.matched_reference.as_ref()));
+        if let Some(previous) = previous {
+            if previous != subject {
+                return Err(LineageRepoError::Conflict("reference body"));
             }
-        } else if !filter.excludes(subject, &subject_id)
-            && !subjects.entries.contains_key(&subject_id)
-            && self
-                .reference_json(subject.case_id(), &subject_id)?
-                .is_none()
-        {
-            if let Some((lookup, source)) = lookup.zip(subject.source()) {
-                let inspected = lookup.inspect_subject(subject.case_id(), source, &subject_id)?;
-                match match_subject_inspection(subject, inspected, subjects)? {
-                    Some(outputs) => Some(outputs),
-                    None => return Ok(()),
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if preloaded.is_some()
-            || subjects.get(subject, |id| {
-                let Some(previous) = self.bound_reference_with_archive_filter(
-                    subject,
-                    id,
-                    filter.excludes(subject, id),
-                )?
-                else {
-                    return Ok(false);
-                };
-                if &previous != subject {
-                    return Err(LineageRepoError::Conflict("reference body"));
-                }
-                Ok(true)
-            })?
-        {
             authority.validation.require_available_archive_subject(
                 self,
                 subject,
-                has_outputs.contains(&subject_id),
+                current.outputs.contains(subject_id),
                 &proved_files,
-                preloaded,
+                archived.map(|row| row.outputs.clone()),
             )?;
         }
         Ok(())

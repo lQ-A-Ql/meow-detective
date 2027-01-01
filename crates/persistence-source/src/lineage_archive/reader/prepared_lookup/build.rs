@@ -4,9 +4,7 @@ use persistence_fjall::SourceReadSnapshot;
 use rusqlite::{params, Transaction};
 
 use super::super::super::{family, history, scan};
-use super::{
-    check_cancel, family_name_code, records::RecordWindow, Error, Index, Registration, Result,
-};
+use super::{check_cancel, family_code, records::RecordWindow, Error, Index, Registration, Result};
 
 pub(super) struct PendingArchive {
     pub(super) registration: Registration,
@@ -66,13 +64,19 @@ impl PendingArchive {
         let mut insert = tx.prepare_cached(
             "INSERT INTO locations(family,id,archive,ordinal) VALUES(?1,?2,?3,?4)",
         )?;
+        let fields = [Index::Version, Index::Reference, Index::BySubject];
         let mut visit = |name: &str, key: &[u8], value: &[u8]| {
             check_cancel(cancel)?;
             if name == "lineage.merkle.v1" {
                 return Ok(());
             }
             let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-            if let Some(code) = family_name_code(name) {
+            if let Some(code) = fields
+                .iter()
+                .copied()
+                .find(|&index| name == family(index))
+                .and_then(family_code)
+            {
                 let ordinal = u64::from_be_bytes(
                     value
                         .try_into()
@@ -88,7 +92,6 @@ impl PendingArchive {
             }
             Ok(())
         };
-        let fields = [Index::Version, Index::Reference, Index::BySubject];
         if let Some(indexes) = &mut self.indexes {
             if !indexes.advance(&self.snapshot, &seal.storage_key, until, &mut visit)? {
                 return Ok(false);

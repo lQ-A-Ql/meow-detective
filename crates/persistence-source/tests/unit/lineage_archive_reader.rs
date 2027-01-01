@@ -573,6 +573,11 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         .visit_batches(&mut |rows| {
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].execution_subject, original.subject());
+            assert_eq!(rows[0].subject, &records[0].version.definition().subject);
+            assert_eq!(
+                rows[0].fixed_inputs,
+                records[0].version.definition().fixed_inputs
+            );
             assert_eq!(rows[0].historical_parents, &[true]);
             Ok(())
         })

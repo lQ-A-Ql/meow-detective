@@ -38,15 +38,6 @@ fn family_code(index: Index) -> Option<u8> {
     }
 }
 
-fn family_name_code(name: &str) -> Option<u8> {
-    match name {
-        "lineage.version.v1" => Some(0),
-        "lineage.reference.v1" => Some(2),
-        "lineage.by-subject.v1" => Some(3),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub(super) struct PreparedIndex {
     locator: Option<ScratchSqlite>,

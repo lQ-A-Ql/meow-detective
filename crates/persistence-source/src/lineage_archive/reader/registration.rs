@@ -3,7 +3,7 @@ use blake3::Hasher;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
 use persistence_sqlite::repositories::{ArchiveRegistrationInput, VerifiedArchiveRecords};
 use persistence_sqlite::DbError;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{
     cell::RefCell,
     fs::File,
@@ -11,6 +11,8 @@ use std::{
     path::Path,
     rc::Rc,
 };
+
+mod row;
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
 const BUFFER_BYTES: usize = 64 * 1024;
@@ -77,7 +79,6 @@ pub(super) fn decode_registration_record(
     Ok(record)
 }
 
-#[derive(Deserialize)]
 struct PreparedRow {
     execution_subject: EvidenceRef,
     subject: EvidenceRef,
@@ -94,14 +95,6 @@ impl PreparedRow {
             historical_parents: &self.historical_parents,
         }
     }
-}
-
-#[derive(Serialize)]
-struct RowRef<'a> {
-    execution_subject: &'a EvidenceRef,
-    subject: &'a EvidenceRef,
-    fixed_inputs: &'a [EvidenceRef],
-    historical_parents: &'a [bool],
 }
 
 pub(super) struct RegistrationWriter {
@@ -199,16 +192,7 @@ impl RegistrationWriter {
                 }
             })
             .collect::<Result<Vec<_>>>()?;
-        self.row.clear();
-        serde_json::to_writer(
-            &mut self.row,
-            &RowRef {
-                execution_subject: link.subject(),
-                subject,
-                fixed_inputs,
-                historical_parents: &historical_parents,
-            },
-        )?;
+        row::encode(&mut self.row, record, historical_parents)?;
         if self.row.len() > MAX_ROW_BYTES {
             return Err(Error::Limit("archive registration row"));
         }
@@ -288,6 +272,7 @@ impl VerifiedRegistration {
         let mut validation_elapsed = std::time::Duration::ZERO;
         let mut replay_started = profile.then(std::time::Instant::now);
         let mut replayed_facts = 0;
+        let mut observed_bytes = 0u64;
         let mut next_trace = REGISTRATION_TRACE_INTERVAL;
         let mut validate = |batch: &mut Vec<PreparedRow>| {
             if let Some(start) = replay_started {
@@ -323,13 +308,21 @@ impl VerifiedRegistration {
             }
             row.resize(length, 0);
             reader.read_exact(&mut row).map_err(DbError::Io)?;
+            observed_bytes += (size.len() + length) as u64;
             digest.update(&size);
             digest.update(&row);
             if !batch.is_empty() && batch_bytes + length > REGISTRATION_BATCH_BYTES {
                 validate(&mut batch)?;
                 batch_bytes = 0;
             }
-            batch.push(serde_json::from_slice(&row)?);
+            let generation = self
+                .execution
+                .as_ref()
+                .ok_or(Error::Binding("archive execution binding"))?
+                .verification()
+                .receipt()
+                .generation();
+            batch.push(row::decode(&row, generation)?);
             batch_bytes += length;
             if batch.len() == REGISTRATION_BATCH_ROWS {
                 validate(&mut batch)?;
@@ -337,7 +330,10 @@ impl VerifiedRegistration {
             }
         }
         let observed = *digest.finalize().as_bytes();
-        if observed != self.digest || reader.read(&mut [0]).map_err(DbError::Io)? != 0 {
+        if observed != self.digest
+            || observed_bytes != self.bytes
+            || reader.read(&mut [0]).map_err(DbError::Io)? != 0
+        {
             return Err(Error::Conflict("archive registration spill"));
         }
         if !batch.is_empty() {

@@ -3,7 +3,6 @@ use domain::evidence_lineage::{EvidenceKind, EvidenceRef};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub(super) const PARENT_MEMO_ENTRIES: usize = 4096;
-pub(super) const SUBJECT_MEMO_ENTRIES: usize = 256;
 const MAX_MEMO_TEXT_BYTES: usize = 512;
 pub(super) const OUTPUT_QUERY_SUBJECTS: usize = 256;
 
@@ -27,15 +26,15 @@ impl<T: Copy> RegistrationLookup<T> {
         reference: &EvidenceRef,
         read: impl FnOnce(&str) -> LineageRepoResult<T>,
     ) -> LineageRepoResult<T> {
-        let id = reference.canonical_id()?;
-        if let Some((saved, answer)) = self.entries.get(&id) {
+        let id = reference.canonical_id_str();
+        if let Some((saved, answer)) = self.entries.get(id) {
             if saved == reference {
                 return Ok(*answer);
             }
             // Keep the same exact lookup and comparison for an ID/body conflict.
-            return read(&id);
+            return read(id);
         }
-        let answer = read(&id)?;
+        let answer = read(id)?;
         if self.limit > 0
             && reference
                 .generation()
@@ -54,8 +53,9 @@ impl<T: Copy> RegistrationLookup<T> {
                 let oldest = self.order.pop_front().expect("nonempty registration memo");
                 self.entries.remove(&oldest);
             }
-            self.order.push_back(id.clone());
-            self.entries.insert(id, (reference.clone(), answer));
+            self.order.push_back(id.to_owned());
+            self.entries
+                .insert(id.to_owned(), (reference.clone(), answer));
         }
         Ok(answer)
     }
@@ -75,7 +75,7 @@ pub(super) fn validate_archive_fixed_inputs<'r, M: crate::CaseWriteMode>(
     generation: &domain::evidence_lineage::GenerationRef,
     catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
     parents: &mut RegistrationLookup<FileParent>,
-    has_outputs: &HashSet<String>,
+    current: &RegistrationBatch,
 ) -> LineageRepoResult<Vec<&'r EvidenceRef>> {
     let mut proved_files = Vec::new();
     for (parent, historical) in record.fixed_inputs.iter().zip(record.historical_parents) {
@@ -87,8 +87,8 @@ pub(super) fn validate_archive_fixed_inputs<'r, M: crate::CaseWriteMode>(
         let route = parents.get(parent, |id| {
             // The historical answer is bound to the checked archive list.
             // SQLite bodies may have appeared since preparation.
-            if let Some(current) = repo.bound_reference_with_archive_filter(parent, id, true)? {
-                if &current != parent {
+            if let Some(body) = current.references.get(id) {
+                if body != parent {
                     return Err(LineageRepoError::Conflict("reference body"));
                 }
                 return Ok(FileParent::Published);
@@ -106,7 +106,7 @@ pub(super) fn validate_archive_fixed_inputs<'r, M: crate::CaseWriteMode>(
         })?;
         match route {
             FileParent::Published => {
-                let has_sql = has_outputs.contains(&parent.canonical_id()?);
+                let has_sql = current.outputs.contains(parent.canonical_id_str());
                 authority
                     .validation
                     .require_available_with_bound_root(repo, parent, has_sql)?;
@@ -121,28 +121,28 @@ pub(super) fn validate_archive_fixed_inputs<'r, M: crate::CaseWriteMode>(
     Ok(proved_files)
 }
 
-pub(super) fn archive_output_candidates(
+pub(super) fn archive_output_candidates<'a>(
     case: &str,
     generation: &domain::evidence_lineage::GenerationRef,
-    batch: &[super::ArchiveRegistrationInput<'_>],
-) -> LineageRepoResult<Vec<String>> {
+    batch: &[super::ArchiveRegistrationInput<'a>],
+) -> LineageRepoResult<Vec<&'a str>> {
     let mut ids = HashSet::new();
     for record in batch {
         if matches!(
             record.subject.kind(),
             EvidenceKind::Artifact | EvidenceKind::Timeline
         ) {
-            if record.subject.case_id() != case {
+            if record.subject.case_id() != case || record.subject.generation() != Some(generation) {
                 return Err(LineageRepoError::Binding("archive subject scope"));
             }
-            ids.insert(record.subject.canonical_id()?);
+            ids.insert(record.subject.canonical_id_str());
         }
         for parent in record.fixed_inputs {
             if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
                 if parent.case_id() != case {
                     return Err(LineageRepoError::Binding("archive parent scope"));
                 }
-                ids.insert(parent.canonical_id()?);
+                ids.insert(parent.canonical_id_str());
             }
         }
     }
@@ -154,7 +154,7 @@ pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
     case: &str,
     source: &domain::structure::SourceRevisionRef,
     filter: &super::reference_filter::RegistrationReferenceFilter,
-    subjects: &RegistrationLookup<bool>,
+    current: &RegistrationBatch,
     batch: &[super::ArchiveRegistrationInput<'_>],
 ) -> LineageRepoResult<HashMap<String, super::ArchivedSubjectInspect>> {
     let lookup = repo
@@ -163,9 +163,7 @@ pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
         .as_ref()
         .filter(|(scope, _)| scope == case)
         .map(|(_, lookup)| std::rc::Rc::clone(lookup));
-    let Some(lookup) = lookup else {
-        return Ok(HashMap::new());
-    };
+    let lookup = lookup.ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
     for record in batch {
@@ -177,63 +175,53 @@ pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
         {
             continue;
         }
-        let id = subject.canonical_id()?;
-        if !filter.excludes(subject, &id)
-            && !subjects.entries.contains_key(&id)
-            && seen.insert(id.clone())
-            && repo.reference_json(case, &id)?.is_none()
+        let id = subject.canonical_id_str();
+        if !filter.excludes(subject, id) && !current.references.contains_key(id) && seen.insert(id)
         {
-            candidates.push(id);
+            candidates.push(id.to_owned());
         }
     }
     if candidates.is_empty() {
         return Ok(HashMap::new());
     }
-    lookup.inspect_subjects(case, source, &candidates)
-}
-
-pub(super) fn match_subject_inspection(
-    subject: &EvidenceRef,
-    inspected: super::ArchivedSubjectInspect,
-    subjects: &mut RegistrationLookup<bool>,
-) -> LineageRepoResult<Option<Vec<super::ArchivedOutputAssertion>>> {
-    match inspected.matched_reference {
-        Some(previous) => {
-            if &previous != subject {
-                return Err(LineageRepoError::Conflict("reference body"));
-            }
-            let _ = subjects.get(subject, |_| Ok(true))?;
-            Ok(Some(inspected.outputs))
-        }
-        None => {
-            let _ = subjects.get(subject, |_| Ok(false))?;
-            Ok(None)
-        }
+    let answers = lookup.inspect_subjects(case, source, &candidates)?;
+    if candidates.iter().any(|id| !answers.contains_key(id)) {
+        return Err(LineageRepoError::Conflict(
+            "incomplete archive subject lookup",
+        ));
     }
+    Ok(answers)
 }
 
-/// A missing required link proves there are no SQLite outputs for this File.
-/// A hit still uses the normal assertion query and graph validation. Files
-/// never have archive-backed outputs in the availability graph.
-pub(super) fn required_output_subjects(
+#[derive(Default)]
+pub(super) struct RegistrationBatch {
+    pub(super) references: HashMap<String, EvidenceRef>,
+    pub(super) outputs: HashSet<String>,
+}
+
+/// Fetch mutable references and required links together, after publishing the summary.
+pub(super) fn registration_batch(
     conn: &rusqlite::Connection,
     case: &str,
-    ids: &[String],
-) -> LineageRepoResult<HashSet<String>> {
+    ids: &[&str],
+) -> LineageRepoResult<RegistrationBatch> {
     use std::sync::OnceLock;
     static SQL: OnceLock<String> = OnceLock::new();
-    let mut present = HashSet::new();
+    let mut present = RegistrationBatch::default();
     if ids.is_empty() {
         return Ok(present);
     }
     let mut statement = conn.prepare_cached(SQL.get_or_init(|| {
         format!(
             "WITH targets(id) AS (VALUES {})
-             SELECT id FROM targets WHERE EXISTS (
+             SELECT id, r.reference_json, EXISTS (
                  SELECT 1 FROM evidence_support_links
                  INDEXED BY idx_evidence_support_links_required_subject
                  WHERE case_id = ?1 AND required = 1 AND subject_ref_id = targets.id
-             )",
+             ) AS required_output
+             FROM targets LEFT JOIN lineage_evidence_refs r
+               ON r.case_id=?1 AND r.ref_id=targets.id
+             WHERE targets.id IS NOT NULL AND (r.ref_id IS NOT NULL OR required_output)",
             (2..=OUTPUT_QUERY_SUBJECTS + 1)
                 .map(|parameter| format!("(?{parameter})"))
                 .collect::<Vec<_>>()
@@ -241,18 +229,25 @@ pub(super) fn required_output_subjects(
         )
     }))?;
     for chunk in ids.chunks(OUTPUT_QUERY_SUBJECTS) {
-        let ids = chunk
-            .iter()
-            .map(|id| Some(id.as_str()))
-            .chain(std::iter::repeat_n(
-                None,
-                OUTPUT_QUERY_SUBJECTS - chunk.len(),
-            ));
-        for row in statement.query_map(
-            rusqlite::params_from_iter(std::iter::once(Some(case)).chain(ids)),
-            |row| row.get(0),
-        )? {
-            present.insert(row?);
+        let ids = chunk.iter().map(|id| Some(*id)).chain(std::iter::repeat_n(
+            None,
+            OUTPUT_QUERY_SUBJECTS - chunk.len(),
+        ));
+        let mut rows = statement.query(rusqlite::params_from_iter(
+            std::iter::once(Some(case)).chain(ids),
+        ))?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if let Some(json) = row.get::<_, Option<String>>(1)? {
+                let body: EvidenceRef = super::super::storage::decode(&json)?;
+                if body.case_id() != case || body.canonical_id_str() != id {
+                    return Err(LineageRepoError::Conflict("reference identity"));
+                }
+                present.references.insert(id.clone(), body);
+            }
+            if row.get::<_, bool>(2)? {
+                present.outputs.insert(id);
+            }
         }
     }
     Ok(present)

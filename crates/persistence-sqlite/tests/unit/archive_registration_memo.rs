@@ -82,8 +82,8 @@ fn archive_output_candidates_collects_subjects_and_same_generation_file_parents(
     assert_eq!(
         got,
         std::collections::HashSet::from([
-            subject.canonical_id().unwrap(),
-            same_gen_file.canonical_id().unwrap(),
+            subject.canonical_id_str(),
+            same_gen_file.canonical_id_str(),
         ])
     );
     assert!(archive_output_candidates("other-case", &generation, &batch).is_err());
@@ -91,13 +91,17 @@ fn archive_output_candidates_collects_subjects_and_same_generation_file_parents(
 
 #[test]
 fn archive_file_output_probe_respects_case_required_links_and_chunk_boundary() {
-    use super::{required_output_subjects, OUTPUT_QUERY_SUBJECTS};
+    use super::{registration_batch, OUTPUT_QUERY_SUBJECTS};
     use rusqlite::{params, Connection};
     use std::collections::HashSet;
 
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
-        "CREATE TABLE evidence_support_links (
+        "CREATE TABLE lineage_evidence_refs (
+            case_id TEXT, ref_id TEXT, reference_json TEXT NOT NULL,
+            PRIMARY KEY(case_id,ref_id)
+         );
+         CREATE TABLE evidence_support_links (
             case_id TEXT, subject_ref_id TEXT, required INTEGER
          );
          CREATE INDEX idx_evidence_support_links_required_subject
@@ -118,12 +122,41 @@ fn archive_file_output_probe_respects_case_required_links_and_chunk_boundary() {
     ] {
         conn.execute(sql, params![case, id, required]).unwrap();
     }
-    assert_eq!(
-        required_output_subjects(&conn, "case", &ids).unwrap(),
-        HashSet::from([ids[0].clone(), last.clone()]),
-    );
-    assert!(required_output_subjects(&conn, "case", &[])
+    let parent = file("published");
+    let id = parent.canonical_id_str();
+    let mut keys: Vec<_> = ids.iter().map(String::as_str).collect();
+    keys.push(id);
+    let insert = "INSERT INTO lineage_evidence_refs VALUES(?1,?2,?3)";
+    conn.execute(insert, params!["other", id, "unrelated"])
+        .unwrap();
+    for boundary in [255, 256, 257] {
+        let batch = registration_batch(&conn, "case", &keys[..boundary]).unwrap();
+        assert!(batch.references.is_empty());
+        assert_eq!(batch.outputs.contains(last), boundary == 257);
+    }
+    let batch = registration_batch(&conn, "case", &keys).unwrap();
+    assert_eq!(batch.outputs, HashSet::from([ids[0].clone(), last.clone()]));
+    assert!(batch.references.is_empty());
+    conn.execute(
+        insert,
+        params!["case", id, serde_json::to_string(&parent).unwrap()],
+    )
+    .unwrap();
+    let batch = registration_batch(&conn, "case", &keys).unwrap();
+    assert_eq!(batch.references.get(id), Some(&parent));
+    assert!(!batch.outputs.contains(id));
+    conn.execute(
+        insert,
+        params!["case", last, serde_json::to_string(&parent).unwrap()],
+    )
+    .unwrap();
+    assert!(matches!(
+        registration_batch(&conn, "case", &keys),
+        Err(LineageRepoError::Conflict("reference identity"))
+    ));
+    assert!(registration_batch(&conn, "case", &[])
         .unwrap()
+        .outputs
         .is_empty());
 }
 
