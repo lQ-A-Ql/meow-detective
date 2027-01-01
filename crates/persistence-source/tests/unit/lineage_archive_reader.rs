@@ -563,10 +563,13 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         Err(Error::Conflict("archive execution binding"))
     ));
     let prepared = reader
-        .prepare_verified_records(&processing.seal, &cancel, &mut |parents| {
+        .start_verification(&processing.seal)
+        .unwrap()
+        .advance(&cancel, None, &mut |parents| {
             assert_eq!(parents, &[&file]);
             Ok(vec![true; parents.len()])
         })
+        .unwrap()
         .unwrap();
     assert_eq!(prepared.execution(), Some(original));
     prepared
@@ -1249,6 +1252,42 @@ fn inspect_archive<const COUNT: usize>() {
         assert!(turns < COUNT, "stalled historical prefix");
     }
     assert!(turns >= COUNT / 32);
+    let mut verification = reader.start_verification(&seal).unwrap();
+    let mut verified = 0;
+    let mut steps = 0;
+    let spill = loop {
+        let next = verification
+            .advance(&cancel, Some(std::time::Instant::now()), &mut |parents| {
+                for &parent in parents {
+                    assert_eq!(parent, &entries[verified].3);
+                    verified += 1;
+                }
+                Ok(vec![true; parents.len()])
+            })
+            .unwrap();
+        steps += 1;
+        assert!(steps < COUNT);
+        if let Some(spill) = next {
+            break spill;
+        }
+    };
+    assert!(steps > COUNT / 32);
+    assert_eq!(verified, COUNT);
+    let mut visited = 0;
+    spill
+        .visit_batches(&mut |rows| {
+            for row in rows {
+                let (subject, _, _, file, assertion) = &entries[visited];
+                assert_eq!(row.subject, subject);
+                assert_eq!(row.execution_subject, assertion);
+                assert_eq!(row.fixed_inputs, std::slice::from_ref(file));
+                assert_eq!(row.historical_parents, &[true]);
+                visited += 1;
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(visited, COUNT);
     let lookup = reader
         .prepare_lookup(std::slice::from_ref(&reg), &cancel)
         .unwrap();

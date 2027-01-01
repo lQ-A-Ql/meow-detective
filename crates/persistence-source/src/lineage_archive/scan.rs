@@ -89,27 +89,53 @@ pub(super) fn verify_full_indexes_checked(
     seal: &ArchiveSeal,
     check: &impl Fn() -> Result<()>,
 ) -> Result<()> {
-    let mut counts = [0u64; 2];
-    let digest = index_digest_visit(snapshot, &seal.storage_key, |name, key, value| {
-        check()?;
-        let slot = if name == family(Index::Head) {
-            0
-        } else if name == family(Index::Version) {
-            1
-        } else {
-            return Ok(());
-        };
-        counts[slot] += 1;
-        if counts[slot] > seal.count {
-            return Err(Error::Conflict("archive history index count"));
-        }
-        let _ = super::history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-        Ok(())
-    })?;
-    if digest != seal.index_digest || counts != [seal.count; 2] {
-        return Err(Error::Conflict("archive indexes"));
-    }
+    IndexVerification::default().advance(snapshot, seal, None, check)?;
     Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct IndexVerification {
+    scan: Option<IndexScan>,
+    counts: [u64; 2],
+}
+
+impl IndexVerification {
+    pub(super) fn advance(
+        &mut self,
+        snapshot: &SourceReadSnapshot,
+        seal: &ArchiveSeal,
+        until: Option<Instant>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<bool> {
+        let scan = self.scan.get_or_insert_with(IndexScan::new);
+        let done = scan.advance(snapshot, &seal.storage_key, until, |name, key, value| {
+            check()?;
+            let slot = if name == family(Index::Head) {
+                0
+            } else if name == family(Index::Version) {
+                1
+            } else {
+                return Ok(());
+            };
+            self.counts[slot] += 1;
+            if self.counts[slot] > seal.count {
+                return Err(Error::Conflict("archive history index count"));
+            }
+            super::history::history_id(name, &seal.storage_key, seal.count, key, value)?;
+            Ok(())
+        })?;
+        if done {
+            let digest = self
+                .scan
+                .take()
+                .expect("completed index verification")
+                .finish();
+            if digest != seal.index_digest || self.counts != [seal.count; 2] {
+                return Err(Error::Conflict("archive indexes"));
+            }
+        }
+        Ok(done)
+    }
 }
 
 pub(super) fn index_digest_visit(

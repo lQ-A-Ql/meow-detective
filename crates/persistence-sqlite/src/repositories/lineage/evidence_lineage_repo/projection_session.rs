@@ -129,7 +129,7 @@ impl ProjectionSession {
             .prepare_assertion_history(registrations, cancel)
     }
 
-    fn archive_reader_for(
+    pub(super) fn archive_reader_for(
         &mut self,
         session: &crate::CaseWriteSession,
     ) -> LineageRepoResult<&dyn super::archive::ArchiveRead> {
@@ -158,12 +158,12 @@ impl ProjectionSession {
             .advance_lookup(&registrations, cancel, until)
     }
 
-    pub fn prepare_archive_registration(
+    pub fn start_archive_registration(
         &mut self,
         session: &crate::CaseWriteSession,
         seal: super::archive::ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<super::archive::PreparedArchiveRegistration> {
+    ) -> LineageRepoResult<super::archive::ArchiveRegistrationPreparation> {
         let conn = crate::session::write_conn(session);
         if self.owner_identity != session.identity() || !conn.is_autocommit() {
             return Err(LineageRepoError::Binding("archive preparation session"));
@@ -174,8 +174,7 @@ impl ProjectionSession {
         } else {
             None
         };
-        EvidenceLineageRepo::new(session)
-            .prepare_archive_registration_using(&case, seal, cancel, reader)
+        EvidenceLineageRepo::new(session).start_archive_registration(&case, seal, cancel, reader)
     }
 
     fn observe(

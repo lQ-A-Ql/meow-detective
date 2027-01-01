@@ -34,6 +34,12 @@ fn open_archive_catalog(
     }
 }
 
+pub(super) enum Registration {
+    Committed,
+    Refresh,
+    Rebuild,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finalize_archive(
     connection: &mut CaseWriteSession,
@@ -46,7 +52,7 @@ pub(super) fn finalize_archive(
     session: &mut ProjectionSession,
     page: &VerifiedLineagePage,
     evidence: &SnapshotExecutionEvidence,
-) -> Result<bool> {
+) -> Result<Registration> {
     let manifest = &pages.manifest;
     let count = page.page().facts.len();
     let summary = PreparedProjectionBatch::prepare_serial(
@@ -60,44 +66,40 @@ pub(super) fn finalize_archive(
         completed_items: manifest.page_count,
         cursor: None,
     };
-    loop {
-        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let prior_sequence = finalization.seal.prior_sequence;
-        let prepared = finalization.prepare(connection, session, cancel)?;
-        let catalog = open_archive_catalog(connection, manifest)?;
-        let mut prior_changed = false;
-        let outcome = commit_archive_registration(
-            connection,
-            session,
-            pages,
-            lease,
-            policy,
-            cancel,
-            &mut claim,
-            &progress,
-            &summary,
-            evidence,
-            prepared,
-            prior_sequence,
-            catalog.as_ref(),
-            &mut prior_changed,
-        );
-        if prior_changed
-            && matches!(
-                outcome,
-                Err(Error::Repository(LineageRepoError::HeadConflict))
-            )
-        {
-            return Ok(false);
-        }
-        if archive_history_changed(&outcome) {
-            finalization.prepared = None;
-            continue;
-        }
-        outcome?;
-        *claim_slot = Some(claim);
-        return Ok(true);
+    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+    let prepared = finalization.prepared.as_ref().ok_or(Error::Binding)?;
+    let catalog = open_archive_catalog(connection, manifest)?;
+    let mut prior_changed = false;
+    let outcome = commit_archive_registration(
+        connection,
+        session,
+        pages,
+        lease,
+        policy,
+        cancel,
+        &mut claim,
+        &progress,
+        &summary,
+        evidence,
+        prepared,
+        finalization.seal.prior_sequence,
+        catalog.as_ref(),
+        &mut prior_changed,
+    );
+    if prior_changed
+        && matches!(
+            outcome,
+            Err(Error::Repository(LineageRepoError::HeadConflict))
+        )
+    {
+        return Ok(Registration::Rebuild);
     }
+    if archive_history_changed(&outcome) {
+        return Ok(Registration::Refresh);
+    }
+    outcome?;
+    *claim_slot = Some(claim);
+    Ok(Registration::Committed)
 }
 
 #[allow(clippy::too_many_arguments)]

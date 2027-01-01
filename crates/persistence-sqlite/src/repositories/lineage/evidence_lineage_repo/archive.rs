@@ -1,6 +1,7 @@
 //! Case-side registration and read capability for sealed native records.
 mod cache;
 mod merge;
+mod preparation;
 mod prepared_lookup;
 mod read;
 mod reference_filter;
@@ -8,6 +9,7 @@ mod register;
 mod register_support;
 pub(super) use cache::RegistrationCache;
 pub(super) use merge::Lookup;
+pub use preparation::ArchiveRegistrationPreparation;
 pub use reference_filter::HistoricalReferenceKeys;
 
 use domain::evidence_lineage::{
@@ -221,18 +223,25 @@ pub trait ArchiveRead {
     )>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
-    fn prepare_verified_records(
+    fn start_verification(
         &self,
         seal: &ArchiveSeal,
-        cancel: &std::sync::atomic::AtomicBool,
-        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
-    ) -> LineageRepoResult<Box<dyn VerifiedArchiveRecords>>;
+    ) -> LineageRepoResult<Box<dyn ArchiveRecordVerification>>;
 
     fn verify_records(
         &self,
         registration: &Registration,
         visit: &mut dyn FnMut(&NativeRecord) -> LineageRepoResult<()>,
     ) -> LineageRepoResult<()>;
+}
+
+pub trait ArchiveRecordVerification {
+    fn advance(
+        &mut self,
+        cancel: &std::sync::atomic::AtomicBool,
+        until: Option<std::time::Instant>,
+        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
+    ) -> LineageRepoResult<Option<Box<dyn VerifiedArchiveRecords>>>;
 }
 
 /// Inputs needed for current-case validation, extracted during archive preflight.
@@ -261,6 +270,42 @@ pub struct PreparedArchiveRegistration {
         reference_filter::RegistrationReferenceFilter,
     )>,
     lookup: Option<PreparedArchiveHistory>,
+}
+
+impl PreparedArchiveRegistration {
+    pub fn refresh_lookup(
+        &mut self,
+        session: &mut super::ProjectionSession,
+        connection: &crate::CaseWriteSession,
+        cancel: &std::sync::atomic::AtomicBool,
+        until: std::time::Instant,
+    ) -> LineageRepoResult<bool> {
+        let (records, filter) = self
+            .validation
+            .as_ref()
+            .ok_or(LineageRepoError::Binding("archive reference filter"))?;
+        let execution = records
+            .execution()
+            .ok_or(LineageRepoError::Binding("archive execution"))?;
+        let case = execution.subject().case_id();
+        let repo = super::EvidenceLineageRepo::new(connection);
+        let reader = session.archive_reader_for(connection)?;
+        filter.require_current(&repo, case, &self.seal)?;
+        let registrations = repo.archives(case, i64::MAX as u64)?;
+        let history = self
+            .lookup
+            .as_mut()
+            .ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
+        if !registrations.starts_with(&history.registrations) {
+            return Err(LineageRepoError::ArchiveHistoryChanged);
+        }
+        if !reader.advance_lookup(&registrations, cancel, until)? {
+            return Ok(false);
+        }
+        history.lookup = reader.prepare_lookup(&registrations, cancel)?;
+        history.registrations = registrations;
+        Ok(true)
+    }
 }
 
 struct PreparedArchiveHistory {

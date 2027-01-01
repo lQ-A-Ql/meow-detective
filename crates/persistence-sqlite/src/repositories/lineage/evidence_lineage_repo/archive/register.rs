@@ -3,6 +3,7 @@ use super::super::{
     ProjectionExecutionAuthority,
 };
 use super::{
+    preparation::{ArchiveRegistrationPreparation, ParentProofs, Processing},
     reference_filter::RegistrationReferenceFilter,
     register_support::{
         archive_output_candidates, preload_archive_subjects, registration_batch,
@@ -13,7 +14,7 @@ use super::{
 };
 use crate::repositories::AuditAction;
 use rusqlite::params;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn archive_sequence(
@@ -327,98 +328,47 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         } else {
             None
         };
-        self.prepare_archive_registration_using(case, seal, cancel, reader)
+        let mut preparation = self.start_archive_registration(case, seal, cancel, reader)?;
+        preparation.advance(cancel, None)?;
+        preparation.finish()
     }
 
-    pub(in super::super) fn prepare_archive_registration_using(
+    pub(in super::super) fn start_archive_registration(
         &self,
         case: &str,
         seal: ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
         reader: Option<&dyn super::ArchiveRead>,
-    ) -> LineageRepoResult<PreparedArchiveRegistration> {
+    ) -> LineageRepoResult<ArchiveRegistrationPreparation> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let mut lookup = None;
-        let validation = if seal.kind == "native-processing" {
+        let processing = if seal.kind == "native-processing" {
             let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
             let registrations = self.archives(case, i64::MAX as u64)?;
             lookup = Some(super::PreparedArchiveHistory {
                 lookup: reader.prepare_lookup(&registrations, cancel)?,
                 registrations,
             });
-            let (filter, mut ref_lookup) =
+            let (filter, ref_lookup) =
                 RegistrationReferenceFilter::prepare(self, reader, case, &seal, cancel)?;
-            let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
-            let mut references = 0u64;
-            let mut cache_misses = 0u64;
-            let mut archive_candidates = 0u64;
-            let mut proof_ns = 0u128;
-            let profile =
-                tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-            let mut query_batches = 0u64;
-            let records = reader.prepare_verified_records(&seal, cancel, &mut |batch| {
-                references += batch.len() as u64;
-                let mut ids = HashSet::new();
-                let mut cached = HashMap::new();
-                for parent in batch {
-                    filter.require_parent_scope(parent)?;
-                    let id = parent.canonical_id()?;
-                    if let Some((saved, answer)) = parents
-                        .entries
-                        .get(&id)
-                        .filter(|(saved, _)| saved == *parent)
-                    {
-                        cached.insert(id, (saved.clone(), *answer));
-                    } else if !filter.excludes(parent, &id) {
-                        ids.insert(id);
-                    }
-                }
-                let ids = ids.into_iter().collect::<Vec<_>>();
-                archive_candidates += ids.len() as u64;
-                let start = profile.then(std::time::Instant::now);
-                let found = if ids.is_empty() {
-                    HashMap::new()
-                } else {
-                    query_batches += ids.len().div_ceil(256) as u64;
-                    ref_lookup(&ids)?
-                };
-                let answers = batch
-                    .iter()
-                    .map(|parent| {
-                        parents.get(parent, |id| {
-                            cache_misses += 1;
-                            if let Some((_, answer)) =
-                                cached.get(id).filter(|(saved, _)| saved == *parent)
-                            {
-                                return Ok(*answer);
-                            }
-                            match found.get(id) {
-                                Some(saved) if saved.matches(parent) => Ok(true),
-                                Some(_) => Err(LineageRepoError::Conflict("reference body")),
-                                None => Ok(false),
-                            }
-                        })
-                    })
-                    .collect::<LineageRepoResult<Vec<_>>>()?;
-                if let Some(start) = start {
-                    proof_ns += start.elapsed().as_nanos();
-                }
-                Ok(answers)
-            })?;
-            tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
-                references, cache_misses, archive_candidates, query_batches,
-                proof_ns = u64::try_from(proof_ns).unwrap_or(u64::MAX),
-                "prepared archive parent proofs before the write transaction");
-            Some((records, filter))
+            Some(Processing {
+                verification: reader.start_verification(&seal)?,
+                filter,
+                lookup: ref_lookup,
+                proofs: ParentProofs::new(),
+            })
         } else {
             None
         };
-        Ok(PreparedArchiveRegistration {
-            case_root,
-            seal,
-            validation,
-            lookup,
+        Ok(ArchiveRegistrationPreparation {
+            registration: PreparedArchiveRegistration {
+                case_root,
+                seal,
+                validation: None,
+                lookup,
+            },
+            processing,
         })
     }
 

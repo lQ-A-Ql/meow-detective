@@ -215,7 +215,7 @@ impl ReferenceHistory {
             .get(scope)
             .is_some_and(|entry| entry.slot == slot && entry.serial == serial)
         {
-            return Err(Error::Conflict("archive reference view changed"));
+            return Err(Error::ArchiveHistoryChanged);
         }
         const WIDTH: usize = 256;
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();

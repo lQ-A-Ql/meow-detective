@@ -40,13 +40,13 @@ pub use evidence_digest_repo::{
     CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo, FileSha256Record,
 };
 pub use evidence_lineage_repo::archive::{
-    install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveRegistrationInput,
-    ArchiveSeal, ArchivedOutputAssertion, ArchivedSubjectInspect, HistoricalAssertion,
-    HistoricalAssertionLookup, HistoricalFileReference, HistoricalReferenceKeys,
-    HistoricalReferenceLookup, Index as LineageArchiveIndex,
-    IndexedRecord as LineageArchiveIndexedRecord, NativeRecord as LineageArchiveRecord,
-    PreparedArchiveLookup, PreparedArchiveRegistration, Registration as LineageArchiveRegistration,
-    VerifiedArchiveRecords,
+    install_reader as install_lineage_archive_reader, ArchiveRead, ArchiveRecordVerification,
+    ArchiveRegistrationInput, ArchiveRegistrationPreparation, ArchiveSeal, ArchivedOutputAssertion,
+    ArchivedSubjectInspect, HistoricalAssertion, HistoricalAssertionLookup,
+    HistoricalFileReference, HistoricalReferenceKeys, HistoricalReferenceLookup,
+    Index as LineageArchiveIndex, IndexedRecord as LineageArchiveIndexedRecord,
+    NativeRecord as LineageArchiveRecord, PreparedArchiveLookup, PreparedArchiveRegistration,
+    Registration as LineageArchiveRegistration, VerifiedArchiveRecords,
 };
 pub use evidence_lineage_repo::{
     AdjacencyQuery, AnalysisRecordSetVerifier, AssertionHeadChange, AssertionPublication,

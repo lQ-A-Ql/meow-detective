@@ -3,6 +3,7 @@ mod prepared_lookup;
 mod reference_lookup;
 mod registration;
 pub(super) mod scratch;
+mod verification;
 pub(in crate::lineage_archive) mod verified_cache;
 
 use super::{
@@ -15,7 +16,7 @@ use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceS
 use persistence_sqlite::repositories::{
     ArchiveRead, ArchiveSeal, HistoricalAssertionLookup, HistoricalReferenceKeys,
     HistoricalReferenceLookup, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration, VerifiedArchiveRecords,
+    LineageArchiveRegistration as Registration,
 };
 use std::{
     cell::RefCell,
@@ -31,7 +32,7 @@ struct Reader {
     assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
-    verified_indexes: verified_cache::VerifiedIndexCache,
+    verified_indexes: Rc<verified_cache::VerifiedIndexCache>,
 }
 
 pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
@@ -401,72 +402,11 @@ impl ArchiveRead for Reader {
         Ok(())
     }
 
-    fn prepare_verified_records(
+    fn start_verification(
         &self,
         seal: &ArchiveSeal,
-        cancel: &std::sync::atomic::AtomicBool,
-        published_parents: &mut dyn FnMut(
-            &[&domain::evidence_lineage::EvidenceRef],
-        ) -> Result<Vec<bool>>,
-    ) -> Result<Box<dyn VerifiedArchiveRecords>> {
-        let check = || scratch::check_cancel(cancel);
-        check()?;
-        let (stable_epoch, snapshot) = self.store.database().read_meta_snapshot();
-        validate_seal(&snapshot, seal)?;
-        let mut writer = registration::RegistrationWriter::open(&self.root)?;
-        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-        let record_started = profile.then(std::time::Instant::now);
-        let mut decode_ns = 0u128;
-        let mut prepare_ns = 0u128;
-        let mut records: Vec<registration::RegistrationRecord> = Vec::new();
-        let mut batch_bytes = 0;
-        let mut flush = |records: &mut Vec<registration::RegistrationRecord>| {
-            check()?;
-            let started = profile.then(std::time::Instant::now);
-            writer.push_batch(records, published_parents)?;
-            if let Some(started) = started {
-                prepare_ns += started.elapsed().as_nanos();
-            }
-            records.clear();
-            Ok::<_, Error>(())
-        };
-        super::scan::verify_record_bytes(&snapshot, seal, |bytes| {
-            check()?;
-            if !records.is_empty()
-                && (records.len() == registration::REGISTRATION_BATCH_ROWS
-                    || batch_bytes + bytes.len() > registration::REGISTRATION_BATCH_BYTES)
-            {
-                flush(&mut records)?;
-                batch_bytes = 0;
-            }
-            let started = profile.then(std::time::Instant::now);
-            records.push(registration::decode_registration_record(seal, bytes)?);
-            if let Some(started) = started {
-                decode_ns += started.elapsed().as_nanos();
-            }
-            batch_bytes += bytes.len();
-            Ok(())
-        })?;
-        flush(&mut records)?;
-        let record_ns = record_started.map_or(0, |started| started.elapsed().as_nanos());
-        let index_started = profile.then(std::time::Instant::now);
-        super::scan::verify_full_indexes_checked(&snapshot, seal, &check)?;
-        self.verified_indexes
-            .record(stable_epoch, &seal.storage_key);
-        let index_ns = index_started.map_or(0, |started| started.elapsed().as_nanos());
-        let finish_started = profile.then(std::time::Instant::now);
-        let prepared = writer.finish(seal.count)?;
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVerifyDetail",
-            facts=seal.count, decode_ns=decode_ns as u64,
-            record_scan_and_proof_ns=record_ns.saturating_sub(decode_ns + prepare_ns) as u64,
-            prepare_ns=prepare_ns as u64, index_scan_ns=index_ns as u64,
-            finish_ns=finish_started.map_or(0, |started| started.elapsed().as_nanos() as u64),
-            "verified native archive and prepared registration inputs");
-        check()?;
-        self.reference_history
-            .borrow_mut()
-            .remember_verified(stable_epoch, seal, &prepared);
-        Ok(Box::new(prepared))
+    ) -> Result<Box<dyn persistence_sqlite::repositories::ArchiveRecordVerification>> {
+        Ok(Box::new(verification::Verification::start(self, seal)?))
     }
 
     fn verify_records(

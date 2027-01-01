@@ -156,12 +156,16 @@ impl Coordinator<'_> {
                     }
                     break;
                 }
-                let timeout = if advanced {
+                let mut timeout = if advanced {
                     std::time::Duration::ZERO
                 } else {
                     MAX_COMPLETION_WAIT
                 };
-                if let Some(completion) = workers.wait(timeout)? {
+                for _ in 0..workers.snapshot().outstanding {
+                    let Some(completion) = workers.wait(timeout)? else {
+                        break;
+                    };
+                    timeout = std::time::Duration::ZERO;
                     self.refresh_target_control()?;
                     match self.accept_completion(completion)? {
                         CompletionStatus::Finished => {}

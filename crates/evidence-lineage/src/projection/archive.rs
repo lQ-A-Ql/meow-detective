@@ -115,44 +115,80 @@ pub(in super::super) struct ArchiveBuild {
 pub(in super::super) struct ArchiveFinalization {
     pub(super) seal: persistence_sqlite::repositories::ArchiveSeal,
     pub(super) prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
+    preparation: Option<Box<persistence_sqlite::repositories::ArchiveRegistrationPreparation>>,
+    refresh: bool,
     _permit: ResourcePermit,
 }
 
 impl ArchiveFinalization {
-    fn prepare_turn(
+    fn prepare(
         &mut self,
         connection: &CaseWriteSession,
         session: &mut ProjectionSession,
         cancel: &AtomicBool,
-        until: Instant,
-    ) -> Result<()> {
-        if self.seal.kind == "native-processing"
-            && !measure_wall("lineageArchiveLookupTurn", || {
-                session.advance_archive_lookup(connection, cancel, until)
-            })?
-        {
-            return Ok(());
+        until: Option<Instant>,
+    ) -> Result<bool> {
+        let outcome = if self.refresh {
+            let prepared = self.prepared.as_mut().ok_or(Error::Binding)?;
+            prepared
+                .refresh_lookup(
+                    session,
+                    connection,
+                    cancel,
+                    until.unwrap_or_else(|| Instant::now() + ARCHIVE_QUANTUM),
+                )
+                .map_err(Error::from)
+        } else {
+            self.advance_preparation(connection, session, cancel, until)
+        };
+        match outcome {
+            Err(Error::Repository(
+                persistence_sqlite::repositories::LineageRepoError::ArchiveHistoryChanged,
+            )) => {
+                self.preparation = None;
+                self.prepared = None;
+                self.refresh = false;
+                Ok(false)
+            }
+            Ok(true) => {
+                self.refresh = false;
+                Ok(true)
+            }
+            other => other,
         }
-        self.prepare(connection, session, cancel)?;
-        Ok(())
+    }
+
+    fn advance_preparation(
+        &mut self,
+        connection: &CaseWriteSession,
+        session: &mut ProjectionSession,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+    ) -> Result<bool> {
+        if self.preparation.is_none() {
+            if let Some(end) = until.filter(|_| self.seal.kind == "native-processing") {
+                if !measure_wall("lineageArchiveLookupTurn", || {
+                    session.advance_archive_lookup(connection, cancel, end)
+                })? {
+                    return Ok(false);
+                }
+            }
+            self.preparation = Some(Box::new(measure_wall("lineageArchiveStart", || {
+                session.start_archive_registration(connection, self.seal.clone(), cancel)
+            })?));
+        }
+        let preparation = self.preparation.as_mut().ok_or(Error::Binding)?;
+        let done = measure_wall("lineageArchiveVerify", || {
+            preparation.advance(cancel, until)
+        })?;
+        if done {
+            self.prepared = Some(self.preparation.take().ok_or(Error::Binding)?.finish()?);
+        }
+        Ok(done)
     }
 
     pub(super) fn is_prepared(&self) -> bool {
-        self.prepared.is_some()
-    }
-
-    pub(super) fn prepare(
-        &mut self,
-        connection: &CaseWriteSession,
-        session: &mut ProjectionSession,
-        cancel: &AtomicBool,
-    ) -> Result<&persistence_sqlite::repositories::PreparedArchiveRegistration> {
-        if self.prepared.is_none() {
-            self.prepared = Some(measure_wall("lineageArchiveVerify", || {
-                session.prepare_archive_registration(connection, self.seal.clone(), cancel)
-            })?);
-        }
-        Ok(self.prepared.as_ref().expect("archive preflight complete"))
+        self.prepared.is_some() && !self.refresh
     }
 }
 
@@ -188,6 +224,8 @@ impl ArchiveBuild {
         Ok(ArchiveFinalization {
             seal,
             prepared: None,
+            preparation: None,
+            refresh: false,
             _permit: self._permit,
         })
     }
@@ -314,6 +352,27 @@ fn expired(until: Option<Instant>) -> bool {
     until.is_some_and(|end| Instant::now() >= end)
 }
 
+fn begin_archive(
+    connection: &mut CaseWriteSession,
+    recovered: &mut RecoveredLineage,
+    lease: &ProjectionLease<'_>,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession,
+) -> Result<()> {
+    if recovered.archive.is_some() || recovered.archive_finalization.is_some() {
+        return Ok(());
+    }
+    if recovered.completed_pages != 0 || recovered.archive_page.is_some() {
+        recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
+    }
+    if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
+        return Err(Error::Binding);
+    }
+    recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn advance(
     connection: &mut CaseWriteSession,
@@ -326,20 +385,9 @@ pub(super) fn advance(
     one_turn: bool,
 ) -> Result<bool> {
     let until = one_turn.then(|| Instant::now() + ARCHIVE_QUANTUM);
-    if recovered.archive.is_none()
-        && recovered.archive_finalization.is_none()
-        && recovered.completed_pages != 0
-    {
-        recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
-    }
-    if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
-        return Err(Error::Binding);
-    }
-    if recovered.archive.is_none() && recovered.archive_finalization.is_none() {
-        recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
-        if expired(until) {
-            return Ok(false);
-        }
+    begin_archive(connection, recovered, lease, policy, cancel, session)?;
+    if expired(until) {
+        return Ok(false);
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -376,8 +424,9 @@ pub(super) fn advance(
                 .archive_finalization
                 .as_mut()
                 .ok_or(Error::Binding)?;
-            if let Some(end) = until.filter(|_| !finalization.is_prepared()) {
-                finalization.prepare_turn(connection, session, cancel, end)?;
+            if !finalization.is_prepared()
+                && (!finalization.prepare(connection, session, cancel, until)? || one_turn)
+            {
                 return Ok(false);
             }
             let registered = super::archive_finalize::finalize_archive(
@@ -392,10 +441,17 @@ pub(super) fn advance(
                 page,
                 membership.evidence(),
             )?;
-            if !registered {
-                drop(membership);
-                recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
-                return Ok(false);
+            match registered {
+                super::archive_finalize::Registration::Committed => {}
+                super::archive_finalize::Registration::Refresh => {
+                    finalization.refresh = true;
+                    return Ok(false);
+                }
+                super::archive_finalize::Registration::Rebuild => {
+                    drop(membership);
+                    recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
+                    return Ok(false);
+                }
             }
             recovered.archive_finalization = None;
         }
