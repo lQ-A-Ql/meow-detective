@@ -6,15 +6,13 @@ use super::{
     preparation::{ArchiveRegistrationPreparation, ParentProofs, Processing},
     reference_filter::RegistrationReferenceFilter,
     register_support::{
-        archive_output_candidates, preload_archive_subjects, registration_batch,
-        validate_archive_fixed_inputs, FileParent, RegistrationBatch, RegistrationLookup,
-        OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
+        archive_output_candidates, registration_batch, validate_archive_fixed_inputs, FileParent,
+        RegistrationBatch, RegistrationLookup, OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
     },
     ArchiveSeal, PreparedArchiveRegistration, Registration,
 };
 use crate::repositories::AuditAction;
 use rusqlite::params;
-use std::collections::HashMap;
 
 impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     pub fn archive_sequence(
@@ -83,13 +81,14 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let validation = self.validate_archive_registration_records(
                 tx,
                 authority,
-                (records.as_ref(), filter),
+                records.as_ref(),
                 cancel,
                 catalog_contains,
             );
             self.archive_lookup.replace(previous);
             authority.validation.end_archive_case();
             validation?;
+            lookup.lookup.require_verified_epoch()?;
         }
         let sequence = audit::append(
             tx.transaction(),
@@ -171,10 +170,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         tx: &crate::CaseWriteTx<'_>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
-        inputs: (
-            &dyn super::VerifiedArchiveRecords,
-            &RegistrationReferenceFilter,
-        ),
+        records: &dyn super::VerifiedArchiveRecords,
         cancel: &std::sync::atomic::AtomicBool,
         catalog_contains: impl Fn(&str) -> LineageRepoResult<bool>,
     ) -> LineageRepoResult<()>
@@ -186,7 +182,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         // The visit only reads reference bodies and catalog membership. The
         // receipt/availability checks below are still evaluated separately.
         let mut parents = RegistrationLookup::new(PARENT_MEMO_ENTRIES);
-        let (records, filter) = inputs;
         let execution = records
             .execution()
             .ok_or(LineageRepoError::Binding("archive execution binding"))?;
@@ -199,8 +194,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut probe_subjects = 0;
         let mut probe_hits = 0;
         let mut reference_hits = 0;
-        let mut inspection_elapsed = std::time::Duration::ZERO;
-        let mut inspected = 0;
         let result = records.visit_batches(&mut |batch| {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
@@ -217,19 +210,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 probe_hits += present.outputs.len();
                 reference_hits += present.references.len();
             }
-            let started = profile.then(std::time::Instant::now);
-            let preloaded_subjects = preload_archive_subjects(
-                self,
-                case,
-                generation.source_revision(),
-                filter,
-                &present,
-                batch,
-            )?;
-            if let Some(start) = started {
-                inspection_elapsed += start.elapsed();
-                inspected += preloaded_subjects.len();
-            }
             for record in batch {
                 self.validate_archive_registration_record(
                     authority,
@@ -239,14 +219,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     &catalog_contains,
                     &mut parents,
                     &present,
-                    &preloaded_subjects,
                 )?;
             }
             Ok(())
         });
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProbe",
             succeeded = result.is_ok(), probe_batches, probe_subjects, probe_hits, reference_hits,
-            inspected, inspection_ns = inspection_elapsed.as_nanos() as u64,
             probe_ns = probe_elapsed.as_nanos() as u64, "probed file outputs in archive registration");
         result
     }
@@ -261,7 +239,6 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         catalog_contains: &impl Fn(&str) -> LineageRepoResult<bool>,
         parents: &mut RegistrationLookup<FileParent>,
         current: &RegistrationBatch,
-        preloaded_subjects: &HashMap<String, super::ArchivedSubjectInspect>,
     ) -> LineageRepoResult<()>
     where
         M: crate::CaseWriteMode,
@@ -291,21 +268,17 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         )?;
         authority.validation.require_receipt_inputs(self, subject)?;
         let subject_id = subject.canonical_id_str();
-        let archived = preloaded_subjects.get(subject_id);
-        let previous = current
-            .references
-            .get(subject_id)
-            .or_else(|| archived.and_then(|row| row.matched_reference.as_ref()));
-        if let Some(previous) = previous {
-            if previous != subject {
-                return Err(LineageRepoError::Conflict("reference body"));
-            }
+        let previous = current.references.get(subject_id);
+        if previous.is_some_and(|body| body != subject) {
+            return Err(LineageRepoError::Conflict("reference body"));
+        }
+        if previous.is_some() || record.historical_outputs.is_some() {
             authority.validation.require_available_archive_subject(
                 self,
                 subject,
                 current.outputs.contains(subject_id),
                 &proved_files,
-                archived.map(|row| row.outputs.clone()),
+                record.historical_outputs.map(<[_]>::to_vec),
             )?;
         }
         Ok(())

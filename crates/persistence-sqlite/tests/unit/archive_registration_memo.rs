@@ -74,6 +74,7 @@ fn archive_output_candidates_collects_subjects_and_same_generation_file_parents(
         subject: &subject,
         fixed_inputs: &fixed_inputs,
         historical_parents: &historical,
+        historical_outputs: None,
     }];
     let got: std::collections::HashSet<_> = archive_output_candidates("case", &generation, &batch)
         .unwrap()

@@ -27,6 +27,12 @@ const SCHEMA_SQL: &str = "
         ordinal INTEGER NOT NULL,
         PRIMARY KEY(family,id,archive,ordinal)
     ) WITHOUT ROWID;
+    CREATE TABLE inspection(
+        archive INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        body BLOB NOT NULL,
+        PRIMARY KEY(archive,ordinal)
+    ) WITHOUT ROWID;
 ";
 
 fn family_code(index: Index) -> Option<u8> {
@@ -45,7 +51,6 @@ pub(super) struct PreparedIndex {
     pending: Option<build::PendingArchive>,
     replacement: Option<Box<PreparedIndex>>,
     records: records::RecordWindow,
-    last_record: Option<(usize, u64, NativeRecord)>,
     serial: u64,
     verified_meta_epoch: Option<u64>,
     warned_live_fallback: bool,
@@ -60,6 +65,16 @@ struct PreparedLookupHandle {
 }
 
 impl PreparedArchiveLookup for PreparedLookupHandle {
+    fn require_verified_epoch(&self) -> Result<()> {
+        let state = self.index.borrow();
+        if state.serial != self.serial
+            || state.verified_meta_epoch != Some(self.store.database().meta_mutation_epoch())
+        {
+            return Err(Error::ArchiveHistoryChanged);
+        }
+        Ok(())
+    }
+
     fn lookup_version(&self, id: &str) -> Result<Option<(u64, NativeRecord)>> {
         self.index
             .borrow_mut()
@@ -253,6 +268,10 @@ impl PreparedIndex {
         if let Some(locator) = &self.locator {
             locator.connection.execute(
                 "DELETE FROM locations WHERE archive=?1",
+                [self.registrations.len()],
+            )?;
+            locator.connection.execute(
+                "DELETE FROM inspection WHERE archive=?1",
                 [self.registrations.len()],
             )?;
         }
@@ -452,20 +471,6 @@ impl PreparedIndex {
         )
     }
 
-    fn with_cached_raw_bytes<T>(
-        &mut self,
-        slot: usize,
-        ordinal: u64,
-        decode: impl FnOnce(&persistence_sqlite::repositories::ArchiveSeal, &[u8]) -> Result<T>,
-    ) -> Result<T> {
-        let bytes = self
-            .records
-            .get(slot, ordinal)
-            .ok_or(Error::Conflict("archive record"))?;
-        let seal = &self.registrations[slot].seal;
-        decode(seal, bytes)
-    }
-
     fn read_cached_record(
         &mut self,
         slot: usize,
@@ -473,20 +478,14 @@ impl PreparedIndex {
         id: &str,
         ordinal: u64,
     ) -> Result<NativeRecord> {
-        if let Some((cached_slot, cached_ordinal, cached)) = &self.last_record {
-            if *cached_slot == slot && *cached_ordinal == ordinal {
-                if !super::super::matches_index(cached, index, id)? {
-                    return Err(Error::Conflict("archive index identity"));
-                }
-                return Ok(cached.clone());
-            }
-        }
-        let record =
-            self.with_cached_raw_bytes(slot, ordinal, super::super::scan::decode_record)?;
+        let bytes = self
+            .records
+            .get(slot, ordinal)
+            .ok_or(Error::Conflict("archive record"))?;
+        let record = super::super::scan::decode_record(&self.registrations[slot].seal, bytes)?;
         if !super::super::matches_index(&record, index, id)? {
             return Err(Error::Conflict("archive index identity"));
         }
-        self.last_record = Some((slot, ordinal, record.clone()));
         Ok(record)
     }
 }

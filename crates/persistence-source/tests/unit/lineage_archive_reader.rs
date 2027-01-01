@@ -557,18 +557,25 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
     .unwrap();
     let mut spill = super::registration::RegistrationWriter::open(dir.path()).unwrap();
     assert!(matches!(
-        spill.push_batch(&[records[0].clone(), changed], &mut |parents| Ok(
-            vec![false; parents.len()]
-        )),
+        spill.push_batch(
+            &[records[0].clone(), changed],
+            &mut |parents| Ok(vec![false; parents.len()]),
+            &mut |_| Ok(Default::default())
+        ),
         Err(Error::Conflict("archive execution binding"))
     ));
     let prepared = reader
         .start_verification(&processing.seal)
         .unwrap()
-        .advance(&cancel, None, &mut |parents| {
-            assert_eq!(parents, &[&file]);
-            Ok(vec![true; parents.len()])
-        })
+        .advance(
+            &cancel,
+            None,
+            &mut |parents| {
+                assert_eq!(parents, &[&file]);
+                Ok(vec![true; parents.len()])
+            },
+            &mut |_| Ok(Default::default()),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(prepared.execution(), Some(original));
@@ -1252,18 +1259,32 @@ fn inspect_archive<const COUNT: usize>() {
         assert!(turns < COUNT, "stalled historical prefix");
     }
     assert!(turns >= COUNT / 32);
+    let lookup = reader
+        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .unwrap();
     let mut verification = reader.start_verification(&seal).unwrap();
     let mut verified = 0;
     let mut steps = 0;
     let spill = loop {
         let next = verification
-            .advance(&cancel, Some(std::time::Instant::now()), &mut |parents| {
-                for &parent in parents {
-                    assert_eq!(parent, &entries[verified].3);
-                    verified += 1;
-                }
-                Ok(vec![true; parents.len()])
-            })
+            .advance(
+                &cancel,
+                Some(std::time::Instant::now()),
+                &mut |parents| {
+                    for &parent in parents {
+                        assert_eq!(parent, &entries[verified].3);
+                        verified += 1;
+                    }
+                    Ok(vec![true; parents.len()])
+                },
+                &mut |subjects| {
+                    let ids = subjects
+                        .iter()
+                        .map(|subject| subject.canonical_id().unwrap())
+                        .collect::<Vec<_>>();
+                    lookup.inspect_subjects(&source.case_id, &source, &ids)
+                },
+            )
             .unwrap();
         steps += 1;
         assert!(steps < COUNT);
@@ -1282,15 +1303,17 @@ fn inspect_archive<const COUNT: usize>() {
                 assert_eq!(row.execution_subject, assertion);
                 assert_eq!(row.fixed_inputs, std::slice::from_ref(file));
                 assert_eq!(row.historical_parents, &[true]);
+                let outputs = row.historical_outputs.unwrap();
+                assert_eq!(outputs.len(), 1);
+                assert_eq!(&outputs[0].assertion, assertion);
+                assert_eq!(outputs[0].fixed_inputs, std::slice::from_ref(file));
+                assert_eq!(outputs[0].ledger_sequence, reg.sequence);
                 visited += 1;
             }
             Ok(())
         })
         .unwrap();
     assert_eq!(visited, COUNT);
-    let lookup = reader
-        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
-        .unwrap();
     assert!(lookup
         .scan(&reg, Index::Head, "blk-key-0", None, 2, false)
         .unwrap()
@@ -1304,7 +1327,7 @@ fn inspect_archive<const COUNT: usize>() {
         .unwrap();
     let stats = persistence_fjall::instrumentation::snapshot();
     assert_eq!(stats.point_reads, 0);
-    assert!(stats.scan_calls <= COUNT.div_ceil(32) as u64);
+    assert_eq!(stats.scan_calls, 0);
     for ord in [1usize, 32, 33, 64, 65, 70] {
         let (_, _, version_id, _, _) = &entries[ord - 1];
         let (seq, rec) = lookup.lookup_version(version_id).unwrap().unwrap();

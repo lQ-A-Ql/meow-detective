@@ -104,13 +104,27 @@ impl ArchiveRegistrationPreparation {
         let Some(processing) = &mut self.processing else {
             return Ok(true);
         };
-        let records = processing
-            .verification
-            .advance(cancel, until, &mut |batch| {
+        let history = self
+            .registration
+            .lookup
+            .as_ref()
+            .ok_or(LineageRepoError::Binding("archive history"))?;
+        let records = processing.verification.advance(
+            cancel,
+            until,
+            &mut |batch| {
                 processing
                     .proofs
                     .verify(batch, &processing.filter, &mut *processing.lookup)
-            })?;
+            },
+            &mut |subjects| {
+                super::register_support::preload_archive_subjects(
+                    history.lookup.as_ref(),
+                    &processing.filter,
+                    subjects,
+                )
+            },
+        )?;
         let Some(records) = records else {
             return Ok(false);
         };

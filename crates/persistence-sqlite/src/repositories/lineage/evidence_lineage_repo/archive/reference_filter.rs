@@ -34,6 +34,10 @@ impl Default for HistoricalReferenceKeys {
 }
 
 impl RegistrationReferenceFilter {
+    pub(super) fn scope(&self) -> &SourceRevisionRef {
+        &self.scope
+    }
+
     pub(super) fn prepare<M: crate::CaseAccessMode>(
         repo: &EvidenceLineageRepo<'_, M>,
         reader: &dyn super::ArchiveRead,

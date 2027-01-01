@@ -45,10 +45,14 @@ impl PendingArchive {
             return Ok(false);
         }
         let seal = &self.registration.seal;
+        let mut insert = tx.prepare_cached("INSERT INTO inspection VALUES(?1,?2,?3)")?;
+        let mut fields = Vec::new();
         self.records
             .advance(&self.snapshot, seal, until, |ordinal, bytes| {
                 check_cancel(cancel)?;
                 window.warm(slot, ordinal, seal.count, bytes);
+                super::inspect::project(bytes, &seal.receipt_id, &mut fields)?;
+                insert.execute(params![slot, ordinal, &fields])?;
                 Ok(())
             })
     }

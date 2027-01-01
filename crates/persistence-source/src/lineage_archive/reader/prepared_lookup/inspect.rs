@@ -8,6 +8,7 @@ use persistence_fjall::SourceStore;
 use persistence_sqlite::repositories::{ArchivedOutputAssertion, ArchivedSubjectInspect};
 use rusqlite::params;
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::super::{cache::ReadView, Error, Index, Result};
 use super::PreparedIndex;
@@ -15,7 +16,8 @@ use super::PreparedIndex;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubjectInspectRecord<'a> {
-    version: InspectVersion,
+    #[serde(borrow)]
+    version: InspectVersion<'a>,
     relation: LineageRelationKind,
     #[serde(borrow)]
     execution: InspectExecution<'a>,
@@ -23,20 +25,24 @@ struct SubjectInspectRecord<'a> {
 }
 
 #[derive(Deserialize)]
-struct InspectVersion {
-    definition: InspectDefinition,
+struct InspectVersion<'a> {
+    #[serde(borrow)]
+    definition: InspectDefinition<'a>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct InspectDefinition {
-    subject: EvidenceRef,
-    fixed_inputs: Vec<EvidenceRef>,
+struct InspectDefinition<'a> {
+    #[serde(borrow)]
+    subject: &'a RawValue,
+    #[serde(borrow)]
+    fixed_inputs: &'a RawValue,
 }
 
 #[derive(Deserialize)]
 struct InspectExecution<'a> {
-    subject: EvidenceRef,
+    #[serde(borrow)]
+    subject: &'a RawValue,
     #[serde(borrow)]
     verification: InspectVerification<'a>,
 }
@@ -53,12 +59,34 @@ struct InspectReceipt<'a> {
     id: Cow<'a, str>,
 }
 
+#[derive(Deserialize)]
 struct DecodedInspect {
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
     execution_subject: EvidenceRef,
     relation: LineageRelationKind,
     first_publication: bool,
+}
+
+/// Store only the immutable fields needed to check prior subjects. No evidence
+/// payload, coverage, native metadata or full execution proof is copied.
+pub(super) fn project(bytes: &[u8], receipt: &str, out: &mut Vec<u8>) -> Result<()> {
+    let raw: SubjectInspectRecord<'_> = serde_json::from_slice(bytes)?;
+    if raw.execution.verification.receipt.id != receipt {
+        return Err(Error::Conflict("archive execution receipt"));
+    }
+    out.clear();
+    serde_json::to_writer(
+        out,
+        &(
+            raw.version.definition.subject,
+            raw.version.definition.fixed_inputs,
+            raw.execution.subject,
+            raw.relation,
+            raw.first_publication,
+        ),
+    )?;
+    Ok(())
 }
 
 impl DecodedInspect {
@@ -114,7 +142,7 @@ impl PreparedIndex {
         let ref_hit = self.find_reference_hit(count, source, id)?;
         let subject_hits = self.find_subject_hits(count, source, id)?;
         if self.is_cache_valid(store) {
-            return self.inspect_cached(store, case, id, ref_hit, &subject_hits);
+            return self.inspect_cached(case, id, ref_hit, &subject_hits);
         }
         self.inspect_live(store, view, case, id, ref_hit, &subject_hits)
     }
@@ -212,7 +240,7 @@ impl PreparedIndex {
         }
         for (_, id, r_hit, s_hits) in work {
             let inspected = if cached {
-                self.inspect_cached(store, case, id, r_hit, &s_hits)?
+                self.inspect_cached(case, id, r_hit, &s_hits)?
             } else {
                 self.inspect_live(store, view, case, id, r_hit, &s_hits)?
             };
@@ -334,38 +362,21 @@ impl PreparedIndex {
         Ok(out)
     }
 
-    fn decode_cached_inspect(
-        &mut self,
-        store: &SourceStore,
-        slot: usize,
-        ordinal: u64,
-    ) -> Result<DecodedInspect> {
-        if self.records.get(slot, ordinal).is_none() {
-            let (epoch, snapshot) = store.database().read_meta_snapshot();
-            if self.verified_meta_epoch != Some(epoch) {
-                return Err(Error::ArchiveHistoryChanged);
-            }
-            self.records
-                .load(&snapshot, &self.registrations[slot].seal, slot, ordinal)?;
-        }
-        self.with_cached_raw_bytes(slot, ordinal, |seal, bytes| {
-            let raw: SubjectInspectRecord<'_> = serde_json::from_slice(bytes)?;
-            if raw.execution.verification.receipt.id.as_ref() != seal.receipt_id {
-                return Err(Error::Conflict("archive execution receipt"));
-            }
-            Ok(DecodedInspect {
-                subject: raw.version.definition.subject,
-                fixed_inputs: raw.version.definition.fixed_inputs,
-                execution_subject: raw.execution.subject,
-                relation: raw.relation,
-                first_publication: raw.first_publication,
-            })
-        })
+    fn decode_cached_inspect(&self, slot: usize, ordinal: u64) -> Result<DecodedInspect> {
+        let conn = &self.locator.as_ref().expect("archive locator").connection;
+        let mut query =
+            conn.prepare_cached("SELECT body FROM inspection WHERE archive=?1 AND ordinal=?2")?;
+        let mut rows = query.query(params![slot, ordinal])?;
+        let row = rows.next()?.ok_or(Error::Conflict("archive inspection"))?;
+        let bytes = row
+            .get_ref(0)?
+            .as_blob()
+            .map_err(|_| Error::Conflict("archive inspection"))?;
+        Ok(serde_json::from_slice(bytes)?)
     }
 
     fn inspect_cached(
         &mut self,
-        store: &SourceStore,
         case: &str,
         id: &str,
         ref_hit: Option<(usize, u64)>,
@@ -373,7 +384,7 @@ impl PreparedIndex {
     ) -> Result<ArchivedSubjectInspect> {
         let mut out = ArchivedSubjectInspect::default();
         let ref_record = if let Some((slot, ordinal)) = ref_hit {
-            let record = self.decode_cached_inspect(store, slot, ordinal)?;
+            let record = self.decode_cached_inspect(slot, ordinal)?;
             let matched = record
                 .matching_reference(case, id)?
                 .ok_or(Error::Conflict("archive reference identity"))?;
@@ -387,7 +398,7 @@ impl PreparedIndex {
             let record = if ref_hit == Some((slot, ordinal)) {
                 ref_record.as_ref().expect("decoded reference hit")
             } else {
-                owned = self.decode_cached_inspect(store, slot, ordinal)?;
+                owned = self.decode_cached_inspect(slot, ordinal)?;
                 &owned
             };
             if record.subject.canonical_id()? != id {

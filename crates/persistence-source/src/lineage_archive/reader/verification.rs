@@ -8,7 +8,7 @@ use std::{
 use domain::evidence_lineage::EvidenceRef;
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRecordVerification, ArchiveSeal, VerifiedArchiveRecords,
+    ArchiveRecordVerification, ArchiveSeal, ArchiveSubjectLookup, VerifiedArchiveRecords,
 };
 
 use super::super::scan::{IndexVerification, RecordScan};
@@ -36,6 +36,8 @@ struct Timing {
     prepare: u128,
     records: u128,
     indexes: u128,
+    inspect: u128,
+    inspected: usize,
 }
 
 impl Verification {
@@ -61,6 +63,7 @@ impl Verification {
         cancel: &AtomicBool,
         until: Option<Instant>,
         published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
+        subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> Result<bool> {
         let Some(scan) = &mut self.records else {
             return Ok(true);
@@ -76,7 +79,13 @@ impl Verification {
         let mut flush = |batch: &mut Vec<registration::RegistrationRecord>| {
             check_cancel(cancel)?;
             let start = profile.then(Instant::now);
-            writer.push_batch(batch, published)?;
+            writer.push_batch(batch, published, &mut |references| {
+                let began = Instant::now();
+                let inspected = subjects(references)?;
+                self.timing.inspect += began.elapsed().as_nanos();
+                self.timing.inspected += inspected.len();
+                Ok(inspected)
+            })?;
             if let Some(start) = start {
                 self.timing.prepare += start.elapsed().as_nanos();
             }
@@ -117,12 +126,13 @@ impl ArchiveRecordVerification for Verification {
         cancel: &AtomicBool,
         until: Option<Instant>,
         published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
+        subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> Result<Option<Box<dyn VerifiedArchiveRecords>>> {
         check_cancel(cancel)?;
         if self.store.database().meta_mutation_epoch() != self.epoch {
             return Err(Error::ArchiveHistoryChanged);
         }
-        if !self.advance_records(cancel, until, published)? {
+        if !self.advance_records(cancel, until, published, subjects)? {
             return Ok(None);
         }
         let started = Instant::now();
@@ -152,6 +162,7 @@ impl ArchiveRecordVerification for Verification {
             facts=self.seal.count, decode_ns=timing.decode as u64,
             record_scan_and_proof_ns=timing.records.saturating_sub(timing.decode + timing.prepare) as u64,
             prepare_ns=timing.prepare as u64, index_scan_ns=timing.indexes as u64,
+            inspected=timing.inspected, inspection_ns=timing.inspect as u64,
             finish_ns=started.elapsed().as_nanos() as u64,
             "verified native archive and prepared registration inputs");
         Ok(Some(Box::new(prepared)))

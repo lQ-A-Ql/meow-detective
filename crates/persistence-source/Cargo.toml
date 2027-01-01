@@ -14,7 +14,7 @@ test-fixtures = ["persistence-fjall/test-fixtures"]
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 blake3.workspace = true
 hex.workspace = true

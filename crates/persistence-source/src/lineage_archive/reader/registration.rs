@@ -1,7 +1,10 @@
 use super::super::{Error, NativeRecord, Result};
 use blake3::Hasher;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
-use persistence_sqlite::repositories::{ArchiveRegistrationInput, VerifiedArchiveRecords};
+use persistence_sqlite::repositories::{
+    ArchiveRegistrationInput, ArchiveSubjectLookup, ArchivedOutputAssertion,
+    ArchivedSubjectInspect, VerifiedArchiveRecords,
+};
 use persistence_sqlite::DbError;
 use serde::Deserialize;
 use std::{
@@ -84,6 +87,7 @@ struct PreparedRow {
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
     historical_parents: Vec<bool>,
+    historical_outputs: Option<Vec<ArchivedOutputAssertion>>,
 }
 
 impl PreparedRow {
@@ -93,6 +97,7 @@ impl PreparedRow {
             subject: &self.subject,
             fixed_inputs: &self.fixed_inputs,
             historical_parents: &self.historical_parents,
+            historical_outputs: self.historical_outputs.as_deref(),
         }
     }
 }
@@ -125,6 +130,7 @@ impl RegistrationWriter {
         &mut self,
         records: &[R],
         published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
+        inspect: &mut ArchiveSubjectLookup<'_>,
     ) -> Result<()> {
         if records.is_empty() {
             return Ok(());
@@ -143,8 +149,11 @@ impl RegistrationWriter {
             return Err(Error::Conflict("archive parent proof count"));
         }
         let mut answers = answers.into_iter();
+        let subjects: Vec<_> = records.iter().map(RegistrationInput::subject).collect();
+        let inspections = inspect(&subjects)?;
         for record in records {
-            self.push(record, &mut |_| {
+            let inspected = inspections.get(record.subject().canonical_id_str());
+            self.push(record, inspected, &mut |_| {
                 answers
                     .next()
                     .ok_or(Error::Conflict("archive parent proof count"))
@@ -156,6 +165,7 @@ impl RegistrationWriter {
     fn push<R: RegistrationInput>(
         &mut self,
         record: &R,
+        inspected: Option<&ArchivedSubjectInspect>,
         published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
     ) -> Result<()> {
         let link = record.execution();
@@ -192,7 +202,19 @@ impl RegistrationWriter {
                 }
             })
             .collect::<Result<Vec<_>>>()?;
-        row::encode(&mut self.row, record, historical_parents)?;
+        let archived = match inspected {
+            Some(ArchivedSubjectInspect {
+                matched_reference: Some(previous),
+                outputs,
+            }) => {
+                if previous != subject {
+                    return Err(Error::Conflict("reference body"));
+                }
+                Some(outputs.as_slice())
+            }
+            _ => None,
+        };
+        row::encode(&mut self.row, record, historical_parents, archived)?;
         if self.row.len() > MAX_ROW_BYTES {
             return Err(Error::Limit("archive registration row"));
         }

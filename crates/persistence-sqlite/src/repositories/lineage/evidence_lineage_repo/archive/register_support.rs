@@ -177,42 +177,32 @@ pub(super) fn require_object_publications(
     Ok(())
 }
 
-pub(super) fn preload_archive_subjects<M: crate::CaseWriteMode>(
-    repo: &super::super::EvidenceLineageRepo<'_, M>,
-    case: &str,
-    source: &domain::structure::SourceRevisionRef,
+pub(super) fn preload_archive_subjects(
+    lookup: &dyn super::PreparedArchiveLookup,
     filter: &super::reference_filter::RegistrationReferenceFilter,
-    current: &RegistrationBatch,
-    batch: &[super::ArchiveRegistrationInput<'_>],
+    subjects: &[&EvidenceRef],
 ) -> LineageRepoResult<HashMap<String, super::ArchivedSubjectInspect>> {
-    let lookup = repo
-        .archive_lookup
-        .borrow()
-        .as_ref()
-        .filter(|(scope, _)| scope == case)
-        .map(|(_, lookup)| std::rc::Rc::clone(lookup));
-    let lookup = lookup.ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
+    lookup.require_verified_epoch()?;
+    let source = filter.scope();
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
-    for record in batch {
-        let subject = record.subject;
+    for &subject in subjects {
         if !matches!(
             subject.kind(),
             EvidenceKind::Artifact | EvidenceKind::Timeline
         ) || subject.source() != Some(source)
         {
-            continue;
+            return Err(LineageRepoError::Binding("archive subject scope"));
         }
         let id = subject.canonical_id_str();
-        if !filter.excludes(subject, id) && !current.references.contains_key(id) && seen.insert(id)
-        {
+        if !filter.excludes(subject, id) && seen.insert(id) {
             candidates.push(id.to_owned());
         }
     }
     if candidates.is_empty() {
         return Ok(HashMap::new());
     }
-    let answers = lookup.inspect_subjects(case, source, &candidates)?;
+    let answers = lookup.inspect_subjects(&source.case_id, source, &candidates)?;
     if candidates.iter().any(|id| !answers.contains_key(id)) {
         return Err(LineageRepoError::Conflict(
             "incomplete archive subject lookup",

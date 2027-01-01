@@ -154,6 +154,7 @@ pub struct ArchivedSubjectInspect {
 }
 
 pub trait PreparedArchiveLookup {
+    fn require_verified_epoch(&self) -> LineageRepoResult<()>;
     fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
     fn inspect_subject(
         &self,
@@ -250,8 +251,14 @@ pub trait ArchiveRecordVerification {
         cancel: &std::sync::atomic::AtomicBool,
         until: Option<std::time::Instant>,
         published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
+        subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> LineageRepoResult<Option<Box<dyn VerifiedArchiveRecords>>>;
 }
+
+pub type ArchiveSubjectLookup<'a> = dyn FnMut(
+        &[&EvidenceRef],
+    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>>
+    + 'a;
 
 /// Inputs needed for current-case validation, extracted during archive preflight.
 pub struct ArchiveRegistrationInput<'a> {
@@ -259,6 +266,7 @@ pub struct ArchiveRegistrationInput<'a> {
     pub subject: &'a EvidenceRef,
     pub fixed_inputs: &'a [EvidenceRef],
     pub historical_parents: &'a [bool],
+    pub historical_outputs: Option<&'a [ArchivedOutputAssertion]>,
 }
 
 /// Replays only the validation inputs extracted from the verified archive.
@@ -305,6 +313,7 @@ impl PreparedArchiveRegistration {
             .lookup
             .as_mut()
             .ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
+        history.lookup.require_verified_epoch()?;
         if !registrations.starts_with(&history.registrations) {
             return Err(LineageRepoError::ArchiveHistoryChanged);
         }
@@ -328,6 +337,7 @@ impl PreparedArchiveHistory {
         repo: &super::EvidenceLineageRepo<'_, M>,
         case: &str,
     ) -> LineageRepoResult<()> {
+        self.lookup.require_verified_epoch()?;
         if self.registrations != repo.archives(case, i64::MAX as u64)? {
             return Err(super::LineageRepoError::ArchiveHistoryChanged);
         }
