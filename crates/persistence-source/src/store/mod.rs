@@ -47,11 +47,12 @@ pub use persistence_fjall::{
     CatalogEntryType, CatalogPage, CatalogRecordStore, CatalogSort, CatalogStreamError,
     FacetSummary, FileEntryRecord, NativeWriteInput, NativeWriteReport, ParserFieldQuery,
     ParserPage, ParserRecord, ParserRecordStore, PartitionPage, PartitionRecord,
-    PartitionRecordStore, PersistMode, ScanDirection, SegmentedReplaceOutcome, SourceBuildLayout,
-    SourceCloneProgress, SourceGenerationManifest, SourceGenerationReceipt, SourceReadHandle,
-    SourceReadSnapshot, SourceStore, TimelinePage, TimelineParentKind, TimelineProjectionState,
-    TimelineProjectionStatePayload, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,
-    TimelineStreamError, TimelineTypeAfterQuery, VerifiedGenerationClone, WriteBatchReceipt,
+    PartitionRecordStore, PersistMode, ScanDirection, SegmentedReplaceOutcome, SnapshotIdentity,
+    SourceBuildLayout, SourceCloneProgress, SourceGenerationManifest, SourceGenerationReceipt,
+    SourceReadHandle, SourceReadSnapshot, SourceStore, TimelinePage, TimelineParentKind,
+    TimelineProjectionState, TimelineProjectionStatePayload, TimelineRecord,
+    TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError, TimelineTypeAfterQuery,
+    VerifiedGenerationClone, WriteBatchReceipt,
 };
 pub use persistence_fjall::{
     ReadArtifactRecordStore, ReadCatalogRecordStore, ReadParserRecordStore,

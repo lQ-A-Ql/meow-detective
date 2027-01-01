@@ -12,6 +12,47 @@ pub(crate) enum ReadView {
     Transaction(SharedTransaction),
 }
 
+/// An in-process snapshot identifier. Weak ownership never delays retirement.
+pub struct SnapshotIdentity {
+    owner: std::sync::Weak<DatabaseState>,
+    sequence: u64,
+    immutable_epoch: u64,
+    catalog: Option<Box<SnapshotIdentity>>,
+}
+
+impl SourceReadSnapshot {
+    pub fn identity(&self) -> Option<SnapshotIdentity> {
+        let ReadView::Snapshot(view) = &self.snapshot else {
+            return None;
+        };
+        Some(SnapshotIdentity {
+            owner: Arc::downgrade(&self._owner.inner),
+            sequence: view.seqno(),
+            immutable_epoch: self.immutable_epoch,
+            catalog: match &self.catalog {
+                Some(catalog) => Some(Box::new(catalog.identity()?)),
+                None => None,
+            },
+        })
+    }
+}
+
+impl SnapshotIdentity {
+    pub fn matches(&self, snapshot: &SourceReadSnapshot) -> bool {
+        let ReadView::Snapshot(view) = &snapshot.snapshot else {
+            return false;
+        };
+        self.sequence == view.seqno()
+            && self.immutable_epoch == snapshot.immutable_epoch
+            && self.owner.ptr_eq(&Arc::downgrade(&snapshot._owner.inner))
+            && match (&self.catalog, &snapshot.catalog) {
+                (Some(expected), Some(current)) => expected.matches(current),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
 impl ReadView {
     pub(crate) fn contains_key(&self, keyspace: &Keyspace, key: &[u8]) -> fjall::Result<bool> {
         match self {

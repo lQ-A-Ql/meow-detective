@@ -26,6 +26,7 @@ pub enum RunResourceError {
 
 /// The existing pool hierarchy owns run accounting and every outstanding permit.
 pub struct RunResources {
+    pub(super) timeline_digests: crate::native_processing_service::TimelineDigests,
     workspace: Workspace,
     page_bytes: u64,
     source_scopes:
@@ -40,6 +41,7 @@ impl RunResources {
             .validate()
             .map_err(|_| RunResourceError::InvalidPolicy)?;
         Ok(Self {
+            timeline_digests: Default::default(),
             workspace: global_pool().bounded_scope(
                 Resources {
                     bytes: policy.bytes,

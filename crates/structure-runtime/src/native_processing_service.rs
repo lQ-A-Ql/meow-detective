@@ -25,10 +25,12 @@ use import_core::processing::ImportAnalysisMode;
 
 pub use ::timeline::TimelineProjectionPolicy;
 pub use error::NativeProcessingError;
+pub(crate) use execution::execute_in_run;
 pub use execution::execute_native_processing;
 use import_core::processing::ProcessingPublicationError;
 pub use progress::NativeProcessingProgress;
 pub use publication::publish_processing_capability;
+pub(crate) use record_sets::TimelineDigests;
 pub use result::{
     NativeProcessingCounts, NativeProcessingManifest, NativeProcessingRecordSet,
     NativeProcessingResult,

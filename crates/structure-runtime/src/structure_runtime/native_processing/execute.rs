@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::runs::execute_native_processing;
+use crate::native_processing_service::execute_in_run;
 use crate::runs::NativeProcessingRequest;
 
 use super::super::{ActivityDefinition, ActivityOutput, ExecutionContext, RuntimeError};
@@ -22,7 +22,7 @@ pub(super) fn execute(
     )
     .map_err(super::super::proof_state::classify)?;
     let session = context.snapshot_session(activity, scope.clone())?;
-    let result = execute_native_processing(NativeProcessingRequest {
+    let request = NativeProcessingRequest {
         case_conn: &mut writer,
         case_root: context.case_root,
         capture: parameters.capture.clone(),
@@ -36,7 +36,8 @@ pub(super) fn execute(
         read_runtime: operation.read_runtime.clone(),
         run_id: &owner.key.run_id,
         progress: operation.progress.as_deref(),
-    });
+    };
+    let result = execute_in_run(request, &context.resources.timeline_digests);
     context.check_active()?;
     context.require_running_activity(&writer, activity)?;
     let result = result.map_err(control::processing_error)?;

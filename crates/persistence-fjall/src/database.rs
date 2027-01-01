@@ -26,8 +26,8 @@ mod write_session;
 mod write_stream;
 pub(crate) use close::{DatabaseCloseGuard, DatabaseCloseSignal};
 pub use memory_metrics::{DatabaseMemoryMetrics, KeyspaceMemoryMetrics};
-pub use read_view::SourceReadHandle;
 pub(crate) use read_view::TransactionReadView;
+pub use read_view::{SnapshotIdentity, SourceReadHandle};
 pub use write_session::{
     NativeWriteInput, NativeWriteReport, SourceWriteSession, WriteSessionConfig,
 };

@@ -7,7 +7,14 @@ use super::{
 };
 
 pub fn execute_native_processing(
+    request: NativeProcessingRequest<'_>,
+) -> Result<NativeProcessingResult, NativeProcessingError> {
+    execute_in_run(request, &record_sets::TimelineDigests::default())
+}
+
+pub(crate) fn execute_in_run(
     mut request: NativeProcessingRequest<'_>,
+    timeline_digests: &record_sets::TimelineDigests,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let _budget = request.run_budget.enter();
     let mut input = admission::open(&request)?;
@@ -54,7 +61,15 @@ pub fn execute_native_processing(
         return Err(NativeProcessingError::GenerationChanged);
     }
     input.publication.validate()?;
-    finish_result(&request, input, baseline, output, before, plugin_policy)
+    finish_result(
+        &request,
+        input,
+        baseline,
+        output,
+        before,
+        plugin_policy,
+        timeline_digests,
+    )
 }
 
 fn finish_result(
@@ -64,6 +79,7 @@ fn finish_result(
     mut output: WorkOutput,
     before: persistence_source::store::SourceGenerationManifest,
     plugin_policy: Option<String>,
+    timeline_digests: &record_sets::TimelineDigests,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let generation = persistence_source::control::generation_name(&input.source)?;
     if output.generation.as_ref().is_some_and(|owner| {
@@ -93,6 +109,8 @@ fn finish_result(
         &native_handle,
         &snapshot,
         plugin_policy.as_deref(),
+        timeline_digests,
+        timeline_revision,
     )?;
     let (selected_categories, covered_categories) = super::artifact_categories::coverage(
         request.kind,

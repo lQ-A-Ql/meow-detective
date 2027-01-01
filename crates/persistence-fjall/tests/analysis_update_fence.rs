@@ -53,6 +53,30 @@ fn rejects_prior_sequence(store: &SourceStore, sequence: u64) {
 }
 
 #[test]
+fn snapshot_identity_distinguishes_databases_and_writes_with_unchanged_counts() {
+    let (_root, store) = fixture();
+    let (_other_root, other) = fixture();
+    let records = TimelineRecordStore::from_source_store(store.clone());
+    let mut record = event("event");
+    records
+        .upsert_batch(std::slice::from_ref(&record), PersistMode::SyncAll)
+        .unwrap();
+    TimelineRecordStore::from_source_store(other.clone())
+        .upsert_batch(std::slice::from_ref(&record), PersistMode::SyncAll)
+        .unwrap();
+    let first = store.database().read_snapshot();
+    let identity = first.identity().unwrap();
+    assert!(identity.matches(&store.database().read_snapshot()));
+    assert!(!identity.matches(&other.database().read_snapshot()));
+    record.title = "changed".into();
+    records
+        .upsert_batch(&[record], PersistMode::SyncAll)
+        .unwrap();
+    assert!(!identity.matches(&store.database().read_snapshot()));
+    assert!(identity.matches(&first));
+}
+
+#[test]
 fn search_metadata_writes_preserve_analysis_fence_and_change_catalog_fence() {
     let (_root, store) = fixture();
     let analysis = store.analysis_update_sequence().unwrap();

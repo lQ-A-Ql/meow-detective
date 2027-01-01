@@ -28,9 +28,9 @@ pub use codec::{
 };
 pub use database::{
     BatchReceiptState, BlockCachePool, DatabaseConfig, DatabaseMemoryMetrics,
-    KeyspaceMemoryMetrics, NativeWriteInput, NativeWriteReport, PersistMode, SourceDatabase,
-    SourceReadHandle, SourceReadSnapshot, SourceWriteSession, WriteAction, WriteBatchReceipt,
-    WriteSessionConfig,
+    KeyspaceMemoryMetrics, NativeWriteInput, NativeWriteReport, PersistMode, SnapshotIdentity,
+    SourceDatabase, SourceReadHandle, SourceReadSnapshot, SourceWriteSession, WriteAction,
+    WriteBatchReceipt, WriteSessionConfig,
 };
 pub use errors::{FjallStorageError, Result};
 pub use keyspaces::{KeyspaceName, KEYSPACE_NAMES};

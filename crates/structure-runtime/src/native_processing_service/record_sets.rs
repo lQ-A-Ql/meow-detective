@@ -1,6 +1,8 @@
+use std::{collections::VecDeque, sync::Mutex};
+
 use persistence_source::{
     runtime::ReadOnlySourceStorageHandle,
-    store::{ScanDirection, SourceReadSnapshot},
+    store::{ScanDirection, SnapshotIdentity, SourceReadSnapshot},
 };
 use sha2::{Digest, Sha256};
 
@@ -10,12 +12,67 @@ use super::{
     NativeProcessingRequest,
 };
 
+const TIMELINE_POLICY: &str = "timeline-records-v2";
+
+struct CompletedDigest {
+    source: domain::structure::SourceRevisionRef,
+    snapshot: SnapshotIdentity,
+    revision: u64,
+    records: NativeProcessingRecordSet,
+}
+
+#[derive(Default)]
+pub(crate) struct TimelineDigests(Mutex<VecDeque<CompletedDigest>>);
+
+impl TimelineDigests {
+    fn collect(
+        &self,
+        source: &domain::structure::SourceRevisionRef,
+        snapshot: &SourceReadSnapshot,
+        revision: u64,
+        scan: impl FnOnce() -> Result<NativeProcessingRecordSet, NativeProcessingError>,
+    ) -> Result<NativeProcessingRecordSet, NativeProcessingError> {
+        let cached = {
+            let mut entries = self.0.lock().expect("timeline digest cache");
+            entries
+                .iter()
+                .position(|entry| &entry.source == source)
+                .and_then(|pos| entries.remove(pos))
+        };
+        if let Some(hit) = cached.filter(|item| {
+            item.revision == revision
+                && item.records.producer_policy == TIMELINE_POLICY
+                && item.snapshot.matches(snapshot)
+        }) {
+            tracing::trace!(target: "meow_import_postprocess", stage = "timelineDigestReuse",
+                records = hit.records.record_count, "reused a same-snapshot timeline digest");
+            return Ok(hit.records);
+        }
+        let records = scan()?;
+        if let Some(snapshot) = snapshot.identity().filter(|_| records.record_count > 0) {
+            let mut entries = self.0.lock().expect("timeline digest cache");
+            if entries.len() == 16 {
+                entries.pop_front();
+            }
+            entries.push_back(CompletedDigest {
+                source: source.clone(),
+                snapshot,
+                revision,
+                records: records.clone(),
+            });
+        }
+        Ok(records)
+    }
+}
+
 pub(super) fn collect(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
     native: &ReadOnlySourceStorageHandle,
     snapshot: &SourceReadSnapshot,
     plugin_policy: Option<&str>,
+    timeline_digests: &TimelineDigests,
+    timeline_revision: u64,
 ) -> Result<Vec<NativeProcessingRecordSet>, NativeProcessingError> {
     let mut output = Vec::new();
     if request.kind.extracts_artifacts() {
@@ -32,22 +89,22 @@ pub(super) fn collect(
         })?);
     }
     if request.kind.extracts_artifacts() || request.kind == NativeProcessingKind::Timeline {
-        output.push(digest_pages(
-            "timeline",
-            "timeline-records-v2",
-            request,
-            |cursor| {
-                let page = native.timeline_scan_by_source_bounded(
-                    snapshot,
-                    &input.source_id.0,
-                    cursor,
-                    512,
-                    4 * 1024 * 1024,
-                )?;
-                let records = page.records.into_iter().map(serde_json::to_value);
-                Ok((records, page.next_cursor))
-            },
-        )?);
+        check_cancel(&request.cancel)?;
+        let timeline =
+            timeline_digests.collect(&input.revision, snapshot, timeline_revision, || {
+                digest_pages("timeline", TIMELINE_POLICY, request, |cursor| {
+                    let page = native.timeline_scan_by_source_bounded(
+                        snapshot,
+                        &input.source_id.0,
+                        cursor,
+                        512,
+                        4 * 1024 * 1024,
+                    )?;
+                    let records = page.records.into_iter().map(serde_json::to_value);
+                    Ok((records, page.next_cursor))
+                })
+            })?;
+        output.push(timeline);
     }
     if request.kind == NativeProcessingKind::Android {
         output.push(digest_pages(
