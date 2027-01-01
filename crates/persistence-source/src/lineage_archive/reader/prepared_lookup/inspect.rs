@@ -1,4 +1,4 @@
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, sync::OnceLock};
+use std::{borrow::Cow, cell::RefCell, collections::HashMap};
 
 use domain::{
     evidence_lineage::{EvidenceRef, LineageRelationKind},
@@ -68,6 +68,12 @@ struct DecodedInspect {
     first_publication: bool,
 }
 
+#[derive(Default)]
+struct Matches {
+    reference: Option<(usize, u64)>,
+    subjects: Vec<(usize, u64)>,
+}
+
 /// Store only the immutable fields needed to check prior subjects. No evidence
 /// payload, coverage, native metadata or full execution proof is copied.
 pub(super) fn project(bytes: &[u8], receipt: &str, out: &mut Vec<u8>) -> Result<()> {
@@ -133,76 +139,10 @@ impl PreparedIndex {
         source: &SourceRevisionRef,
         id: &str,
     ) -> Result<ArchivedSubjectInspect> {
-        if self.serial != serial || self.registrations.len() < count {
-            return Err(Error::ArchiveHistoryChanged);
-        }
-        if count == 0 {
-            return Ok(ArchivedSubjectInspect::default());
-        }
-        let ref_hit = self.find_reference_hit(count, source, id)?;
-        let subject_hits = self.find_subject_hits(count, source, id)?;
-        if self.is_cache_valid(store) {
-            return self.inspect_cached(case, id, ref_hit, &subject_hits);
-        }
-        self.inspect_live(store, view, case, id, ref_hit, &subject_hits)
-    }
-
-    fn find_reference_hit(
-        &self,
-        count: usize,
-        source: &SourceRevisionRef,
-        id: &str,
-    ) -> Result<Option<(usize, u64)>> {
-        let conn = &self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection;
-        let mut stmt = conn.prepare_cached(
-            "SELECT archive,ordinal FROM locations WHERE family=2 AND id=?1 AND archive<?2
-             ORDER BY archive DESC,ordinal ASC",
-        )?;
-        let mut rows = stmt.query(params![id, count])?;
-        while let Some(row) = rows.next()? {
-            let slot: usize = row.get(0)?;
-            let ordinal: u64 = row.get(1)?;
-            let seal = &self.registrations[slot].seal;
-            if seal.source_id == source.source_id && seal.revision == source.revision {
-                return Ok(Some((slot, ordinal)));
-            }
-        }
-        Ok(None)
-    }
-
-    fn find_subject_hits(
-        &self,
-        count: usize,
-        source: &SourceRevisionRef,
-        id: &str,
-    ) -> Result<Vec<(usize, u64)>> {
-        let conn = &self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection;
-        let mut stmt = conn.prepare_cached(
-            "SELECT archive,ordinal FROM locations WHERE family=3 AND id=?1 AND archive<?2
-             ORDER BY archive ASC,ordinal ASC",
-        )?;
-        let mut rows = stmt.query(params![id, count])?;
-        let mut hits = Vec::new();
-        while let Some(row) = rows.next()? {
-            let slot: usize = row.get(0)?;
-            let ordinal: u64 = row.get(1)?;
-            let seal = &self.registrations[slot].seal;
-            if seal.source_id == source.source_id
-                && seal.revision == source.revision
-                && seal.kind == "native-processing"
-            {
-                hits.push((slot, ordinal));
-            }
-        }
-        Ok(hits)
+        Ok(self
+            .inspect_subjects(store, view, serial, count, case, source, &[id.to_owned()])?
+            .remove(id)
+            .unwrap_or_default())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -223,14 +163,13 @@ impl PreparedIndex {
         if count == 0 || ids.is_empty() {
             return Ok(out);
         }
-        let mut ref_hits = self.find_reference_hits_batch(count, source, ids)?;
-        let mut subject_hits = self.find_subject_hits_batch(count, source, ids)?;
+        let matches = self.find_matches(count, source, ids)?;
         let cached = self.is_cache_valid(store);
-        let mut work: Vec<_> = ids
-            .iter()
-            .map(|id| {
-                let r_hit = ref_hits.remove(id);
-                let s_hits = subject_hits.remove(id).unwrap_or_default();
+        let mut work: Vec<_> = matches
+            .into_iter()
+            .map(|(id, hits)| {
+                let r_hit = hits.reference;
+                let s_hits = hits.subjects;
                 let key = r_hit.or_else(|| s_hits.first().copied());
                 (key, id, r_hit, s_hits)
             })
@@ -244,120 +183,57 @@ impl PreparedIndex {
             } else {
                 self.inspect_live(store, view, case, id, r_hit, &s_hits)?
             };
-            out.insert(id.clone(), inspected);
+            out.insert(id.to_owned(), inspected);
         }
         Ok(out)
     }
 
-    fn find_reference_hits_batch(
+    fn find_matches<'a>(
         &self,
         count: usize,
         source: &SourceRevisionRef,
-        ids: &[String],
-    ) -> Result<HashMap<String, (usize, u64)>> {
-        const WIDTH: usize = 256;
-        static SQL: OnceLock<String> = OnceLock::new();
-        let sql = SQL.get_or_init(|| {
-            format!(
-                "WITH wanted(id) AS (VALUES {})
-                 SELECT l.id, l.archive, l.ordinal
-                 FROM wanted CROSS JOIN locations l
-                   ON l.family=2 AND l.id=wanted.id AND l.archive<?1",
-                (2..=WIDTH + 1)
-                    .map(|i| format!("(?{i})"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        });
-        let conn = &self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection;
-        let mut stmt = conn.prepare_cached(sql)?;
-        let mut out: HashMap<String, (usize, u64)> = HashMap::new();
-        for chunk in ids.chunks(WIDTH) {
-            let params_iter = chunk
-                .iter()
-                .map(|id| Some(id.as_str()))
-                .chain(std::iter::repeat_n(None, WIDTH - chunk.len()))
-                .collect::<Vec<_>>();
-            let bindings = std::iter::once(&count as &dyn rusqlite::ToSql)
-                .chain(params_iter.iter().map(|id| id as &dyn rusqlite::ToSql));
-            let mut rows = stmt.query(rusqlite::params_from_iter(bindings))?;
-            while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let slot: usize = row.get(1)?;
-                let ordinal: u64 = row.get(2)?;
-                let seal = &self.registrations[slot].seal;
+        ids: &'a [String],
+    ) -> Result<HashMap<&'a str, Matches>> {
+        let mut out: HashMap<_, _> = ids
+            .iter()
+            .map(|id| (id.as_str(), Matches::default()))
+            .collect();
+        let mut keys: Vec<_> = out.keys().copied().collect();
+        keys.sort_unstable();
+        let conn = &self.locator.as_ref().expect("archive locator").connection;
+        let mut stmt = conn.prepare_cached(
+            "SELECT w.key,l.family,l.ordinal FROM json_each(?1) w CROSS JOIN locations l
+             WHERE l.archive=?2 AND l.family IN (2,3) AND l.id=w.value",
+        )?;
+        for chunk in keys.chunks(256) {
+            let wanted = serde_json::to_string(chunk)?;
+            for (slot, registration) in self.registrations[..count].iter().enumerate() {
+                let seal = &registration.seal;
                 if seal.source_id != source.source_id || seal.revision != source.revision {
                     continue;
                 }
-                let replace = match out.get(&id) {
-                    None => true,
-                    Some(&(prev_slot, prev_ord)) => {
-                        slot > prev_slot || (slot == prev_slot && ordinal < prev_ord)
+                let mut rows = stmt.query(params![wanted, slot])?;
+                while let Some(row) = rows.next()? {
+                    let id = chunk[row.get::<_, usize>(0)?];
+                    let hits = out.get_mut(id).expect("requested archive subject");
+                    let ordinal: u64 = row.get(2)?;
+                    match row.get::<_, u8>(1)? {
+                        2 if hits
+                            .reference
+                            .is_none_or(|(old, n)| slot > old || ordinal < n) =>
+                        {
+                            hits.reference = Some((slot, ordinal));
+                        }
+                        3 if seal.kind == "native-processing" => {
+                            hits.subjects.push((slot, ordinal))
+                        }
+                        _ => {}
                     }
-                };
-                if replace {
-                    out.insert(id, (slot, ordinal));
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    fn find_subject_hits_batch(
-        &self,
-        count: usize,
-        source: &SourceRevisionRef,
-        ids: &[String],
-    ) -> Result<HashMap<String, Vec<(usize, u64)>>> {
-        const WIDTH: usize = 256;
-        static SQL: OnceLock<String> = OnceLock::new();
-        let sql = SQL.get_or_init(|| {
-            format!(
-                "WITH wanted(id) AS (VALUES {})
-                 SELECT l.id, l.archive, l.ordinal
-                 FROM wanted CROSS JOIN locations l
-                   ON l.family=3 AND l.id=wanted.id AND l.archive<?1",
-                (2..=WIDTH + 1)
-                    .map(|i| format!("(?{i})"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        });
-        let conn = &self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection;
-        let mut stmt = conn.prepare_cached(sql)?;
-        let mut out: HashMap<String, Vec<(usize, u64)>> = HashMap::new();
-        for chunk in ids.chunks(WIDTH) {
-            let params_iter = chunk
-                .iter()
-                .map(|id| Some(id.as_str()))
-                .chain(std::iter::repeat_n(None, WIDTH - chunk.len()))
-                .collect::<Vec<_>>();
-            let bindings = std::iter::once(&count as &dyn rusqlite::ToSql)
-                .chain(params_iter.iter().map(|id| id as &dyn rusqlite::ToSql));
-            let mut rows = stmt.query(rusqlite::params_from_iter(bindings))?;
-            while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let slot: usize = row.get(1)?;
-                let ordinal: u64 = row.get(2)?;
-                let seal = &self.registrations[slot].seal;
-                if seal.source_id == source.source_id
-                    && seal.revision == source.revision
-                    && seal.kind == "native-processing"
-                {
-                    out.entry(id).or_default().push((slot, ordinal));
                 }
             }
         }
         for hits in out.values_mut() {
-            hits.sort_unstable();
+            hits.subjects.sort_unstable();
         }
         Ok(out)
     }

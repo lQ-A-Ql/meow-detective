@@ -20,12 +20,13 @@ mod records;
 
 const CACHE_KIB: u32 = 65_536;
 const SCHEMA_SQL: &str = "
+    CREATE TABLE slots(archive INTEGER PRIMARY KEY);
     CREATE TABLE locations(
         family INTEGER NOT NULL,
         id TEXT NOT NULL,
         archive INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
-        PRIMARY KEY(family,id,archive,ordinal)
+        PRIMARY KEY(archive,family,id,ordinal)
     ) WITHOUT ROWID;
     CREATE TABLE inspection(
         archive INTEGER NOT NULL,
@@ -260,20 +261,24 @@ impl PreparedIndex {
         let pending = self.pending.as_mut().expect("current archive");
         let done = pending.advance(&tx, slot, &mut self.records, cancel, until)?;
         check_cancel(cancel)?;
+        if done {
+            tx.execute("INSERT INTO slots VALUES(?1)", [slot])?;
+        }
         tx.commit()?;
         Ok(done)
     }
 
     fn discard_pending(&mut self) -> Result<()> {
         if let Some(locator) = &self.locator {
-            locator.connection.execute(
+            for sql in [
                 "DELETE FROM locations WHERE archive=?1",
-                [self.registrations.len()],
-            )?;
-            locator.connection.execute(
                 "DELETE FROM inspection WHERE archive=?1",
-                [self.registrations.len()],
-            )?;
+                "DELETE FROM slots WHERE archive=?1",
+            ] {
+                locator
+                    .connection
+                    .execute(sql, [self.registrations.len()])?;
+            }
         }
         self.pending = None;
         self.records = records::RecordWindow::default();
@@ -335,7 +340,9 @@ impl PreparedIndex {
             .expect("prepared archive locator")
             .connection
             .prepare_cached(
-                "SELECT archive,ordinal FROM locations WHERE family=?1 AND id=?2 AND archive<?3 ORDER BY archive,ordinal LIMIT 1",
+                "SELECT s.archive,l.ordinal FROM slots s CROSS JOIN locations l
+                 WHERE s.archive<?3 AND l.archive=s.archive AND l.family=?1 AND l.id=?2
+                 ORDER BY s.archive,l.ordinal LIMIT 1",
             )?
             .query_row(params![code, id, count], |row| {
                 Ok((row.get(0)?, row.get(1)?))
