@@ -6,6 +6,7 @@ use domain::structure::{
     AcquisitionId, NativeObjectId, ObjectVersionId, RevisionConsistency, SourceRevisionRef,
     StorageObjectVersion, StorageObjectVersionKind,
 };
+use rusqlite::{Transaction, TransactionBehavior};
 
 impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
     pub fn bind_version(
@@ -23,7 +24,7 @@ impl<M: crate::CaseAccessMode> StorageObjectRepo<'_, M> {
         let transaction = self
             .conn
             .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
+            .then(|| Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate))
             .transpose()?;
         let object = self
             .find(&version.storage_object_id)?

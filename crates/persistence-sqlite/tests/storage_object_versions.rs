@@ -382,14 +382,81 @@ fn removing_publications_preserves_one_case_owned_version_and_its_inputs() {
     );
 }
 
+#[test]
+fn concurrent_version_binding_waits_for_an_existing_publication() {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.db");
+    let mut writer = CaseWriteSession::open_or_create(&path).unwrap();
+    populate(&writer);
+    let contender = CaseWriteSession::open_existing(&path).unwrap();
+    let revisions = SourceRevisionRepo::new(&writer);
+    let parent = revisions
+        .bind(
+            "case-a",
+            "physical",
+            &SourceRevisionContent::captured(
+                AcquisitionId("physical".into()),
+                4096,
+                None,
+                "a".repeat(64),
+            ),
+            true,
+        )
+        .unwrap();
+    bind_derived(&writer, "md-one");
+    revisions
+        .bind_inputs("case-a", "md-one", std::slice::from_ref(&parent))
+        .unwrap();
+    let version = version(parent, 4, "b".repeat(64));
+    StorageObjectRepo::new(&writer)
+        .insert_if_absent(&object_record(&version, "case-a"))
+        .unwrap();
+
+    let (started, ready) = channel();
+    let (finished, result) = channel();
+    std::thread::scope(|scope| {
+        writer
+            .with_immediate_tx::<_, persistence_sqlite::DbError>(|tx| {
+                StorageObjectRepo::new(tx).bind_version("case-a", "md-one", &version)?;
+                let pending = &version;
+                scope.spawn(move || {
+                    let repo = StorageObjectRepo::new(&contender);
+                    started.send(()).unwrap();
+                    finished
+                        .send(repo.bind_version("case-a", "md-one", pending))
+                        .unwrap();
+                });
+                ready.recv().unwrap();
+                let early = result.recv_timeout(Duration::from_millis(200));
+                assert!(matches!(early, Err(RecvTimeoutError::Timeout)), "{early:?}");
+                Ok(())
+            })
+            .unwrap();
+        result.recv().unwrap().unwrap();
+    });
+    assert_eq!(
+        StorageObjectRepo::new(&writer)
+            .version_for_source("case-a", "md-one")
+            .unwrap(),
+        Some(version)
+    );
+}
+
 fn setup() -> CaseWriteSession {
     let session = CaseWriteSession::open_in_memory().unwrap();
-    session.run_migrations().unwrap();
-    insert_case(&session, "case-a", "A").unwrap();
-    insert_case(&session, "case-b", "B").unwrap();
-    insert_source(&session, "case-a", "physical", "P", "raw", "p.raw").unwrap();
-    insert_source(&session, "case-b", "source-b", "B", "raw", "b.raw").unwrap();
+    populate(&session);
     session
+}
+
+fn populate(session: &CaseWriteSession) {
+    session.run_migrations().unwrap();
+    insert_case(session, "case-a", "A").unwrap();
+    insert_case(session, "case-b", "B").unwrap();
+    insert_source(session, "case-a", "physical", "P", "raw", "p.raw").unwrap();
+    insert_source(session, "case-b", "source-b", "B", "raw", "b.raw").unwrap();
 }
 
 fn bind_derived(conn: &(impl CaseWriteAccess + ?Sized), source_id: &str) -> SourceRevisionRef {
