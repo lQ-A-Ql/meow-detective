@@ -129,10 +129,10 @@ pub(super) struct PendingPublication {
 }
 
 impl PendingPublication {
-    pub(super) fn building_archive(&self) -> bool {
+    pub(super) fn uses_private_archive(&self) -> bool {
         self.lineage
             .as_ref()
-            .is_some_and(evidence_lineage::RecoveredLineage::building_archive)
+            .is_some_and(evidence_lineage::RecoveredLineage::uses_private_archive)
     }
 }
 

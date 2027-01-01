@@ -12,9 +12,26 @@ pub(super) struct PublicationQueues {
     pub(super) investigations: VecDeque<Box<PendingInvestigation>>,
     investigation_turn: bool,
     recovery_turn: bool,
+    small_turn: bool,
 }
 
 impl PublicationQueues {
+    fn next_publication(&mut self) -> Option<Box<PendingPublication>> {
+        // A short publication can unlock a volume or a parser while a large
+        // archive is still being written. Reserve alternate turns for FIFO.
+        self.small_turn = !self.small_turn;
+        if self.small_turn {
+            if let Some(pos) = self
+                .canonical
+                .iter()
+                .position(|task| !task.uses_private_archive())
+            {
+                return self.canonical.remove(pos);
+            }
+        }
+        self.canonical.pop_front()
+    }
+
     pub(super) fn len(&self) -> usize {
         self.canonical.len() + self.investigations.len()
     }
@@ -55,7 +72,7 @@ impl PublicationQueues {
             self.recovery_turn = false;
             return runtime.advance_recovery(namespace_writer_outstanding);
         }
-        let Some(task) = self.canonical.pop_front() else {
+        let Some(task) = self.next_publication() else {
             return Ok(true);
         };
         self.recovery_turn = true;
@@ -67,7 +84,7 @@ impl PublicationQueues {
             // Keep one active private archive warm. The coordinator still polls
             // completions, cancellation, investigation and recovery every turn.
             // A blocked writer must release its place to unrelated work.
-            if advanced && task.building_archive() {
+            if advanced && task.uses_private_archive() {
                 self.canonical.push_front(task);
             } else {
                 self.canonical.push_back(task);

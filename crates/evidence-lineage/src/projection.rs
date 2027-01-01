@@ -98,8 +98,8 @@ impl RecoveredLineage {
         self.investigation
     }
 
-    pub fn building_archive(&self) -> bool {
-        self.archive.is_some() || self.archive_finalization.is_some()
+    pub fn uses_private_archive(&self) -> bool {
+        !self.investigation && archive::uses_archive(self)
     }
 
     fn archive_registration_ready(&self) -> bool {
