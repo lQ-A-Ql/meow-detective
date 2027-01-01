@@ -60,16 +60,6 @@ pub(super) fn scan_until(
     }
 }
 
-pub(super) fn visit_family(
-    snapshot: &SourceReadSnapshot,
-    family_name: &str,
-    scope: &str,
-    visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
-) -> Result<()> {
-    scan_until(snapshot, family_name, scope, &mut None, None, visit)?;
-    Ok(())
-}
-
 /// The committed digest covers auxiliary data as well as all stored proof nodes.
 /// Verifying a large archive must never perform one random read per secondary key.
 pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result<String> {

@@ -40,7 +40,7 @@ impl RegistrationReferenceFilter {
 
     pub(super) fn prepare<M: crate::CaseAccessMode>(
         repo: &EvidenceLineageRepo<'_, M>,
-        reader: &dyn super::ArchiveRead,
+        history: &dyn super::PreparedArchiveLookup,
         case: &str,
         seal: &ArchiveSeal,
         cancel: &AtomicBool,
@@ -51,7 +51,7 @@ impl RegistrationReferenceFilter {
             source_id: seal.source_id.clone(),
             revision: seal.revision,
         };
-        let (keys, lookup) = reader.prepare_reference_lookup(&scope, &registrations, cancel)?;
+        let (keys, lookup) = history.prepare_reference_lookup(&scope, &registrations, cancel)?;
         Ok((
             Self {
                 scope,
@@ -104,11 +104,11 @@ impl RegistrationReferenceFilter {
 }
 
 impl HistoricalReferenceKeys {
-    pub fn remember(&mut self, scope: &SourceRevisionRef, id: &str) {
+    pub fn remember(&mut self, source: &str, revision: u64, id: &str) {
         if self.words.is_empty() {
             self.words.resize(WORDS, 0);
         }
-        for bit in self.positions(scope, id) {
+        for bit in self.positions(source, revision, id) {
             self.words[bit / 64] |= 1 << (bit % 64);
         }
     }
@@ -116,19 +116,14 @@ impl HistoricalReferenceKeys {
     fn missing(&self, scope: &SourceRevisionRef, id: &str) -> bool {
         self.words.is_empty()
             || self
-                .positions(scope, id)
+                .positions(&scope.source_id, scope.revision, id)
                 .into_iter()
                 .any(|bit| self.words[bit / 64] & (1 << (bit % 64)) == 0)
     }
 
-    fn positions(&self, scope: &SourceRevisionRef, id: &str) -> [usize; 4] {
-        let a = self
-            .hasher
-            .hash_one((0u8, &scope.case_id, &scope.source_id, scope.revision, id));
-        let b = self
-            .hasher
-            .hash_one((1u8, &scope.case_id, &scope.source_id, scope.revision, id))
-            | 1;
+    fn positions(&self, source: &str, revision: u64, id: &str) -> [usize; 4] {
+        let a = self.hasher.hash_one((0u8, source, revision, id));
+        let b = self.hasher.hash_one((1u8, source, revision, id)) | 1;
         std::array::from_fn(|i| (a.wrapping_add(b.wrapping_mul(i as u64)) as usize) % (64 * WORDS))
     }
 }

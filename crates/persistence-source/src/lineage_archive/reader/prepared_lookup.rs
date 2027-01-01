@@ -4,7 +4,10 @@ use super::{
     Error, Index, IndexedRecord, NativeRecord, Registration, Result,
 };
 use persistence_fjall::{KeyspaceName, SourceStore};
-use persistence_sqlite::repositories::{ArchivedSubjectInspect, PreparedArchiveLookup};
+use persistence_sqlite::repositories::{
+    ArchivedSubjectInspect, HistoricalReferenceKeys, HistoricalReferenceLookup,
+    PreparedArchiveLookup,
+};
 use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
@@ -18,6 +21,7 @@ mod build;
 mod filters;
 mod inspect;
 mod records;
+mod references;
 
 const CACHE_KIB: u32 = 49_152;
 const SCHEMA_SQL: &str = "
@@ -54,6 +58,7 @@ pub(super) struct PreparedIndex {
     replacement: Option<Box<PreparedIndex>>,
     records: records::RecordWindow,
     filters: filters::SlotFilters,
+    references: references::ReferenceViews,
     serial: u64,
     verified_meta_epoch: Option<u64>,
     warned_live_fallback: bool,
@@ -84,21 +89,13 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
             .lookup(&self.store, &self.view, self.serial, self.count, id)
     }
 
-    fn inspect_subject(
+    fn prepare_reference_lookup(
         &self,
-        case: &str,
-        source: &domain::structure::SourceRevisionRef,
-        id: &str,
-    ) -> Result<ArchivedSubjectInspect> {
-        self.index.borrow_mut().inspect_subject(
-            &self.store,
-            &self.view,
-            self.serial,
-            self.count,
-            case,
-            source,
-            id,
-        )
+        scope: &domain::structure::SourceRevisionRef,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+    ) -> Result<(Rc<HistoricalReferenceKeys>, Box<HistoricalReferenceLookup>)> {
+        references::prepare(self, scope, registrations, cancel)
     }
 
     fn inspect_subjects(
@@ -259,7 +256,14 @@ impl PreparedIndex {
         let locator = self.locator.as_mut().expect("archive locator");
         let tx = locator.connection.transaction()?;
         let pending = self.pending.as_mut().expect("current archive");
-        let done = pending.advance(&tx, slot, &mut self.records, cancel, until)?;
+        let done = pending.advance(
+            &tx,
+            slot,
+            &mut self.records,
+            &mut self.references,
+            cancel,
+            until,
+        )?;
         check_cancel(cancel)?;
         if done {
             tx.execute("INSERT INTO slots VALUES(?1)", [slot])?;
@@ -451,8 +455,15 @@ impl PreparedIndex {
         id: &str,
         ordinal: u64,
     ) -> Result<NativeRecord> {
-        if self.is_cache_valid(store) && self.records.get(slot, ordinal).is_some() {
-            return self.read_cached_record(slot, index, id, ordinal);
+        if self.is_cache_valid(store) {
+            if let Some(bytes) = self.records.get(slot, ordinal) {
+                let seal = &self.registrations[slot].seal;
+                let record = super::super::scan::decode_record(seal, bytes)?;
+                if !super::super::matches_index(&record, index, id)? {
+                    return Err(Error::Conflict("archive index identity"));
+                }
+                return Ok(record);
+            }
         }
         let seal = &self.registrations[slot].seal;
         let mut slot_view = view.borrow_mut();
@@ -476,23 +487,5 @@ impl PreparedIndex {
             id,
             ordinal,
         )
-    }
-
-    fn read_cached_record(
-        &mut self,
-        slot: usize,
-        index: Index,
-        id: &str,
-        ordinal: u64,
-    ) -> Result<NativeRecord> {
-        let bytes = self
-            .records
-            .get(slot, ordinal)
-            .ok_or(Error::Conflict("archive record"))?;
-        let record = super::super::scan::decode_record(&self.registrations[slot].seal, bytes)?;
-        if !super::super::matches_index(&record, index, id)? {
-            return Err(Error::Conflict("archive index identity"));
-        }
-        Ok(record)
     }
 }

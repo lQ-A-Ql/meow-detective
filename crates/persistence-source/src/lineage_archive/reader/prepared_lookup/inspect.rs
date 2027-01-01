@@ -13,6 +13,24 @@ use serde_json::value::RawValue;
 use super::super::{cache::ReadView, Error, Index, Result};
 use super::PreparedIndex;
 
+pub(super) const INSPECTION_SQL: &str =
+    "SELECT body FROM inspection WHERE archive=?1 AND ordinal=?2";
+
+pub(super) fn read_fields<T>(
+    query: &mut rusqlite::Statement<'_>,
+    slot: usize,
+    ordinal: u64,
+    decode: impl FnOnce(&[u8]) -> Result<T>,
+) -> Result<T> {
+    let mut rows = query.query(params![slot, ordinal])?;
+    let row = rows.next()?.ok_or(Error::Conflict("archive inspection"))?;
+    let bytes = row
+        .get_ref(0)?
+        .as_blob()
+        .map_err(|_| Error::Conflict("archive inspection"))?;
+    decode(bytes)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubjectInspectRecord<'a> {
@@ -101,7 +119,7 @@ impl DecodedInspect {
             .chain(&self.fixed_inputs)
             .chain(std::iter::once(&self.execution_subject))
         {
-            if reference.case_id() == case && reference.canonical_id()? == id {
+            if reference.case_id() == case && reference.canonical_id_str() == id {
                 return Ok(Some(reference.clone()));
             }
         }
@@ -129,23 +147,6 @@ impl PreparedIndex {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn inspect_subject(
-        &mut self,
-        store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        serial: u64,
-        count: usize,
-        case: &str,
-        source: &SourceRevisionRef,
-        id: &str,
-    ) -> Result<ArchivedSubjectInspect> {
-        Ok(self
-            .inspect_subjects(store, view, serial, count, case, source, &[id.to_owned()])?
-            .remove(id)
-            .unwrap_or_default())
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn inspect_subjects(
         &mut self,
         store: &SourceStore,
@@ -160,7 +161,11 @@ impl PreparedIndex {
             return Err(Error::ArchiveHistoryChanged);
         }
         let mut out = HashMap::with_capacity(ids.len());
-        if count == 0 || ids.is_empty() {
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        if count == 0 {
+            out.extend(ids.iter().cloned().map(|id| (id, Default::default())));
             return Ok(out);
         }
         let matches = self.find_matches(count, source, ids)?;
@@ -176,14 +181,17 @@ impl PreparedIndex {
             .collect();
         if cached {
             work.sort_unstable_by_key(|(key, ..)| *key);
-        }
-        for (_, id, r_hit, s_hits) in work {
-            let inspected = if cached {
-                self.inspect_cached(case, id, r_hit, &s_hits)?
-            } else {
-                self.inspect_live(store, view, case, id, r_hit, &s_hits)?
-            };
-            out.insert(id.to_owned(), inspected);
+            let conn = &self.locator.as_ref().expect("archive locator").connection;
+            let mut query = conn.prepare_cached(INSPECTION_SQL)?;
+            for (_, id, r_hit, s_hits) in work {
+                let inspected = self.inspect_cached(&mut query, case, id, r_hit, &s_hits)?;
+                out.insert(id.to_owned(), inspected);
+            }
+        } else {
+            for (_, id, r_hit, s_hits) in work {
+                let inspected = self.inspect_live(store, view, case, id, r_hit, &s_hits)?;
+                out.insert(id.to_owned(), inspected);
+            }
         }
         Ok(out)
     }
@@ -200,41 +208,37 @@ impl PreparedIndex {
             .collect();
         let mut keys: Vec<_> = out.keys().copied().collect();
         keys.sort_unstable();
+        let slots: Vec<_> = (0..count)
+            .filter(|&slot| {
+                let seal = &self.registrations[slot].seal;
+                seal.source_id == source.source_id && seal.revision == source.revision
+            })
+            .collect();
         let conn = &self.locator.as_ref().expect("archive locator").connection;
         let mut stmt = conn.prepare_cached(
             "SELECT w.key,l.ordinal FROM json_each(?1) w CROSS JOIN locations l
              WHERE l.archive=?2 AND l.family=?3 AND l.id=w.value",
         )?;
+        let code = super::family_code(Index::BySubject).expect("subject family");
         for chunk in keys.chunks(256) {
-            for (slot, registration) in self.registrations[..count].iter().enumerate() {
-                let seal = &registration.seal;
-                if seal.source_id != source.source_id || seal.revision != source.revision {
+            for (slot, ordinal, id) in self.reference_locations(&slots, chunk)? {
+                out.get_mut(id)
+                    .expect("requested archive subject")
+                    .reference = Some((slot, ordinal));
+            }
+            for &slot in &slots {
+                if self.registrations[slot].seal.kind != "native-processing" {
                     continue;
                 }
-                for index in [Index::Reference, Index::BySubject] {
-                    if index == Index::BySubject && seal.kind != "native-processing" {
-                        continue;
-                    }
-                    let wanted = self.filters.candidates(slot, index, chunk);
-                    if wanted.is_empty() {
-                        continue;
-                    }
-                    let code = super::family_code(index).expect("indexed archive family");
-                    let mut rows =
-                        stmt.query(params![serde_json::to_string(&wanted)?, slot, code])?;
-                    while let Some(row) = rows.next()? {
-                        let id = wanted[row.get::<_, usize>(0)?];
-                        let hits = out.get_mut(id).expect("requested archive subject");
-                        let ordinal: u64 = row.get(1)?;
-                        if index == Index::BySubject {
-                            hits.subjects.push((slot, ordinal));
-                        } else if hits
-                            .reference
-                            .is_none_or(|(old, n)| slot > old || ordinal < n)
-                        {
-                            hits.reference = Some((slot, ordinal));
-                        }
-                    }
+                let wanted = self.filters.candidates(slot, Index::BySubject, chunk);
+                if wanted.is_empty() {
+                    continue;
+                }
+                let mut rows = stmt.query(params![serde_json::to_string(&wanted)?, slot, code])?;
+                while let Some(row) = rows.next()? {
+                    let id = wanted[row.get::<_, usize>(0)?];
+                    let hits = out.get_mut(id).expect("requested archive subject");
+                    hits.subjects.push((slot, row.get(1)?));
                 }
             }
         }
@@ -244,29 +248,22 @@ impl PreparedIndex {
         Ok(out)
     }
 
-    fn decode_cached_inspect(&self, slot: usize, ordinal: u64) -> Result<DecodedInspect> {
-        let conn = &self.locator.as_ref().expect("archive locator").connection;
-        let mut query =
-            conn.prepare_cached("SELECT body FROM inspection WHERE archive=?1 AND ordinal=?2")?;
-        let mut rows = query.query(params![slot, ordinal])?;
-        let row = rows.next()?.ok_or(Error::Conflict("archive inspection"))?;
-        let bytes = row
-            .get_ref(0)?
-            .as_blob()
-            .map_err(|_| Error::Conflict("archive inspection"))?;
-        Ok(serde_json::from_slice(bytes)?)
-    }
-
     fn inspect_cached(
-        &mut self,
+        &self,
+        query: &mut rusqlite::Statement<'_>,
         case: &str,
         id: &str,
         ref_hit: Option<(usize, u64)>,
         subject_hits: &[(usize, u64)],
     ) -> Result<ArchivedSubjectInspect> {
         let mut out = ArchivedSubjectInspect::default();
-        let ref_record = if let Some((slot, ordinal)) = ref_hit {
-            let record = self.decode_cached_inspect(slot, ordinal)?;
+        let mut decode = |slot, ordinal| {
+            read_fields(query, slot, ordinal, |bytes| {
+                Ok(serde_json::from_slice::<DecodedInspect>(bytes)?)
+            })
+        };
+        let mut ref_record = if let Some((slot, ordinal)) = ref_hit {
+            let record = decode(slot, ordinal)?;
             let matched = record
                 .matching_reference(case, id)?
                 .ok_or(Error::Conflict("archive reference identity"))?;
@@ -276,21 +273,21 @@ impl PreparedIndex {
             None
         };
         for &(slot, ordinal) in subject_hits {
-            let owned;
             let record = if ref_hit == Some((slot, ordinal)) {
-                ref_record.as_ref().expect("decoded reference hit")
+                ref_record
+                    .take()
+                    .ok_or(Error::Conflict("duplicate archive subject"))?
             } else {
-                owned = self.decode_cached_inspect(slot, ordinal)?;
-                &owned
+                decode(slot, ordinal)?
             };
-            if record.subject.canonical_id()? != id {
+            if record.subject.canonical_id_str() != id {
                 return Err(Error::Conflict("archive index identity"));
             }
             if record.relation.requires_input() && record.first_publication {
                 out.outputs.push(ArchivedOutputAssertion {
-                    assertion: record.execution_subject.clone(),
-                    subject: record.subject.clone(),
-                    fixed_inputs: record.fixed_inputs.clone(),
+                    assertion: record.execution_subject,
+                    subject: record.subject,
+                    fixed_inputs: record.fixed_inputs,
                     relation: record.relation,
                     ledger_sequence: self.registrations[slot].sequence,
                 });

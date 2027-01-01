@@ -156,24 +156,33 @@ pub struct ArchivedSubjectInspect {
 pub trait PreparedArchiveLookup {
     fn require_verified_epoch(&self) -> LineageRepoResult<()>;
     fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
+    fn prepare_reference_lookup(
+        &self,
+        scope: &domain::structure::SourceRevisionRef,
+        registrations: &[Registration],
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<(
+        std::rc::Rc<HistoricalReferenceKeys>,
+        Box<HistoricalReferenceLookup>,
+    )>;
     fn inspect_subject(
         &self,
         case: &str,
         source: &domain::structure::SourceRevisionRef,
         id: &str,
-    ) -> LineageRepoResult<ArchivedSubjectInspect>;
+    ) -> LineageRepoResult<ArchivedSubjectInspect> {
+        self.inspect_subjects(case, source, &[id.to_owned()])?
+            .remove(id)
+            .ok_or(LineageRepoError::Conflict(
+                "incomplete archive subject lookup",
+            ))
+    }
     fn inspect_subjects(
         &self,
         case: &str,
         source: &domain::structure::SourceRevisionRef,
         ids: &[String],
-    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>> {
-        let mut out = std::collections::HashMap::with_capacity(ids.len());
-        for id in ids {
-            out.insert(id.clone(), self.inspect_subject(case, source, id)?);
-        }
-        Ok(out)
-    }
+    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>>;
     fn scan(
         &self,
         registration: &Registration,
@@ -220,17 +229,6 @@ pub trait ArchiveRead {
         after: u64,
         limit: usize,
     ) -> LineageRepoResult<Vec<IndexedRecord>>;
-
-    /// Build an ephemeral exact locator from the verified immutable reference indexes.
-    fn prepare_reference_lookup(
-        &self,
-        scope: &domain::structure::SourceRevisionRef,
-        registrations: &[Registration],
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<(
-        std::rc::Rc<HistoricalReferenceKeys>,
-        Box<HistoricalReferenceLookup>,
-    )>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
     fn start_verification(

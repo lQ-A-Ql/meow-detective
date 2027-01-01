@@ -18,9 +18,11 @@ fn archive_reference_filter_has_no_false_negatives_for_multiple_archives() {
     };
     for kind in ["namespace", "native-processing"] {
         for i in 0..62_000 {
-            std::rc::Rc::get_mut(&mut filter.keys)
-                .unwrap()
-                .remember(&filter.scope, &format!("{kind}-{i}"));
+            std::rc::Rc::get_mut(&mut filter.keys).unwrap().remember(
+                &filter.scope.source_id,
+                filter.scope.revision,
+                &format!("{kind}-{i}"),
+            );
         }
     }
     for kind in ["namespace", "native-processing"] {

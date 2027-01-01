@@ -4,6 +4,7 @@ use persistence_fjall::SourceReadSnapshot;
 use rusqlite::{params, Transaction};
 
 use super::super::super::{family, history, scan};
+use super::references::ReferenceViews;
 use super::{check_cancel, family_code, records::RecordWindow, Error, Index, Registration, Result};
 
 pub(super) struct PendingArchive {
@@ -41,10 +42,11 @@ impl PendingArchive {
         tx: &Transaction<'_>,
         slot: usize,
         window: &mut RecordWindow,
+        references: &mut ReferenceViews,
         cancel: &AtomicBool,
         until: Option<Instant>,
     ) -> Result<bool> {
-        if !self.index_locations(tx, slot, cancel, until)? {
+        if !self.index_locations(tx, slot, references, cancel, until)? {
             return Ok(false);
         }
         let seal = &self.registration.seal;
@@ -64,6 +66,7 @@ impl PendingArchive {
         &mut self,
         tx: &Transaction<'_>,
         slot: usize,
+        references: &mut ReferenceViews,
         cancel: &AtomicBool,
         until: Option<Instant>,
     ) -> Result<bool> {
@@ -80,6 +83,9 @@ impl PendingArchive {
             let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
             if let Some(index) = fields.iter().copied().find(|&index| name == family(index)) {
                 let code = family_code(index).expect("indexed archive family");
+                if index == Index::Reference {
+                    references.remember(seal, &id);
+                }
                 if let Some(filter) = &mut self.filter {
                     if index != Index::Version {
                         filter.remember(index, &id);

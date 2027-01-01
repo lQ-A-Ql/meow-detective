@@ -320,12 +320,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let processing = if seal.kind == "native-processing" {
             let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
             let registrations = self.archives(case, i64::MAX as u64)?;
-            lookup = Some(super::PreparedArchiveHistory {
+            let history = super::PreparedArchiveHistory {
                 lookup: reader.prepare_lookup(&registrations, cancel)?,
                 registrations,
-            });
-            let (filter, ref_lookup) =
-                RegistrationReferenceFilter::prepare(self, reader, case, &seal, cancel)?;
+            };
+            let (filter, ref_lookup) = RegistrationReferenceFilter::prepare(
+                self,
+                history.lookup.as_ref(),
+                case,
+                &seal,
+                cancel,
+            )?;
+            lookup = Some(history);
             Some(Processing {
                 verification: reader.start_verification(&seal)?,
                 filter,

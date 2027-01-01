@@ -4,7 +4,7 @@ use super::*;
 fn registration_replay_rejects_a_truncated_or_extended_spill() {
     let file = tempfile::tempfile().unwrap();
     let mut spill = VerifiedRegistration {
-        file: Rc::new(RefCell::new(file)),
+        file: RefCell::new(file),
         count: 1,
         execution: None,
         bytes: 4,

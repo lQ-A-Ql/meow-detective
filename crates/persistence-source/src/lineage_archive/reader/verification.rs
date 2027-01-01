@@ -1,5 +1,4 @@
 use std::{
-    cell::RefCell,
     rc::Rc,
     sync::{atomic::AtomicBool, Arc},
     time::Instant,
@@ -13,8 +12,8 @@ use persistence_sqlite::repositories::{
 
 use super::super::scan::{IndexVerification, RecordScan};
 use super::{
-    reference_lookup::ReferenceHistory, registration, scratch::check_cancel, validate_seal,
-    verified_cache::VerifiedIndexCache, Error, Reader, Result,
+    registration, scratch::check_cancel, validate_seal, verified_cache::VerifiedIndexCache, Error,
+    Reader, Result,
 };
 
 pub(super) struct Verification {
@@ -25,7 +24,6 @@ pub(super) struct Verification {
     records: Option<RecordScan>,
     indexes: IndexVerification,
     verified: Rc<VerifiedIndexCache>,
-    history: Rc<RefCell<ReferenceHistory>>,
     writer: Option<registration::RegistrationWriter>,
     timing: Timing,
 }
@@ -52,7 +50,6 @@ impl Verification {
             records: Some(RecordScan::default()),
             indexes: IndexVerification::default(),
             verified: Rc::clone(&reader.verified_indexes),
-            history: Rc::clone(&reader.reference_history),
             writer: Some(registration::RegistrationWriter::open(&reader.root)?),
             timing: Timing::default(),
         })
@@ -154,9 +151,6 @@ impl ArchiveRecordVerification for Verification {
             .ok_or(Error::Conflict("archive verification state"))?
             .finish(self.seal.count)?;
         self.verified.record(self.epoch, &self.seal.storage_key);
-        self.history
-            .borrow_mut()
-            .remember_verified(self.epoch, &self.seal, &prepared);
         let timing = &self.timing;
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVerifyDetail",
             facts=self.seal.count, decode_ns=timing.decode as u64,

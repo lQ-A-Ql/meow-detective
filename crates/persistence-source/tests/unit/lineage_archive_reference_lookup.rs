@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
-    use domain::evidence_lineage::{ReceiptKind, ReceiptRef};
+    use domain::evidence_lineage::{LineageRelationKind, ReceiptKind, ReceiptRef};
 
     let source = SourceRevisionRef {
         case_id: "case".into(),
@@ -16,19 +16,9 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
         "receipt-1",
     )
     .unwrap();
-    let seal = ArchiveSeal {
-        manifest: "manifest".into(),
-        storage_key: "scope".into(),
-        root: "root".into(),
-        index_digest: "digest".into(),
-        receipt_id: receipt.id().into(),
-        count: 1,
-        source_id: source.source_id.clone(),
-        revision: source.revision,
-        kind: "native-processing".into(),
-        prior_sequence: 0,
-    };
     let payload = serde_json::json!({
+        "relation": LineageRelationKind::Observation,
+        "firstPublication": true,
         "version": {
             "definition": {
                 "subject": {
@@ -56,27 +46,26 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
         }
     });
     let bytes = serde_json::to_vec(&payload).unwrap();
-    let mut found = Vec::new();
-    record_refs::visit_file_references(&seal, &source, &bytes, &mut |id, gen, file_id| {
-        found.push((id.to_owned(), gen.clone(), file_id.to_owned()));
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].1, generation);
-    assert_eq!(found[0].2, "file-1");
-
-    let mut wrong = seal;
-    wrong.receipt_id = "other".into();
+    let mut fields = Vec::new();
+    super::super::inspect::project(&bytes, receipt.id(), &mut fields).unwrap();
+    let file = EvidenceRef::file(generation, FileEntryId("file-1".into())).unwrap();
+    let id = file.canonical_id_str();
+    assert!(file_from_inspection(&fields, &source, id)
+        .unwrap()
+        .matches(&file));
+    assert!(file_from_inspection(&fields, &source, "other").is_err());
+    let mut other = source;
+    other.case_id = "another-case".into();
+    assert!(file_from_inspection(&fields, &other, id).is_err());
     assert!(matches!(
-        record_refs::visit_file_references(&wrong, &source, &bytes, &mut |_, _, _| Ok(())),
+        super::super::inspect::project(&bytes, "other", &mut fields),
         Err(Error::Conflict("archive execution receipt"))
     ));
 }
 
 #[test]
-fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error() {
-    use crate::lineage_archive::{open_store, ArchiveWriter, NativeRecord};
+fn reference_locator_deduplicates_file_refs_and_rejects_unverified_suffixes() {
+    use crate::lineage_archive::{reader::open, ArchiveWriter, NativeRecord};
     use domain::{
         evidence_lineage::{
             AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
@@ -168,7 +157,7 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
         sequence: 1,
         seal: writer.seal(&receipt_a, "native-processing").unwrap(),
     };
-    let (receipt_b, rec3, _) = make_record("b", "third");
+    let (receipt_b, rec3, file_b) = make_record("b", "third");
     let mut writer = ArchiveWriter::begin(
         dir.path(),
         &format!("{:064x}", 2),
@@ -181,59 +170,42 @@ fn reference_locator_deduplicates_file_refs_and_rolls_back_generations_on_error(
     writer
         .append_with_assertion_history(rec3, |_, _| Ok(None))
         .unwrap();
-    let mut corrupt = Registration {
-        intent: "corrupt".into(),
+    let second = Registration {
+        intent: "second".into(),
         sequence: 2,
         seal: writer.seal(&receipt_b, "native-processing").unwrap(),
     };
-    corrupt.seal.index_digest = "0".repeat(64);
-
-    let history = Rc::new(RefCell::new(ReferenceHistory::default()));
-    let verified = Default::default();
-    let store = open_store(dir.path(), false).unwrap();
+    let reader = open(dir.path()).unwrap();
     let cancel = AtomicBool::new(false);
-    let (_, mut lookup) = prepare(
-        &history,
-        dir.path(),
-        &store,
-        &verified,
-        &source,
-        std::slice::from_ref(&first),
-        &cancel,
-    )
-    .unwrap();
+    let history = reader
+        .prepare_lookup(std::slice::from_ref(&first), &cancel)
+        .unwrap();
+    let (_, mut lookup) = history
+        .prepare_reference_lookup(&source, std::slice::from_ref(&first), &cancel)
+        .unwrap();
     let id = file_a.canonical_id().unwrap();
+    let other_id = file_b.canonical_id().unwrap();
+    let requested = [id.clone(), other_id.clone(), id.clone()];
+    let found = lookup(&requested).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[&id].matches(&file_a));
+    let mut corrupt = second.clone();
+    corrupt.seal.index_digest = "0".repeat(64);
+    assert!(reader
+        .prepare_lookup(&[first.clone(), corrupt], &cancel)
+        .is_err());
     assert_eq!(
-        lookup(std::slice::from_ref(&id))
-            .unwrap()
-            .remove(&id)
-            .map(|entry| entry.into_evidence_ref().unwrap()),
-        Some(file_a.clone())
+        lookup(&requested).unwrap(),
+        found,
+        "only the verified prefix may supply references"
     );
-    assert_eq!(
-        history.borrow().locator.as_ref().unwrap().generations.len(),
-        1
-    );
-
-    assert!(prepare(
-        &history,
-        dir.path(),
-        &store,
-        &verified,
-        &source,
-        &[first, corrupt],
-        &cancel,
-    )
-    .is_err());
-    assert_eq!(
-        history.borrow().locator.as_ref().unwrap().generations.len(),
-        1
-    );
-    assert_eq!(
-        lookup(std::slice::from_ref(&id))
-            .unwrap()
-            .remove(&id)
-            .map(|entry| entry.into_evidence_ref().unwrap()),
-        Some(file_a)
-    );
+    let registrations = [first, second];
+    let extended = reader.prepare_lookup(&registrations, &cancel).unwrap();
+    let (_, mut lookup) = extended
+        .prepare_reference_lookup(&source, &registrations, &cancel)
+        .unwrap();
+    let found = lookup(&requested).unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(found[&id].matches(&file_a));
+    assert!(found[&other_id].matches(&file_b));
 }

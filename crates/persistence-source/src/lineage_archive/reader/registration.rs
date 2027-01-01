@@ -12,7 +12,6 @@ use std::{
     fs::File,
     io::{BufReader, BufWriter, Read, Seek, Write},
     path::Path,
-    rc::Rc,
 };
 
 mod row;
@@ -238,49 +237,31 @@ impl RegistrationWriter {
             .into_inner()
             .map_err(|error| DbError::Io(error.into_error()))?;
         Ok(VerifiedRegistration {
-            file: Rc::new(RefCell::new(file)),
+            file: RefCell::new(file),
             count: self.count,
-            execution: self.execution.map(Rc::new),
+            execution: self.execution,
             bytes: self.bytes,
             digest: *self.digest.finalize().as_bytes(),
         })
     }
 }
 
-#[derive(Clone)]
 pub(super) struct VerifiedRegistration {
-    file: Rc<RefCell<File>>,
-    execution: Option<Rc<ExecutionEvidenceLink>>,
+    file: RefCell<File>,
+    execution: Option<ExecutionEvidenceLink>,
     digest: [u8; 32],
     count: u64,
-    pub(super) bytes: u64,
+    bytes: u64,
 }
 
 impl VerifiedArchiveRecords for VerifiedRegistration {
     fn execution(&self) -> Option<&ExecutionEvidenceLink> {
-        self.execution.as_deref()
+        self.execution.as_ref()
     }
 
     fn visit_batches(
         &self,
         visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
-    ) -> Result<()> {
-        self.replay(visit, false)
-    }
-}
-
-impl VerifiedRegistration {
-    pub(super) fn visit_history(
-        &self,
-        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
-    ) -> Result<()> {
-        self.replay(visit, true)
-    }
-
-    fn replay(
-        &self,
-        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
-        history: bool,
     ) -> Result<()> {
         let mut file = self.file.borrow_mut();
         file.rewind().map_err(DbError::Io)?;
@@ -306,7 +287,7 @@ impl VerifiedRegistration {
             if let Some(start) = started {
                 validation_elapsed += start.elapsed();
             }
-            if profile && !history && result.is_ok() {
+            if profile && result.is_ok() {
                 replayed_facts += batch.len() as u64;
                 if replayed_facts >= next_trace {
                     tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProgress",
@@ -364,12 +345,7 @@ impl VerifiedRegistration {
         if let Some(start) = replay_started {
             replay_elapsed += start.elapsed();
         }
-        let stage = if history {
-            "lineageArchiveReferenceSpillReplay"
-        } else {
-            "lineageArchiveRegistrationInputs"
-        };
-        tracing::trace!(target: "meow_import_postprocess", stage,
+        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationInputs",
             facts = self.count, bytes = self.bytes, replay_ns = replay_elapsed.as_nanos() as u64,
             validation_ns = validation_elapsed.as_nanos() as u64,
             "replayed verified archive registration inputs");

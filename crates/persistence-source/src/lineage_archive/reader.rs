@@ -1,6 +1,5 @@
 mod cache;
 mod prepared_lookup;
-mod reference_lookup;
 mod registration;
 pub(super) mod scratch;
 mod verification;
@@ -14,9 +13,8 @@ pub(super) use cache::ProofNodes;
 use cache::ReadView;
 use persistence_fjall::{KeyspaceName, ScanDirection, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRead, ArchiveSeal, HistoricalAssertionLookup, HistoricalReferenceKeys,
-    HistoricalReferenceLookup, LineageArchiveIndexedRecord as IndexedRecord,
-    LineageArchiveRegistration as Registration,
+    ArchiveRead, ArchiveSeal, HistoricalAssertionLookup,
+    LineageArchiveIndexedRecord as IndexedRecord, LineageArchiveRegistration as Registration,
 };
 use std::{
     cell::RefCell,
@@ -28,7 +26,6 @@ use std::{
 struct Reader {
     store: Arc<SourceStore>,
     view: Rc<RefCell<Option<ReadView>>>,
-    reference_history: Rc<RefCell<reference_lookup::ReferenceHistory>>,
     assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
@@ -40,7 +37,6 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     Ok(Box::new(Reader {
         store,
         view: Default::default(),
-        reference_history: Default::default(),
         assertion_history: Default::default(),
         root: root.to_owned(),
         lookup: Default::default(),
@@ -371,23 +367,6 @@ impl ArchiveRead for Reader {
             Some(after),
             ScanDirection::Forward,
             limit,
-        )
-    }
-
-    fn prepare_reference_lookup(
-        &self,
-        scope: &domain::structure::SourceRevisionRef,
-        registrations: &[Registration],
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<(Rc<HistoricalReferenceKeys>, Box<HistoricalReferenceLookup>)> {
-        reference_lookup::prepare(
-            &self.reference_history,
-            &self.root,
-            &self.store,
-            &self.verified_indexes,
-            scope,
-            registrations,
-            cancel,
         )
     }
 
