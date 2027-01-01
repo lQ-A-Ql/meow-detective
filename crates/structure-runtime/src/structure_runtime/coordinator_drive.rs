@@ -11,82 +11,16 @@ use source_kernel::resources::ResourceError;
 use source_kernel::resources::Workspace;
 
 use super::{
-    completion_fence::PendingPublication,
     coordinator::Coordinator,
     coordinator_work::CompletionStatus,
-    investigation_task::PendingInvestigation,
-    lineage_completion::PageAdvance,
     workers::{
         ActivityWorkItem, ActivityWorkerPool, SubmitError, WorkerContext, MAX_COMPLETION_WAIT,
     },
     RuntimeError,
 };
 
-#[derive(Default)]
-struct PublicationQueues {
-    canonical: VecDeque<Box<PendingPublication>>,
-    investigations: VecDeque<Box<PendingInvestigation>>,
-    investigation_turn: bool,
-    recovery_turn: bool,
-}
-
-impl PublicationQueues {
-    fn len(&self) -> usize {
-        self.canonical.len() + self.investigations.len()
-    }
-
-    fn cancel(&mut self, runtime: &mut Coordinator<'_>) {
-        *self = Self::default();
-        runtime.recovery = Default::default();
-        for key in std::mem::take(&mut runtime.publishing) {
-            runtime.withhold_output(
-                &key,
-                TargetFailure::Cancelled {
-                    scope: CancellationScope::Run,
-                },
-            );
-        }
-    }
-
-    fn advance(
-        &mut self,
-        runtime: &mut Coordinator<'_>,
-        namespace_writer_outstanding: bool,
-    ) -> Result<bool, RuntimeError> {
-        let recovering = runtime.recovery.resident() != 0;
-        if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
-            if let Some(mut task) = self.investigations.pop_front() {
-                self.investigation_turn = false;
-                return match task.advance(runtime)? {
-                    PageAdvance::Complete => Ok(true),
-                    step => {
-                        self.investigations.push_back(task);
-                        Ok(!matches!(
-                            step,
-                            PageAdvance::Busy
-                                | PageAdvance::PrefetchPending
-                                | PageAdvance::WriterPending
-                        ))
-                    }
-                };
-            }
-        }
-        self.investigation_turn = true;
-        if recovering && (self.recovery_turn || self.canonical.is_empty()) {
-            self.recovery_turn = false;
-            return runtime.advance_recovery(namespace_writer_outstanding);
-        } else if let Some(task) = self.canonical.pop_front() {
-            self.recovery_turn = true;
-            let mut pending = Some(task);
-            let (advanced, investigation) =
-                runtime.advance_publication(&mut pending, namespace_writer_outstanding)?;
-            self.investigations.extend(investigation);
-            self.canonical.extend(pending);
-            return Ok(advanced);
-        }
-        Ok(true)
-    }
-}
+mod publication_queues;
+use publication_queues::PublicationQueues;
 
 impl Coordinator<'_> {
     pub(super) fn drive(&mut self) -> Result<(), RuntimeError> {

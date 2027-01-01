@@ -1,4 +1,5 @@
-use super::{Coordinator, PendingPublication, PublicationQueues, RuntimeError};
+use super::super::completion_fence::PendingPublication;
+use super::{Coordinator, PublicationQueues, RuntimeError};
 
 impl Coordinator<'_> {
     pub(in crate::structure_runtime) fn advance_test_canonical(

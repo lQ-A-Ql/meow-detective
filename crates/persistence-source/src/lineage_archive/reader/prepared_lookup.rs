@@ -15,10 +15,11 @@ use std::{
 };
 
 mod build;
+mod filters;
 mod inspect;
 mod records;
 
-const CACHE_KIB: u32 = 65_536;
+const CACHE_KIB: u32 = 49_152;
 const SCHEMA_SQL: &str = "
     CREATE TABLE slots(archive INTEGER PRIMARY KEY);
     CREATE TABLE locations(
@@ -52,6 +53,7 @@ pub(super) struct PreparedIndex {
     pending: Option<build::PendingArchive>,
     replacement: Option<Box<PreparedIndex>>,
     records: records::RecordWindow,
+    filters: filters::SlotFilters,
     serial: u64,
     verified_meta_epoch: Option<u64>,
     warned_live_fallback: bool,
@@ -214,6 +216,7 @@ impl PreparedIndex {
                     registration.clone(),
                     snapshot,
                     verified.contains(epoch, &registration.seal.storage_key),
+                    self.filters.reserve(registration.seal.count),
                 ));
             }
             let complete = match self.advance_slot(slot, cancel, until) {
@@ -234,7 +237,8 @@ impl PreparedIndex {
             // lookup's prefix until both the index digest and Merkle root pass.
             verified.record(stable_epoch, &registration.seal.storage_key);
             self.registrations.push(registration.clone());
-            self.pending = None;
+            self.filters
+                .commit(self.pending.take().expect("verified archive").filter);
             if until.is_some_and(|end| std::time::Instant::now() >= end) {
                 break;
             }
@@ -252,12 +256,8 @@ impl PreparedIndex {
         cancel: &AtomicBool,
         until: Option<std::time::Instant>,
     ) -> Result<bool> {
-        let tx = self
-            .locator
-            .as_mut()
-            .expect("archive locator")
-            .connection
-            .transaction()?;
+        let locator = self.locator.as_mut().expect("archive locator");
+        let tx = locator.connection.transaction()?;
         let pending = self.pending.as_mut().expect("current archive");
         let done = pending.advance(&tx, slot, &mut self.records, cancel, until)?;
         check_cancel(cancel)?;

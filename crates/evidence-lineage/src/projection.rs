@@ -98,7 +98,11 @@ impl RecoveredLineage {
         self.investigation
     }
 
-    pub fn archive_registration_ready(&self) -> bool {
+    pub fn building_archive(&self) -> bool {
+        self.archive.is_some() || self.archive_finalization.is_some()
+    }
+
+    fn archive_registration_ready(&self) -> bool {
         self.archive_finalization
             .as_ref()
             .is_some_and(ArchiveFinalization::is_prepared)

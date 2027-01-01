@@ -14,6 +14,7 @@ pub(super) struct PendingArchive {
     verified_family: usize,
     after: Option<Vec<u8>>,
     records: scan::RecordScan,
+    pub(super) filter: Option<history::HistoryKeys>,
 }
 
 impl PendingArchive {
@@ -21,6 +22,7 @@ impl PendingArchive {
         registration: Registration,
         snapshot: SourceReadSnapshot,
         verified: bool,
+        filter: Option<history::HistoryKeys>,
     ) -> Self {
         Self {
             registration,
@@ -30,6 +32,7 @@ impl PendingArchive {
             verified_family: 0,
             after: None,
             records: scan::RecordScan::default(),
+            filter,
         }
     }
 
@@ -75,12 +78,13 @@ impl PendingArchive {
                 return Ok(());
             }
             let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
-            if let Some(code) = fields
-                .iter()
-                .copied()
-                .find(|&index| name == family(index))
-                .and_then(family_code)
-            {
+            if let Some(index) = fields.iter().copied().find(|&index| name == family(index)) {
+                let code = family_code(index).expect("indexed archive family");
+                if let Some(filter) = &mut self.filter {
+                    if index != Index::Version {
+                        filter.remember(index, &id);
+                    }
+                }
                 let ordinal = u64::from_be_bytes(
                     value
                         .try_into()

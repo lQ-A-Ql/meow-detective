@@ -202,32 +202,38 @@ impl PreparedIndex {
         keys.sort_unstable();
         let conn = &self.locator.as_ref().expect("archive locator").connection;
         let mut stmt = conn.prepare_cached(
-            "SELECT w.key,l.family,l.ordinal FROM json_each(?1) w CROSS JOIN locations l
-             WHERE l.archive=?2 AND l.family IN (2,3) AND l.id=w.value",
+            "SELECT w.key,l.ordinal FROM json_each(?1) w CROSS JOIN locations l
+             WHERE l.archive=?2 AND l.family=?3 AND l.id=w.value",
         )?;
         for chunk in keys.chunks(256) {
-            let wanted = serde_json::to_string(chunk)?;
             for (slot, registration) in self.registrations[..count].iter().enumerate() {
                 let seal = &registration.seal;
                 if seal.source_id != source.source_id || seal.revision != source.revision {
                     continue;
                 }
-                let mut rows = stmt.query(params![wanted, slot])?;
-                while let Some(row) = rows.next()? {
-                    let id = chunk[row.get::<_, usize>(0)?];
-                    let hits = out.get_mut(id).expect("requested archive subject");
-                    let ordinal: u64 = row.get(2)?;
-                    match row.get::<_, u8>(1)? {
-                        2 if hits
+                for index in [Index::Reference, Index::BySubject] {
+                    if index == Index::BySubject && seal.kind != "native-processing" {
+                        continue;
+                    }
+                    let wanted = self.filters.candidates(slot, index, chunk);
+                    if wanted.is_empty() {
+                        continue;
+                    }
+                    let code = super::family_code(index).expect("indexed archive family");
+                    let mut rows =
+                        stmt.query(params![serde_json::to_string(&wanted)?, slot, code])?;
+                    while let Some(row) = rows.next()? {
+                        let id = wanted[row.get::<_, usize>(0)?];
+                        let hits = out.get_mut(id).expect("requested archive subject");
+                        let ordinal: u64 = row.get(1)?;
+                        if index == Index::BySubject {
+                            hits.subjects.push((slot, ordinal));
+                        } else if hits
                             .reference
-                            .is_none_or(|(old, n)| slot > old || ordinal < n) =>
+                            .is_none_or(|(old, n)| slot > old || ordinal < n)
                         {
                             hits.reference = Some((slot, ordinal));
                         }
-                        3 if seal.kind == "native-processing" => {
-                            hits.subjects.push((slot, ordinal))
-                        }
-                        _ => {}
                     }
                 }
             }

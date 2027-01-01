@@ -17,26 +17,34 @@ pub const ARCHIVE_HISTORY_FILTER_BYTES: u64 = (HISTORY_WORDS * std::mem::size_of
 type HistoryScopeKey = (String, u64, String);
 
 #[derive(Clone)]
-struct HistoryKeys {
+pub(super) struct HistoryKeys {
     hasher: RandomState,
     entries: Vec<u64>,
 }
 
 impl HistoryKeys {
     fn new() -> Self {
+        Self::with_words(HISTORY_WORDS)
+    }
+
+    pub(super) fn with_words(words: usize) -> Self {
         Self {
             hasher: RandomState::new(),
-            entries: vec![0; HISTORY_WORDS],
+            entries: vec![0; words],
         }
     }
 
-    fn remember(&mut self, index: Index, id: &str) {
+    pub(super) fn words(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn remember(&mut self, index: Index, id: &str) {
         for bit in self.positions(index, id) {
             self.entries[bit / 64] |= 1 << (bit % 64);
         }
     }
 
-    fn excludes(&self, index: Index, id: &str) -> bool {
+    pub(super) fn excludes(&self, index: Index, id: &str) -> bool {
         self.positions(index, id)
             .into_iter()
             .any(|bit| self.entries[bit / 64] & (1 << (bit % 64)) == 0)
@@ -46,7 +54,7 @@ impl HistoryKeys {
         let start = self.hasher.hash_one((0u8, index, id));
         let step = self.hasher.hash_one((1u8, index, id)) | 1;
         std::array::from_fn(|i| {
-            (start.wrapping_add(step.wrapping_mul(i as u64)) as usize) % (HISTORY_WORDS * 64)
+            (start.wrapping_add(step.wrapping_mul(i as u64)) as usize) % (self.entries.len() * 64)
         })
     }
 }
