@@ -50,14 +50,15 @@ impl PendingArchive {
             return Ok(false);
         }
         let seal = &self.registration.seal;
-        let mut insert = tx.prepare_cached("INSERT INTO inspection VALUES(?1,?2,?3)")?;
+        let mut insert = tx.prepare_cached("INSERT INTO inspection VALUES(?1,?2,?3,?4)")?;
         let mut fields = Vec::new();
+        let mut assertion = Vec::new();
         self.records
             .advance(&self.snapshot, seal, until, |ordinal, bytes| {
                 check_cancel(cancel)?;
                 window.warm(slot, ordinal, seal.count, bytes);
-                super::inspect::project(bytes, &seal.receipt_id, &mut fields)?;
-                insert.execute(params![slot, ordinal, &fields])?;
+                super::inspect::project(bytes, &seal.receipt_id, &mut fields, &mut assertion)?;
+                insert.execute(params![slot, ordinal, &fields, &assertion])?;
                 Ok(())
             })
     }
@@ -74,7 +75,12 @@ impl PendingArchive {
         let mut insert = tx.prepare_cached(
             "INSERT INTO locations(family,id,archive,ordinal) VALUES(?1,?2,?3,?4)",
         )?;
-        let fields = [Index::Version, Index::Reference, Index::BySubject];
+        let fields = [
+            Index::Version,
+            Index::Head,
+            Index::Reference,
+            Index::BySubject,
+        ];
         let mut visit = |name: &str, key: &[u8], value: &[u8]| {
             check_cancel(cancel)?;
             if name == "lineage.merkle.v1" {
@@ -82,14 +88,15 @@ impl PendingArchive {
             }
             let id = history::history_id(name, &seal.storage_key, seal.count, key, value)?;
             if let Some(index) = fields.iter().copied().find(|&index| name == family(index)) {
-                let code = family_code(index).expect("indexed archive family");
+                let code = match index {
+                    Index::Head => super::assertions::HEAD,
+                    _ => family_code(index).expect("indexed archive family"),
+                };
                 if index == Index::Reference {
                     references.remember(seal, &id);
                 }
                 if let Some(filter) = &mut self.filter {
-                    if index != Index::Version {
-                        filter.remember(index, &id);
-                    }
+                    filter.remember(index, &id);
                 }
                 let ordinal = u64::from_be_bytes(
                     value
@@ -131,7 +138,7 @@ impl PendingArchive {
                 self.verified_family += 1;
             }
         }
-        if self.counts[1] != seal.count {
+        if self.counts != [seal.count; 2] {
             return Err(Error::Conflict("archive lookup index"));
         }
         Ok(true)

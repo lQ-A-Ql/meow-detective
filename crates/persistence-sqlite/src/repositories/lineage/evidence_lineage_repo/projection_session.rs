@@ -86,6 +86,7 @@ pub struct ProjectionSession {
     sequence: u64,
     current: Option<ProjectionClaim>,
     archive_reader: Option<Box<dyn super::archive::ArchiveRead>>,
+    archives: super::archive::ProjectionArchives,
 }
 
 impl ProjectionSession {
@@ -116,6 +117,7 @@ impl ProjectionSession {
             sequence: 0,
             current: None,
             archive_reader: None,
+            archives: Default::default(),
         })
     }
 
@@ -152,8 +154,12 @@ impl ProjectionSession {
         cancel: &std::sync::atomic::AtomicBool,
         until: std::time::Instant,
     ) -> LineageRepoResult<bool> {
-        let registrations =
-            EvidenceLineageRepo::new(session).archives(&self.case_id, i64::MAX as u64)?;
+        if self.owner_identity != session.identity()
+            || !crate::session::write_conn(session).is_autocommit()
+        {
+            return Err(LineageRepoError::Binding("archive preparation session"));
+        }
+        let registrations = self.archives.current(session, &self.case_id)?;
         self.archive_reader_for(session)?
             .advance_lookup(&registrations, cancel, until)
     }

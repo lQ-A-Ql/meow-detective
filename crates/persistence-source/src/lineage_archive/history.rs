@@ -1,32 +1,13 @@
-use super::{reader, storage_error, Error, Index, Result};
-use persistence_fjall::{decode_key, KeyPart, SourceReadSnapshot};
-use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
+use super::{storage_error, Error, Index, Result};
+use persistence_fjall::{decode_key, KeyPart};
 use std::{collections::hash_map::RandomState, hash::BuildHasher};
 
-pub(super) use self::assertion_store::AssertionHistoryMemo;
-
-mod assertion_store;
-
-const HISTORY_WORDS: usize = 256 * 1024;
-const MAX_HISTORY_MEMO_SCOPES: usize = 8;
-
-/// Fixed byte budget reserved for the negative filter in a verified archive
-/// history index.
-pub const ARCHIVE_HISTORY_FILTER_BYTES: u64 = (HISTORY_WORDS * std::mem::size_of::<u64>()) as u64;
-
-type HistoryScopeKey = (String, u64, String);
-
-#[derive(Clone)]
 pub(super) struct HistoryKeys {
     hasher: RandomState,
     entries: Vec<u64>,
 }
 
 impl HistoryKeys {
-    fn new() -> Self {
-        Self::with_words(HISTORY_WORDS)
-    }
-
     pub(super) fn with_words(words: usize) -> Self {
         Self {
             hasher: RandomState::new(),
@@ -57,35 +38,6 @@ impl HistoryKeys {
             (start.wrapping_add(step.wrapping_mul(i as u64)) as usize) % (self.entries.len() * 64)
         })
     }
-}
-
-fn validate_registrations(
-    snapshot: &SourceReadSnapshot,
-    first: &persistence_sqlite::repositories::ArchiveSeal,
-    registrations: &[Registration],
-    check: impl Fn() -> Result<()>,
-) -> Result<()> {
-    for registration in registrations {
-        check()?;
-        let seal = &registration.seal;
-        if (seal.source_id.as_str(), seal.revision, seal.kind.as_str())
-            != (
-                first.source_id.as_str(),
-                first.revision,
-                first.kind.as_str(),
-            )
-        {
-            return Err(Error::Conflict("archive history scope"));
-        }
-        reader::validate_seal(snapshot, seal)?;
-    }
-    if registrations
-        .windows(2)
-        .any(|pair| pair[0].sequence >= pair[1].sequence)
-    {
-        return Err(Error::Conflict("archive history registration order"));
-    }
-    Ok(())
 }
 
 pub(super) fn history_id(

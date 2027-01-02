@@ -17,6 +17,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+pub(super) mod assertions;
 mod build;
 mod filters;
 mod inspect;
@@ -37,6 +38,7 @@ const SCHEMA_SQL: &str = "
         archive INTEGER NOT NULL,
         ordinal INTEGER NOT NULL,
         body BLOB NOT NULL,
+        assertion BLOB NOT NULL,
         PRIMARY KEY(archive,ordinal)
     ) WITHOUT ROWID;
 ";
@@ -52,7 +54,7 @@ fn family_code(index: Index) -> Option<u8> {
 
 #[derive(Default)]
 pub(super) struct PreparedIndex {
-    locator: Option<ScratchSqlite>,
+    locator: Option<Rc<ScratchSqlite>>,
     registrations: Vec<Registration>,
     pending: Option<build::PendingArchive>,
     replacement: Option<Box<PreparedIndex>>,
@@ -199,7 +201,7 @@ impl PreparedIndex {
             .verified_meta_epoch
             .ok_or(Error::ArchiveHistoryChanged)?;
         if self.locator.is_none() {
-            self.locator = Some(ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?);
+            self.locator = Some(Rc::new(ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?));
         }
         let start = self.registrations.len();
         for (slot, registration) in registrations.iter().enumerate().skip(start) {
@@ -253,8 +255,8 @@ impl PreparedIndex {
         cancel: &AtomicBool,
         until: Option<std::time::Instant>,
     ) -> Result<bool> {
-        let locator = self.locator.as_mut().expect("archive locator");
-        let tx = locator.connection.transaction()?;
+        let locator = self.locator.as_ref().expect("archive locator");
+        let tx = locator.connection.unchecked_transaction()?;
         let pending = self.pending.as_mut().expect("current archive");
         let done = pending.advance(
             &tx,

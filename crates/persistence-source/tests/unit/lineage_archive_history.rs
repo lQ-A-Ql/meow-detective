@@ -1,11 +1,12 @@
 use super::*;
+use crate::lineage_archive::reader::open;
 use crate::lineage_archive::{family, index_key, open_store, NativeRecord};
-use persistence_sqlite::repositories::HistoricalAssertionLookup;
-use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
+use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
+use std::{path::Path, sync::atomic::AtomicBool};
 
 #[test]
 fn a_verified_history_filter_only_excludes_absent_keys() {
-    let mut keys = HistoryKeys::new();
+    let mut keys = HistoryKeys::with_words(256 * 1024);
     keys.remember(Index::Head, "prior-head");
     keys.remember(Index::Version, "prior-version");
     assert!(!keys.excludes(Index::Head, "prior-head"));
@@ -19,14 +20,11 @@ fn a_verified_history_filter_only_excludes_absent_keys() {
 
 #[test]
 fn history_keeps_a_fixed_budget_past_the_old_limit() {
-    let mut keys = HistoryKeys::new();
+    let mut keys = HistoryKeys::with_words(256 * 1024);
     for i in 0..300_000 {
         keys.remember(Index::Head, &format!("head-{i}"));
     }
-    assert_eq!(
-        keys.entries.len() * 8,
-        ARCHIVE_HISTORY_FILTER_BYTES as usize
-    );
+    assert_eq!(keys.entries.len() * 8, 2 * 1024 * 1024);
     for i in 0..300_000 {
         assert!(!keys.excludes(Index::Head, &format!("head-{i}")));
     }
@@ -54,7 +52,7 @@ fn history_index_key_must_match_scope_family_and_ordinal() {
 }
 
 #[test]
-fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
+fn verified_history_reuses_slots_and_isolates_rewinds_and_failed_extensions() {
     use domain::{
         evidence_lineage::{
             AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
@@ -151,27 +149,30 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     let (first, v1) = build(dir.path(), "k1", "v1", 1, 0);
     let (second, v2) = build(dir.path(), "k2", "v2", 2, 1);
     let (branch, vb) = build(dir.path(), "k3", "vb", 3, 1);
-    let store = open_store(dir.path(), true).unwrap();
-    let cancel = AtomicBool::new(false);
-    let mut memo = AssertionHistoryMemo::default();
-
-    let old_heads = memo
-        .prepare_with_verified(
-            dir.path(),
-            Arc::clone(&store),
-            vec![first.clone()],
-            &cancel,
-            None,
+    let (third, _) = build(dir.path(), "k4", "v4", 4, 2);
+    let store = open_store(dir.path(), false).unwrap();
+    store
+        .database()
+        .write_batch(
+            &[persistence_fjall::WriteAction::Delete {
+                keyspace: persistence_fjall::KeyspaceName::Meta,
+                key: super::super::record_key(&third.seal.storage_key, 1).unwrap(),
+            }],
+            persistence_fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    let extended = memo
-        .prepare_with_verified(
-            dir.path(),
-            Arc::clone(&store),
-            vec![first.clone(), second],
-            &cancel,
-            None,
-        )
+    let cancel = AtomicBool::new(false);
+    let reader = open(dir.path()).unwrap();
+
+    let old_heads = reader
+        .prepare_assertion_history(vec![first.clone()], &cancel)
+        .unwrap();
+    assert!(matches!(
+        reader.prepare_assertion_history(vec![first.clone(), second.clone(), third], &cancel),
+        Err(Error::Conflict("archive content"))
+    ));
+    let extended = reader
+        .prepare_assertion_history(vec![first.clone(), second], &cancel)
         .unwrap();
 
     persistence_fjall::instrumentation::enable();
@@ -187,20 +188,14 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
     assert_eq!(stats.scan_calls, 0);
     assert_eq!(stats.point_reads, 0);
 
-    let rewound = memo
-        .prepare_with_verified(
-            dir.path(),
-            Arc::clone(&store),
-            vec![first.clone()],
-            &cancel,
-            None,
-        )
+    let rewound = reader
+        .prepare_assertion_history(vec![first.clone()], &cancel)
         .unwrap();
     assert!(rewound.lookup(Index::Head, "k1").unwrap().is_some());
     assert!(rewound.lookup(Index::Head, "k2").unwrap().is_none());
 
-    let diverged = memo
-        .prepare_with_verified(dir.path(), store, vec![first, branch], &cancel, None)
+    let diverged = reader
+        .prepare_assertion_history(vec![first, branch], &cancel)
         .unwrap();
     assert!(diverged.lookup(Index::Head, "k3").unwrap().is_some());
     assert!(diverged.lookup(Index::Version, &vb).unwrap().is_some());
@@ -227,7 +222,7 @@ fn assertion_history_memo_avoids_fjall_io_and_isolates_rewinds_and_conflicts() {
 }
 
 #[test]
-fn assertion_history_handles_many_records_binary_digests_and_tamper() {
+fn assertion_history_batches_share_verified_locations_and_reject_stale_handles() {
     use domain::{
         evidence_lineage::{
             AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
@@ -326,21 +321,24 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
     };
     let store = open_store(dir.path(), false).unwrap();
     let cancel = AtomicBool::new(false);
-    let mut memo = AssertionHistoryMemo::default();
-    let history = memo
-        .prepare_with_verified(
-            dir.path(),
-            Arc::clone(&store),
-            std::slice::from_ref(&reg).to_vec(),
-            &cancel,
-            None,
-        )
+    let reader = open(dir.path()).unwrap();
+    reader
+        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .unwrap();
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    let history = reader
+        .prepare_assertion_history(vec![reg.clone()], &cancel)
         .unwrap();
     let mut keys: Vec<_> = expected.iter().map(|row| row.0.as_str()).collect();
     keys.extend([expected[0].0.as_str(), "unknown"]);
     let versions: Vec<_> = expected.iter().map(|row| row.1.as_str()).collect();
     let heads = history.lookup_many(Index::Head, &keys).unwrap();
     let by_version = history.lookup_many(Index::Version, &versions).unwrap();
+    let stats = persistence_fjall::instrumentation::snapshot();
+    persistence_fjall::instrumentation::disable();
+    assert_eq!(stats.scan_calls, 0);
+    assert_eq!(stats.point_reads, 0);
     assert_eq!(heads.len(), expected.len());
     assert_eq!(by_version.len(), expected.len());
     for (logical_key, version_id, content_sha256) in &expected {
@@ -364,7 +362,12 @@ fn assertion_history_handles_many_records_binary_digests_and_tamper() {
             persistence_fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    assert!(memo
-        .prepare_with_verified(dir.path(), store, vec![reg], &cancel, None)
+    assert!(reader
+        .prepare_assertion_history(vec![reg], &cancel)
         .is_err());
+    assert!(matches!(
+        history.lookup_many(Index::Head, &keys),
+        Err(Error::ArchiveHistoryChanged)
+    ));
+    assert!(history.lookup_many(Index::Version, &versions).is_err());
 }

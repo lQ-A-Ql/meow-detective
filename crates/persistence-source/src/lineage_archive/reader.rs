@@ -26,7 +26,6 @@ use std::{
 struct Reader {
     store: Arc<SourceStore>,
     view: Rc<RefCell<Option<ReadView>>>,
-    assertion_history: RefCell<super::history::AssertionHistoryMemo>,
     root: PathBuf,
     lookup: Rc<RefCell<prepared_lookup::PreparedIndex>>,
     verified_indexes: Rc<verified_cache::VerifiedIndexCache>,
@@ -37,7 +36,6 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     Ok(Box::new(Reader {
         store,
         view: Default::default(),
-        assertion_history: Default::default(),
         root: root.to_owned(),
         lookup: Default::default(),
         verified_indexes: Default::default(),
@@ -297,14 +295,7 @@ impl ArchiveRead for Reader {
         registrations: Vec<Registration>,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Box<dyn HistoricalAssertionLookup>> {
-        let history = self.assertion_history.borrow_mut().prepare_with_verified(
-            &self.root,
-            Arc::clone(&self.store),
-            registrations,
-            cancel,
-            Some(&self.verified_indexes),
-        )?;
-        Ok(Box::new(history))
+        prepared_lookup::assertions::prepare(self, &registrations, cancel)
     }
 
     fn latest_head(
@@ -375,10 +366,7 @@ impl ArchiveRead for Reader {
         let seal = &registration.seal;
         validate_seal(&snapshot, seal)?;
         super::scan::records(&snapshot, seal, None)?;
-        if super::scan::index_digest(&snapshot, &seal.storage_key)? != seal.index_digest {
-            return Err(Error::Conflict("archive indexes"));
-        }
-        Ok(())
+        super::scan::verify_full_indexes_checked(&snapshot, seal, &|| Ok(()))
     }
 
     fn start_verification(
@@ -396,12 +384,7 @@ impl ArchiveRead for Reader {
         let snapshot = self.store.database().read_snapshot();
         validate_seal(&snapshot, &registration.seal)?;
         super::scan::records(&snapshot, &registration.seal, Some(visit))?;
-        if super::scan::index_digest(&snapshot, &registration.seal.storage_key)?
-            != registration.seal.index_digest
-        {
-            return Err(Error::Conflict("archive indexes"));
-        }
-        Ok(())
+        super::scan::verify_full_indexes_checked(&snapshot, &registration.seal, &|| Ok(()))
     }
 }
 

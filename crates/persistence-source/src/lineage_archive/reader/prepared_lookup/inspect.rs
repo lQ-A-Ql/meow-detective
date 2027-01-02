@@ -43,7 +43,12 @@ struct SubjectInspectRecord<'a> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InspectVersion<'a> {
+    #[serde(borrow)]
+    identity: &'a RawValue,
+    #[serde(borrow)]
+    content_sha256: Cow<'a, str>,
     #[serde(borrow)]
     definition: InspectDefinition<'a>,
 }
@@ -94,11 +99,25 @@ struct Matches {
 
 /// Store only the immutable fields needed to check prior subjects. No evidence
 /// payload, coverage, native metadata or full execution proof is copied.
-pub(super) fn project(bytes: &[u8], receipt: &str, out: &mut Vec<u8>) -> Result<()> {
+pub(super) fn project(
+    bytes: &[u8],
+    receipt: &str,
+    out: &mut Vec<u8>,
+    assertion: &mut Vec<u8>,
+) -> Result<()> {
     let raw: SubjectInspectRecord<'_> = serde_json::from_slice(bytes)?;
     if raw.execution.verification.receipt.id != receipt {
         return Err(Error::Conflict("archive execution receipt"));
     }
+    assertion.clear();
+    serde_json::to_writer(
+        assertion,
+        &(
+            raw.version.identity,
+            raw.version.content_sha256,
+            raw.relation,
+        ),
+    )?;
     out.clear();
     serde_json::to_writer(
         out,

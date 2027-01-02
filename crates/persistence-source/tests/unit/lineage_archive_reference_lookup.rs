@@ -20,6 +20,8 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
         "relation": LineageRelationKind::Observation,
         "firstPublication": true,
         "version": {
+            "identity": { "caseId": "case", "logicalKey": "k", "versionId": "v" },
+            "contentSha256": "a".repeat(64),
             "definition": {
                 "subject": {
                     "generation": &generation,
@@ -47,7 +49,8 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
     });
     let bytes = serde_json::to_vec(&payload).unwrap();
     let mut fields = Vec::new();
-    super::super::inspect::project(&bytes, receipt.id(), &mut fields).unwrap();
+    let mut assertion = Vec::new();
+    super::super::inspect::project(&bytes, receipt.id(), &mut fields, &mut assertion).unwrap();
     let file = EvidenceRef::file(generation, FileEntryId("file-1".into())).unwrap();
     let id = file.canonical_id_str();
     assert!(file_from_inspection(&fields, &source, id)
@@ -58,7 +61,7 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
     other.case_id = "another-case".into();
     assert!(file_from_inspection(&fields, &other, id).is_err());
     assert!(matches!(
-        super::super::inspect::project(&bytes, "other", &mut fields),
+        super::super::inspect::project(&bytes, "other", &mut fields, &mut assertion),
         Err(Error::Conflict("archive execution receipt"))
     ));
 }

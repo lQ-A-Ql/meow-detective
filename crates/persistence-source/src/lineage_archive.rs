@@ -6,7 +6,6 @@ mod reader;
 mod scan;
 mod writer;
 
-pub use history::ARCHIVE_HISTORY_FILTER_BYTES;
 use persistence_fjall::{encode_key, KeyPart, SourceStore};
 use persistence_sqlite::repositories::{
     install_lineage_archive_reader, LineageArchiveIndex as Index,

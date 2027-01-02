@@ -7,7 +7,7 @@ mod read;
 mod reference_filter;
 mod register;
 mod register_support;
-pub(super) use cache::RegistrationCache;
+pub(super) use cache::{ProjectionArchives, RegistrationCache};
 pub(super) use merge::Lookup;
 pub use preparation::ArchiveRegistrationPreparation;
 pub use reference_filter::HistoricalReferenceKeys;
@@ -127,6 +127,8 @@ pub struct HistoricalAssertion {
 }
 
 pub trait HistoricalAssertionLookup {
+    fn require_current(&self) -> LineageRepoResult<()>;
+
     fn lookup_many(
         &self,
         index: Index,

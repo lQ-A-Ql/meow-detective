@@ -4,13 +4,13 @@ use std::{
 };
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::{ArchiveWriter, ARCHIVE_HISTORY_FILTER_BYTES};
+use persistence_source::ArchiveWriter;
 use persistence_sqlite::repositories::{
     EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, PreparedSnapshotPage,
     ProjectionProgress, ProjectionSession, SnapshotProjectionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
-use source_kernel::resources::{current_pool, ResourcePermit, Resources};
+use source_kernel::resources::ResourcePermit;
 
 use super::super::{
     LineageManifest, LineageOrigin, LineagePublicationError as Error,
@@ -19,6 +19,7 @@ use super::super::{
 use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
 
 mod history;
+mod start;
 use history::HistoryBatch;
 
 const ARCHIVE_QUANTUM: Duration = Duration::from_millis(25);
@@ -117,6 +118,7 @@ pub(in super::super) struct ArchiveBuild {
 
 pub(in super::super) struct ArchiveFinalization {
     pub(super) seal: persistence_sqlite::repositories::ArchiveSeal,
+    previous: Option<Box<dyn persistence_sqlite::repositories::HistoricalAssertionLookup>>,
     pub(super) prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
     preparation: Option<Box<persistence_sqlite::repositories::ArchiveRegistrationPreparation>>,
     refresh: bool,
@@ -179,6 +181,13 @@ impl ArchiveFinalization {
             self.preparation = Some(Box::new(measure_wall("lineageArchiveStart", || {
                 session.start_archive_registration(connection, self.seal.clone(), cancel)
             })?));
+            if let Some(previous) = &self.previous {
+                previous.require_current().map_err(|_| {
+                    persistence_sqlite::repositories::LineageRepoError::Conflict(
+                        "archive build history changed",
+                    )
+                })?;
+            }
         }
         let preparation = self.preparation.as_mut().ok_or(Error::Binding)?;
         let done = measure_wall("lineageArchiveVerify", || {
@@ -226,70 +235,11 @@ impl ArchiveBuild {
         })?;
         Ok(ArchiveFinalization {
             seal,
+            previous: self.previous,
             prepared: None,
             preparation: None,
             refresh: false,
             _permit: self._permit,
-        })
-    }
-
-    fn start(
-        connection: &CaseWriteSession,
-        session: &mut ProjectionSession,
-        recovered: &RecoveredLineage,
-        cancel: &AtomicBool,
-    ) -> Result<Self> {
-        let manifest = &recovered.pages.manifest;
-        let kind = kind(manifest).ok_or(Error::Binding)?;
-        let source = manifest.binding.receipt.generation().source_revision();
-        let repo = EvidenceLineageRepo::new(connection);
-        let prior_sequence =
-            repo.archive_sequence(&source.case_id, &source.source_id, source.revision, kind)?;
-        let has_history = prior_sequence != 0;
-        let permit = current_pool().try_acquire(
-            Resources {
-                bytes: 40 * 1024 * 1024 + ARCHIVE_HISTORY_FILTER_BYTES * u64::from(has_history),
-                handles: 8 + u64::from(has_history) + u64::from(kind == "native-processing"),
-                ..Default::default()
-            },
-            Some(cancel),
-        )?;
-        let object_version = if kind == "native-processing" {
-            source_kernel::source_runtime::object_version_for_revision(connection, source)?
-        } else {
-            None
-        };
-        let root = connection.case_root()?.ok_or(Error::Binding)?;
-        let previous = if has_history {
-            let previous = repo
-                .archives_for_source(
-                    &source.case_id,
-                    &source.source_id,
-                    source.revision,
-                    prior_sequence,
-                )?
-                .into_iter()
-                .filter(|r| r.seal.kind == kind)
-                .collect();
-            Some(measure_wall("lineageArchiveHistoryIndex", || {
-                session.prepare_assertion_history(connection, previous, cancel)
-            })?)
-        } else {
-            None
-        };
-        let writer = ArchiveWriter::begin(
-            &root,
-            &recovered.pages.identity.publication_sha256,
-            prior_sequence,
-            &manifest.binding.receipt,
-            kind,
-            manifest.fact_count - 1,
-        )?;
-        Ok(Self {
-            writer,
-            previous,
-            object_version,
-            _permit: permit,
         })
     }
 
@@ -365,6 +315,7 @@ fn begin_archive(
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
+    until: Option<Instant>,
 ) -> Result<()> {
     if recovered.archive.is_some() || recovered.archive_finalization.is_some() {
         return Ok(());
@@ -375,7 +326,7 @@ fn begin_archive(
     if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
         return Err(Error::Binding);
     }
-    recovered.archive = Some(ArchiveBuild::start(connection, session, recovered, cancel)?);
+    recovered.archive = ArchiveBuild::start(connection, session, recovered, cancel, until)?;
     Ok(())
 }
 
@@ -391,9 +342,12 @@ pub(super) fn advance(
     one_turn: bool,
 ) -> Result<bool> {
     let until = one_turn.then(|| Instant::now() + ARCHIVE_QUANTUM);
-    begin_archive(connection, recovered, lease, policy, cancel, session)?;
-    if expired(until) {
+    begin_archive(connection, recovered, lease, policy, cancel, session, until)?;
+    if expired(until) || (recovered.archive.is_none() && recovered.archive_finalization.is_none()) {
         return Ok(false);
+    }
+    if let Some(history) = recovered.archive.as_ref().and_then(|a| a.previous.as_ref()) {
+        history.require_current()?;
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
