@@ -1,4 +1,4 @@
-use std::{borrow::Cow, cell::RefCell, collections::HashMap};
+use std::{borrow::Cow, collections::HashMap};
 
 use domain::{
     evidence_lineage::{EvidenceRef, LineageRelationKind},
@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::super::{cache::ReadView, Error, Index, Result};
+use super::super::{registration::budget, Error, Index, Result};
 use super::PreparedIndex;
 
 pub(super) const INSPECTION_SQL: &str =
@@ -91,12 +91,6 @@ struct DecodedInspect {
     first_publication: bool,
 }
 
-#[derive(Default)]
-struct Matches {
-    reference: Option<(usize, u64)>,
-    subjects: Vec<(usize, u64)>,
-}
-
 /// Store only the immutable fields needed to check prior subjects. No evidence
 /// payload, coverage, native metadata or full execution proof is copied.
 pub(super) fn project(
@@ -133,16 +127,16 @@ pub(super) fn project(
 }
 
 impl DecodedInspect {
-    fn matching_reference(&self, case: &str, id: &str) -> Result<Option<EvidenceRef>> {
+    fn matching_reference(&self, case: &str, id: &str) -> Result<EvidenceRef> {
         for reference in std::iter::once(&self.subject)
             .chain(&self.fixed_inputs)
             .chain(std::iter::once(&self.execution_subject))
         {
             if reference.case_id() == case && reference.canonical_id_str() == id {
-                return Ok(Some(reference.clone()));
+                return Ok(reference.clone());
             }
         }
-        Ok(None)
+        Err(Error::Conflict("archive reference identity"))
     }
 }
 
@@ -165,68 +159,26 @@ impl PreparedIndex {
         false
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn inspect_subjects(
-        &mut self,
-        store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        serial: u64,
+        &self,
         count: usize,
         case: &str,
         source: &SourceRevisionRef,
         ids: &[String],
     ) -> Result<HashMap<String, ArchivedSubjectInspect>> {
-        if self.serial != serial || self.registrations.len() < count {
+        if self.registrations.len() < count || case != source.case_id {
             return Err(Error::ArchiveHistoryChanged);
         }
-        let mut out = HashMap::with_capacity(ids.len());
-        if ids.is_empty() {
-            return Ok(out);
-        }
-        if count == 0 {
-            out.extend(ids.iter().cloned().map(|id| (id, Default::default())));
-            return Ok(out);
-        }
-        let matches = self.find_matches(count, source, ids)?;
-        let cached = self.is_cache_valid(store);
-        let mut work: Vec<_> = matches
-            .into_iter()
-            .map(|(id, hits)| {
-                let r_hit = hits.reference;
-                let s_hits = hits.subjects;
-                let key = r_hit.or_else(|| s_hits.first().copied());
-                (key, id, r_hit, s_hits)
-            })
-            .collect();
-        if cached {
-            work.sort_unstable_by_key(|(key, ..)| *key);
-            let conn = &self.locator.as_ref().expect("archive locator").connection;
-            let mut query = conn.prepare_cached(INSPECTION_SQL)?;
-            for (_, id, r_hit, s_hits) in work {
-                let inspected = self.inspect_cached(&mut query, case, id, r_hit, &s_hits)?;
-                out.insert(id.to_owned(), inspected);
-            }
-        } else {
-            for (_, id, r_hit, s_hits) in work {
-                let inspected = self.inspect_live(store, view, case, id, r_hit, &s_hits)?;
-                out.insert(id.to_owned(), inspected);
-            }
-        }
-        Ok(out)
-    }
-
-    fn find_matches<'a>(
-        &self,
-        count: usize,
-        source: &SourceRevisionRef,
-        ids: &'a [String],
-    ) -> Result<HashMap<&'a str, Matches>> {
-        let mut out: HashMap<_, _> = ids
+        let mut out: HashMap<_, ArchivedSubjectInspect> = ids
             .iter()
-            .map(|id| (id.as_str(), Matches::default()))
+            .map(|id| (id.clone(), ArchivedSubjectInspect::default()))
             .collect();
-        let mut keys: Vec<_> = out.keys().copied().collect();
+        if count == 0 || ids.is_empty() {
+            return Ok(out);
+        }
+        let mut keys: Vec<_> = ids.iter().map(String::as_str).collect();
         keys.sort_unstable();
+        keys.dedup();
         let slots: Vec<_> = (0..count)
             .filter(|&slot| {
                 let seal = &self.registrations[slot].seal;
@@ -234,128 +186,103 @@ impl PreparedIndex {
             })
             .collect();
         let conn = &self.locator.as_ref().expect("archive locator").connection;
-        let mut stmt = conn.prepare_cached(
-            "SELECT w.key,l.ordinal FROM json_each(?1) w CROSS JOIN locations l
-             WHERE l.archive=?2 AND l.family=?3 AND l.id=w.value",
-        )?;
-        let code = super::family_code(Index::BySubject).expect("subject family");
+        let mut query = conn.prepare_cached(INSPECTION_SQL)?;
+        let mut bytes = 0;
         for chunk in keys.chunks(256) {
-            for (slot, ordinal, id) in self.reference_locations(&slots, chunk)? {
-                out.get_mut(id)
-                    .expect("requested archive subject")
-                    .reference = Some((slot, ordinal));
-            }
+            let mut references: HashMap<_, _> = self
+                .reference_locations(&slots, chunk)?
+                .into_iter()
+                .map(|(slot, ordinal, id)| (id, (slot, ordinal)))
+                .collect();
             for &slot in &slots {
-                if self.registrations[slot].seal.kind != "native-processing" {
+                let registration = &self.registrations[slot];
+                if registration.seal.kind != "native-processing" {
                     continue;
                 }
                 let wanted = self.filters.candidates(slot, Index::BySubject, chunk);
                 if wanted.is_empty() {
                     continue;
                 }
-                let mut rows = stmt.query(params![serde_json::to_string(&wanted)?, slot, code])?;
-                while let Some(row) = rows.next()? {
-                    let id = wanted[row.get::<_, usize>(0)?];
-                    let hits = out.get_mut(id).expect("requested archive subject");
-                    hits.subjects.push((slot, row.get(1)?));
-                }
+                visit_locations(conn, slot, &wanted, |id, ordinal| {
+                    let record = decode(&mut query, slot, ordinal)?;
+                    if record.subject.canonical_id_str() != id || record.subject.case_id() != case {
+                        return Err(Error::Conflict("archive index identity"));
+                    }
+                    let entry = out.get_mut(id).expect("requested archive subject");
+                    if references.get(id) == Some(&(slot, ordinal)) {
+                        references.remove(id);
+                        budget::charge(&mut bytes, budget::reference(&record.subject))?;
+                        entry.matched_reference = Some(record.subject.clone());
+                    }
+                    if record.relation.requires_input() && record.first_publication {
+                        if entry.outputs.len() >= 4096 {
+                            return Err(Error::Limit("availability references"));
+                        }
+                        let output = ArchivedOutputAssertion {
+                            assertion: record.execution_subject,
+                            subject: record.subject,
+                            fixed_inputs: record.fixed_inputs,
+                            relation: record.relation,
+                            ledger_sequence: registration.sequence,
+                        };
+                        budget::charge(&mut bytes, budget::output(&output))?;
+                        entry.outputs.push(output);
+                    }
+                    Ok(())
+                })?;
             }
-        }
-        for hits in out.values_mut() {
-            hits.subjects.sort_unstable();
-        }
-        Ok(out)
-    }
-
-    fn inspect_cached(
-        &self,
-        query: &mut rusqlite::Statement<'_>,
-        case: &str,
-        id: &str,
-        ref_hit: Option<(usize, u64)>,
-        subject_hits: &[(usize, u64)],
-    ) -> Result<ArchivedSubjectInspect> {
-        let mut out = ArchivedSubjectInspect::default();
-        let mut decode = |slot, ordinal| {
-            read_fields(query, slot, ordinal, |bytes| {
-                Ok(serde_json::from_slice::<DecodedInspect>(bytes)?)
-            })
-        };
-        let mut ref_record = if let Some((slot, ordinal)) = ref_hit {
-            let record = decode(slot, ordinal)?;
-            let matched = record
-                .matching_reference(case, id)?
-                .ok_or(Error::Conflict("archive reference identity"))?;
-            out.matched_reference = Some(matched);
-            Some(record)
-        } else {
-            None
-        };
-        for &(slot, ordinal) in subject_hits {
-            let record = if ref_hit == Some((slot, ordinal)) {
-                ref_record
-                    .take()
-                    .ok_or(Error::Conflict("duplicate archive subject"))?
-            } else {
-                decode(slot, ordinal)?
-            };
-            if record.subject.canonical_id_str() != id {
-                return Err(Error::Conflict("archive index identity"));
-            }
-            if record.relation.requires_input() && record.first_publication {
-                out.outputs.push(ArchivedOutputAssertion {
-                    assertion: record.execution_subject,
-                    subject: record.subject,
-                    fixed_inputs: record.fixed_inputs,
-                    relation: record.relation,
-                    ledger_sequence: self.registrations[slot].sequence,
-                });
-                if out.outputs.len() > 4096 {
-                    return Err(Error::Limit("availability references"));
-                }
+            for (id, (slot, ordinal)) in references {
+                let matched = decode(&mut query, slot, ordinal)?.matching_reference(case, id)?;
+                budget::charge(&mut bytes, budget::reference(&matched))?;
+                out.get_mut(id)
+                    .expect("requested reference")
+                    .matched_reference = Some(matched);
             }
         }
         Ok(out)
     }
+}
 
-    fn inspect_live(
-        &mut self,
-        store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        case: &str,
-        id: &str,
-        ref_hit: Option<(usize, u64)>,
-        subject_hits: &[(usize, u64)],
-    ) -> Result<ArchivedSubjectInspect> {
-        let mut out = ArchivedSubjectInspect::default();
-        if let Some((slot, ordinal)) = ref_hit {
-            let record = self.read_record(store, view, slot, Index::Reference, id, ordinal)?;
-            let mut matched = None;
-            for reference in record.references() {
-                if reference.case_id() == case && reference.canonical_id()? == id {
-                    matched = Some(reference.clone());
-                    break;
-                }
-            }
-            out.matched_reference =
-                Some(matched.ok_or(Error::Conflict("archive reference identity"))?);
+fn decode(
+    query: &mut rusqlite::Statement<'_>,
+    slot: usize,
+    ordinal: u64,
+) -> Result<DecodedInspect> {
+    read_fields(query, slot, ordinal, |bytes| {
+        Ok(serde_json::from_slice(bytes)?)
+    })
+}
+
+fn visit_locations(
+    conn: &rusqlite::Connection,
+    slot: usize,
+    wanted: &[&str],
+    mut visit: impl FnMut(&str, u64) -> Result<()>,
+) -> Result<()> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id,ordinal FROM locations WHERE archive=?1 AND family=?2
+         AND id IN (SELECT value FROM json_each(?3)) AND (id,ordinal)>(?4,?5)
+         ORDER BY id,ordinal LIMIT 256",
+    )?;
+    let code = super::family_code(Index::BySubject).expect("subject family");
+    let keys = serde_json::to_string(wanted)?;
+    let mut cursor = (String::new(), 0u64);
+    loop {
+        let mut page = stmt
+            .query_map(params![slot, code, keys, cursor.0, cursor.1], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if let Some(last) = page.last() {
+            cursor.clone_from(last);
         }
-        for &(slot, ordinal) in subject_hits {
-            let record = self.read_record(store, view, slot, Index::BySubject, id, ordinal)?;
-            if record.relation.requires_input() && record.first_publication {
-                let def = record.version.definition();
-                out.outputs.push(ArchivedOutputAssertion {
-                    assertion: record.execution.subject().clone(),
-                    subject: def.subject.clone(),
-                    fixed_inputs: def.fixed_inputs.clone(),
-                    relation: record.relation,
-                    ledger_sequence: self.registrations[slot].sequence,
-                });
-                if out.outputs.len() > 4096 {
-                    return Err(Error::Limit("availability references"));
-                }
-            }
+        // Keep ordinal order within each subject while reading adjacent projections together.
+        page.sort_unstable_by_key(|(_, ordinal)| *ordinal);
+        for (id, ordinal) in &page {
+            visit(id, *ordinal)?;
         }
-        Ok(out)
+        if page.len() < 256 {
+            return Ok(());
+        }
     }
 }

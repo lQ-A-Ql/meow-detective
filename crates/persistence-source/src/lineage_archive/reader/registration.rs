@@ -14,6 +14,7 @@ use std::{
     path::Path,
 };
 
+pub(super) mod budget;
 mod row;
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
@@ -134,6 +135,15 @@ impl RegistrationWriter {
         if records.is_empty() {
             return Ok(());
         }
+        let subjects: Vec<_> = records.iter().map(RegistrationInput::subject).collect();
+        let inspections = match inspect(&subjects) {
+            Err(Error::Limit(budget::EXPANSION_LIMIT)) if records.len() > 1 => {
+                let (left, right) = records.split_at(records.len() / 2);
+                self.push_batch(left, published_parents, inspect)?;
+                return self.push_batch(right, published_parents, inspect);
+            }
+            result => result?,
+        };
         let parents = records
             .iter()
             .flat_map(|record| {
@@ -148,8 +158,6 @@ impl RegistrationWriter {
             return Err(Error::Conflict("archive parent proof count"));
         }
         let mut answers = answers.into_iter();
-        let subjects: Vec<_> = records.iter().map(RegistrationInput::subject).collect();
-        let inspections = inspect(&subjects)?;
         for record in records {
             let inspected = inspections.get(record.subject().canonical_id_str());
             self.push(record, inspected, &mut |_| {
@@ -314,10 +322,6 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
             observed_bytes += (size.len() + length) as u64;
             digest.update(&size);
             digest.update(&row);
-            if !batch.is_empty() && batch_bytes + length > REGISTRATION_BATCH_BYTES {
-                validate(&mut batch)?;
-                batch_bytes = 0;
-            }
             let generation = self
                 .execution
                 .as_ref()
@@ -325,8 +329,14 @@ impl VerifiedArchiveRecords for VerifiedRegistration {
                 .verification()
                 .receipt()
                 .generation();
-            batch.push(row::decode(&row, generation)?);
-            batch_bytes += length;
+            let (record, expanded) = row::decode(&row, generation)?;
+            let cost = expanded.max(length);
+            if !batch.is_empty() && batch_bytes + cost > REGISTRATION_BATCH_BYTES {
+                validate(&mut batch)?;
+                batch_bytes = 0;
+            }
+            batch.push(record);
+            batch_bytes += cost;
             if batch.len() == REGISTRATION_BATCH_ROWS {
                 validate(&mut batch)?;
                 batch_bytes = 0;

@@ -188,6 +188,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             .ok_or(LineageRepoError::Binding("archive execution binding"))?;
         authority.require_link(tx.transaction(), execution)?;
         let generation = execution.verification().receipt().generation();
+        if generation.case_id() != authority.claim.case_id {
+            return Err(LineageRepoError::Binding("archive execution case"));
+        }
 
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
         let mut probe_elapsed = std::time::Duration::ZERO;
@@ -200,7 +203,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
             }
-            let case = &authority.claim.case_id;
+            let case = generation.case_id();
             let ids = archive_output_candidates(case, generation, batch)?;
             super::register_support::require_object_publications(self.conn, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
@@ -212,8 +215,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 probe_hits += present.outputs.len();
                 reference_hits += present.references.len();
             }
-            present.preload_assertions(self, case, batch, &mut stats)?;
-            for record in batch {
+            present.visit_assertions(self, case, batch, &mut stats, |current, record| {
                 self.validate_archive_registration_record(
                     authority,
                     record,
@@ -221,10 +223,9 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                     cancel,
                     &catalog_contains,
                     &mut parents,
-                    &present,
-                )?;
-            }
-            Ok(())
+                    current,
+                )
+            })
         });
         stats.report();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProbe",

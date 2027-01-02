@@ -7,7 +7,7 @@ use domain::{ArtifactId, FileEntryId, TimelineEventId};
 use persistence_sqlite::repositories::ArchivedOutputAssertion;
 use serde::{Deserialize, Serialize};
 
-use super::{Error, PreparedRow, RegistrationInput, Result};
+use super::{budget, Error, PreparedRow, RegistrationInput, Result};
 
 // The execution receipt owns the common generation. Keep the full identity for
 // references outside that generation, including cross-generation dependencies.
@@ -135,7 +135,7 @@ pub(super) fn encode(
     Ok(())
 }
 
-pub(super) fn decode(bytes: &[u8], generation: &GenerationRef) -> Result<PreparedRow> {
+pub(super) fn decode(bytes: &[u8], generation: &GenerationRef) -> Result<(PreparedRow, usize)> {
     let Row(execution, subject, inputs, historical_parents, prior) = serde_json::from_slice(bytes)?;
     if inputs.len() != historical_parents.len() {
         return Err(Error::Conflict("archive parent proof count"));
@@ -146,11 +146,18 @@ pub(super) fn decode(bytes: &[u8], generation: &GenerationRef) -> Result<Prepare
         .into_iter()
         .map(|input| input.restore(generation))
         .collect::<Result<Vec<_>>>()?;
+    let mut expanded = budget::reference(&execution_subject)
+        + budget::reference(&subject)
+        + fixed_inputs.iter().map(budget::reference).sum::<usize>();
+    budget::charge(&mut expanded, historical_parents.len())?;
     let historical_outputs = prior
         .map(|rows| {
+            if rows.len() > 4096 {
+                return Err(Error::Limit("availability references"));
+            }
             rows.into_iter()
                 .map(|row| {
-                    Ok(ArchivedOutputAssertion {
+                    let output = ArchivedOutputAssertion {
                         assertion: match row.assertion {
                             Some(value) => value.restore(generation)?,
                             None => execution_subject.clone(),
@@ -165,16 +172,21 @@ pub(super) fn decode(bytes: &[u8], generation: &GenerationRef) -> Result<Prepare
                         },
                         relation: row.relation,
                         ledger_sequence: row.sequence,
-                    })
+                    };
+                    budget::charge(&mut expanded, budget::output(&output))?;
+                    Ok(output)
                 })
                 .collect::<Result<Vec<_>>>()
         })
         .transpose()?;
-    Ok(PreparedRow {
-        execution_subject,
-        subject,
-        fixed_inputs,
-        historical_parents,
-        historical_outputs,
-    })
+    Ok((
+        PreparedRow {
+            execution_subject,
+            subject,
+            fixed_inputs,
+            historical_parents,
+            historical_outputs,
+        },
+        expanded,
+    ))
 }

@@ -98,12 +98,18 @@ fn archive_batches_check_current_versions_required_links_and_unpublished_inputs(
     )
     .unwrap();
     let mut stats = QueryStats::default();
+    let mut visited = 0;
     batch
-        .preload_assertions(&repo, "case", &[record], &mut stats)
+        .visit_assertions(&repo, "case", &[record], &mut stats, |current, row| {
+            let historical = row.historical_outputs.unwrap();
+            for (_, children) in current.assertions.resolve(historical)? {
+                assert_eq!(children, vec![subject.clone(), parent.clone()]);
+                visited += 1;
+            }
+            Ok(())
+        })
         .unwrap();
+    assert_eq!(visited, outputs.len());
     assert_eq!((stats.version_queries, stats.input_queries), (2, 2));
     assert_eq!((stats.version_hits, stats.input_hits), (1, 1));
-    for (_, children) in batch.assertions.resolve(&outputs).unwrap() {
-        assert_eq!(children, vec![subject.clone(), parent.clone()]);
-    }
 }

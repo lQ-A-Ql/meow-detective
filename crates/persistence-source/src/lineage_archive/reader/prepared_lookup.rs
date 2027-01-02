@@ -106,15 +106,13 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
         source: &domain::structure::SourceRevisionRef,
         ids: &[String],
     ) -> Result<HashMap<String, ArchivedSubjectInspect>> {
-        self.index.borrow_mut().inspect_subjects(
-            &self.store,
-            &self.view,
-            self.serial,
-            self.count,
-            case,
-            source,
-            ids,
-        )
+        self.require_verified_epoch()?;
+        let results = self
+            .index
+            .borrow()
+            .inspect_subjects(self.count, case, source, ids)?;
+        self.require_verified_epoch()?;
+        Ok(results)
     }
 
     fn scan(

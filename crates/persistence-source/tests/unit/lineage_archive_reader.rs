@@ -888,10 +888,38 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
         0,
         &receipt,
         "native-processing",
-        1,
+        513,
     )
     .unwrap();
     let expected_assertion = execution.subject().clone();
+    for position in 0..512 {
+        writer
+            .append_with_assertion_history(
+                NativeRecord {
+                    version: version.clone(),
+                    relation: LineageRelationKind::ContentDependency,
+                    execution: execution.clone(),
+                    page: "page".into(),
+                    position,
+                    previous: None,
+                    first_publication: false,
+                },
+                |_, _| Ok(None),
+            )
+            .unwrap();
+    }
+    let mut definition = version.definition().clone();
+    definition.payload = serde_json::json!({"revision": 2});
+    let version = AssertionSemanticVersion::new(definition).unwrap();
+    let last_assertion = EvidenceRef::assertion(version.identity().clone()).unwrap();
+    let execution = ExecutionEvidenceLink::new(
+        last_assertion.clone(),
+        execution.run_id(),
+        execution.work_key(),
+        execution.attempt().clone(),
+        execution.verification().clone(),
+    )
+    .unwrap();
     writer
         .append_with_assertion_history(
             NativeRecord {
@@ -899,7 +927,7 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
                 relation: LineageRelationKind::ContentDependency,
                 execution,
                 page: "page".into(),
-                position: 0,
+                position: 512,
                 previous: None,
                 first_publication: false,
             },
@@ -929,7 +957,8 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
     );
     persistence_fjall::instrumentation::disable();
     assert_eq!(inspected.matched_reference.as_ref(), Some(&subject));
-    assert_eq!(inspected.outputs.len(), 1);
+    assert_eq!(inspected.outputs.len(), 2);
+    assert_eq!(inspected.outputs[1].assertion, last_assertion);
     let out = &inspected.outputs[0];
     assert_eq!(out.assertion, expected_assertion);
     assert_eq!(out.subject, subject);

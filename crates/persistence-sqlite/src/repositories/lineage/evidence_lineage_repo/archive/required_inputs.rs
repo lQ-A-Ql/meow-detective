@@ -13,11 +13,13 @@ use super::{
 };
 
 pub(in super::super) type ResolvedOutputs = Vec<(EvidenceRef, Vec<EvidenceRef>)>;
+const BATCH_LIMIT: &str = "archive assertion batch bytes";
 
 #[derive(Default)]
 pub(super) struct CurrentAssertions {
     versions: HashMap<String, AssertionVersionRecord>,
     inputs: HashMap<String, Vec<EvidenceRef>>,
+    bytes: usize,
 }
 
 #[derive(Default)]
@@ -41,7 +43,34 @@ impl QueryStats {
 }
 
 impl RegistrationBatch {
-    pub(super) fn preload_assertions<M: crate::CaseWriteMode>(
+    pub(super) fn visit_assertions<M: crate::CaseWriteMode>(
+        &mut self,
+        repo: &EvidenceLineageRepo<'_, M>,
+        case: &str,
+        mut batch: &[ArchiveRegistrationInput<'_>],
+        stats: &mut QueryStats,
+        mut visit: impl FnMut(&Self, &ArchiveRegistrationInput<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let mut size = batch.len();
+        while !batch.is_empty() {
+            let (part, rest) = batch.split_at(size.min(batch.len()));
+            self.assertions = CurrentAssertions::default();
+            match self.preload_assertions(repo, case, part, stats) {
+                Err(Error::Limit(BATCH_LIMIT)) if part.len() > 1 => {
+                    size = part.len() / 2;
+                    continue;
+                }
+                result => result?,
+            }
+            for record in part {
+                visit(self, record)?;
+            }
+            batch = rest;
+        }
+        Ok(())
+    }
+
+    fn preload_assertions<M: crate::CaseWriteMode>(
         &mut self,
         repo: &EvidenceLineageRepo<'_, M>,
         case: &str,
@@ -76,10 +105,13 @@ impl RegistrationBatch {
             stats.version_queries += 1;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
+                let json: String = row.get(1)?;
+                self.assertions
+                    .charge(json.len() + size_of::<AssertionVersionRecord>())?;
                 let version = EvidenceLineageRepo::<M>::decode_sql_version(
                     case,
                     &id,
-                    (row.get(1)?, row.get(2)?, row.get(3)?),
+                    (json, row.get(2)?, row.get(3)?),
                 )?;
                 if version.version.definition().subject.canonical_id_str() != wanted[id.as_str()] {
                     return Err(Error::Conflict("archive input identity"));
@@ -109,6 +141,14 @@ fn assertion(output: &ArchivedOutputAssertion) -> Result<&AssertionIdentity> {
 }
 
 impl CurrentAssertions {
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.bytes = self.bytes.saturating_add(bytes);
+        if self.bytes > super::super::MAX_LINEAGE_PAGE_BYTES as usize {
+            return Err(Error::Limit(BATCH_LIMIT));
+        }
+        Ok(())
+    }
+
     fn load_links(
         &mut self,
         conn: &rusqlite::Connection,
@@ -118,25 +158,31 @@ impl CurrentAssertions {
     ) -> Result<()> {
         let start = Instant::now();
         let mut statement = conn.prepare_cached(
-            "SELECT w.key,link.input_ref_id,r.reference_json
+            "SELECT w.key,link.input_ref_id,r.reference_json,link.ledger_sequence,link.link_id
              FROM json_each(?2) w CROSS JOIN evidence_support_links link
                 INDEXED BY idx_evidence_support_links_required_assertion
              LEFT JOIN lineage_evidence_refs r
                 ON r.case_id=link.case_id AND r.ref_id=link.input_ref_id
              WHERE link.case_id=?1 AND link.required=1
                 AND link.assertion_version_id=json_extract(w.value,'$[0]')
-                AND link.subject_ref_id=json_extract(w.value,'$[1]')
-             ORDER BY w.key,link.ledger_sequence,link.link_id",
+                AND link.subject_ref_id=json_extract(w.value,'$[1]')",
         )?;
         let mut rows = statement.query(params![case, serde_json::to_string(keys)?])?;
         stats.input_queries += 1;
+        let mut pending = Vec::new();
         while let Some(row) = rows.next()? {
-            let version = keys[row.get::<_, usize>(0)?].0;
-            let input: EvidenceRef = storage::decode(&row.get::<_, String>(2)?)?;
+            let json: String = row.get(2)?;
+            let link: String = row.get(4)?;
+            self.charge(json.len() + link.len() + size_of::<EvidenceRef>())?;
+            let input: EvidenceRef = storage::decode(&json)?;
             if input.case_id() != case || input.canonical_id_str() != row.get::<_, String>(1)? {
                 return Err(Error::Conflict("reference identity"));
             }
-            let inputs = self.inputs.entry(version.to_owned()).or_default();
+            pending.push((row.get::<_, usize>(0)?, row.get::<_, u64>(3)?, link, input));
+        }
+        pending.sort_unstable_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+        for (position, _, _, input) in pending {
+            let inputs = self.inputs.entry(keys[position].0.to_owned()).or_default();
             if inputs.len() >= 4096 {
                 return Err(Error::Limit("availability references"));
             }
