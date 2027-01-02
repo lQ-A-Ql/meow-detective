@@ -37,3 +37,17 @@ foreach ($pair in @(
     }
     Write-Host "$($pair.Rust) $rustVersion / $($pair.Npm) $npmVersion : aligned"
 }
+
+$tauriPkg = @($packages | Where-Object { $_.Groups[1].Value -match '(?m)^name\s*=\s*"tauri"\s*$' })
+$tauriVersion = [regex]::Match($tauriPkg[0].Groups[1].Value, '(?m)^version\s*=\s*"([^"]+)"\s*$').Groups[1].Value
+$tauriRelease = [regex]::Match($tauriVersion, '^(\d+\.\d+)\.\d+(?:[-+].*)?$').Groups[1].Value
+$workflowPath = Join-Path $repoRoot '.github/workflows/release-portable.yml'
+$workflow = Get-Content -LiteralPath $workflowPath -Raw -Encoding UTF8
+$cliMatch = [regex]::Match($workflow, 'tauri-cli\s+--version\s+(\d+\.\d+)\.(\d+)(?:[-+][^\s]+)?')
+if (-not $cliMatch.Success) {
+    throw "Could not find pinned tauri-cli version in .github/workflows/release-portable.yml"
+}
+if ($cliMatch.Groups[1].Value -ne $tauriRelease) {
+    throw "Mismatched tauri-cli $($cliMatch.Groups[1].Value).$($cliMatch.Groups[2].Value) in release-portable.yml vs tauri $tauriVersion in Cargo.lock"
+}
+Write-Host "tauri $tauriVersion / release-portable.yml tauri-cli $($cliMatch.Groups[1].Value).$($cliMatch.Groups[2].Value) : aligned"

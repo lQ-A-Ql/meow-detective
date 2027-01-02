@@ -1,7 +1,7 @@
 fn main() {
     #[cfg(feature = "emulation")]
     prepare_embedded_maintenance();
-    let windows = tauri_build::WindowsAttributes::new_without_app_manifest();
+    let windows = tauri_build::WindowsAttributes::new_without_app_manifest().static_vc_runtime(true);
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
         .expect("failed to build Tauri application resources");
 

@@ -247,37 +247,119 @@ function Find-ProvenanceViolations {
   return $violations.ToArray()
 }
 
+function Get-EnclosingTypeName {
+  param(
+    [Parameter(Mandatory = $true)][string]$Source,
+    [Parameter(Mandatory = $true)][int]$Index,
+    [Parameter(Mandatory = $true)][string]$HeaderPattern
+  )
+
+  $depth = 0
+  for ($pos = $Index - 1; $pos -ge 0; $pos--) {
+    $ch = $Source[$pos]
+    if ($ch -eq '}') {
+      $depth++
+    } elseif ($ch -eq '{') {
+      if ($depth -eq 0) {
+        $headerStart = $Source.LastIndexOf("`n", [Math]::Max(0, $pos - 1))
+        if ($headerStart -lt 0) { $headerStart = 0 } else { $headerStart++ }
+        $header = $Source.Substring($headerStart, $pos - $headerStart).Trim()
+        if ($header -match $HeaderPattern) {
+          return $Matches['name']
+        }
+        return ''
+      }
+      $depth--
+    }
+  }
+  return ''
+}
+
 function Find-SerializedSecretContractViolations {
   param([Parameter(Mandatory = $true)][string]$Root)
 
   $violations = New-Object System.Collections.Generic.List[string]
-  $dtoRoot = Join-Path $Root 'crates/transport/src/dto'
-  if (-not (Test-Path -LiteralPath $dtoRoot -PathType Container)) {
+  $protoRoot = Join-Path $Root 'proto'
+  $generatedRoot = Join-Path $Root 'crates/transport/src/proto'
+  $transportRoot = Join-Path $Root 'crates/transport/src'
+  $secretNames = 'credential|passphrase|password|recovery_password|fvek|tweak|volume_key|key_package|persisted_key_blob|key_material'
+
+  if (-not (Test-Path -LiteralPath $protoRoot -PathType Container)) {
+    $violations.Add('[secret-dto] proto/ directory is missing; cannot verify secret transport contract')
     return $violations.ToArray()
   }
-  $fieldPattern = '(?m)^\s*pub\s+(?<field>credential|passphrase|password|recovery_password|fvek|tweak|volume_key|key_package|persisted_key_blob|key_material)\s*:'
-  foreach ($file in Get-ChildItem -LiteralPath $dtoRoot -Recurse -File -Filter '*.rs') {
+  if (-not (Test-Path -LiteralPath $generatedRoot -PathType Container)) {
+    $violations.Add('[secret-dto] crates/transport/src/proto/ directory is missing; cannot verify secret transport contract')
+    return $violations.ToArray()
+  }
+
+  $protoFiles = @(Get-ChildItem -LiteralPath $protoRoot -Recurse -File -Filter '*.proto')
+  if ($protoFiles.Count -eq 0) {
+    $violations.Add('[secret-dto] proto/ contains no .proto schema files')
+  }
+  $protoFieldPattern = "\b(?<field>$secretNames)\s*=\s*\d+"
+  foreach ($file in $protoFiles) {
     $relative = $file.FullName.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
     $source = Read-Utf8Text -Path $file.FullName
-    foreach ($match in [regex]::Matches($source, $fieldPattern)) {
-      $prefix = $source.Substring(0, $match.Index)
-      $lineEnd = $source.IndexOf("`n", $match.Index)
-      if ($lineEnd -lt 0) { $lineEnd = $source.Length }
-      $fieldLine = $source.Substring($match.Index, $lineEnd - $match.Index)
-      $authorizedReveal = $relative -eq 'crates/transport/src/dto/bitlocker.rs' -and
-        $match.Groups['field'].Value -eq 'password' -and
-        $prefix -match '(?ms)pub\s+struct\s+RecoveryPasswordReconstructionDto\s*\{(?:(?!^\}).)*$' -and
-        $fieldLine -match '^\s*pub\s+password\s*:\s*Option<String>\s*,'
-      $authorizedEmailAccountPassword = $relative -eq 'crates/transport/src/dto/analysis_email.rs' -and
-        $match.Groups['field'].Value -eq 'password' -and
-        $prefix -match '(?ms)pub\s+struct\s+EmailAccountDto\s*\{(?:(?!^\}).)*$' -and
-        $fieldLine -match '^\s*pub\s+password\s*:\s*Option<String>\s*,'
-      if ($authorizedReveal -or $authorizedEmailAccountPassword) {
+    foreach ($match in [regex]::Matches($source, $protoFieldPattern)) {
+      $field = $match.Groups['field'].Value
+      $message = Get-EnclosingTypeName -Source $source -Index $match.Index -HeaderPattern '^message\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*$'
+      $stmtStart = [Math]::Max($source.LastIndexOf("`n", $match.Index), [Math]::Max($source.LastIndexOf(';', $match.Index), $source.LastIndexOf('{', $match.Index)))
+      $decl = $source.Substring($stmtStart + 1, ($match.Index + $match.Length) - ($stmtStart + 1)).Trim()
+      $authorizedCredential = $relative -eq 'proto/meow/bitlocker/v1/bitlocker.proto' -and
+        $message -eq 'CredentialRequest' -and
+        $field -eq 'credential' -and
+        $decl -match '^string\s+credential\s*=\s*\d+$'
+      $authorizedReveal = $relative -eq 'proto/meow/bitlocker/v1/bitlocker.proto' -and
+        $message -eq 'RecoveryPasswordReconstruction' -and
+        $field -eq 'password' -and
+        $decl -match '^optional\s+string\s+password\s*=\s*\d+$'
+      $authorizedEmailPassword = $relative -eq 'proto/meow/analysis/v1/email.proto' -and
+        $message -eq 'EmailAccount' -and
+        $field -eq 'password' -and
+        $decl -match '^optional\s+string\s+password\s*=\s*\d+$'
+      if ($authorizedCredential -or $authorizedReveal -or $authorizedEmailPassword) {
         continue
       }
       $line = Get-LineNumber -Text $source -Index $match.Index
       $violations.Add(
-        "[secret-dto] ${relative}:$line transport DTO field '$($match.Groups['field'].Value)' cannot carry a BitLocker credential"
+        "[secret-dto] ${relative}:$line protobuf field '$field' in '$message' cannot carry a BitLocker credential"
+      )
+    }
+  }
+
+  $generatedFiles = @(Get-ChildItem -LiteralPath $generatedRoot -Recurse -File -Filter '*.rs')
+  if ($generatedFiles.Count -eq 0) {
+    $violations.Add('[secret-dto] crates/transport/src/proto/ contains no generated .rs files')
+  }
+  $rsFieldPattern = "(?m)^\s*pub\s+(?<field>$secretNames)\s*:"
+  foreach ($file in Get-ChildItem -LiteralPath $transportRoot -Recurse -File -Filter '*.rs') {
+    $relative = $file.FullName.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
+    $source = Read-Utf8Text -Path $file.FullName
+    foreach ($match in [regex]::Matches($source, $rsFieldPattern)) {
+      $field = $match.Groups['field'].Value
+      $struct = Get-EnclosingTypeName -Source $source -Index $match.Index -HeaderPattern '^pub\s+struct\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*$'
+      $lineEnd = $source.IndexOf("`n", $match.Index)
+      if ($lineEnd -lt 0) { $lineEnd = $source.Length }
+      $fieldLine = $source.Substring($match.Index, $lineEnd - $match.Index)
+      $authorizedCredential = $relative -eq 'crates/transport/src/proto/meow/bitlocker/v1.rs' -and
+        $struct -eq 'CredentialRequest' -and
+        $field -eq 'credential' -and
+        $fieldLine -match '^\s*pub\s+credential\s*:\s*(?:::prost::alloc::string::)?String\s*,'
+      $authorizedReveal = $relative -eq 'crates/transport/src/proto/meow/bitlocker/v1.rs' -and
+        $struct -eq 'RecoveryPasswordReconstruction' -and
+        $field -eq 'password' -and
+        $fieldLine -match '^\s*pub\s+password\s*:\s*(?:::core::option::)?Option<(?:::prost::alloc::string::)?String>\s*,'
+      $authorizedEmailPassword = $relative -eq 'crates/transport/src/proto/meow/analysis/v1.rs' -and
+        $struct -eq 'EmailAccount' -and
+        $field -eq 'password' -and
+        $fieldLine -match '^\s*pub\s+password\s*:\s*(?:::core::option::)?Option<(?:::prost::alloc::string::)?String>\s*,'
+      if ($authorizedCredential -or $authorizedReveal -or $authorizedEmailPassword) {
+        continue
+      }
+      $line = Get-LineNumber -Text $source -Index $match.Index
+      $violations.Add(
+        "[secret-dto] ${relative}:$line transport field '$field' in '$struct' cannot carry a BitLocker credential"
       )
     }
   }
@@ -452,6 +534,20 @@ function New-SelfTestCrate {
     "Commit: $($script:PinnedUpstreamCommit)`n",
     $utf8
   )
+  $protoDir = Join-Path $Root 'proto/meow/bitlocker/v1'
+  $genDir = Join-Path $Root 'crates/transport/src/proto/meow/bitlocker'
+  [void](New-Item -ItemType Directory -Path $protoDir -Force)
+  [void](New-Item -ItemType Directory -Path $genDir -Force)
+  [System.IO.File]::WriteAllText(
+    (Join-Path $protoDir 'bitlocker.proto'),
+    "syntax = `"proto3`";`nmessage VolumeRequest { uint32 partition_index = 1; }`n",
+    $utf8
+  )
+  [System.IO.File]::WriteAllText(
+    (Join-Path $genDir 'v1.rs'),
+    "pub struct VolumeRequest {`n    pub partition_index: u32,`n}`n",
+    $utf8
+  )
 }
 
 function Invoke-SelfTest {
@@ -621,46 +717,99 @@ pub fn dump(plaintext: &[u8]) -> std::io::Result<()> {
     }
 
     New-SelfTestCrate -Root $temp -SecretSource $validSecret
-    $dtoRoot = Join-Path $temp 'crates/transport/src/dto'
-    [void](New-Item -ItemType Directory -Path $dtoRoot -Force)
+    Remove-Item -LiteralPath (Join-Path $temp 'proto') -Recurse -Force
+    $missingProto = @(Find-BitLockerCredentialViolations -Root $temp)
+    if (-not ($missingProto -match '^\[secret-dto\].*proto/ directory is missing')) {
+      throw 'Self-test did not fail closed when proto/ is missing'
+    }
+
+    New-SelfTestCrate -Root $temp -SecretSource $validSecret
+    Remove-Item -LiteralPath (Join-Path $temp 'crates/transport/src/proto') -Recurse -Force
+    $missingGen = @(Find-BitLockerCredentialViolations -Root $temp)
+    if (-not ($missingGen -match '^\[secret-dto\].*crates/transport/src/proto/ directory is missing')) {
+      throw 'Self-test did not fail closed when crates/transport/src/proto/ is missing'
+    }
+
+    New-SelfTestCrate -Root $temp -SecretSource $validSecret
+    $protoBitlockerDir = Join-Path $temp 'proto/meow/bitlocker/v1'
+    $protoEmailDir = Join-Path $temp 'proto/meow/analysis/v1'
+    $genBitlockerDir = Join-Path $temp 'crates/transport/src/proto/meow/bitlocker'
+    $genEmailDir = Join-Path $temp 'crates/transport/src/proto/meow/analysis'
+    [void](New-Item -ItemType Directory -Path $protoEmailDir -Force)
+    [void](New-Item -ItemType Directory -Path $genEmailDir -Force)
     [System.IO.File]::WriteAllText(
-      (Join-Path $dtoRoot 'bitlocker.rs'),
-      "pub struct RequestDto {`n    pub credential: String,`n    pub key_package: Vec<u8>,`n}`n",
+      (Join-Path $protoBitlockerDir 'bitlocker.proto'),
+      "message Request {`n  string credential = 1;`n  bytes key_package = 2;`n}`n",
       [System.Text.UTF8Encoding]::new($false)
     )
-    $secretDto = @(Find-BitLockerCredentialViolations -Root $temp)
-    if (-not ($secretDto -match "field 'credential'") -or -not ($secretDto -match "field 'key_package'")) {
-      throw 'Self-test did not reject a serializable BitLocker credential field'
+    $secretProto = @(Find-BitLockerCredentialViolations -Root $temp)
+    if (-not ($secretProto -match "protobuf field 'credential'") -or -not ($secretProto -match "protobuf field 'key_package'")) {
+      throw 'Self-test did not reject unauthorized protobuf credential fields'
     }
 
     [System.IO.File]::WriteAllText(
-      (Join-Path $dtoRoot 'bitlocker.rs'),
-      "pub struct RecoveryPasswordReconstructionDto {`n    pub password: Option<String>,`n}`n",
+      (Join-Path $protoBitlockerDir 'bitlocker.proto'),
+      "message CredentialRequest {`n  string credential = 1;`n}`nmessage RecoveryPasswordReconstruction {`n  optional string password = 2;`n}`n",
       [System.Text.UTF8Encoding]::new($false)
     )
-    $authorizedReveal = @(Find-BitLockerCredentialViolations -Root $temp)
-    if ($authorizedReveal -match '^\[secret-dto\]') {
-      throw 'Self-test rejected the exact transient recovery-password reveal DTO exception'
+    [System.IO.File]::WriteAllText(
+      (Join-Path $protoEmailDir 'email.proto'),
+      "message EmailAccount {`n  optional string password = 12; optional string password_status = 13;`n}`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    $allowedProto = @(Find-BitLockerCredentialViolations -Root $temp)
+    if ($allowedProto -match '^\[secret-dto\]') {
+      throw "Self-test rejected authorized protobuf fields: $($allowedProto -join '; ')"
     }
 
     [System.IO.File]::WriteAllText(
-      (Join-Path $dtoRoot 'analysis_email.rs'),
-      "pub struct EmailAccountDto {`n    pub password: Option<String>,`n}`n",
+      (Join-Path $genBitlockerDir 'v1.rs'),
+      "pub struct Request {`n    pub credential: ::prost::alloc::string::String,`n    pub key_package: Vec<u8>,`n}`n",
       [System.Text.UTF8Encoding]::new($false)
     )
-    $emailAccountPassword = @(Find-BitLockerCredentialViolations -Root $temp)
-    if ($emailAccountPassword -match '^\[secret-dto\]') {
-      throw 'Self-test rejected the EmailAccountDto password field required by the email analysis view'
+    $secretRs = @(Find-BitLockerCredentialViolations -Root $temp)
+    if (-not ($secretRs -match "transport field 'credential'") -or -not ($secretRs -match "transport field 'key_package'")) {
+      throw 'Self-test did not reject unauthorized generated transport credential fields'
     }
 
     [System.IO.File]::WriteAllText(
-      (Join-Path $dtoRoot 'bitlocker.rs'),
-      "pub struct RecoveryPasswordReconstructionDto {`n    pub password: String,`n}`n",
+      (Join-Path $genBitlockerDir 'v1.rs'),
+      "pub struct CredentialRequest {`n    pub credential: ::prost::alloc::string::String,`n}`npub struct RecoveryPasswordReconstruction {`n    pub password: ::core::option::Option<::prost::alloc::string::String>,`n}`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    [System.IO.File]::WriteAllText(
+      (Join-Path $genEmailDir 'v1.rs'),
+      "pub struct EmailAccount {`n    pub password: ::core::option::Option<::prost::alloc::string::String>,`n}`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    $allowedRs = @(Find-BitLockerCredentialViolations -Root $temp)
+    if ($allowedRs -match '^\[secret-dto\]') {
+      throw "Self-test rejected authorized generated transport fields: $($allowedRs -join '; ')"
+    }
+
+    [System.IO.File]::WriteAllText(
+      (Join-Path $protoBitlockerDir 'bitlocker.proto'),
+      "message RecoveryPasswordReconstruction {`n  string password = 2;`n}`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    $nonOptionalProto = @(Find-BitLockerCredentialViolations -Root $temp)
+    if (-not ($nonOptionalProto -match "protobuf field 'password'")) {
+      throw 'Self-test did not reject a non-optional protobuf recovery-password reveal field'
+    }
+
+    [System.IO.File]::WriteAllText(
+      (Join-Path $protoBitlockerDir 'bitlocker.proto'),
+      "message VolumeRequest { uint32 partition_index = 1; }`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
+    [System.IO.File]::WriteAllText(
+      (Join-Path $genBitlockerDir 'v1.rs'),
+      "pub struct RecoveryPasswordReconstruction {`n    pub password: ::prost::alloc::string::String,`n}`n",
       [System.Text.UTF8Encoding]::new($false)
     )
     $unboundedReveal = @(Find-BitLockerCredentialViolations -Root $temp)
-    if (-not ($unboundedReveal -match "field 'password'")) {
-      throw 'Self-test did not reject a non-optional recovery-password reveal field'
+    if (-not ($unboundedReveal -match "transport field 'password'")) {
+      throw 'Self-test did not reject a non-optional generated recovery-password reveal field'
     }
 
     New-SelfTestCrate -Root $temp -SecretSource $validSecret
@@ -695,8 +844,13 @@ pub fn dump(plaintext: &[u8]) -> std::io::Result<()> {
       [System.Text.UTF8Encoding]::new($false)
     )
     Remove-Item -LiteralPath (Join-Path $memorySource 'credential.rs') -Force
-    Remove-Item -LiteralPath (Join-Path $dtoRoot 'bitlocker.rs') -Force
-    Remove-Item -LiteralPath (Join-Path $dtoRoot 'analysis_email.rs') -Force
+    Remove-Item -LiteralPath $protoEmailDir -Recurse -Force
+    Remove-Item -LiteralPath $genEmailDir -Recurse -Force
+    [System.IO.File]::WriteAllText(
+      (Join-Path $genBitlockerDir 'v1.rs'),
+      "pub struct VolumeRequest {`n    pub partition_index: u32,`n}`n",
+      [System.Text.UTF8Encoding]::new($false)
+    )
     $structural = @(Find-BitLockerCredentialViolations -Root $temp)
     if ($structural.Count -ne 0) {
       throw "Self-test rejected the structural memory recovery boundary: $($structural -join '; ')"

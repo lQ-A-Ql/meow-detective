@@ -77,7 +77,7 @@ jobs:
       - name: Package portable executable with signed metadata
         shell: pwsh
         run: |
-          cargo install tauri-cli --version 2.11.2 --locked
+          cargo install tauri-cli --version 2.13.1 --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/portable-release.py package --tag $env:RELEASE_TAG --binary target/release/forensics-desktop.exe
       - name: Sign, verify and generate complete update index
