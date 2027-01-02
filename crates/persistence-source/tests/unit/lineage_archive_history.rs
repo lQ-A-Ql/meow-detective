@@ -163,6 +163,7 @@ fn verified_history_reuses_slots_and_isolates_rewinds_and_failed_extensions() {
         .unwrap();
     let cancel = AtomicBool::new(false);
     let reader = open(dir.path()).unwrap();
+    check_namespace_preparation(dir.path(), &first, &third);
 
     let old_heads = reader
         .prepare_assertion_history(vec![first.clone()], &cancel)
@@ -219,6 +220,36 @@ fn verified_history_reuses_slots_and_isolates_rewinds_and_failed_extensions() {
         writer.append_with_assertion_history(conflict, |_, _| Ok(None)),
         Err(Error::Conflict("archive version content or relation"))
     ));
+}
+
+fn check_namespace_preparation(root: &Path, intact: &Registration, damaged: &Registration) {
+    use persistence_sqlite::{
+        repositories::{EvidenceLineageRepo, ProjectionSession},
+        test_fixtures::insert_case,
+        CaseWriteSession,
+    };
+    let db = CaseWriteSession::open_or_create(&root.join("app.db")).unwrap();
+    db.run_migrations().unwrap();
+    insert_case(&db, "case", "Archive verification").unwrap();
+    let repo = EvidenceLineageRepo::new(&db);
+    let cancel = AtomicBool::new(false);
+    let valid = repo
+        .prepare_archive_registration("case", intact.seal.clone(), &cancel)
+        .unwrap();
+    drop(valid.hold_for_commit().unwrap());
+    assert!(matches!(
+        repo.prepare_archive_registration("case", damaged.seal.clone(), &cancel),
+        Err(Error::Conflict("archive content"))
+    ));
+    let mut session = ProjectionSession::new(&db, "case", 3, 4096).unwrap();
+    let mut pending = session
+        .start_archive_registration(&db, damaged.seal.clone(), &cancel)
+        .unwrap();
+    assert!(matches!(
+        pending.advance(&cancel, None),
+        Err(Error::Conflict("archive content"))
+    ));
+    assert!(pending.finish().is_err());
 }
 
 #[test]
