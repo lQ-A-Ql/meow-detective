@@ -59,7 +59,6 @@ pub(super) fn append_archive_chunk(
         let links = build_execution_links(page, manifest, &positions, cancel, runner)?;
         let mut batch = Vec::with_capacity(positions.len());
         let mut next_remaining = *remaining;
-        let mut should_yield = false;
         for (pos, link) in positions.into_iter().zip(links) {
             let fact = &page.facts[pos];
             repo.validate_archive_record(fact, &link, evidence, build.object_version.as_ref())?;
@@ -74,10 +73,7 @@ pub(super) fn append_archive_chunk(
             });
             next_remaining = pos;
             let row_bytes = verified.fact_byte_len(pos).unwrap_or(0);
-            if throttle.tick(row_bytes, cancel, policy.deadline_unix_ms, until)? {
-                should_yield = true;
-                break;
-            }
+            throttle.check(row_bytes, cancel, policy.deadline_unix_ms)?;
         }
         build.writer.append_batch_with_runner(
             batch,
@@ -86,7 +82,7 @@ pub(super) fn append_archive_chunk(
             runner,
         )?;
         *remaining = next_remaining;
-        if should_yield || until.is_some_and(|end| Instant::now() >= end) {
+        if until.is_some_and(|end| Instant::now() >= end) {
             break;
         }
     }
@@ -131,6 +127,22 @@ fn build_execution_links(
     cancel: &AtomicBool,
     runner: &dyn ArchiveWorkRunner,
 ) -> Result<Vec<domain::evidence_lineage::ExecutionEvidenceLink>> {
+    if !runner.is_parallel() {
+        let mut links = Vec::with_capacity(positions.len());
+        for &pos in positions {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "evidence read cancelled",
+                )));
+            }
+            links.push(crate::publication::execution_link(
+                &manifest.binding,
+                &page.facts[pos],
+            )?);
+        }
+        return Ok(links);
+    }
     let slots: Vec<OnceLock<Result<domain::evidence_lineage::ExecutionEvidenceLink>>> =
         (0..positions.len()).map(|_| OnceLock::new()).collect();
     runner.run_indexed(positions.len(), cancel, &|idx| {

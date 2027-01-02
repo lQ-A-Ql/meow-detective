@@ -197,8 +197,7 @@ fn acquire_extra(
 const CLOCK_CHECK_ROWS: usize = 32;
 const CLOCK_CHECK_BYTES: usize = 256 * 1024;
 
-/// Checks cancel on every item, and checks deadline + scheduler yield every
-/// 32 rows or 256 KiB (whichever comes first).
+/// Checks cancel on every item and deadline every 32 rows or 256 KiB (whichever comes first).
 pub(super) struct YieldThrottle {
     rows: usize,
     bytes: usize,
@@ -209,13 +208,12 @@ impl YieldThrottle {
         Self { rows: 0, bytes: 0 }
     }
 
-    pub(super) fn tick(
+    pub(super) fn check(
         &mut self,
         bytes: usize,
         cancel: &AtomicBool,
         deadline_unix_ms: Option<u64>,
-        until: Option<std::time::Instant>,
-    ) -> LineagePublicationResult<bool> {
+    ) -> LineagePublicationResult<()> {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
             return Err(super::LineagePublicationError::Io(std::io::Error::new(
                 std::io::ErrorKind::Interrupted,
@@ -228,9 +226,8 @@ impl YieldThrottle {
             self.rows = 0;
             self.bytes = 0;
             evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
-            return Ok(until.is_some_and(|end| std::time::Instant::now() >= end));
         }
-        Ok(false)
+        Ok(())
     }
 }
 

@@ -1,4 +1,10 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool, time::Instant};
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    path::PathBuf,
+    sync::{atomic::AtomicBool, Arc, Mutex},
+    time::Instant,
+};
 
 use domain::{structure::SourceRevisionRef, CaseId};
 use persistence_fjall::instrumentation;
@@ -7,9 +13,91 @@ use persistence_sqlite::{
     CaseReadSession,
 };
 
+#[derive(Default)]
+struct FieldRecorder(String);
+
+impl tracing::field::Visit for FieldRecorder {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
+        }
+        let _ = write!(self.0, "{}={value:?}", field.name());
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
+        }
+        let _ = write!(self.0, "{}={value}", field.name());
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
+        }
+        let _ = write!(self.0, "{}={value}", field.name());
+    }
+
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
+        }
+        let _ = write!(self.0, "{}={value}", field.name());
+    }
+
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
+        }
+        let _ = write!(self.0, "{}={value}", field.name());
+    }
+}
+
+struct PostprocessTraceCollector(Arc<Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for PostprocessTraceCollector {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.target() == "meow_import_postprocess"
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        if event.metadata().target() != "meow_import_postprocess" {
+            return;
+        }
+        let mut fields = FieldRecorder::default();
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+}
+
 #[test]
 #[ignore = "requires a completed six-member PVE import and Ready-source replay"]
 fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
+    if std::env::var_os("FORENSICS_PVE_RBD_TRACE").is_some() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = PostprocessTraceCollector(Arc::clone(&lines));
+        tracing::subscriber::with_default(subscriber, run_retained_pve_rbd_replay);
+        for line in lines.lock().unwrap().iter() {
+            eprintln!("[meow_import_postprocess] {line}");
+        }
+    } else {
+        run_retained_pve_rbd_replay();
+    }
+}
+
+fn run_retained_pve_rbd_replay() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_PVE_RBD_CASE_ROOT").unwrap());
     assert!(root.is_absolute());
     let session = CaseReadSession::open(&root.join("app.db")).unwrap();

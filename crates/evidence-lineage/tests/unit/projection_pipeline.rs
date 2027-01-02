@@ -1411,29 +1411,17 @@ fn compute_lanes_runner_matches_between_single_and_multi_cpu_and_honors_cancel()
     });
     assert_eq!(calls.load(Ordering::Relaxed), 0);
 
-    // YieldThrottle checks cancel on every item, and deadline/yield every 32 rows or 256 KiB.
+    // YieldThrottle checks cancel on every item, and deadline every 32 rows or 256 KiB.
     let mut throttle = super::super::record_batch::YieldThrottle::new();
-    let past = std::time::Instant::now()
-        .checked_sub(std::time::Duration::from_secs(1))
-        .unwrap();
+    assert!(throttle.check(1, &AtomicBool::new(true), None).is_err());
     for _ in 0..31 {
-        assert!(!throttle
-            .tick(1, &AtomicBool::new(false), None, Some(past))
-            .unwrap());
+        throttle.check(1, &AtomicBool::new(false), Some(0)).unwrap();
     }
+    assert!(throttle.check(1, &AtomicBool::new(false), Some(0)).is_err());
+    throttle
+        .check(128 * 1024, &AtomicBool::new(false), Some(0))
+        .unwrap();
     assert!(throttle
-        .tick(1, &AtomicBool::new(false), None, Some(past))
-        .unwrap());
-    assert!(!throttle
-        .tick(128 * 1024, &AtomicBool::new(false), None, Some(past))
-        .unwrap());
-    assert!(throttle
-        .tick(128 * 1024, &AtomicBool::new(false), None, Some(past))
-        .unwrap());
-    assert!(throttle
-        .tick(1, &AtomicBool::new(true), None, None)
-        .is_err());
-    assert!(throttle
-        .tick(256 * 1024, &AtomicBool::new(false), Some(0), None)
+        .check(128 * 1024, &AtomicBool::new(false), Some(0))
         .is_err());
 }
