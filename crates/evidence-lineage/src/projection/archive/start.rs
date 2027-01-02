@@ -30,14 +30,7 @@ impl ArchiveBuild {
             Some(cancel),
         )?;
         let previous = if prior_sequence != 0 {
-            if let Some(end) = until {
-                if !measure_wall("lineageArchiveLookupTurn", || {
-                    session.advance_archive_lookup(connection, cancel, end)
-                })? {
-                    return Ok(None);
-                }
-            }
-            let previous = repo
+            let previous: Vec<_> = repo
                 .archives_for_source(
                     &source.case_id,
                     &source.source_id,
@@ -47,6 +40,20 @@ impl ArchiveBuild {
                 .into_iter()
                 .filter(|r| r.seal.kind == kind)
                 .collect();
+            if let Some(end) = until {
+                if !measure_wall("lineageArchiveLookupTurn", || {
+                    session.advance_source_archive_lookup(
+                        connection,
+                        source,
+                        Some(kind),
+                        prior_sequence,
+                        cancel,
+                        end,
+                    )
+                })? {
+                    return Ok(None);
+                }
+            }
             Some(measure_wall("lineageArchiveHistoryIndex", || {
                 session.prepare_assertion_history(connection, previous, cancel)
             })?)

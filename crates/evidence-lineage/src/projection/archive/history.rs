@@ -5,8 +5,8 @@ use persistence_sqlite::repositories::{
     LineageRepoResult, VerifiedLineagePage,
 };
 
-const CHUNK_ROWS: usize = 256;
-const CHUNK_BYTES: usize = 1024 * 1024;
+const CHUNK_ROWS: usize = 4_096;
+const CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct HistoryBatch {

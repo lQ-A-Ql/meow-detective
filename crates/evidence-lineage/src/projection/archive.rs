@@ -171,13 +171,6 @@ impl ArchiveFinalization {
         until: Option<Instant>,
     ) -> Result<bool> {
         if self.preparation.is_none() {
-            if let Some(end) = until.filter(|_| self.seal.kind == "native-processing") {
-                if !measure_wall("lineageArchiveLookupTurn", || {
-                    session.advance_archive_lookup(connection, cancel, end)
-                })? {
-                    return Ok(false);
-                }
-            }
             self.preparation = Some(Box::new(measure_wall("lineageArchiveStart", || {
                 session.start_archive_registration(connection, self.seal.clone(), cancel)
             })?));
