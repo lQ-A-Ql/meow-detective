@@ -5,7 +5,7 @@
 
 use std::{
     cell::Cell,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 mod process;
@@ -42,7 +42,7 @@ pub struct StorageCounters {
     pub search_input_validations: u64,
 }
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
+static ENABLED: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static COUNTERS: Cell<StorageCounters> = Cell::new(StorageCounters::default());
@@ -50,12 +50,14 @@ thread_local! {
 
 /// Starts recording on the calling thread and on every other thread.
 pub fn enable() {
-    ENABLED.store(true, Ordering::Relaxed);
+    ENABLED.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Stops all recording.
+/// Stops recording started by a matching [`enable`] call.
 pub fn disable() {
-    ENABLED.store(false, Ordering::Relaxed);
+    let _ = ENABLED.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        Some(n.saturating_sub(1))
+    });
 }
 
 /// Zeroes only the calling thread's counters.
@@ -69,7 +71,7 @@ pub fn snapshot() -> StorageCounters {
 }
 
 fn apply(update: impl Fn(&mut StorageCounters)) {
-    if ENABLED.load(Ordering::Relaxed) {
+    if ENABLED.load(Ordering::Relaxed) > 0 {
         COUNTERS.with(|counters| {
             let mut current = counters.get();
             update(&mut current);
