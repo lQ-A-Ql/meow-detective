@@ -9,8 +9,8 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::resources::Workspace;
 
 use super::{
-    coordinator::Coordinator, frontier::FrontierError, investigation_task::PendingInvestigation,
-    proof_state, ActivityDefinition, ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
+    coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
+    ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
 };
 
 impl<'case> Coordinator<'case> {
@@ -123,9 +123,9 @@ impl<'case> Coordinator<'case> {
 
 pub(super) struct PendingPublication {
     pub key: String,
-    output: ActivityOutput,
-    lineage: Option<evidence_lineage::RecoveredLineage>,
-    permit: Workspace,
+    pub(super) output: ActivityOutput,
+    pub(super) lineage: Option<evidence_lineage::RecoveredLineage>,
+    pub(super) permit: Workspace,
 }
 
 impl PendingPublication {
@@ -137,51 +137,6 @@ impl PendingPublication {
 }
 
 impl<'case> Coordinator<'case> {
-    pub(super) fn advance_publication(
-        &mut self,
-        pending: &mut Option<Box<PendingPublication>>,
-        namespace_writer_outstanding: bool,
-    ) -> Result<(bool, Option<Box<PendingInvestigation>>), RuntimeError> {
-        use super::lineage_completion::{drain_page, PageAdvance};
-
-        let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
-        let _scope = publication.permit.pool().enter();
-        if let Some(lineage) = &mut publication.lineage {
-            match drain_page(
-                &mut self.start,
-                lineage,
-                &mut self.projection,
-                namespace_writer_outstanding,
-            ) {
-                Ok(
-                    PageAdvance::Busy | PageAdvance::PrefetchPending | PageAdvance::WriterPending,
-                ) => return Ok((false, None)),
-                Ok(PageAdvance::Advanced) => return Ok((true, None)),
-                Ok(PageAdvance::Complete) => {}
-                Err(RuntimeError::Target(failure)) => {
-                    let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
-                    self.withhold_output(&publication.key, failure);
-                    return Ok((true, None));
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let PendingPublication {
-            key,
-            output,
-            lineage,
-            permit,
-        } = *pending.take().ok_or(RuntimeError::InvalidOutput)?;
-        let investigation = if self.release_output(&key, output)? {
-            lineage
-                .and_then(evidence_lineage::RecoveredLineage::into_investigation)
-                .map(|lineage| Box::new(PendingInvestigation::new(lineage, permit)))
-        } else {
-            None
-        };
-        Ok((true, investigation))
-    }
-
     pub(super) fn withhold_output(&mut self, key: &str, failure: domain::structure::TargetFailure) {
         self.publishing.remove(key);
         self.states.insert(key.into(), ActivityState::Succeeded);

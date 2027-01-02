@@ -37,12 +37,20 @@ pub struct RunResources {
 
 impl RunResources {
     pub fn new(policy: &StructureResourcePolicy) -> Result<Self, RunResourceError> {
+        Self::with_pool(global_pool(), policy)
+    }
+
+    pub fn with_pool(
+        root_pool: &ResourcePool,
+        policy: &StructureResourcePolicy,
+    ) -> Result<Self, RunResourceError> {
         policy
             .validate()
             .map_err(|_| RunResourceError::InvalidPolicy)?;
+        source_kernel::resources::ensure_storage_reclaimers_registered();
         Ok(Self {
             timeline_digests: Default::default(),
-            workspace: global_pool().bounded_scope(
+            workspace: root_pool.bounded_scope(
                 Resources {
                     bytes: policy.bytes,
                     metadata: policy.bytes,

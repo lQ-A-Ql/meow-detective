@@ -15,6 +15,7 @@ pub(crate) struct Readiness {
     blocked: BTreeSet<String>,
     dispatch_wait: BTreeMap<String, DispatchWait>,
     admission_waits: BTreeMap<String, AdmissionWait>,
+    publication_waits: BTreeMap<String, Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -93,6 +94,7 @@ impl Readiness {
         self.blocked.remove(key);
         self.outstanding.remove(key);
         self.admission_waits.remove(key);
+        self.publication_waits.remove(key);
         self.dependents.retain(|_, dependents| {
             dependents.remove(key);
             !dependents.is_empty()
@@ -158,6 +160,7 @@ impl Readiness {
 
     pub(super) fn finish_dispatch_wait(&mut self, key: &str, operation: &str) {
         self.admission_waits.remove(key);
+        self.publication_waits.remove(key);
         if let Some(wait) = self.dispatch_wait.remove(key) {
             tracing::trace!(
                 target: "meow_import_postprocess",
@@ -174,6 +177,33 @@ impl Readiness {
 
     pub(super) fn clear_admission_wait(&mut self, key: &str) {
         self.admission_waits.remove(key);
+    }
+
+    pub(super) fn note_publication_wait(&mut self, key: &str) {
+        self.publication_waits
+            .entry(key.into())
+            .or_insert_with(Instant::now);
+    }
+
+    pub(super) fn clear_publication_wait(&mut self, key: &str) {
+        self.publication_waits.remove(key);
+    }
+
+    pub(super) fn publication_wait_expired(&self, key: &str) -> bool {
+        self.publication_waits
+            .get(key)
+            .is_some_and(|since| since.elapsed() >= import_core::pipeline::IMPORT_ADMISSION_TIMEOUT)
+    }
+
+    pub(super) fn log_publication_wait_timeout(&self, key: &str) {
+        if let Some(since) = self.publication_waits.get(key) {
+            tracing::warn!(
+                work_key = %key,
+                waited_ms = since.elapsed().as_millis() as u64,
+                reason = "publication_wait_timeout",
+                "Activity publication wait expired"
+            );
+        }
     }
 
     pub(super) fn record_progress(&mut self) {

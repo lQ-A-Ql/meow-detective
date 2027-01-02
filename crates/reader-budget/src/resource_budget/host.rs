@@ -153,7 +153,7 @@ pub fn register_reclaimer(reclaimer: Arc<dyn PressureReclaimer>) {
     reclaimers.push(Arc::downgrade(&reclaimer));
 }
 
-pub(crate) fn reclaim_idle() {
+pub fn reclaim_idle() {
     let reclaimers: Vec<_> = {
         let mut entries = RECLAIMERS.lock().unwrap_or_else(|p| p.into_inner());
         entries.retain(|entry| entry.strong_count() > 0);
@@ -162,7 +162,38 @@ pub(crate) fn reclaim_idle() {
     for reclaimer in reclaimers {
         reclaimer.reclaim_idle();
     }
+    trim_working_set_if_due();
+    invalidate_memory_snapshot();
 }
+
+pub(super) fn invalidate_memory_snapshot() {
+    let mut memory = MEMORY.lock().unwrap_or_else(|p| p.into_inner());
+    *memory = capture();
+}
+
+#[cfg(target_os = "windows")]
+fn trim_working_set_if_due() {
+    static LAST_TRIM: Mutex<Option<Instant>> = Mutex::new(None);
+    const MIN_TRIM_INTERVAL: Duration = Duration::from_secs(2);
+    {
+        let mut last = LAST_TRIM.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        if last.is_some_and(|at| now.saturating_duration_since(at) < MIN_TRIM_INTERVAL) {
+            return;
+        }
+        *last = Some(now);
+    }
+    use windows_sys::Win32::System::{
+        ProcessStatus::K32EmptyWorkingSet, Threading::GetCurrentProcess,
+    };
+    // SAFETY: GetCurrentProcess returns the current-process pseudo-handle, and
+    // K32EmptyWorkingSet only trims resident working-set pages without releasing
+    // or invalidating any live allocations.
+    let _ = unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
+}
+
+#[cfg(not(target_os = "windows"))]
+fn trim_working_set_if_due() {}
 
 #[cfg(test)]
 #[path = "../../tests/unit/host_memory.rs"]

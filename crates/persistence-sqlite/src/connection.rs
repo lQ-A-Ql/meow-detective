@@ -244,6 +244,13 @@ pub(crate) fn open_in_memory() -> DbResult<Connection> {
     Ok(conn)
 }
 
+/// Ask SQLite to release idle cached pages across connections.
+pub fn reclaim_idle_memory() -> i32 {
+    // SAFETY: sqlite3_release_memory is thread-safe and only releases
+    // reclaimable internal SQLite page-cache memory without invalidating live handles.
+    unsafe { rusqlite::ffi::sqlite3_release_memory(i32::MAX) }
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/connection.rs"]
 mod tests;

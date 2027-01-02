@@ -268,9 +268,14 @@ impl HostCharges {
             .saturating_sub(self.pending[0]);
         let effective_physical = sample.physical_headroom.saturating_sub(self.pending[0]);
         let effective_commit = sample.commit_headroom.saturating_sub(self.pending[1]);
-        let remaining = sample.growth()[0]
-            .saturating_sub(self.pending[0])
-            .min(effective_commit);
+        let bypass_target = super::super::scope::resident_target_bypassed();
+        let remaining = if bypass_target {
+            effective_physical.min(effective_commit)
+        } else {
+            sample.growth()[0]
+                .saturating_sub(self.pending[0])
+                .min(effective_commit)
+        };
         (
             remaining,
             HostChargeSnapshot {
@@ -280,7 +285,7 @@ impl HostCharges {
                 physical_headroom: Some(sample.physical_headroom),
                 commit_headroom: Some(sample.commit_headroom),
                 pending: self.pending,
-                effective_resident_target_headroom: Some(effective_target),
+                effective_resident_target_headroom: (!bypass_target).then_some(effective_target),
                 effective_physical_headroom: Some(effective_physical),
                 effective_commit_headroom: Some(effective_commit),
             },

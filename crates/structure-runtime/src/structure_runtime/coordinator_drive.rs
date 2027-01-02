@@ -22,6 +22,13 @@ use super::{
 mod publication_queues;
 use publication_queues::PublicationQueues;
 
+enum ReadyDispatch {
+    Continue,
+    Break,
+    Defer,
+    DeferBreak,
+}
+
 impl Coordinator<'_> {
     pub(super) fn drive(&mut self) -> Result<(), RuntimeError> {
         self.drive_window(true)
@@ -71,8 +78,11 @@ impl Coordinator<'_> {
                     && workers.snapshot().outstanding == 0
                     && retained.is_empty()
                     && !self.recovery.is_pending()
-                    && !waiting_for_resources
-                    && (self.start.cancel.load(Ordering::Acquire) || self.frontier.is_empty())
+                    && publications.len() == 0
+                    && (!self.publishing.is_empty()
+                        || (!waiting_for_resources
+                            && (self.start.cancel.load(Ordering::Acquire)
+                                || self.frontier.is_empty())))
                     && self.complete_idle_cycle(&mut rescanned_publications)?
                 {
                     if settle_inventory && !self.start.cancel.load(Ordering::Acquire) {
@@ -157,7 +167,8 @@ impl Coordinator<'_> {
                     activity.work.operation_id == "traverse-native-namespace"
                 })
             });
-            advanced = publications.advance(self, namespace_writer_outstanding)?;
+            let idle_boundary = workers.snapshot().outstanding == 0 && retained.is_empty();
+            advanced = publications.advance(self, namespace_writer_outstanding, idle_boundary)?;
             if advanced {
                 self.readiness.record_progress();
             }
@@ -282,86 +293,114 @@ impl Coordinator<'_> {
             let Some(key) = self.readiness.pop_ready() else {
                 break;
             };
-            if self.states[&key].is_terminal() {
-                continue;
-            }
-            if !self.target_control.plan.needs(&key) {
-                self.fail(
-                    &key,
-                    ActivityState::Cancelled,
-                    TargetFailure::Cancelled {
-                        scope: CancellationScope::Target,
-                    },
-                )?;
-                continue;
-            }
-            let Some(cancel) = self.admission_cancel(&key)? else {
-                continue;
-            };
-            use super::readiness::DispatchDeferral;
-            let deferral = if self
-                .readiness
-                .waiting_on_admission(&key, self.resources.pool().changes().version())
-            {
-                if self.expire_admission_if_timed_out(&key)? {
-                    continue;
-                }
-                Some(DispatchDeferral::Backoff)
-            } else if self.awaiting_publication(&key)? {
-                Some(DispatchDeferral::Publication)
-            } else {
-                None
-            };
-            if let Some(reason) = deferral {
-                self.readiness.note_dispatch_deferral(&key, reason);
-                deferred.push(key);
-                waiting = true;
-                continue;
-            }
-            let definition = self.dag.get(&key).ok_or(RuntimeError::InvalidDefinition)?;
-            let operation = self
-                .start
-                .registry
-                .get(&definition.work.adapter_id, &definition.work.operation_id)
-                .ok_or(RuntimeError::InvalidDefinition)?;
-            let Some(reservation) = operation.try_reserve_dispatch(definition)? else {
-                self.readiness
-                    .note_dispatch_deferral(&key, DispatchDeferral::Publication);
-                deferred.push(key);
-                waiting = true;
-                continue;
-            };
-            let floor = operation.dispatch_floor();
-            let permit = match self.reserve_execution(floor, &cancel) {
-                Ok(permit) => permit,
-                Err(ResourceError::Busy) => {
-                    self.defer_admission(&key, "execution");
-                    if self.expire_admission_if_timed_out(&key)? {
-                        continue;
-                    }
-                    self.readiness
-                        .note_dispatch_deferral(&key, DispatchDeferral::Resources);
+            match self.try_admit_ready_activity(workers, &key)? {
+                ReadyDispatch::Continue => {}
+                ReadyDispatch::Break => break,
+                ReadyDispatch::Defer => {
                     deferred.push(key);
                     waiting = true;
-                    if floor != source_kernel::resources::Resources::default() {
-                        // This operation's floor can exceed another ready operation's.
-                        continue;
-                    }
+                }
+                ReadyDispatch::DeferBreak => {
+                    deferred.push(key);
+                    waiting = true;
                     break;
                 }
-                Err(error) => {
-                    self.fail_operation(&key, super::proof_state::classify(error.into_io()))?;
-                    continue;
-                }
-            };
-            if !self.submit_activity_item(workers, &key, permit, cancel, reservation)? {
-                break;
             }
         }
         for key in deferred {
             self.readiness.defer_ready(key);
         }
         Ok(waiting)
+    }
+
+    fn try_admit_ready_activity(
+        &mut self,
+        workers: &mut ActivityWorkerPool<'_, Workspace>,
+        key: &str,
+    ) -> Result<ReadyDispatch, RuntimeError> {
+        if self.states[key].is_terminal() {
+            return Ok(ReadyDispatch::Continue);
+        }
+        if !self.target_control.plan.needs(key) {
+            self.fail(
+                key,
+                ActivityState::Cancelled,
+                TargetFailure::Cancelled {
+                    scope: CancellationScope::Target,
+                },
+            )?;
+            return Ok(ReadyDispatch::Continue);
+        }
+        let Some(cancel) = self.admission_cancel(key)? else {
+            return Ok(ReadyDispatch::Continue);
+        };
+        use super::readiness::DispatchDeferral;
+        let deferral = if self
+            .readiness
+            .waiting_on_admission(key, self.resources.pool().changes().version())
+        {
+            if self.expire_admission_if_timed_out(key)? {
+                return Ok(ReadyDispatch::Continue);
+            }
+            Some(DispatchDeferral::Backoff)
+        } else if self.awaiting_publication(key)? {
+            Some(DispatchDeferral::Publication)
+        } else {
+            None
+        };
+        if let Some(reason) = deferral {
+            if matches!(reason, DispatchDeferral::Publication)
+                && self.defer_publication_wait(key)?
+            {
+                return Ok(ReadyDispatch::Continue);
+            }
+            self.readiness.note_dispatch_deferral(key, reason);
+            return Ok(ReadyDispatch::Defer);
+        }
+        let definition = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+        let operation = self
+            .start
+            .registry
+            .get(&definition.work.adapter_id, &definition.work.operation_id)
+            .ok_or(RuntimeError::InvalidDefinition)?;
+        let Some(reservation) = operation.try_reserve_dispatch(definition)? else {
+            if self.defer_publication_wait(key)? {
+                return Ok(ReadyDispatch::Continue);
+            }
+            self.readiness
+                .note_dispatch_deferral(key, DispatchDeferral::Publication);
+            return Ok(ReadyDispatch::Defer);
+        };
+        self.readiness.clear_publication_wait(key);
+        let floor = operation.dispatch_floor();
+        let permit = match self.reserve_execution(floor, &cancel) {
+            Ok(permit) => permit,
+            Err(ResourceError::Busy) => {
+                self.defer_admission(key, "execution");
+                if self.expire_admission_if_timed_out(key)? {
+                    return Ok(ReadyDispatch::Continue);
+                }
+                self.readiness
+                    .note_dispatch_deferral(key, DispatchDeferral::Resources);
+                // This operation's floor can exceed another ready operation's.
+                return Ok(if floor != source_kernel::resources::Resources::default() {
+                    ReadyDispatch::Defer
+                } else {
+                    ReadyDispatch::DeferBreak
+                });
+            }
+            Err(error) => {
+                self.fail_operation(key, super::proof_state::classify(error.into_io()))?;
+                return Ok(ReadyDispatch::Continue);
+            }
+        };
+        Ok(
+            if self.submit_activity_item(workers, key, permit, cancel, reservation)? {
+                ReadyDispatch::Continue
+            } else {
+                ReadyDispatch::Break
+            },
+        )
     }
 
     fn submit_activity_item(
@@ -414,6 +453,16 @@ impl Coordinator<'_> {
             Err(SubmitError::Rejected { error, .. }) => Err(error),
             Err(SubmitError::Full(_) | SubmitError::Stopped(_)) => Err(RuntimeError::InvalidOutput),
         }
+    }
+
+    fn defer_publication_wait(&mut self, key: &str) -> Result<bool, RuntimeError> {
+        self.readiness.note_publication_wait(key);
+        if !self.readiness.publication_wait_expired(key) {
+            return Ok(false);
+        }
+        self.readiness.log_publication_wait_timeout(key);
+        self.fail_operation(key, RuntimeError::Target(TargetFailure::DeadlineExceeded))?;
+        Ok(true)
     }
 
     fn awaiting_publication(&self, key: &str) -> Result<bool, RuntimeError> {

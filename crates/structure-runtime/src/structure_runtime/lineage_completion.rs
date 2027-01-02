@@ -69,8 +69,61 @@ pub(super) enum PageAdvance {
     Busy,
     PrefetchPending,
     WriterPending,
+    Retried,
     Advanced,
     Complete,
+}
+
+pub(super) enum AdmittedAdvance {
+    Deferred,
+    Expired,
+    Advanced,
+    Complete,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn drain_for_coordinator(
+    start: &mut RuntimeStart<'_>,
+    readiness: &mut super::readiness::Readiness,
+    resources: &super::run_resources::RunResources,
+    key: &str,
+    stage: &'static str,
+    recovered: &mut RecoveredLineage,
+    session: &mut persistence_sqlite::repositories::ProjectionSession,
+    namespace_writer_outstanding: bool,
+    allow_resident_target_bypass: bool,
+) -> Result<AdmittedAdvance, RuntimeError> {
+    let _bypass =
+        allow_resident_target_bypass.then(source_kernel::resources::bypass_resident_target);
+    match drain_page(start, recovered, session, namespace_writer_outstanding)? {
+        PageAdvance::Busy => {
+            let version = resources.pool().changes().version();
+            readiness.defer_admission(key, stage, version);
+            if readiness.admission_expired(key) {
+                readiness.log_admission_timeout(key);
+                Ok(AdmittedAdvance::Expired)
+            } else {
+                tracing::debug!(
+                    work_key = %key,
+                    stage,
+                    resource_version = version,
+                    "Archive publication waiting for resource admission"
+                );
+                Ok(AdmittedAdvance::Deferred)
+            }
+        }
+        PageAdvance::PrefetchPending | PageAdvance::WriterPending | PageAdvance::Retried => {
+            Ok(AdmittedAdvance::Deferred)
+        }
+        PageAdvance::Advanced => {
+            readiness.clear_admission_wait(key);
+            Ok(AdmittedAdvance::Advanced)
+        }
+        PageAdvance::Complete => {
+            readiness.clear_admission_wait(key);
+            Ok(AdmittedAdvance::Complete)
+        }
+    }
 }
 
 pub(super) fn drain_page(
@@ -93,6 +146,7 @@ pub(super) fn drain_page(
             match outcome {
                 Ok(report) if report.complete => Ok(PageAdvance::Complete),
                 Ok(report) if report.waiting_for_writer => Ok(PageAdvance::WriterPending),
+                Ok(report) if report.retried => Ok(PageAdvance::Retried),
                 Ok(_) => Ok(PageAdvance::Advanced),
                 Err(LineagePublicationError::PrefetchPending) => Ok(PageAdvance::PrefetchPending),
                 Err(error) => {
@@ -111,9 +165,78 @@ pub(super) fn drain_page(
             Ok(PageAdvance::Busy) => "deferred_resource",
             Ok(PageAdvance::PrefetchPending) => "deferred_prefetch",
             Ok(PageAdvance::WriterPending) => "deferred_namespace_writer",
+            Ok(PageAdvance::Retried) => "retried",
             Err(_) => "error",
         },
     )
+}
+
+impl<'case> super::coordinator::Coordinator<'case> {
+    pub(super) fn advance_publication(
+        &mut self,
+        pending: &mut Option<Box<super::completion_fence::PendingPublication>>,
+        namespace_writer_outstanding: bool,
+        allow_resident_target_bypass: bool,
+    ) -> Result<
+        (
+            bool,
+            Option<Box<super::investigation_task::PendingInvestigation>>,
+        ),
+        RuntimeError,
+    > {
+        let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
+        let _scope = publication.permit.pool().enter();
+        if let Some(lineage) = &mut publication.lineage {
+            let step = drain_for_coordinator(
+                &mut self.start,
+                &mut self.readiness,
+                &self.resources,
+                &publication.key,
+                "publication",
+                lineage,
+                &mut self.projection,
+                namespace_writer_outstanding,
+                allow_resident_target_bypass,
+            );
+            match step {
+                Ok(AdmittedAdvance::Deferred) => return Ok((false, None)),
+                Ok(AdmittedAdvance::Advanced) => return Ok((true, None)),
+                Ok(AdmittedAdvance::Complete) => {}
+                Ok(AdmittedAdvance::Expired) => {
+                    let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
+                    self.withhold_output(
+                        &publication.key,
+                        domain::structure::TargetFailure::DeadlineExceeded,
+                    );
+                    return Ok((true, None));
+                }
+                Err(RuntimeError::Target(failure)) => {
+                    let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
+                    self.withhold_output(&publication.key, failure);
+                    return Ok((true, None));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let super::completion_fence::PendingPublication {
+            key,
+            output,
+            lineage,
+            permit,
+        } = *pending.take().ok_or(RuntimeError::InvalidOutput)?;
+        let investigation = if self.release_output(&key, output)? {
+            lineage
+                .and_then(evidence_lineage::RecoveredLineage::into_investigation)
+                .map(|lineage| {
+                    Box::new(super::investigation_task::PendingInvestigation::new(
+                        lineage, permit,
+                    ))
+                })
+        } else {
+            None
+        };
+        Ok((true, investigation))
+    }
 }
 
 pub(super) fn classify(error: LineagePublicationError) -> RuntimeError {

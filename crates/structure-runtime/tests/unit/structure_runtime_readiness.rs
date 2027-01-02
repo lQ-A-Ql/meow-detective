@@ -151,6 +151,28 @@ fn admission_wait_clears_on_dispatch_and_refreshes_on_forward_progress() {
     assert!(!readiness.admission_waits.contains_key("b"));
 }
 
+#[test]
+fn publication_wait_survives_record_progress_and_clears_on_dispatch_or_completion() {
+    let mut readiness = Readiness::default();
+    let timeout = import_core::pipeline::IMPORT_ADMISSION_TIMEOUT;
+    readiness.note_publication_wait("pub-a");
+    *readiness.publication_waits.get_mut("pub-a").unwrap() -= timeout;
+    assert!(readiness.publication_wait_expired("pub-a"));
+    readiness.record_progress();
+    assert!(readiness.publication_wait_expired("pub-a"));
+    readiness.finish_dispatch_wait("pub-a", "op");
+    assert!(!readiness.publication_wait_expired("pub-a"));
+
+    readiness.note_publication_wait("pub-b");
+    *readiness.publication_waits.get_mut("pub-b").unwrap() -= timeout;
+    readiness.completed("pub-b", ActivityState::Cancelled);
+    assert!(!readiness.publication_wait_expired("pub-b"));
+
+    readiness.note_publication_wait("pub-c");
+    readiness.clear_publication_wait("pub-c");
+    assert!(!readiness.publication_waits.contains_key("pub-c"));
+}
+
 impl super::Readiness {
     pub(crate) fn register(
         &mut self,

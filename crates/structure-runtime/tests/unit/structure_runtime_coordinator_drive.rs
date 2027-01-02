@@ -8,7 +8,7 @@ impl Coordinator<'_> {
     ) -> Result<bool, RuntimeError> {
         let mut queues = PublicationQueues::default();
         queues.canonical.extend(pending.take());
-        let result = queues.advance(self, false);
+        let result = queues.advance(self, false, false);
         *pending = queues.canonical.pop_front();
         result
     }

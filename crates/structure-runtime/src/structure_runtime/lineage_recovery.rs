@@ -188,30 +188,43 @@ impl Coordinator<'_> {
     pub(super) fn advance_recovery(
         &mut self,
         namespace_writer_outstanding: bool,
+        allow_resident_target_bypass: bool,
     ) -> Result<bool, RuntimeError> {
-        {
+        let expired = {
             let (lineage, permit) = self
                 .recovery
                 .current
                 .as_mut()
                 .ok_or(RuntimeError::InvalidOutput)?;
             let _scope = permit.pool().enter();
-            use lineage_completion::PageAdvance;
-            match lineage_completion::drain_page(
+            let key = lineage.binding().work_key.clone();
+            use lineage_completion::{drain_for_coordinator, AdmittedAdvance};
+            match drain_for_coordinator(
                 &mut self.start,
+                &mut self.readiness,
+                &self.resources,
+                &key,
+                "publication_recovery",
                 lineage,
                 &mut self.projection,
                 namespace_writer_outstanding,
+                allow_resident_target_bypass,
             )? {
-                PageAdvance::Busy | PageAdvance::PrefetchPending | PageAdvance::WriterPending => {
-                    return Ok(false)
-                }
-                PageAdvance::Advanced => return Ok(true),
-                PageAdvance::Complete => {}
+                AdmittedAdvance::Deferred => return Ok(false),
+                AdmittedAdvance::Advanced => return Ok(true),
+                AdmittedAdvance::Expired => true,
+                AdmittedAdvance::Complete => false,
             }
-        }
+        };
         let (lineage, _permit) = self.recovery.current.take().expect("active recovery");
         let binding = lineage.binding();
+        if expired {
+            if binding.owner == *self.start.owner && self.publishing.contains(&binding.work_key) {
+                self.withhold_output(&binding.work_key, TargetFailure::DeadlineExceeded);
+                return Ok(true);
+            }
+            return Err(RuntimeError::Target(TargetFailure::DeadlineExceeded));
+        }
         if binding.owner == *self.start.owner && self.publishing.contains(&binding.work_key) {
             self.restore_output(&binding.work_key)?;
         }

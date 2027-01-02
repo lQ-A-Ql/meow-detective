@@ -425,6 +425,41 @@ fn retire_idle_store(registry: &mut Registry, path: PathBuf) -> Arc<RetiredStore
     retired
 }
 
+/// Evict exclusively owned idle cached source stores under memory pressure.
+/// Transient overlays are retired before catalog base stores, and all drops run
+/// outside the global registry lock.
+pub fn reclaim_idle_source_stores() -> usize {
+    let Some(registry) = REGISTRY.get() else {
+        return 0;
+    };
+    let retired = {
+        let Ok(mut registry) = registry.lock() else {
+            return 0;
+        };
+        registry
+            .retiring
+            .retain(|_, store| store.strong_count() > 0);
+        let mut candidates = registry
+            .stores
+            .iter()
+            .filter(|(path, cached)| {
+                !registry.retiring.contains_key(*path)
+                    && Arc::strong_count(&cached.store) == 1
+                    && cached.store.is_exclusively_owned()
+            })
+            .map(|(path, cached)| (cached.catalog_base, cached.last_used, path.clone()))
+            .collect::<Vec<_>>();
+        candidates.sort_unstable();
+        candidates
+            .into_iter()
+            .map(|(_, _, path)| retire_idle_store(&mut registry, path))
+            .collect::<Vec<_>>()
+    };
+    let count = retired.len();
+    drop_retired_stores(retired);
+    count
+}
+
 #[cfg(test)]
 #[path = "../../tests/unit/storage_registry.rs"]
 mod tests;

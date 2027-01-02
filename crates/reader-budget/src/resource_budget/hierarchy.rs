@@ -1,11 +1,81 @@
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use super::{Inner, ResourceError, ResourcePool, Resources, State, Workspace};
+use super::{
+    HostMemorySnapshot, Inner, ProcessResourcePolicy, ResourceError, ResourcePermit, ResourcePool,
+    Resources, State, Workspace, DEFAULT_BLOCKING_ADMISSION_TIMEOUT,
+};
 
 impl ResourcePool {
+    /// Construct a root pool backed by a caller-supplied host memory sampler.
+    pub fn with_host_headroom(
+        limits: Resources,
+        policy: ProcessResourcePolicy,
+        sampler: Arc<dyn Fn() -> HostMemorySnapshot + Send + Sync>,
+    ) -> Self {
+        let mut pool = Self::new(limits);
+        let inner = Arc::get_mut(&mut pool.0).expect("resource pool is exclusively initialized");
+        inner.host_headroom = Some(Arc::new(move || {
+            sampler().observation(policy, Instant::now())
+        }));
+        pool
+    }
+
+    #[track_caller]
+    pub fn acquire_blocking_timeout(
+        &self,
+        request: Resources,
+        cancel: &AtomicBool,
+        timeout: Duration,
+    ) -> Result<ResourcePermit, ResourceError> {
+        self.admit(
+            request,
+            Some(cancel),
+            Some(timeout),
+            std::panic::Location::caller(),
+        )
+    }
+
+    pub(super) fn blocking_wait(
+        &self,
+        blocking_deadline: Option<Instant>,
+        blocking_timeout: Option<Duration>,
+        request: Resources,
+        caller: &'static std::panic::Location<'static>,
+    ) -> Result<Duration, ResourceError> {
+        let mut wait = match self.0.deadline_unix_ms {
+            Some(deadline) => {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .expect("resource admission clock precedes the Unix epoch")
+                    .as_millis();
+                if now >= u128::from(deadline) {
+                    return Err(ResourceError::DeadlineExceeded);
+                }
+                Duration::from_millis((u128::from(deadline) - now).min(10) as u64)
+            }
+            None => Duration::from_millis(10),
+        };
+        if let Some(deadline) = blocking_deadline {
+            let now = Instant::now();
+            if now >= deadline {
+                tracing::warn!(
+                    waited_ms = blocking_timeout.unwrap_or_default().as_millis() as u64,
+                    requested_bytes = request.bytes,
+                    caller = %caller,
+                    "Blocking evidence resource admission timed out"
+                );
+                return Err(ResourceError::DeadlineExceeded);
+            }
+            wait = wait.min(deadline - now);
+        }
+        Ok(wait)
+    }
     pub fn bounded_scope(
         &self,
         limits: Resources,
@@ -73,8 +143,22 @@ impl ResourcePool {
         reservation_floor: Resources,
         cancel: &AtomicBool,
     ) -> Result<Workspace, ResourceError> {
+        self.workspace_for_timeout(
+            reservation_floor,
+            cancel,
+            DEFAULT_BLOCKING_ADMISSION_TIMEOUT,
+        )
+    }
+
+    /// Admit preparation with an explicit wait limit.
+    pub fn workspace_for_timeout(
+        &self,
+        reservation_floor: Resources,
+        cancel: &AtomicBool,
+        timeout: Duration,
+    ) -> Result<Workspace, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.workspace_for(reservation_floor, cancel);
+            return pool.workspace_for_timeout(reservation_floor, cancel, timeout);
         }
         if let Some(error) = self
             .snapshot()
@@ -84,7 +168,7 @@ impl ResourcePool {
         {
             return Err(error);
         }
-        let parent = self.acquire_blocking(reservation_floor, cancel)?;
+        let parent = self.acquire_blocking_timeout(reservation_floor, cancel, timeout)?;
         Ok(self.child(
             self.0.limits,
             reservation_floor,
@@ -136,6 +220,7 @@ impl ResourcePool {
         &self,
         next: Resources,
         caller: &'static std::panic::Location<'static>,
+        log_busy: bool,
     ) -> Result<bool, ResourceError> {
         let Some(parent) = &self.0.parent else {
             return Ok(true);
@@ -158,18 +243,20 @@ impl ResourcePool {
         let fits = total.fits_growth(state.current, limits);
         if !active || !fits {
             parent.pool.note_host_pressure(state.current, total, limits);
-            parent.pool.log_admission_busy(
-                request,
-                state.current,
-                total,
-                limits,
-                host_diag,
-                active,
-                caller,
-            );
+            if log_busy {
+                parent.pool.log_admission_busy(
+                    request,
+                    state.current,
+                    total,
+                    limits,
+                    host_diag,
+                    active,
+                    caller,
+                );
+            }
             return Ok(false);
         }
-        if !parent.pool.grow_parent(total, caller)? {
+        if !parent.pool.grow_parent(total, caller, log_busy)? {
             return Ok(false);
         }
         parent

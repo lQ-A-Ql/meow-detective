@@ -92,6 +92,33 @@ pub fn run_with_projection_lease(
     run_validated(start, seeds, initial, resources, lease_duration_ms)
 }
 
+pub fn run_with_pool(
+    start: RuntimeStart<'_>,
+    seeds: Vec<CapabilityEntry>,
+    initial: Vec<ActivityDefinition>,
+    root_pool: &source_kernel::resources::ResourcePool,
+) -> Result<RuntimeReport, RuntimeError> {
+    start
+        .request
+        .validate()
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    super::goal_requirements::validate_analysis_profiles(
+        &start.request.goals,
+        &start.request.analysis_profiles,
+    )?;
+    let resources = Arc::new(super::run_resources::RunResources::with_pool(
+        root_pool,
+        &start.request.resource_policy,
+    )?);
+    run_validated(
+        start,
+        seeds,
+        initial,
+        resources,
+        persistence_sqlite::repositories::ProjectionSession::DEFAULT_LEASE_MS,
+    )
+}
+
 pub(crate) fn run_validated(
     start: RuntimeStart<'_>,
     seeds: Vec<CapabilityEntry>,

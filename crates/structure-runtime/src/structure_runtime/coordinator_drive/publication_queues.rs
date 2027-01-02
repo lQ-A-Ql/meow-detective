@@ -53,12 +53,16 @@ impl PublicationQueues {
         &mut self,
         runtime: &mut Coordinator<'_>,
         namespace_writer_outstanding: bool,
+        idle_boundary: bool,
     ) -> Result<bool, RuntimeError> {
+        if idle_boundary {
+            source_kernel::resources::reclaim_idle();
+        }
         let recovering = runtime.recovery.resident() != 0;
         if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
             if let Some(mut task) = self.investigations.pop_front() {
                 self.investigation_turn = false;
-                return match task.advance(runtime)? {
+                return match task.advance(runtime, idle_boundary)? {
                     PageAdvance::Complete => Ok(true),
                     step => {
                         self.investigations.push_back(task);
@@ -70,15 +74,18 @@ impl PublicationQueues {
         self.investigation_turn = true;
         if recovering && (self.recovery_turn || self.canonical.is_empty()) {
             self.recovery_turn = false;
-            return runtime.advance_recovery(namespace_writer_outstanding);
+            return runtime.advance_recovery(namespace_writer_outstanding, idle_boundary);
         }
         let Some(task) = self.next_publication() else {
             return Ok(true);
         };
         self.recovery_turn = true;
         let mut pending = Some(task);
-        let (advanced, investigation) =
-            runtime.advance_publication(&mut pending, namespace_writer_outstanding)?;
+        let (advanced, investigation) = runtime.advance_publication(
+            &mut pending,
+            namespace_writer_outstanding,
+            idle_boundary,
+        )?;
         self.investigations.extend(investigation);
         if let Some(task) = pending {
             // Keep one active private archive warm. The coordinator still polls

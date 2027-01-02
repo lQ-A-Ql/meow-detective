@@ -63,7 +63,7 @@ pub use capability_port::{
 };
 pub(crate) use coordinator::run_validated;
 pub use coordinator::{
-    run, run_with_projection_lease, RuntimeReport, RuntimeStart, RuntimeWindowStats,
+    run, run_with_pool, run_with_projection_lease, RuntimeReport, RuntimeStart, RuntimeWindowStats,
 };
 pub(crate) use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;

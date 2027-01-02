@@ -517,6 +517,70 @@ fn child_pool_rejection_logs_root_host_diagnostics_and_external_caller() {
     assert!(!line.contains("hierarchy.rs"), "{line}");
 }
 
+#[test]
+fn resident_target_bypass_ignores_soft_target_only_and_blocking_waits_expire() {
+    use super::super::{bypass_resident_target, ResourceError, ResourcePool, Resources};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    let bytes = |n| Resources {
+        bytes: n * MIB,
+        ..Default::default()
+    };
+    let policy = policy(ResourceProfile::Standard);
+    let phys_avail = Arc::new(AtomicU64::new(12 * 1024 * MIB));
+    let commit_avail = Arc::new(AtomicU64::new(16 * 1024 * MIB));
+    let phys = Arc::clone(&phys_avail);
+    let commit = Arc::clone(&commit_avail);
+    let root = ResourcePool::with_host_headroom(
+        bytes(2048),
+        policy,
+        Arc::new(move || HostMemorySnapshot {
+            total_physical_bytes: Some(32 * 1024 * MIB),
+            available_physical_bytes: Some(phys.load(Ordering::Acquire)),
+            available_commit_bytes: Some(commit.load(Ordering::Acquire)),
+            resident_bytes: Some(policy.resident_target_bytes.saturating_sub(100 * MIB)),
+            private_bytes: Some(policy.resident_target_bytes.saturating_sub(100 * MIB)),
+            captured_at: Instant::now(),
+        }),
+    );
+
+    assert!(matches!(
+        root.try_acquire(bytes(40), None),
+        Err(ResourceError::Busy)
+    ));
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(
+        root.acquire_blocking_timeout(bytes(40), &cancel, Duration::from_millis(25)),
+        Err(ResourceError::DeadlineExceeded)
+    ));
+    assert!(matches!(
+        root.workspace_for_timeout(bytes(40), &cancel, Duration::from_millis(25)),
+        Err(ResourceError::DeadlineExceeded)
+    ));
+
+    {
+        let _bypass = bypass_resident_target();
+        let permit = root.try_acquire(bytes(40), None).unwrap();
+        drop(permit);
+
+        phys_avail.store(128 * MIB, Ordering::Release);
+        assert!(matches!(
+            root.try_acquire(bytes(40), None),
+            Err(ResourceError::Busy)
+        ));
+        phys_avail.store(12 * 1024 * MIB, Ordering::Release);
+        commit_avail.store(128 * MIB, Ordering::Release);
+        assert!(matches!(
+            root.try_acquire(bytes(40), None),
+            Err(ResourceError::Busy)
+        ));
+    }
+    assert!(matches!(
+        root.try_acquire(bytes(40), None),
+        Err(ResourceError::Busy)
+    ));
+}
+
 struct DebugCapture(Arc<Mutex<Vec<String>>>);
 
 impl tracing::Subscriber for DebugCapture {

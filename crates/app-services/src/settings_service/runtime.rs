@@ -2,8 +2,9 @@
 use std::path::Path;
 
 use source_kernel::resources::{
-    configure_process_profile, configured_process_resource_policy, process_resource_policy,
-    start_resource_pressure_monitor, ProcessResourcePolicy, ResourcePressureMonitor,
+    configure_process_profile, configured_process_resource_policy,
+    ensure_storage_reclaimers_registered, process_resource_policy, start_resource_pressure_monitor,
+    ProcessResourcePolicy, ResourcePressureMonitor,
 };
 
 use super::{read_settings_with_profile_selection, SettingsError};
@@ -21,6 +22,7 @@ impl AppResourceRuntime {
         } else {
             process_resource_policy();
         }
+        ensure_storage_reclaimers_registered();
         Ok(Self {
             _pressure: start_resource_pressure_monitor()?,
         })

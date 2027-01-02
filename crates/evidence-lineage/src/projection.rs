@@ -38,6 +38,7 @@ pub struct LineageDrainReport {
     pub fact_count: u64,
     pub complete: bool,
     pub waiting_for_writer: bool,
+    pub retried: bool,
 }
 
 pub(super) struct ProjectionLease<'a> {
@@ -60,6 +61,7 @@ impl PreparedLineage {
             archive: None,
             archive_finalization: None,
             archive_page: None,
+            archive_retries: 0,
             pages: self.pages,
             snapshot,
             next,
@@ -90,6 +92,7 @@ impl RecoveredLineage {
         self.claim = None;
         self.snapshot = None;
         self.investigation = true;
+        self.archive_retries = 0;
         self.prefetch = None;
         Some(self)
     }
@@ -211,7 +214,7 @@ pub(super) fn drain_with_window(
         claim(connection, recovered, &lease)?;
     }
     if recovered.next.is_some() && archive::uses_archive(recovered) {
-        let waiting_for_writer = drain_archive_window(
+        let (waiting_for_writer, retried) = drain_archive_window(
             connection,
             recovered,
             &lease,
@@ -223,7 +226,7 @@ pub(super) fn drain_with_window(
             page_budget,
             namespace_writer_outstanding,
         )?;
-        return Ok(report(recovered, checkpoint, waiting_for_writer));
+        return Ok(report(recovered, checkpoint, waiting_for_writer, retried));
     }
     let mut published = 0u32;
     let mut target_pages = if one_turn {
@@ -270,7 +273,7 @@ pub(super) fn drain_with_window(
             break;
         }
     }
-    Ok(report(recovered, checkpoint, false))
+    Ok(report(recovered, checkpoint, false, false))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -285,10 +288,10 @@ fn drain_archive_window(
     one_turn: bool,
     page_budget: Option<u32>,
     namespace_writer_outstanding: bool,
-) -> LineagePublicationResult<bool> {
+) -> LineagePublicationResult<(bool, bool)> {
     if investigation {
         archive::investigate(connection, recovered, lease, policy, cancel, session)?;
-        return Ok(false);
+        return Ok((false, false));
     }
     let limit = if one_turn {
         let remaining = recovered
@@ -305,15 +308,16 @@ fn drain_archive_window(
             namespace_writer_outstanding,
         );
         if limit == 0 {
-            return Ok(true);
+            return Ok((true, false));
         }
         Some(limit)
     } else {
         page_budget
     };
-    archive::advance(
+    let retried = archive::advance(
         connection, recovered, lease, policy, cancel, session, limit, one_turn,
-    )
+    )?;
+    Ok((false, retried))
 }
 
 // The last page performs registration; earlier pages only build the private archive.
@@ -426,6 +430,7 @@ fn report(
     recovered: &RecoveredLineage,
     checkpoint: LineageCheckpoint,
     waiting_for_writer: bool,
+    retried: bool,
 ) -> LineageDrainReport {
     LineageDrainReport {
         checkpoint,
@@ -433,6 +438,7 @@ fn report(
         page_count: recovered.pages.manifest.page_count,
         fact_count: recovered.pages.manifest.fact_count,
         waiting_for_writer,
+        retried,
         complete: recovered.next.is_none()
             && recovered.completed_pages == recovered.pages.manifest.page_count,
     }

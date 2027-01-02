@@ -2,10 +2,11 @@
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 pub const MIB: u64 = 1024 * 1024;
 pub const GLOBAL_BYTES: u64 = 1536 * MIB;
+pub const DEFAULT_BLOCKING_ADMISSION_TIMEOUT: Duration = Duration::from_secs(300);
 mod hierarchy;
 mod host;
 mod memory_charge;
@@ -14,8 +15,7 @@ mod profile;
 mod scope;
 mod vector;
 pub use domain::structure::ResourceKind;
-pub(crate) use host::reclaim_idle;
-pub use host::{host_memory_snapshot, HostMemorySnapshot};
+pub use host::{host_memory_snapshot, reclaim_idle, HostMemorySnapshot};
 pub use host::{register_reclaimer, PressureReclaimer};
 pub use memory_charge::MemoryCharge;
 pub use notification::ResourceChange;
@@ -24,7 +24,7 @@ pub use profile::{
     process_resource_policy, validate_process_profile, ProcessResourcePolicy, ProfileError,
     ResourceProfile,
 };
-pub use scope::{current_pool, ResourceScope};
+pub use scope::{bypass_resident_target, current_pool, ResidentTargetBypassGuard, ResourceScope};
 pub use vector::Resources;
 
 const ANALYSIS_WORKER_MEMORY_RESERVATION_MB: u64 = 192;
@@ -276,7 +276,7 @@ impl ResourcePool {
         request: Resources,
         cancel: Option<&AtomicBool>,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, cancel, false, std::panic::Location::caller())
+        self.admit(request, cancel, None, std::panic::Location::caller())
     }
 
     /// Acquire the complete budget at a boundary before holding resources needed by this work.
@@ -286,22 +286,24 @@ impl ResourcePool {
         request: Resources,
         cancel: &AtomicBool,
     ) -> Result<ResourcePermit, ResourceError> {
-        self.admit(request, Some(cancel), true, std::panic::Location::caller())
+        self.acquire_blocking_timeout(request, cancel, DEFAULT_BLOCKING_ADMISSION_TIMEOUT)
     }
 
-    fn admit(
+    pub(crate) fn admit(
         &self,
         request: Resources,
         cancel: Option<&AtomicBool>,
-        blocking: bool,
+        blocking_timeout: Option<Duration>,
         caller: &'static std::panic::Location<'static>,
     ) -> Result<ResourcePermit, ResourceError> {
         if let Some(pool) = self.routed() {
-            return pool.admit(request, cancel, blocking, caller);
+            return pool.admit(request, cancel, blocking_timeout, caller);
         }
         if let Some(error) = request.limit_violation(self.0.limits) {
             return Err(error);
         }
+        let blocking_deadline = blocking_timeout.map(|timeout| std::time::Instant::now() + timeout);
+        let mut last_busy_log: Option<std::time::Instant> = None;
         loop {
             let observed = self.0.changes.version();
             let transaction = self.0.transaction.lock().unwrap_or_else(|p| p.into_inner());
@@ -312,24 +314,14 @@ impl ResourcePool {
             if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
                 return Err(ResourceError::Cancelled);
             }
-            let wait = match self.0.deadline_unix_ms {
-                Some(deadline) => {
-                    let now = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .expect("resource admission clock precedes the Unix epoch")
-                        .as_millis();
-                    if now >= u128::from(deadline) {
-                        return Err(ResourceError::DeadlineExceeded);
-                    }
-                    Duration::from_millis((u128::from(deadline) - now).min(10) as u64)
-                }
-                None => Duration::from_millis(10),
-            };
+            let wait = self.blocking_wait(blocking_deadline, blocking_timeout, request, caller)?;
             let next = state.current.plus(request);
             let (limits, host_diag) = self.limits_with_diag_locked(&mut state);
             self.note_host_pressure(state.current, next, limits);
             let fits = next.fits_growth(state.current, limits);
-            if fits && self.grow_parent(next, caller)? {
+            let log_busy = blocking_timeout.is_none()
+                || last_busy_log.is_none_or(|at| at.elapsed() >= Duration::from_secs(5));
+            if fits && self.grow_parent(next, caller, log_busy)? {
                 let mut recent = host::RecentGrant::default();
                 self.apply_usage(&mut state, next, &mut recent);
                 return Ok(ResourcePermit {
@@ -338,7 +330,7 @@ impl ResourcePool {
                     recent,
                 });
             }
-            if !blocking {
+            if log_busy {
                 if !fits {
                     self.log_admission_busy(
                         request,
@@ -350,6 +342,9 @@ impl ResourcePool {
                         caller,
                     );
                 }
+                last_busy_log = Some(std::time::Instant::now());
+            }
+            if blocking_timeout.is_none() {
                 return Err(ResourceError::Busy);
             }
             drop(state);

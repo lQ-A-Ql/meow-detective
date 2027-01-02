@@ -22,6 +22,7 @@ pub struct RecoveredLineage {
     pub(super) archive: Option<super::projection::ArchiveBuild>,
     pub(super) archive_finalization: Option<super::projection::ArchiveFinalization>,
     pub(super) archive_page: Option<super::projection::ArchivePage>,
+    pub(super) archive_retries: u32,
     pub(super) prefetch: Option<super::page_prefetch::PagePrefetch>,
     pub(super) pages: SealedPages,
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
@@ -114,6 +115,7 @@ pub(super) fn recover_resolved(
         archive: None,
         archive_finalization: None,
         archive_page: None,
+        archive_retries: 0,
         pages: SealedPages {
             identity,
             native,

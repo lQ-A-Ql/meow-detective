@@ -19,11 +19,18 @@ use super::super::{
 };
 use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
 
+mod finalize_step;
 mod history;
 mod parallel;
 mod start;
 
 const ARCHIVE_QUANTUM: Duration = Duration::from_millis(25);
+
+pub(super) enum PrepareOutcome {
+    Pending,
+    Ready,
+    Retried,
+}
 
 pub(in super::super) struct ArchivePage {
     verified: VerifiedLineagePage,
@@ -122,18 +129,18 @@ pub(in super::super) struct ArchiveFinalization {
     previous: Option<Box<dyn persistence_sqlite::repositories::HistoricalAssertionLookup>>,
     pub(super) prepared: Option<persistence_sqlite::repositories::PreparedArchiveRegistration>,
     preparation: Option<Box<persistence_sqlite::repositories::ArchiveRegistrationPreparation>>,
-    refresh: bool,
+    pub(super) refresh: bool,
     _permit: ResourcePermit,
 }
 
 impl ArchiveFinalization {
-    fn prepare(
+    pub(super) fn prepare(
         &mut self,
         connection: &CaseWriteSession,
         session: &mut ProjectionSession,
         cancel: &AtomicBool,
         until: Option<Instant>,
-    ) -> Result<bool> {
+    ) -> Result<PrepareOutcome> {
         let outcome = if self.refresh {
             let prepared = self.prepared.as_mut().ok_or(Error::Binding)?;
             prepared
@@ -154,13 +161,14 @@ impl ArchiveFinalization {
                 self.preparation = None;
                 self.prepared = None;
                 self.refresh = false;
-                Ok(false)
+                Ok(PrepareOutcome::Retried)
             }
             Ok(true) => {
                 self.refresh = false;
-                Ok(true)
+                Ok(PrepareOutcome::Ready)
             }
-            other => other,
+            Ok(false) => Ok(PrepareOutcome::Pending),
+            Err(error) => Err(error),
         }
     }
 
@@ -352,48 +360,14 @@ pub(super) fn advance(
                 }
             }
         }
-        let membership = snapshot.resume_page(&mut current.membership)?;
-        let page = &current.verified;
         if last {
-            let finalization = recovered
-                .archive_finalization
-                .as_mut()
-                .ok_or(Error::Binding)?;
-            if !finalization.is_prepared()
-                && (!finalization.prepare(connection, session, cancel, until)? || one_turn)
-            {
-                return Ok(false);
+            if let Some(outcome) = finalize_step::finalize_last_page(
+                connection, recovered, lease, policy, cancel, session, until, one_turn,
+            )? {
+                return Ok(outcome);
             }
-            let registered = super::archive_finalize::finalize_archive(
-                connection,
-                finalization,
-                &mut recovered.claim,
-                &recovered.pages,
-                lease,
-                policy,
-                cancel,
-                session,
-                page,
-                membership.evidence(),
-            )?;
-            match registered {
-                super::archive_finalize::Registration::Committed => {}
-                super::archive_finalize::Registration::Refresh => {
-                    finalization.refresh = true;
-                    return Ok(false);
-                }
-                super::archive_finalize::Registration::Rebuild => {
-                    drop(membership);
-                    recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
-                    return Ok(false);
-                }
-            }
-            recovered.archive_finalization = None;
         }
-        membership.committed();
-        recovered.next = page.page().previous.clone();
-        recovered.archive_page = None;
-        recovered.completed_pages += 1;
+        snapshot_membership_committed(recovered)?;
         if recovered.next.is_none() || expired(until) {
             break;
         }
@@ -401,7 +375,19 @@ pub(super) fn advance(
     Ok(false)
 }
 
-fn recover_interrupted_archive(
+fn snapshot_membership_committed(recovered: &mut RecoveredLineage) -> Result<()> {
+    let current = recovered.archive_page.as_mut().ok_or(Error::Binding)?;
+    let snapshot = recovered.snapshot.as_mut().ok_or(Error::Binding)?;
+    let membership = snapshot.resume_page(&mut current.membership)?;
+    let previous = current.verified.page().previous.clone();
+    membership.committed();
+    recovered.next = previous;
+    recovered.archive_page = None;
+    recovered.completed_pages += 1;
+    Ok(())
+}
+
+pub(super) fn recover_interrupted_archive(
     connection: &mut CaseWriteSession,
     recovered: &mut RecoveredLineage,
     lease: &ProjectionLease<'_>,
@@ -420,6 +406,7 @@ fn recover_interrupted_archive(
         return Err(Error::ArchiveProgressConflict);
     }
     restarted.claim = recovered.claim.take();
+    restarted.archive_retries = recovered.archive_retries;
     *recovered = restarted;
     Ok(())
 }
