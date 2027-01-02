@@ -23,6 +23,8 @@ pub struct ArchiveWriter {
     keys: ScopeKeyEncoder,
     manifest: String,
     prior_sequence: u64,
+    receipt: domain::evidence_lineage::ReceiptRef,
+    kind: String,
     prepared: Option<Prepared>,
     sealing: Option<progress::Sealing>,
     lookups: PendingLookups,
@@ -180,6 +182,8 @@ impl ArchiveWriter {
             keys,
             manifest: manifest.into(),
             prior_sequence,
+            receipt: receipt.clone(),
+            kind: kind.into(),
             prepared,
             sealing: None,
             lookups,
@@ -203,6 +207,9 @@ impl ArchiveWriter {
         use persistence_sqlite::repositories::HistoricalAssertion;
         if self.sealing.is_some() {
             return Err(Error::Conflict("archive already sealing"));
+        }
+        if record.execution.verification().receipt() != &self.receipt {
+            return Err(Error::Conflict("archive execution receipt"));
         }
         if self.prepared.as_ref().is_some_and(|p| !p.verified()) {
             self.advance_recovery(&std::sync::atomic::AtomicBool::new(false), None)?;
@@ -331,20 +338,43 @@ impl ArchiveWriter {
     }
 
     pub fn seal(
-        mut self,
+        self,
         receipt: &domain::evidence_lineage::ReceiptRef,
         kind: &str,
     ) -> Result<ArchiveSeal> {
+        Ok(self.finish_seal(receipt, kind)?.0)
+    }
+
+    pub fn seal_for_publication(
+        self,
+        receipt: &domain::evidence_lineage::ReceiptRef,
+        kind: &str,
+        reader: &dyn persistence_sqlite::repositories::ArchiveRead,
+    ) -> Result<ArchiveSeal> {
+        let store = Arc::clone(&self.store);
+        let (seal, epoch) = self.finish_seal(receipt, kind)?;
+        super::reader::remember_sealed_index(reader, &store, epoch, &seal)?;
+        Ok(seal)
+    }
+
+    fn finish_seal(
+        mut self,
+        receipt: &domain::evidence_lineage::ReceiptRef,
+        kind: &str,
+    ) -> Result<(ArchiveSeal, u64)> {
+        if receipt != &self.receipt || kind != self.kind {
+            return Err(Error::Binding("archive seal identity"));
+        }
         let source = receipt.generation().source_revision();
         if let Some(prepared) = self.prepared.take() {
-            if prepared.seal.count != self.tree.count {
+            if !prepared.verified() || prepared.seal.count != self.tree.count {
                 return Err(Error::Binding("archive replay count"));
             }
             self.buffer.sync(&self.store)?;
-            return Ok(prepared.seal);
+            return Ok((prepared.seal, prepared.epoch));
         }
         self.advance_seal(&std::sync::atomic::AtomicBool::new(false), None)?;
-        let (root, index_digest) = self
+        let (root, index_digest, epoch) = self
             .sealing
             .take()
             .ok_or(Error::Binding("archive sealing progress"))?
@@ -379,7 +409,7 @@ impl ArchiveWriter {
             record_and_index_ns=self.write_record_ns as u64,
             flush_ns=self.buffer.flush_ns as u64, sync_ns=self.buffer.sync_ns as u64,
             "sealed native records");
-        Ok(seal)
+        Ok((seal, epoch))
     }
 }
 

@@ -6,6 +6,7 @@ use std::{sync::atomic::AtomicBool, time::Instant};
 pub(super) struct Prepared {
     pub seal: ArchiveSeal,
     pub snapshot: SourceReadSnapshot,
+    pub epoch: u64,
     records: Option<scan::RecordScan>,
     indexes: Option<scan::IndexVerification>,
 }
@@ -26,7 +27,7 @@ pub(super) fn find(
     kind: &str,
     count: u64,
 ) -> Result<Option<Prepared>> {
-    let snapshot = store.database().read_snapshot();
+    let (epoch, snapshot) = store.database().read_meta_snapshot();
     let Some(bytes) = snapshot
         .get(KeyspaceName::Meta, &key(manifest, prior_sequence)?)
         .map_err(storage_error)?
@@ -53,6 +54,7 @@ pub(super) fn find(
         Ok(()) => Ok(Some(Prepared {
             seal,
             snapshot,
+            epoch,
             records: Some(scan::RecordScan::default()),
             indexes: Some(scan::IndexVerification::default()),
         })),

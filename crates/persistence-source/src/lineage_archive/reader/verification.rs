@@ -42,7 +42,8 @@ pub(super) struct Verification {
     snapshot: SourceReadSnapshot,
     epoch: u64,
     records: Option<RecordScan>,
-    indexes: IndexVerification,
+    indexes: Option<IndexVerification>,
+    receipt_bound: bool,
     verified: Rc<VerifiedIndexCache>,
     writer: Option<registration::RegistrationWriter>,
     timing: Timing,
@@ -68,7 +69,9 @@ impl Verification {
             snapshot,
             epoch,
             records: Some(RecordScan::default()),
-            indexes: IndexVerification::default(),
+            indexes: (!reader.verified_indexes.contains(epoch, seal))
+                .then(IndexVerification::default),
+            receipt_bound: reader.verified_indexes.written(epoch, seal),
             verified: Rc::clone(&reader.verified_indexes),
             writer: match seal.kind.as_str() {
                 "native-processing" => Some(registration::RegistrationWriter::open(&reader.root)?),
@@ -90,17 +93,17 @@ impl Verification {
             return Ok(true);
         };
         let Some(writer) = self.writer.as_mut() else {
+            let started = Instant::now();
             let done = scan.advance(&self.snapshot, &self.seal, until, |_, value| {
                 check_cancel(cancel)?;
-                let record = super::super::scan::decode_record(&self.seal, value)?;
-                let receipt = record.execution.verification().receipt();
-                let source = receipt.generation().source_revision();
-                if source.source_id != self.seal.source_id || source.revision != self.seal.revision
-                {
-                    return Err(Error::Binding("archive namespace source"));
+                // The writer checked every typed receipt before encoding. RecordScan
+                // still proves the exact bytes, order, count and root on readback.
+                if self.receipt_bound {
+                    return Ok(());
                 }
-                Ok(())
+                registration::verify_namespace_receipt(&self.seal, value)
             })?;
+            self.timing.records += started.elapsed().as_nanos();
             if done {
                 self.records = None;
             }
@@ -169,13 +172,14 @@ impl ArchiveRecordVerification for Verification {
         if !self.advance_records(cancel, until, published, subjects)? {
             return Ok(None);
         }
-        let started = Instant::now();
-        let done = self
-            .indexes
-            .advance(&self.snapshot, &self.seal, until, &|| check_cancel(cancel))?;
-        self.timing.indexes += started.elapsed().as_nanos();
-        if !done {
-            return Ok(None);
+        if let Some(indexes) = &mut self.indexes {
+            let started = Instant::now();
+            let done =
+                indexes.advance(&self.snapshot, &self.seal, until, &|| check_cancel(cancel))?;
+            self.timing.indexes += started.elapsed().as_nanos();
+            if !done {
+                return Ok(None);
+            }
         }
         check_cancel(cancel)?;
         if self.store.database().meta_mutation_epoch() != self.epoch {
@@ -188,9 +192,10 @@ impl ArchiveRecordVerification for Verification {
             .map(|writer| writer.finish(self.seal.count))
             .transpose()?
             .map(|records| Box::new(records) as Box<dyn VerifiedArchiveRecords>);
-        self.verified.record(self.epoch, &self.seal.storage_key);
+        self.verified.record(self.epoch, &self.seal);
         let timing = &self.timing;
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVerifyDetail",
+            kind=%self.seal.kind, reused_indexes=self.indexes.is_none(), receipt_bound=self.receipt_bound,
             facts=self.seal.count, decode_ns=timing.decode as u64,
             record_scan_and_proof_ns=timing.records.saturating_sub(timing.decode + timing.prepare) as u64,
             prepare_ns=timing.prepare as u64, index_scan_ns=timing.indexes as u64,

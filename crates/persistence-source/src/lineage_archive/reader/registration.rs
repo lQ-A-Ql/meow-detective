@@ -82,6 +82,19 @@ pub(super) fn decode_registration_record(
     Ok(record)
 }
 
+pub(super) fn verify_namespace_receipt(
+    seal: &persistence_sqlite::repositories::ArchiveSeal,
+    value: &[u8],
+) -> Result<()> {
+    let record = super::super::scan::decode_record(seal, value)?;
+    let receipt = record.execution.verification().receipt();
+    let source = receipt.generation().source_revision();
+    if source.source_id != seal.source_id || source.revision != seal.revision {
+        return Err(Error::Binding("archive namespace source"));
+    }
+    Ok(())
+}
+
 struct PreparedRow {
     execution_subject: EvidenceRef,
     subject: EvidenceRef,

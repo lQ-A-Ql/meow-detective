@@ -42,6 +42,26 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     }))
 }
 
+/// Only the writer of this exact store can supply the completed index scan.
+pub(super) fn remember_sealed_index(
+    reader: &dyn ArchiveRead,
+    store: &Arc<SourceStore>,
+    epoch: u64,
+    seal: &ArchiveSeal,
+) -> Result<()> {
+    let reader = (reader as &dyn std::any::Any)
+        .downcast_ref::<Reader>()
+        .filter(|reader| Arc::ptr_eq(&reader.store, store))
+        .ok_or(Error::Binding("archive publication store"))?;
+    let (current, snapshot) = store.database().read_meta_snapshot();
+    if current != epoch {
+        return Err(Error::Conflict("archive changed during sealing"));
+    }
+    validate_seal(&snapshot, seal)?;
+    reader.verified_indexes.remember(epoch, seal, true);
+    Ok(())
+}
+
 fn required(snapshot: &SourceReadSnapshot, key: &[u8]) -> Result<Vec<u8>> {
     snapshot
         .get(KeyspaceName::Meta, key)

@@ -228,10 +228,17 @@ pub(super) fn uses_archive(recovered: &RecoveredLineage) -> bool {
 }
 
 impl ArchiveBuild {
-    fn seal(self, manifest: &LineageManifest) -> Result<ArchiveFinalization> {
+    fn seal(
+        self,
+        manifest: &LineageManifest,
+        session: &mut ProjectionSession,
+        connection: &CaseWriteSession,
+    ) -> Result<ArchiveFinalization> {
         let kind = kind(manifest).ok_or(Error::Binding)?;
+        let reader = session.archive_reader_for(connection)?;
         let seal = measure_wall("lineageArchiveSealTurn", || {
-            self.writer.seal(&manifest.binding.receipt, kind)
+            self.writer
+                .seal_for_publication(&manifest.binding.receipt, kind, reader)
         })?;
         Ok(ArchiveFinalization {
             seal,
@@ -383,7 +390,7 @@ pub(super) fn advance(
                     return Ok(false);
                 }
                 let build = recovered.archive.take().ok_or(Error::Binding)?;
-                recovered.archive_finalization = Some(build.seal(manifest)?);
+                recovered.archive_finalization = Some(build.seal(manifest, session, connection)?);
                 if one_turn {
                     return Ok(false);
                 }

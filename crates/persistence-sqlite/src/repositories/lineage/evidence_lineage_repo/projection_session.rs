@@ -131,7 +131,7 @@ impl ProjectionSession {
             .prepare_assertion_history(registrations, cancel)
     }
 
-    pub(super) fn archive_reader_for(
+    pub fn archive_reader_for(
         &mut self,
         session: &crate::CaseWriteSession,
     ) -> LineageRepoResult<&dyn super::archive::ArchiveRead> {

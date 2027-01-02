@@ -198,7 +198,7 @@ pub trait PreparedArchiveLookup {
     ) -> LineageRepoResult<Option<Vec<IndexedRecord>>>;
 }
 
-pub trait ArchiveRead {
+pub trait ArchiveRead: std::any::Any {
     fn advance_lookup(
         &self,
         registrations: &std::rc::Rc<Vec<Registration>>,

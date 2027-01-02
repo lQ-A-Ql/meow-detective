@@ -83,8 +83,27 @@ impl IndexVerification {
         until: Option<Instant>,
         check: &impl Fn() -> Result<()>,
     ) -> Result<bool> {
+        let Some(digest) =
+            self.advance_digest(snapshot, &seal.storage_key, seal.count, until, check)?
+        else {
+            return Ok(false);
+        };
+        if digest != seal.index_digest {
+            return Err(Error::Conflict("archive indexes"));
+        }
+        Ok(true)
+    }
+
+    pub(super) fn advance_digest(
+        &mut self,
+        snapshot: &SourceReadSnapshot,
+        scope: &str,
+        count: u64,
+        until: Option<Instant>,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<Option<String>> {
         let scan = self.scan.get_or_insert_with(IndexScan::new);
-        let done = scan.advance(snapshot, &seal.storage_key, until, |name, key, value| {
+        let done = scan.advance(snapshot, scope, until, |name, key, value| {
             check()?;
             let slot = if name == family(Index::Head) {
                 0
@@ -94,23 +113,19 @@ impl IndexVerification {
                 return Ok(());
             };
             self.counts[slot] += 1;
-            if self.counts[slot] > seal.count {
+            if self.counts[slot] > count {
                 return Err(Error::Conflict("archive history index count"));
             }
-            super::history::history_id(name, &seal.storage_key, seal.count, key, value)?;
+            super::history::history_id(name, scope, count, key, value)?;
             Ok(())
         })?;
-        if done {
-            let digest = self
-                .scan
-                .take()
-                .expect("completed index verification")
-                .finish();
-            if digest != seal.index_digest || self.counts != [seal.count; 2] {
-                return Err(Error::Conflict("archive indexes"));
-            }
+        if !done {
+            return Ok(None);
         }
-        Ok(done)
+        if self.counts != [count; 2] {
+            return Err(Error::Conflict("archive indexes"));
+        }
+        Ok(Some(self.scan.take().expect("verified indexes").finish()))
     }
 }
 

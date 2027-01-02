@@ -2,22 +2,23 @@ use std::{sync::atomic::AtomicBool, time::Instant};
 
 use persistence_fjall::SourceReadSnapshot;
 
-use super::super::{reader::scratch::check_cancel, scan::IndexScan};
+use super::super::{reader::scratch::check_cancel, scan::IndexVerification};
 use super::{ArchiveWriter, Error, Result};
 
 pub(super) struct Sealing {
     root: String,
     snapshot: SourceReadSnapshot,
-    scan: IndexScan,
-    complete: bool,
+    epoch: u64,
+    scan: IndexVerification,
+    digest: Option<String>,
 }
 
 impl Sealing {
-    pub(super) fn finish(self) -> Result<(String, String)> {
-        if !self.complete {
-            return Err(Error::Binding("incomplete archive indexes"));
-        }
-        Ok((self.root, self.scan.finish()))
+    pub(super) fn finish(self) -> Result<(String, String, u64)> {
+        let digest = self
+            .digest
+            .ok_or(Error::Binding("incomplete archive indexes"))?;
+        Ok((self.root, digest, self.epoch))
     }
 }
 
@@ -56,22 +57,25 @@ impl ArchiveWriter {
                 )
             })?;
             self.buffer.flush(&self.store)?;
+            let (epoch, snapshot) = self.store.database().read_meta_snapshot();
             self.sealing = Some(Sealing {
                 root: hex::encode(root),
-                snapshot: self.store.database().read_snapshot(),
-                scan: IndexScan::new(),
-                complete: false,
+                snapshot,
+                epoch,
+                scan: IndexVerification::default(),
+                digest: None,
             });
         }
         let progress = self.sealing.as_mut().expect("started sealing");
-        if !progress.complete {
-            progress.complete =
-                progress
-                    .scan
-                    .advance(&progress.snapshot, &self.scope, until, |_, _, _| {
-                        check_cancel(cancel)
-                    })?;
+        if progress.digest.is_none() {
+            progress.digest = progress.scan.advance_digest(
+                &progress.snapshot,
+                &self.scope,
+                self.tree.count,
+                until,
+                &|| check_cancel(cancel),
+            )?;
         }
-        Ok(progress.complete)
+        Ok(progress.digest.is_some())
     }
 }

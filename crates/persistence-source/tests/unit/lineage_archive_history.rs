@@ -344,7 +344,11 @@ fn assertion_history_batches_share_verified_locations_and_reject_stale_handles()
             .unwrap();
         expected.push((logical_key, version_id, content_sha256));
     }
-    let seal = writer.seal(&receipt, "namespace").unwrap();
+    let reader = open(dir.path()).unwrap();
+    let seal = writer
+        .seal_for_publication(&receipt, "namespace", reader.as_ref())
+        .unwrap();
+    check_index_reuse(dir.path(), reader.as_ref(), &seal);
     let reg = Registration {
         intent: "intent-many".into(),
         sequence: 5,
@@ -352,7 +356,6 @@ fn assertion_history_batches_share_verified_locations_and_reject_stale_handles()
     };
     let store = open_store(dir.path(), false).unwrap();
     let cancel = AtomicBool::new(false);
-    let reader = open(dir.path()).unwrap();
     reader
         .prepare_lookup(std::slice::from_ref(&reg), &cancel)
         .unwrap();
@@ -401,4 +404,36 @@ fn assertion_history_batches_share_verified_locations_and_reject_stale_handles()
         Err(Error::ArchiveHistoryChanged)
     ));
     assert!(history.lookup_many(Index::Version, &versions).is_err());
+}
+
+fn check_index_reuse(
+    root: &Path,
+    reader: &dyn persistence_sqlite::repositories::ArchiveRead,
+    seal: &persistence_sqlite::repositories::ArchiveSeal,
+) {
+    let verify = |reader: &dyn persistence_sqlite::repositories::ArchiveRead| {
+        persistence_fjall::instrumentation::enable();
+        persistence_fjall::instrumentation::reset();
+        let verified = reader
+            .start_verification(seal)
+            .unwrap()
+            .advance(
+                &AtomicBool::new(false),
+                None,
+                &mut |_| panic!("namespace parents"),
+                &mut |_| panic!("namespace subjects"),
+            )
+            .unwrap()
+            .unwrap();
+        drop(verified.proof.hold_for_commit().unwrap());
+        let stats = persistence_fjall::instrumentation::snapshot();
+        persistence_fjall::instrumentation::disable();
+        stats
+    };
+    let fresh = verify(reader);
+    assert_eq!(fresh.scan_calls, 1);
+    assert_eq!(fresh.scan_entries, seal.count);
+    let cold = verify(open(root).unwrap().as_ref());
+    assert_eq!(cold.scan_calls, 10);
+    assert!(cold.scan_entries > fresh.scan_entries);
 }

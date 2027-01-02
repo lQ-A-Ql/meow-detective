@@ -189,7 +189,7 @@ impl PreparedIndex {
                 self.pending = Some(build::PendingArchive::new(
                     registration.clone(),
                     snapshot,
-                    verified.contains(epoch, &registration.seal.storage_key),
+                    verified.contains(epoch, &registration.seal),
                     self.filters.reserve(registration.seal.count),
                 ));
             }
@@ -209,7 +209,7 @@ impl PreparedIndex {
             }
             // Committed scratch rows for the current slot stay outside every
             // lookup's prefix until both the index digest and Merkle root pass.
-            verified.record(stable_epoch, &registration.seal.storage_key);
+            verified.record(stable_epoch, &registration.seal);
             self.registrations.push(registration.clone());
             self.filters
                 .commit(self.pending.take().expect("verified archive").filter);
