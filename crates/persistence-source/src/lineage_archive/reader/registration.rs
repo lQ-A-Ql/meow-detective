@@ -2,25 +2,31 @@ use super::super::{Error, NativeRecord, Result};
 use blake3::Hasher;
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
 use persistence_sqlite::repositories::{
-    ArchiveRegistrationInput, ArchiveSubjectLookup, ArchivedOutputAssertion,
-    ArchivedSubjectInspect, VerifiedArchiveRecords,
+    ArchiveRegistrationInput, ArchiveSubjectLookup, ArchivedOutputAssertion, ArchivedSubjectInspect,
 };
 use persistence_sqlite::DbError;
 use serde::Deserialize;
 use std::{
     cell::RefCell,
     fs::File,
-    io::{BufReader, BufWriter, Read, Seek, Write},
-    path::Path,
+    io::{BufWriter, Write},
+    path::{Path, PathBuf},
 };
 
+mod batch;
+mod batch_cost;
 pub(super) mod budget;
-mod row;
+mod codec;
+mod replay;
+
+use batch::BatchBuilder;
+pub(super) use replay::{InMemoryBatchFrame, VerifiedRegistration, VerifiedStorage};
 
 const MAX_ROW_BYTES: usize = persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES as usize;
 const BUFFER_BYTES: usize = 64 * 1024;
 pub(super) const REGISTRATION_BATCH_ROWS: usize = 256;
 pub(super) const REGISTRATION_BATCH_BYTES: usize = 1024 * 1024;
+pub(super) const DEFAULT_IN_MEMORY_BUDGET: usize = 16 * 1024 * 1024;
 const REGISTRATION_TRACE_INTERVAL: u64 = 16_384;
 
 pub(super) trait RegistrationInput {
@@ -95,7 +101,7 @@ pub(super) fn verify_namespace_receipt(
     Ok(())
 }
 
-struct PreparedRow {
+pub(super) struct PreparedRow {
     execution_subject: EvidenceRef,
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
@@ -115,26 +121,48 @@ impl PreparedRow {
     }
 }
 
+enum WriterStorage {
+    InMemory {
+        batches: Vec<InMemoryBatchFrame>,
+        live_bytes: usize,
+        budget: usize,
+    },
+    Spilled {
+        file: BufWriter<File>,
+        digest: Box<Hasher>,
+        bytes: u64,
+        batch_count: u64,
+        frame_buf: Vec<u8>,
+    },
+}
+
 pub(super) struct RegistrationWriter {
-    file: BufWriter<File>,
-    digest: Hasher,
+    root: PathBuf,
+    storage: WriterStorage,
+    builder: BatchBuilder,
     count: u64,
-    bytes: u64,
-    row: Vec<u8>,
+    dict_entries: u64,
+    raw_ref_uses: u64,
     execution: Option<ExecutionEvidenceLink>,
 }
 
 impl RegistrationWriter {
     pub(super) fn open(root: &Path) -> Result<Self> {
+        Self::with_budget(root, DEFAULT_IN_MEMORY_BUDGET)
+    }
+
+    pub(super) fn with_budget(root: &Path, in_memory_budget: usize) -> Result<Self> {
         Ok(Self {
-            file: BufWriter::with_capacity(
-                BUFFER_BYTES,
-                tempfile::tempfile_in(root).map_err(DbError::Io)?,
-            ),
-            digest: Hasher::new(),
+            root: root.to_owned(),
+            storage: WriterStorage::InMemory {
+                batches: Vec::new(),
+                live_bytes: 0,
+                budget: in_memory_budget,
+            },
+            builder: BatchBuilder::default(),
             count: 0,
-            bytes: 0,
-            row: Vec::new(),
+            dict_entries: 0,
+            raw_ref_uses: 0,
             execution: None,
         })
     }
@@ -189,20 +217,7 @@ impl RegistrationWriter {
         published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
     ) -> Result<()> {
         let link = record.execution();
-        if let Some(expected) = &self.execution {
-            // A record's assertion is row-specific; the execution authority is not.
-            // ExecutionEvidenceLink has already validated each link's own identity.
-            if link.subject().case_id() != expected.subject().case_id()
-                || link.run_id() != expected.run_id()
-                || link.work_key() != expected.work_key()
-                || link.attempt() != expected.attempt()
-                || link.verification().receipt() != expected.verification().receipt()
-            {
-                return Err(Error::Conflict("archive execution binding"));
-            }
-        } else {
-            self.execution = Some(link.clone());
-        }
+        self.bind_execution(link)?;
         let subject = record.subject();
         let fixed_inputs = record.fixed_inputs();
         if !matches!(
@@ -234,8 +249,35 @@ impl RegistrationWriter {
             }
             _ => None,
         };
-        row::encode(&mut self.row, record, historical_parents, archived)?;
-        self.write_encoded_row()
+        if !self
+            .builder
+            .try_push_record(record, &historical_parents, archived)?
+        {
+            self.flush_builder()?;
+            let pushed = self
+                .builder
+                .try_push_record(record, &historical_parents, archived)?;
+            debug_assert!(pushed);
+        }
+        self.count += 1;
+        Ok(())
+    }
+
+    fn bind_execution(&mut self, link: &ExecutionEvidenceLink) -> Result<()> {
+        if let Some(expected) = &self.execution {
+            // A record's assertion is row-specific; the execution authority is not.
+            if link.subject().case_id() != expected.subject().case_id()
+                || link.run_id() != expected.run_id()
+                || link.work_key() != expected.work_key()
+                || link.attempt() != expected.attempt()
+                || link.verification().receipt() != expected.verification().receipt()
+            {
+                return Err(Error::Conflict("archive execution binding"));
+            }
+        } else {
+            self.execution = Some(link.clone());
+        }
+        Ok(())
     }
 
     pub(super) fn set_execution(&mut self, execution: ExecutionEvidenceLink) -> Result<()> {
@@ -261,8 +303,7 @@ impl RegistrationWriter {
         archived: Option<&[super::verification::demand_outputs::CompactOutput]>,
         output_gens: &[domain::evidence_lineage::GenerationRef],
     ) -> Result<()> {
-        row::encode_compact(
-            &mut self.row,
+        if !self.builder.try_push_compact(
             generation,
             exec_key,
             exec_ver,
@@ -271,24 +312,119 @@ impl RegistrationWriter {
             slots,
             parents,
             other_inputs,
-            historical_parents,
+            &historical_parents,
             archived,
             output_gens,
-        )?;
-        self.write_encoded_row()
+        )? {
+            self.flush_builder()?;
+            let pushed = self.builder.try_push_compact(
+                generation,
+                exec_key,
+                exec_ver,
+                subject_kind,
+                subject_local,
+                slots,
+                parents,
+                other_inputs,
+                &historical_parents,
+                archived,
+                output_gens,
+            )?;
+            debug_assert!(pushed);
+        }
+        self.count += 1;
+        Ok(())
     }
 
-    fn write_encoded_row(&mut self) -> Result<()> {
-        if self.row.len() > MAX_ROW_BYTES {
+    fn flush_builder(&mut self) -> Result<()> {
+        if self.builder.is_empty() {
+            return Ok(());
+        }
+        let frame = self.builder.finish();
+        self.dict_entries = self.dict_entries.saturating_add(frame.dict.len() as u64);
+        self.raw_ref_uses = self.raw_ref_uses.saturating_add(frame.raw_ref_uses);
+        let should_spill = match &self.storage {
+            WriterStorage::InMemory {
+                live_bytes, budget, ..
+            } => live_bytes.saturating_add(frame.live_bytes) > *budget,
+            WriterStorage::Spilled { .. } => false,
+        };
+        if should_spill {
+            let generation = self
+                .execution
+                .as_ref()
+                .ok_or(Error::Binding("archive execution binding"))?
+                .verification()
+                .receipt()
+                .generation()
+                .clone();
+            let WriterStorage::InMemory { batches, .. } = std::mem::replace(
+                &mut self.storage,
+                WriterStorage::Spilled {
+                    file: BufWriter::with_capacity(
+                        BUFFER_BYTES,
+                        tempfile::tempfile_in(&self.root).map_err(DbError::Io)?,
+                    ),
+                    digest: Box::new(Hasher::new()),
+                    bytes: 0,
+                    batch_count: 0,
+                    frame_buf: Vec::new(),
+                },
+            ) else {
+                unreachable!()
+            };
+            for buffered in &batches {
+                self.write_spilled(|buf| {
+                    codec::encode_in_memory_frame(buf, buffered, &generation)
+                })?;
+            }
+        }
+        match &mut self.storage {
+            WriterStorage::InMemory {
+                batches,
+                live_bytes,
+                ..
+            } => {
+                let generation = self
+                    .execution
+                    .as_ref()
+                    .ok_or(Error::Binding("archive execution binding"))?
+                    .verification()
+                    .receipt()
+                    .generation()
+                    .clone();
+                *live_bytes = live_bytes.saturating_add(frame.live_bytes);
+                batches.push(InMemoryBatchFrame::from_frame(frame, &generation)?);
+            }
+            WriterStorage::Spilled { .. } => {
+                self.write_spilled(|buf| codec::encode_frame(buf, &frame))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_spilled(&mut self, encode: impl FnOnce(&mut Vec<u8>) -> Result<()>) -> Result<()> {
+        let WriterStorage::Spilled {
+            file,
+            digest,
+            bytes,
+            batch_count,
+            frame_buf,
+        } = &mut self.storage
+        else {
+            unreachable!()
+        };
+        encode(frame_buf)?;
+        if frame_buf.len() > MAX_ROW_BYTES {
             return Err(Error::Limit("archive registration row"));
         }
-        let length = (self.row.len() as u32).to_le_bytes();
-        self.file.write_all(&length).map_err(DbError::Io)?;
-        self.file.write_all(&self.row).map_err(DbError::Io)?;
-        self.digest.update(&length);
-        self.digest.update(&self.row);
-        self.count += 1;
-        self.bytes += (length.len() + self.row.len()) as u64;
+        let len = (frame_buf.len() as u32).to_le_bytes();
+        file.write_all(&len).map_err(DbError::Io)?;
+        file.write_all(frame_buf).map_err(DbError::Io)?;
+        digest.update(&len);
+        digest.update(frame_buf);
+        *bytes = bytes.saturating_add((len.len() + frame_buf.len()) as u64);
+        *batch_count += 1;
         Ok(())
     }
 
@@ -296,127 +432,42 @@ impl RegistrationWriter {
         if self.count != expected {
             return Err(Error::Conflict("archive registration count"));
         }
-        self.file.flush().map_err(DbError::Io)?;
-        let file = self
-            .file
-            .into_inner()
-            .map_err(|error| DbError::Io(error.into_error()))?;
-        Ok(VerifiedRegistration {
-            file: RefCell::new(file),
-            count: self.count,
-            execution: self.execution,
-            bytes: self.bytes,
-            digest: *self.digest.finalize().as_bytes(),
-        })
-    }
-}
-
-pub(super) struct VerifiedRegistration {
-    file: RefCell<File>,
-    execution: Option<ExecutionEvidenceLink>,
-    digest: [u8; 32],
-    count: u64,
-    bytes: u64,
-}
-
-impl VerifiedArchiveRecords for VerifiedRegistration {
-    fn execution(&self) -> Option<&ExecutionEvidenceLink> {
-        self.execution.as_ref()
-    }
-
-    fn visit_batches(
-        &self,
-        visit: &mut dyn FnMut(&[ArchiveRegistrationInput<'_>]) -> Result<()>,
-    ) -> Result<()> {
-        let mut file = self.file.borrow_mut();
-        file.rewind().map_err(DbError::Io)?;
-        let mut reader = BufReader::with_capacity(BUFFER_BYTES, &mut *file);
-        let mut digest = Hasher::new();
-        let mut row = Vec::new();
-        let mut batch = Vec::with_capacity(REGISTRATION_BATCH_ROWS);
-        let mut batch_bytes = 0;
-        let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
-        let mut replay_elapsed = std::time::Duration::ZERO;
-        let mut validation_elapsed = std::time::Duration::ZERO;
-        let mut replay_started = profile.then(std::time::Instant::now);
-        let mut replayed_facts = 0;
-        let mut observed_bytes = 0u64;
-        let mut next_trace = REGISTRATION_TRACE_INTERVAL;
-        let mut validate = |batch: &mut Vec<PreparedRow>| {
-            if let Some(start) = replay_started {
-                replay_elapsed += start.elapsed();
-            }
-            let rows: Vec<_> = batch.iter().map(PreparedRow::input).collect();
-            let started = profile.then(std::time::Instant::now);
-            let result = visit(&rows);
-            if let Some(start) = started {
-                validation_elapsed += start.elapsed();
-            }
-            if profile && result.is_ok() {
-                replayed_facts += batch.len() as u64;
-                if replayed_facts >= next_trace {
-                    tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProgress",
-                        facts = replayed_facts, total_facts = self.count,
-                        replay_ns = replay_elapsed.as_nanos() as u64,
-                        validation_ns = validation_elapsed.as_nanos() as u64,
-                        "archive registration validation in progress");
-                    next_trace += REGISTRATION_TRACE_INTERVAL;
+        self.flush_builder()?;
+        let storage = match self.storage {
+            WriterStorage::InMemory {
+                batches,
+                live_bytes,
+                ..
+            } => VerifiedStorage::InMemory {
+                batches,
+                total_bytes: live_bytes as u64,
+            },
+            WriterStorage::Spilled {
+                mut file,
+                digest,
+                bytes,
+                batch_count,
+                ..
+            } => {
+                file.flush().map_err(DbError::Io)?;
+                let file = file
+                    .into_inner()
+                    .map_err(|error| DbError::Io(error.into_error()))?;
+                VerifiedStorage::Spilled {
+                    file: RefCell::new(file),
+                    digest: *digest.finalize().as_bytes(),
+                    bytes,
+                    batch_count,
                 }
             }
-            replay_started = profile.then(std::time::Instant::now);
-            batch.clear();
-            result
         };
-        for _ in 0..self.count {
-            let mut size = [0; 4];
-            reader.read_exact(&mut size).map_err(DbError::Io)?;
-            let length = u32::from_le_bytes(size) as usize;
-            if length == 0 || length > MAX_ROW_BYTES {
-                return Err(Error::Conflict("archive registration row"));
-            }
-            row.resize(length, 0);
-            reader.read_exact(&mut row).map_err(DbError::Io)?;
-            observed_bytes += (size.len() + length) as u64;
-            digest.update(&size);
-            digest.update(&row);
-            let generation = self
-                .execution
-                .as_ref()
-                .ok_or(Error::Binding("archive execution binding"))?
-                .verification()
-                .receipt()
-                .generation();
-            let (record, expanded) = row::decode(&row, generation)?;
-            let cost = expanded.max(length);
-            if !batch.is_empty() && batch_bytes + cost > REGISTRATION_BATCH_BYTES {
-                validate(&mut batch)?;
-                batch_bytes = 0;
-            }
-            batch.push(record);
-            batch_bytes += cost;
-            if batch.len() == REGISTRATION_BATCH_ROWS {
-                validate(&mut batch)?;
-                batch_bytes = 0;
-            }
-        }
-        let observed = *digest.finalize().as_bytes();
-        if observed != self.digest
-            || observed_bytes != self.bytes
-            || reader.read(&mut [0]).map_err(DbError::Io)? != 0
-        {
-            return Err(Error::Conflict("archive registration spill"));
-        }
-        if !batch.is_empty() {
-            validate(&mut batch)?;
-        }
-        if let Some(start) = replay_started {
-            replay_elapsed += start.elapsed();
-        }
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationInputs",
-            facts = self.count, bytes = self.bytes, replay_ns = replay_elapsed.as_nanos() as u64,
-            validation_ns = validation_elapsed.as_nanos() as u64,
-            "replayed verified archive registration inputs");
-        Ok(())
+        Ok(VerifiedRegistration {
+            storage,
+            execution: self.execution,
+            count: self.count,
+            dict_entries: self.dict_entries,
+            raw_ref_uses: self.raw_ref_uses,
+        })
     }
 }
 
