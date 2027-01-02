@@ -320,11 +320,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
     ) -> LineageRepoResult<ArchiveRegistrationPreparation> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
-        let verification = reader.start_verification(&seal)?;
-        let processing = if seal.kind == "native-processing" {
+        let (verification, processing) = if seal.kind == "native-processing" {
+            let source_registrations =
+                self.archives_for_source(case, &seal.source_id, seal.revision, i64::MAX as u64)?;
             let registrations = std::rc::Rc::new(self.archives(case, i64::MAX as u64)?);
             let history = super::PreparedArchiveHistory {
-                lookup: reader.prepare_lookup(&registrations, cancel)?,
+                lookup: reader.prepare_scoped_lookup(&registrations, &[], cancel)?,
                 registrations,
             };
             let (filter, ref_lookup) = RegistrationReferenceFilter::prepare(
@@ -334,14 +335,23 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 &seal,
                 cancel,
             )?;
-            Some(Processing {
-                history,
-                filter,
-                lookup: ref_lookup,
-                proofs: ParentProofs::new(),
-            })
+            let verification = reader.start_processing_verification(
+                &seal,
+                case,
+                &history.lookup,
+                &source_registrations,
+            )?;
+            (
+                verification,
+                Some(Processing {
+                    history,
+                    filter,
+                    lookup: ref_lookup,
+                    proofs: ParentProofs::new(),
+                }),
+            )
         } else if seal.kind == "namespace" {
-            None
+            (reader.start_verification(&seal)?, None)
         } else {
             return Err(LineageRepoError::Binding("archive kind"));
         };

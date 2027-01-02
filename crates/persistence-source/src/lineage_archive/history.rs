@@ -1,5 +1,4 @@
-use super::{storage_error, Error, Index, Result};
-use persistence_fjall::{decode_key, KeyPart};
+use super::{Error, Index, Result};
 use std::{collections::hash_map::RandomState, hash::BuildHasher};
 
 pub(super) struct HistoryKeys {
@@ -40,28 +39,43 @@ impl HistoryKeys {
     }
 }
 
-pub(super) fn history_id(
-    name: &str,
-    scope: &str,
+pub(super) fn cmp_encoded_id(a: &str, b: &str) -> std::cmp::Ordering {
+    a.len()
+        .cmp(&b.len())
+        .then_with(|| a.as_bytes().cmp(b.as_bytes()))
+}
+
+pub(super) fn parse_index_entry<'a>(
+    prefix: &[u8],
     count: u64,
-    key: &[u8],
+    key: &'a [u8],
     value: &[u8],
-) -> Result<String> {
-    let (decoded_family, parts) = decode_key(key).map_err(storage_error)?;
-    let [KeyPart::Bytes(stored_scope), KeyPart::Bytes(id), KeyPart::U64(ordinal)] =
-        parts.as_slice()
-    else {
-        return Err(Error::Conflict("archive history index key"));
-    };
-    if decoded_family != name
-        || stored_scope != scope.as_bytes()
-        || *ordinal == 0
-        || *ordinal > count
-        || value != ordinal.to_be_bytes()
-    {
+) -> Result<(&'a str, u64)> {
+    let rest = key
+        .strip_prefix(prefix)
+        .ok_or(Error::Conflict("archive history index key"))?;
+    if rest.len() < 14 || rest[0] != 0x01 {
         return Err(Error::Conflict("archive history index key"));
     }
-    String::from_utf8(id.clone()).map_err(|_| Error::Conflict("archive history index identity"))
+    let id_len = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
+    let id_end = 5usize
+        .checked_add(id_len)
+        .ok_or(Error::Conflict("archive history index key"))?;
+    if rest.len() != id_end + 9 || rest[id_end] != 0x13 {
+        return Err(Error::Conflict("archive history index key"));
+    }
+    let ord_bytes = &rest[id_end + 1..id_end + 9];
+    let ordinal = u64::from_be_bytes(
+        ord_bytes
+            .try_into()
+            .map_err(|_| Error::Conflict("archive history index key"))?,
+    );
+    if ordinal == 0 || ordinal > count || value != ord_bytes {
+        return Err(Error::Conflict("archive history index key"));
+    }
+    let id = std::str::from_utf8(&rest[5..id_end])
+        .map_err(|_| Error::Conflict("archive history index identity"))?;
+    Ok((id, ordinal))
 }
 
 #[cfg(test)]

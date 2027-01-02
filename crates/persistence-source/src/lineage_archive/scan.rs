@@ -73,9 +73,15 @@ pub(super) fn verify_full_indexes_checked(
 pub(super) struct IndexVerification {
     scan: Option<IndexScan>,
     counts: [u64; 2],
+    scanned_families: u64,
+    logical_bytes: u64,
 }
 
 impl IndexVerification {
+    pub(super) fn take_stats(&self) -> (u64, u64) {
+        (self.scanned_families, self.logical_bytes)
+    }
+
     pub(super) fn advance(
         &mut self,
         snapshot: &SourceReadSnapshot,
@@ -102,30 +108,48 @@ impl IndexVerification {
         until: Option<Instant>,
         check: &impl Fn() -> Result<()>,
     ) -> Result<Option<String>> {
+        self.advance_digest_with(snapshot, scope, count, until, check, |_, _, _| Ok(()))
+    }
+
+    pub(super) fn advance_digest_with(
+        &mut self,
+        snapshot: &SourceReadSnapshot,
+        scope: &str,
+        count: u64,
+        until: Option<Instant>,
+        check: &impl Fn() -> Result<()>,
+        mut on_entry: impl FnMut(Index, &str, u64) -> Result<()>,
+    ) -> Result<Option<String>> {
         let scan = self.scan.get_or_insert_with(IndexScan::new);
-        let done = scan.advance(snapshot, scope, until, |name, key, value| {
-            check()?;
-            let slot = if name == family(Index::Head) {
-                0
-            } else if name == family(Index::Version) {
-                1
-            } else {
-                return Ok(());
-            };
-            self.counts[slot] += 1;
-            if self.counts[slot] > count {
-                return Err(Error::Conflict("archive history index count"));
-            }
-            super::history::history_id(name, scope, count, key, value)?;
-            Ok(())
-        })?;
+        let done =
+            scan.advance_with_prefix(snapshot, scope, until, |index, prefix, key, value| {
+                check()?;
+                let Some(index) = index else {
+                    return Ok(());
+                };
+                let (id, ordinal) = super::history::parse_index_entry(prefix, count, key, value)?;
+                if index == Index::Head || index == Index::Version {
+                    let slot = usize::from(index == Index::Version);
+                    self.counts[slot] = self.counts[slot]
+                        .checked_add(1)
+                        .ok_or(Error::Conflict("archive history index count"))?;
+                    if self.counts[slot] > count {
+                        return Err(Error::Conflict("archive history index count"));
+                    }
+                }
+                on_entry(index, id, ordinal)?;
+                Ok(())
+            })?;
         if !done {
             return Ok(None);
         }
         if self.counts != [count; 2] {
             return Err(Error::Conflict("archive indexes"));
         }
-        Ok(Some(self.scan.take().expect("verified indexes").finish()))
+        let scan = self.scan.take().expect("verified indexes");
+        self.scanned_families = scan.scanned_families;
+        self.logical_bytes = scan.logical_bytes;
+        Ok(Some(scan.finish()))
     }
 }
 
@@ -134,6 +158,9 @@ pub(super) struct IndexScan {
     digest: Sha256,
     family: usize,
     after: Option<Vec<u8>>,
+    cached_prefix: Option<(usize, Vec<u8>)>,
+    pub(super) scanned_families: u64,
+    pub(super) logical_bytes: u64,
 }
 
 impl IndexScan {
@@ -142,46 +169,94 @@ impl IndexScan {
             digest: Sha256::new().chain_update(b"meow.lineage.index.v1\0"),
             family: 0,
             after: None,
+            cached_prefix: None,
+            scanned_families: 0,
+            logical_bytes: 0,
         }
     }
 
-    pub(super) fn advance(
+    pub(super) fn advance_with_prefix(
         &mut self,
         snapshot: &SourceReadSnapshot,
         scope: &str,
         until: Option<Instant>,
-        mut visit: impl FnMut(&str, &[u8], &[u8]) -> Result<()>,
+        mut visit: impl FnMut(Option<Index>, &[u8], &[u8], &[u8]) -> Result<()>,
     ) -> Result<bool> {
         while self.family <= INDEX_ORDER.len() {
-            let name = INDEX_ORDER
-                .get(self.family)
-                .copied()
-                .map_or("lineage.merkle.v1", family);
-            let done = scan_until(
-                snapshot,
-                name,
-                scope,
-                &mut self.after,
-                until,
-                |key, value| {
-                    visit(name, key, value)?;
+            let index = INDEX_ORDER.get(self.family).copied();
+            let name = index.map_or("lineage.merkle.v1", family);
+            if self
+                .cached_prefix
+                .as_ref()
+                .is_none_or(|(fam, _)| *fam != self.family)
+            {
+                let prefix =
+                    encode_key(name, &[KeyPart::Text(scope.to_owned())]).map_err(storage_error)?;
+                self.cached_prefix = Some((self.family, prefix));
+            }
+            let prefix = &self.cached_prefix.as_ref().expect("cached prefix").1;
+            let done =
+                scan_prefix_until(snapshot, prefix, &mut self.after, until, |key, value| {
+                    visit(index, prefix, key, value)?;
                     self.digest.update((key.len() as u64).to_be_bytes());
                     self.digest.update(key);
                     self.digest.update((value.len() as u64).to_be_bytes());
                     self.digest.update(value);
+                    self.logical_bytes = self
+                        .logical_bytes
+                        .saturating_add((key.len() + value.len()) as u64);
                     Ok(())
-                },
-            )?;
+                })?;
             if !done {
                 return Ok(false);
             }
+            self.scanned_families += 1;
             self.family += 1;
+            self.cached_prefix = None;
         }
         Ok(true)
     }
 
     pub(super) fn finish(self) -> String {
         hex::encode(self.digest.finalize())
+    }
+}
+
+pub(super) fn scan_prefix_until(
+    snapshot: &SourceReadSnapshot,
+    prefix: &[u8],
+    after: &mut Option<Vec<u8>>,
+    until: Option<Instant>,
+    mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
+) -> Result<bool> {
+    let mut rows = 0;
+    let outcome = snapshot.visit_prefix_from(
+        KeyspaceName::Meta,
+        prefix,
+        after.as_deref(),
+        |error| Stop::Failed(storage_error(error)),
+        |key, value| {
+            if key.len().saturating_add(value.len()) > 8 * 1024 * 1024 {
+                return Err(Stop::Failed(Error::Limit("archive scan entry bytes")));
+            }
+            visit(key, value).map_err(Stop::Failed)?;
+            rows += 1;
+            if rows % 32 == 0 && until.is_some_and(|end| Instant::now() >= end) {
+                return Err(Stop::Yield(key.to_vec()));
+            }
+            Ok(())
+        },
+    );
+    match outcome {
+        Ok(()) => {
+            *after = None;
+            Ok(true)
+        }
+        Err(Stop::Yield(key)) => {
+            *after = Some(key);
+            Ok(false)
+        }
+        Err(Stop::Failed(error)) => Err(error),
     }
 }
 

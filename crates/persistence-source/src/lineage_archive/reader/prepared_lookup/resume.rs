@@ -1,4 +1,4 @@
-use std::{path::Path, rc::Rc, sync::atomic::AtomicBool, time::Instant};
+use std::{rc::Rc, sync::atomic::AtomicBool, time::Instant};
 
 use super::{
     check_cancel, Error, PreparedIndex, Registration, Result, SourceStore, VerifiedIndexCache,
@@ -13,7 +13,6 @@ impl PreparedIndex {
         until: Instant,
     ) -> Result<bool> {
         let result = self.advance(
-            &reader.root,
             &reader.store,
             &reader.verified_indexes,
             registrations,
@@ -30,8 +29,23 @@ impl PreparedIndex {
         Ok(result)
     }
 
+    pub(in super::super) fn advance_scoped(
+        &mut self,
+        store: &SourceStore,
+        verified: &VerifiedIndexCache,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+    ) -> Result<bool> {
+        check_cancel(cancel)?;
+        let epoch = store.database().meta_mutation_epoch();
+        if self.verified_meta_epoch != Some(epoch) {
+            self.reset_for_epoch(epoch)?;
+        }
+        self.ensure_slots(store, verified, registrations, cancel, until)
+    }
+
     fn extends(&self, registrations: &[Registration]) -> bool {
-        // A Weak prevents in-place edits. Rc::make_mut detaches the old allocation.
         if self
             .continuing
             .upgrade()
@@ -39,15 +53,14 @@ impl PreparedIndex {
         {
             return true;
         }
-        registrations.starts_with(&self.registrations)
+        registrations.starts_with(&self.active_prefix)
             && self.pending.as_ref().is_none_or(|pending| {
-                registrations.get(self.registrations.len()) == Some(&pending.registration)
+                registrations.get(self.active_prefix.len()) == Some(&pending.registration)
             })
     }
 
     pub(super) fn advance(
         &mut self,
-        root: &Path,
         store: &SourceStore,
         verified: &VerifiedIndexCache,
         registrations: &[Registration],
@@ -57,14 +70,17 @@ impl PreparedIndex {
         check_cancel(cancel)?;
         let epoch = store.database().meta_mutation_epoch();
         if self.verified_meta_epoch == Some(epoch) {
-            if self.registrations.starts_with(registrations) {
-                self.warned_live_fallback = false;
+            if self.active_prefix.starts_with(registrations)
+                && registrations
+                    .iter()
+                    .all(|reg| self.has_verified_slot(&reg.seal))
+            {
                 return Ok(true);
             }
             if self.extends(registrations) {
                 self.continuing = Default::default();
                 self.replacement = None;
-                return self.extend(root, store, verified, registrations, cancel, until);
+                return self.extend_prefix(store, verified, registrations, cancel, until);
             }
         }
         let mut next = self.replacement.take().unwrap_or_default();
@@ -75,7 +91,7 @@ impl PreparedIndex {
             };
         }
         next.continuing = Default::default();
-        if !next.extend(root, store, verified, registrations, cancel, until)? {
+        if !next.extend_prefix(store, verified, registrations, cancel, until)? {
             self.replacement = Some(next);
             return Ok(false);
         }
@@ -84,6 +100,23 @@ impl PreparedIndex {
             .checked_add(1)
             .ok_or(Error::Limit("archive lookup history"))?;
         *self = *next;
+        Ok(true)
+    }
+
+    fn extend_prefix(
+        &mut self,
+        store: &SourceStore,
+        verified: &VerifiedIndexCache,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+    ) -> Result<bool> {
+        let start = self.active_prefix.len();
+        let done = self.ensure_slots(store, verified, &registrations[start..], cancel, until)?;
+        if !done {
+            return Ok(false);
+        }
+        self.active_prefix = registrations.to_vec();
         Ok(true)
     }
 }

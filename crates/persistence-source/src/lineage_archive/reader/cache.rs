@@ -29,8 +29,12 @@ impl ReadView {
         }
     }
 
+    pub(super) fn sequence_mismatch(&self, store: &SourceStore) -> bool {
+        self.sequence != store.database().visible_sequence()
+    }
+
     pub(super) fn check_seal(&mut self, store: &SourceStore, seal: &ArchiveSeal) -> Result<()> {
-        if self.sequence != store.database().visible_sequence() {
+        if self.sequence_mismatch(store) {
             *self = Self::new(store);
         }
         if !self.seals.contains(seal) {

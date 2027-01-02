@@ -1,41 +1,60 @@
 use std::{collections::HashMap, rc::Rc, sync::atomic::AtomicBool, sync::Arc};
 
-use domain::evidence_lineage::AssertionIdentity;
+use domain::evidence_lineage::{AssertionIdentity, LineageRelationKind};
 use persistence_fjall::SourceStore;
 use persistence_sqlite::repositories::{
-    ArchiveRead, HistoricalAssertion, HistoricalAssertionLookup,
+    ArchiveSeal, HistoricalAssertion, HistoricalAssertionLookup,
 };
-use rusqlite::params;
+use serde::Deserialize;
 
-use super::super::{super::history::HistoryKeys, Reader};
-use super::{check_cancel, Error, Index, PreparedIndex, Registration, Result, ScratchSqlite};
+use super::super::{
+    super::history::HistoryKeys,
+    fjall_body::read_archive_records,
+    fjall_lookup::{query_archive_index, sorted_unique_by_encoded_id, HitPolicy},
+    Reader,
+};
+use super::{check_cancel, Error, Index, ReadView, Registration, Result};
 
-pub(super) const HEAD: u8 = 1;
-
-struct Slot {
-    number: usize,
-    keys: Option<Rc<HistoryKeys>>,
+struct SlotEntry {
+    seal: ArchiveSeal,
+    filter: Option<Rc<HistoryKeys>>,
 }
 
 struct History {
     store: Arc<SourceStore>,
+    view: Rc<std::cell::RefCell<Option<ReadView>>>,
     epoch: u64,
-    locator: Rc<ScratchSqlite>,
-    slots: Vec<Slot>,
+    slots: Vec<SlotEntry>,
 }
 
-fn select(index: &PreparedIndex, registrations: &[Registration]) -> Option<Vec<Slot>> {
-    let mut entries = index.registrations.iter().enumerate();
-    registrations
-        .iter()
-        .map(|wanted| {
-            let (number, _) = entries.find(|(_, found)| *found == wanted)?;
-            Some(Slot {
-                number,
-                keys: index.filters.get(number),
-            })
-        })
-        .collect()
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertionRecord {
+    version: AssertionVersionFields,
+    relation: LineageRelationKind,
+    execution: ExecutionReceiptOnly,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertionVersionFields {
+    identity: AssertionIdentity,
+    content_sha256: String,
+}
+
+#[derive(Deserialize)]
+struct ExecutionReceiptOnly {
+    verification: VerificationReceiptOnly,
+}
+
+#[derive(Deserialize)]
+struct VerificationReceiptOnly {
+    receipt: ReceiptIdOnly,
+}
+
+#[derive(Deserialize)]
+struct ReceiptIdOnly {
+    id: String,
 }
 
 pub(in super::super) fn prepare(
@@ -56,29 +75,33 @@ pub(in super::super) fn prepare(
             return Err(Error::Conflict("archive history scope"));
         }
     }
-    let epoch = reader.store.database().meta_mutation_epoch();
-    let selected = {
-        let index = reader.lookup.borrow();
-        if index.verified_meta_epoch == Some(epoch) {
-            select(&index, registrations)
-        } else {
-            None
-        }
-    };
-    let slots = match selected {
-        Some(slots) => slots,
-        None => {
-            reader.prepare_lookup(registrations, cancel)?;
-            select(&reader.lookup.borrow(), registrations).ok_or(Error::ArchiveHistoryChanged)?
-        }
-    };
+    reader.lookup.borrow_mut().advance_scoped(
+        &reader.store,
+        &reader.verified_indexes,
+        registrations,
+        cancel,
+        None,
+    )?;
     let index = reader.lookup.borrow();
+    let epoch = index
+        .verified_meta_epoch
+        .ok_or(Error::ArchiveHistoryChanged)?;
+    let slots = registrations
+        .iter()
+        .map(|reg| {
+            let slot = index
+                .verified_slot(&reg.seal)
+                .ok_or(Error::ArchiveHistoryChanged)?;
+            Ok(SlotEntry {
+                seal: reg.seal.clone(),
+                filter: slot.filter.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let history = History {
         store: Arc::clone(&reader.store),
-        epoch: index
-            .verified_meta_epoch
-            .ok_or(Error::ArchiveHistoryChanged)?,
-        locator: Rc::clone(index.locator.as_ref().ok_or(Error::ArchiveHistoryChanged)?),
+        view: Rc::clone(&reader.view),
+        epoch,
         slots,
     };
     history.require_current()?;
@@ -99,76 +122,183 @@ impl HistoricalAssertionLookup for History {
         ids: &[&str],
     ) -> Result<HashMap<String, HistoricalAssertion>> {
         self.require_current()?;
-        let (family, order) = match index {
-            Index::Head => (HEAD, "DESC"),
-            Index::Version => (super::family_code(index).expect("version family"), "ASC"),
+        let policy = match index {
+            Index::Head => HitPolicy::MaxOrdinal,
+            Index::Version => HitPolicy::MinOrdinal,
             _ => return Err(Error::Invalid("archive history index")),
         };
-        let sql = format!(
-            "SELECT w.key,i.assertion FROM json_each(?1) w CROSS JOIN inspection i
-             WHERE i.archive=?2 AND i.ordinal=(
-               SELECT ordinal FROM locations
-               WHERE archive=?2 AND family=?3 AND id=w.value ORDER BY ordinal {order} LIMIT 1)"
-        );
-        let mut statement = self.locator.connection.prepare_cached(&sql)?;
         let mut results = HashMap::new();
-        for chunk in ids.chunks(256) {
-            let mut pending = chunk.to_vec();
-            pending.sort_unstable();
-            pending.dedup();
-            for position in 0..self.slots.len() {
-                let slot = match index {
-                    Index::Head => &self.slots[self.slots.len() - position - 1],
-                    _ => &self.slots[position],
-                };
-                pending.retain(|key| !results.contains_key(*key));
-                if pending.is_empty() {
-                    break;
-                }
-                let wanted: Vec<_> = pending
-                    .iter()
-                    .copied()
-                    .filter(|id| {
-                        slot.keys
-                            .as_ref()
-                            .is_none_or(|keys| !keys.excludes(index, id))
+        if ids.is_empty() || self.slots.is_empty() {
+            return Ok(results);
+        }
+        let sorted = sorted_unique_by_encoded_id(ids);
+        let cancel = AtomicBool::new(false);
+        let mut slot_view = self.view.borrow_mut();
+        let view = slot_view.get_or_insert_with(|| ReadView::new(&self.store));
+        if view.sequence_mismatch(&self.store) {
+            *view = ReadView::new(&self.store);
+        }
+        let (hits_by_slot, total_hits, last_mode) =
+            collect_assertion_hits(view, &self.slots, index, policy, &sorted, &cancel)?;
+        let (body_records, body_bytes, body_mode) = read_matched_assertions(
+            view,
+            &self.slots,
+            index,
+            &sorted,
+            hits_by_slot,
+            &cancel,
+            &mut results,
+        )?;
+        drop(slot_view);
+        self.require_current()?;
+        tracing::trace!(
+            target: "meow_import_postprocess",
+            stage = "lineageArchiveHistoryQuery",
+            family = if index == Index::Head { "head" } else { "version" },
+            requested_keys = ids.len(),
+            distinct_keys = sorted.len(),
+            index_mode = last_mode,
+            hits = total_hits,
+            ordered_record_reads = body_records,
+            body_mode,
+            logical_read_bytes = body_bytes,
+            "queried direct Fjall assertion history"
+        );
+        Ok(results)
+    }
+}
+
+type SlotHitList = Vec<(usize, Vec<(u64, usize)>)>;
+
+fn collect_assertion_hits(
+    view: &ReadView,
+    slots: &[SlotEntry],
+    index: Index,
+    policy: HitPolicy,
+    sorted: &[&str],
+    cancel: &AtomicBool,
+) -> Result<(SlotHitList, u64, &'static str)> {
+    let mut pending = sorted.to_vec();
+    let mut hits_by_slot = Vec::new();
+    let mut total_hits = 0u64;
+    let mut last_mode = "none";
+    for step in 0..slots.len() {
+        if pending.is_empty() {
+            break;
+        }
+        let slot_idx = match index {
+            Index::Head => slots.len() - step - 1,
+            _ => step,
+        };
+        let slot = &slots[slot_idx];
+        let wanted: Vec<&str> = pending
+            .iter()
+            .copied()
+            .filter(|id| {
+                slot.filter
+                    .as_ref()
+                    .is_none_or(|keys| !keys.excludes(index, id))
+            })
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        let mut slot_hits = Vec::new();
+        let stats = query_archive_index(
+            &view.snapshot,
+            &slot.seal,
+            index,
+            &wanted,
+            policy,
+            cancel,
+            |wanted_idx, ordinal| {
+                let key_idx = sorted
+                    .binary_search_by(|k| {
+                        super::super::super::history::cmp_encoded_id(k, wanted[wanted_idx])
                     })
-                    .collect();
-                if wanted.is_empty() {
-                    continue;
-                }
-                let mut rows = statement.query(params![
-                    serde_json::to_string(&wanted)?,
-                    slot.number,
-                    family
-                ])?;
-                while let Some(row) = rows.next()? {
-                    let id = wanted[row.get::<_, usize>(0)?];
-                    let bytes = row
-                        .get_ref(1)?
-                        .as_blob()
-                        .map_err(|_| Error::Conflict("archive assertion fields"))?;
-                    let (identity, content_sha256, relation): (AssertionIdentity, String, _) =
-                        serde_json::from_slice(bytes)?;
+                    .expect("wanted key in sorted slice");
+                slot_hits.push((ordinal, key_idx));
+                Ok(())
+            },
+        )?;
+        if let Some(m) = stats.mode {
+            last_mode = m.as_str();
+        }
+        if !slot_hits.is_empty() {
+            total_hits += stats.hits;
+            let matched_ids: std::collections::HashSet<&str> = slot_hits
+                .iter()
+                .map(|&(_, key_idx)| sorted[key_idx])
+                .collect();
+            pending.retain(|id| !matched_ids.contains(*id));
+            hits_by_slot.push((slot_idx, slot_hits));
+        }
+    }
+    Ok((hits_by_slot, total_hits, last_mode))
+}
+
+fn read_matched_assertions(
+    view: &mut ReadView,
+    slots: &[SlotEntry],
+    index: Index,
+    sorted: &[&str],
+    hits_by_slot: Vec<(usize, Vec<(u64, usize)>)>,
+    cancel: &AtomicBool,
+    results: &mut HashMap<String, HistoricalAssertion>,
+) -> Result<(u64, u64, &'static str)> {
+    let mut body_records = 0u64;
+    let mut body_bytes = 0u64;
+    let mut body_mode = "none";
+    for (slot_idx, mut hits) in hits_by_slot {
+        let slot = &slots[slot_idx];
+        hits.sort_unstable();
+        let mut ordinals = Vec::with_capacity(hits.len());
+        for &(ord, _) in &hits {
+            if ordinals.last() != Some(&ord) {
+                ordinals.push(ord);
+            }
+        }
+        let mut hit_pos = 0usize;
+        let stats = read_archive_records(
+            &view.snapshot,
+            &slot.seal,
+            &ordinals,
+            &mut view.proof_nodes,
+            cancel,
+            |ordinal, bytes| {
+                let parsed = decode_assertion(&slot.seal, bytes)?;
+                while hit_pos < hits.len() && hits[hit_pos].0 == ordinal {
+                    let id = sorted[hits[hit_pos].1];
                     let actual = match index {
-                        Index::Head => identity.logical_key(),
-                        _ => identity.version_id(),
+                        Index::Head => parsed.identity.logical_key(),
+                        _ => parsed.identity.version_id(),
                     };
                     if actual != id {
                         return Err(Error::Conflict("archive history identity"));
                     }
-                    results.insert(
-                        id.to_owned(),
-                        HistoricalAssertion {
-                            identity,
-                            content_sha256,
-                            relation,
-                        },
-                    );
+                    results.insert(id.to_owned(), parsed.clone());
+                    hit_pos += 1;
                 }
-            }
+                Ok(())
+            },
+        )?;
+        body_records += stats.read_records;
+        body_bytes += stats.logical_bytes;
+        if let Some(m) = stats.mode {
+            body_mode = m.as_str();
         }
-        self.require_current()?;
-        Ok(results)
     }
+    Ok((body_records, body_bytes, body_mode))
+}
+
+fn decode_assertion(seal: &ArchiveSeal, bytes: &[u8]) -> Result<HistoricalAssertion> {
+    let raw: AssertionRecord = serde_json::from_slice(bytes)?;
+    if raw.execution.verification.receipt.id != seal.receipt_id {
+        return Err(Error::Conflict("archive execution receipt"));
+    }
+    Ok(HistoricalAssertion {
+        identity: raw.version.identity,
+        content_sha256: raw.version.content_sha256,
+        relation: raw.relation,
+    })
 }

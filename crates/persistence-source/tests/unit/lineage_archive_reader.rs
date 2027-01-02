@@ -1,6 +1,8 @@
 use super::cache::{ARCHIVE_CACHE_SCOPES, PROOF_CACHE_MAX_LEVEL_WIDTH, PROOF_NODE_CACHE_LIMIT};
 use super::*;
 
+#[path = "lineage_archive_reader/p0.rs"]
+mod p0;
 #[path = "lineage_archive_reader/pve.rs"]
 mod pve;
 
@@ -137,11 +139,11 @@ fn reference_locator_rejects_unverified_indexes() {
         .unwrap();
     let mut scan = super::super::scan::IndexScan::new();
     assert!(scan
-        .advance(
+        .advance_with_prefix(
             &store.database().read_snapshot(),
             &seal.storage_key,
             None,
-            |_, _, _| Ok(())
+            |_, _, _, _| Ok(())
         )
         .unwrap());
     let digest = scan.finish();
@@ -170,12 +172,11 @@ fn reference_locator_rejects_unverified_indexes() {
     };
     let cache = Default::default();
     let view = Default::default();
-    let verified = Default::default();
+    let verified = Rc::new(Default::default());
     let prepare = |entries: &[Registration]| {
         prepared_lookup::prepare(
             &cache,
             &view,
-            dir.path(),
             Arc::clone(&store),
             &verified,
             entries,
@@ -200,8 +201,25 @@ fn reference_locator_rejects_unverified_indexes() {
             PersistMode::SyncAll,
         )
         .unwrap();
+    // P0-1 index-only preparation does not scan record bodies; querying the
+    // missing record fails with Conflict instead of serving unverified state.
+    let (_, mut lookup_missing) = prepare(&[registration(seal.clone())]).unwrap();
     assert!(matches!(
-        prepare(&[registration(seal)]),
+        lookup_missing(&["test-ref".into()]),
+        Err(Error::Conflict(_))
+    ));
+    let reader = Reader {
+        store: Arc::clone(&store),
+        view: Default::default(),
+        root: dir.path().to_owned(),
+        lookup: Default::default(),
+        verified_indexes: Default::default(),
+    };
+    let mut verification = reader.start_verification(&seal).unwrap();
+    assert!(matches!(
+        verification.advance(&cancel, None, &mut |_| Ok(vec![]), &mut |_| Ok(
+            Default::default()
+        )),
         Err(Error::Conflict("archive content"))
     ));
     let (_, mut empty) = prepare(&[]).unwrap();
@@ -366,8 +384,18 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
             .is_none());
     }
     let stats = persistence_fjall::instrumentation::snapshot();
-    assert_eq!(stats.scan_calls, 0);
-    assert_eq!(stats.point_reads, 0);
+    // 4 calls per loop: Version hit + Reference + BySubject fwd + BySubject rev;
+    // "missing-version" is excluded by HistoryKeys with 0 scans.
+    assert_eq!(stats.scan_calls, 64 * 4);
+    assert_eq!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp"))
+            .count(),
+        0,
+        "direct Fjall lookup must not create SQLite scratch files"
+    );
     persistence_fjall::instrumentation::disable();
     assert!(old_archive_lookup
         .scan(
@@ -713,9 +741,9 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         Some(&records[0].version.definition().subject)
     );
     assert!(inspected.outputs.is_empty());
-    assert_eq!(
-        persistence_fjall::instrumentation::snapshot().point_reads,
-        0
+    assert!(
+        persistence_fjall::instrumentation::snapshot().point_reads > 0,
+        "direct Fjall reads verify inclusion proofs from the store"
     );
     persistence_fjall::instrumentation::disable();
     for (index, matched, mismatched) in [
@@ -951,9 +979,9 @@ fn inspect_subject_returns_content_dependency_outputs_and_detects_tamper() {
     let inspected = lookup
         .inspect_subject(&source.case_id, &source, &subject_id)
         .unwrap();
-    assert_eq!(
-        persistence_fjall::instrumentation::snapshot().point_reads,
-        0
+    assert!(
+        persistence_fjall::instrumentation::snapshot().scan_calls > 0,
+        "direct Fjall inspection scans the verified index"
     );
     persistence_fjall::instrumentation::disable();
     assert_eq!(inspected.matched_reference.as_ref(), Some(&subject));
@@ -1139,9 +1167,8 @@ fn prepared_lookup_stays_cached_across_unrelated_archive_writer_appends_and_stil
         .inspect_subject(&source.case_id, &source, &subject1_id)
         .unwrap();
     let looked_up = lookup.lookup_version(&version1_id).unwrap();
-    let point_reads = persistence_fjall::instrumentation::snapshot().point_reads;
+    assert!(persistence_fjall::instrumentation::snapshot().scan_calls > 0);
     persistence_fjall::instrumentation::disable();
-    assert_eq!(point_reads, 0);
 
     assert_eq!(inspected.matched_reference.as_ref(), Some(&subject1));
     assert_eq!(inspected.outputs.len(), 1);
@@ -1434,8 +1461,7 @@ fn inspect_archive<const COUNT: usize>() {
         assert!(parents[file.canonical_id_str()].matches(file));
     }
     let stats = persistence_fjall::instrumentation::snapshot();
-    assert_eq!(stats.point_reads, 0);
-    assert_eq!(stats.scan_calls, 0);
+    assert!(stats.scan_calls > 0);
     for ord in [1usize, 32, 33, 64, 65, 70] {
         let (_, _, version_id, _, _) = &entries[ord - 1];
         let (seq, rec) = lookup.lookup_version(version_id).unwrap().unwrap();
@@ -1444,14 +1470,10 @@ fn inspect_archive<const COUNT: usize>() {
     }
     let point_reads = persistence_fjall::instrumentation::snapshot().point_reads;
     persistence_fjall::instrumentation::disable();
-    if COUNT <= 256 {
-        assert_eq!(point_reads, 0);
-    } else {
-        assert!(
-            point_reads > 0,
-            "evicted records need verified inclusion proofs"
-        );
-    }
+    assert!(
+        point_reads > 0,
+        "direct Fjall reads verify inclusion proofs without SQLite replica"
+    );
     assert_eq!(batched.len(), COUNT);
     for (subject, subject_id, _, file, assertion) in &entries {
         let inspected = batched.get(subject_id).expect("batched subject hit");

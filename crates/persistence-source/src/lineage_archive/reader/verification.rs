@@ -17,6 +17,15 @@ use super::{
     Reader, Result,
 };
 
+pub(in crate::lineage_archive) mod demand;
+pub(in crate::lineage_archive::reader) mod demand_outputs;
+mod demand_outputs_codec;
+mod demand_spill;
+pub(super) mod processing;
+mod processing_body;
+mod processing_merge;
+mod processing_start;
+
 struct CommitProof {
     store: Arc<SourceStore>,
     epoch: u64,
@@ -63,6 +72,7 @@ impl Verification {
     pub(super) fn start(reader: &Reader, seal: &ArchiveSeal) -> Result<Self> {
         let (epoch, snapshot) = reader.store.database().read_meta_snapshot();
         validate_seal(&snapshot, seal)?;
+        let (receipt_bound, _) = reader.verified_indexes.take_written_handoff(epoch, seal);
         Ok(Self {
             seal: seal.clone(),
             store: Arc::clone(&reader.store),
@@ -71,7 +81,7 @@ impl Verification {
             records: Some(RecordScan::default()),
             indexes: (!reader.verified_indexes.contains(epoch, seal))
                 .then(IndexVerification::default),
-            receipt_bound: reader.verified_indexes.written(epoch, seal),
+            receipt_bound,
             verified: Rc::clone(&reader.verified_indexes),
             writer: match seal.kind.as_str() {
                 "native-processing" => Some(registration::RegistrationWriter::open(&reader.root)?),
@@ -192,7 +202,7 @@ impl ArchiveRecordVerification for Verification {
             .map(|writer| writer.finish(self.seal.count))
             .transpose()?
             .map(|records| Box::new(records) as Box<dyn VerifiedArchiveRecords>);
-        self.verified.record(self.epoch, &self.seal);
+        self.verified.record(self.epoch, &self.seal, None);
         let timing = &self.timing;
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveVerifyDetail",
             kind=%self.seal.kind, reused_indexes=self.indexes.is_none(), receipt_bound=self.receipt_bound,

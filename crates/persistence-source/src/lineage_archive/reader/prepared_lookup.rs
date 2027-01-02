@@ -1,79 +1,56 @@
-use super::scratch::{check_cancel, ScratchSqlite};
+use super::scratch::check_cancel;
 use super::{
-    cache::ReadView, read_verified_record, validate_seal, verified_cache::VerifiedIndexCache,
-    Error, Index, IndexedRecord, NativeRecord, Registration, Result,
+    cache::ReadView, validate_seal, verified_cache::VerifiedIndexCache, Error, Index,
+    IndexedRecord, NativeRecord, Registration, Result,
 };
-use persistence_fjall::{KeyspaceName, SourceStore};
+use persistence_fjall::SourceStore;
 use persistence_sqlite::repositories::{
-    ArchivedSubjectInspect, HistoricalReferenceKeys, HistoricalReferenceLookup,
+    ArchiveSeal, ArchivedSubjectInspect, HistoricalReferenceKeys, HistoricalReferenceLookup,
     PreparedArchiveLookup,
 };
-use rusqlite::{params, OptionalExtension};
 use std::{
     cell::RefCell,
     collections::HashMap,
-    path::Path,
     rc::Rc,
     sync::{atomic::AtomicBool, Arc},
+    time::Instant,
 };
 
 pub(super) mod assertions;
 mod build;
-mod filters;
-mod inspect;
-mod records;
-mod references;
+pub(in crate::lineage_archive) mod filters;
+pub(in crate::lineage_archive::reader) mod inspect;
+mod queries;
+pub(in crate::lineage_archive::reader) mod references;
 mod resume;
 
-const CACHE_KIB: u32 = 49_152;
-const SCHEMA_SQL: &str = "
-    CREATE TABLE slots(archive INTEGER PRIMARY KEY);
-    CREATE TABLE locations(
-        family INTEGER NOT NULL,
-        id TEXT NOT NULL,
-        archive INTEGER NOT NULL,
-        ordinal INTEGER NOT NULL,
-        PRIMARY KEY(archive,family,id,ordinal)
-    ) WITHOUT ROWID;
-    CREATE TABLE inspection(
-        archive INTEGER NOT NULL,
-        ordinal INTEGER NOT NULL,
-        body BLOB NOT NULL,
-        assertion BLOB NOT NULL,
-        PRIMARY KEY(archive,ordinal)
-    ) WITHOUT ROWID;
-";
-
-fn family_code(index: Index) -> Option<u8> {
-    match index {
-        Index::Version => Some(0),
-        Index::Reference => Some(2),
-        Index::BySubject => Some(3),
-        _ => None,
-    }
+pub(super) struct VerifiedSlot {
+    pub(super) seal: ArchiveSeal,
+    pub(super) filter: Option<Rc<super::super::history::HistoryKeys>>,
 }
 
 #[derive(Default)]
 pub(super) struct PreparedIndex {
-    locator: Option<Rc<ScratchSqlite>>,
-    registrations: Vec<Registration>,
+    slots: HashMap<String, VerifiedSlot>,
+    active_prefix: Vec<Registration>,
     pending: Option<build::PendingArchive>,
     replacement: Option<Box<PreparedIndex>>,
     continuing: std::rc::Weak<Vec<Registration>>,
-    records: records::RecordWindow,
-    filters: filters::SlotFilters,
+    filters_used_words: usize,
     references: references::ReferenceViews,
+    missing_case_slots: Vec<Registration>,
     serial: u64,
     verified_meta_epoch: Option<u64>,
-    warned_live_fallback: bool,
 }
 
 struct PreparedLookupHandle {
     index: Rc<RefCell<PreparedIndex>>,
     view: Rc<RefCell<Option<ReadView>>>,
     store: Arc<SourceStore>,
+    verified: Rc<VerifiedIndexCache>,
+    registrations: Rc<Vec<Registration>>,
     serial: u64,
-    count: usize,
+    strict_no_tx_scan: bool,
 }
 
 impl PreparedArchiveLookup for PreparedLookupHandle {
@@ -88,9 +65,17 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
     }
 
     fn lookup_version(&self, id: &str) -> Result<Option<(u64, NativeRecord)>> {
-        self.index
-            .borrow_mut()
-            .lookup(&self.store, &self.view, self.serial, self.count, id)
+        self.require_verified_epoch()?;
+        let result = self.index.borrow_mut().lookup(
+            &self.store,
+            &self.view,
+            &self.verified,
+            &self.registrations,
+            self.strict_no_tx_scan,
+            id,
+        )?;
+        self.require_verified_epoch()?;
+        Ok(result)
     }
 
     fn prepare_reference_lookup(
@@ -109,12 +94,20 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
         ids: &[String],
     ) -> Result<HashMap<String, ArchivedSubjectInspect>> {
         self.require_verified_epoch()?;
-        let results = self
-            .index
-            .borrow()
-            .inspect_subjects(self.count, case, source, ids)?;
+        let results = self.index.borrow().inspect_subjects(
+            &self.store,
+            &self.view,
+            &self.registrations,
+            case,
+            source,
+            ids,
+        )?;
         self.require_verified_epoch()?;
         Ok(results)
+    }
+
+    fn take_missing_slots(&self) -> Vec<Registration> {
+        self.index.borrow_mut().take_missing_slots()
     }
 
     fn scan(
@@ -126,309 +119,261 @@ impl PreparedArchiveLookup for PreparedLookupHandle {
         limit: usize,
         reverse: bool,
     ) -> Result<Option<Vec<IndexedRecord>>> {
-        self.index.borrow_mut().scan(
+        self.require_verified_epoch()?;
+        let results = self.index.borrow_mut().scan(
             &self.store,
             &self.view,
-            self.serial,
-            self.count,
+            &self.registrations,
             registration,
             index,
             key,
             after,
             limit,
             reverse,
-        )
+        )?;
+        self.require_verified_epoch()?;
+        Ok(results)
     }
 }
 
 pub(super) fn prepare(
     history: &Rc<RefCell<PreparedIndex>>,
     view: &Rc<RefCell<Option<ReadView>>>,
-    root: &Path,
     store: Arc<SourceStore>,
-    verified: &VerifiedIndexCache,
+    verified: &Rc<VerifiedIndexCache>,
     registrations: &[Registration],
     cancel: &AtomicBool,
 ) -> Result<Rc<dyn PreparedArchiveLookup>> {
     let mut index = history.borrow_mut();
-    index.advance(root, &store, verified, registrations, cancel, None)?;
+    index.advance(&store, verified, registrations, cancel, None)?;
     let serial = index.serial;
     Ok(Rc::new(PreparedLookupHandle {
         index: Rc::clone(history),
         view: Rc::clone(view),
         store,
+        verified: Rc::clone(verified),
+        registrations: Rc::new(registrations.to_vec()),
         serial,
-        count: registrations.len(),
+        strict_no_tx_scan: false,
+    }))
+}
+
+pub(super) fn prepare_scoped(
+    history: &Rc<RefCell<PreparedIndex>>,
+    view: &Rc<RefCell<Option<ReadView>>>,
+    store: Arc<SourceStore>,
+    verified: &Rc<VerifiedIndexCache>,
+    case_registrations: &[Registration],
+    verified_scope: &[Registration],
+    cancel: &AtomicBool,
+) -> Result<Rc<dyn PreparedArchiveLookup>> {
+    let mut index = history.borrow_mut();
+    index.advance_scoped(&store, verified, verified_scope, cancel, None)?;
+    let serial = index.serial;
+    Ok(Rc::new(PreparedLookupHandle {
+        index: Rc::clone(history),
+        view: Rc::clone(view),
+        store,
+        verified: Rc::clone(verified),
+        registrations: Rc::new(case_registrations.to_vec()),
+        serial,
+        strict_no_tx_scan: true,
     }))
 }
 
 impl PreparedIndex {
-    fn extend(
+    pub(super) fn verified_slot(&self, seal: &ArchiveSeal) -> Option<&VerifiedSlot> {
+        self.slots
+            .get(&seal.storage_key)
+            .filter(|slot| &slot.seal == seal)
+    }
+
+    pub(super) fn has_verified_slot(&self, seal: &ArchiveSeal) -> bool {
+        self.verified_slot(seal).is_some()
+    }
+
+    pub(super) fn reset_for_epoch(&mut self, epoch: u64) -> Result<()> {
+        let next_serial = self
+            .serial
+            .checked_add(1)
+            .ok_or(Error::Limit("archive lookup history"))?;
+        *self = Self {
+            serial: next_serial,
+            verified_meta_epoch: Some(epoch),
+            ..Self::default()
+        };
+        Ok(())
+    }
+
+    pub(in crate::lineage_archive::reader) fn filters_used_words(&self) -> usize {
+        self.filters_used_words
+    }
+
+    pub(super) fn take_missing_slots(&mut self) -> Vec<Registration> {
+        std::mem::take(&mut self.missing_case_slots)
+    }
+
+    pub(super) fn insert_verified_slot(
         &mut self,
-        root: &Path,
+        epoch: u64,
+        seal: ArchiveSeal,
+        filter: Option<Rc<super::super::history::HistoryKeys>>,
+        scanned_references: bool,
+    ) -> Result<()> {
+        if self.verified_meta_epoch != Some(epoch) {
+            self.reset_for_epoch(epoch)?;
+        }
+        if !scanned_references {
+            self.references.mark_uncovered(&seal);
+        }
+        if !self.has_verified_slot(&seal) {
+            if let Some(keys) = &filter {
+                self.filters_used_words = self.filters_used_words.saturating_add(keys.words());
+            }
+            self.slots
+                .insert(seal.storage_key.clone(), VerifiedSlot { seal, filter });
+        }
+        Ok(())
+    }
+
+    pub(super) fn ensure_slots(
+        &mut self,
         store: &SourceStore,
         verified: &VerifiedIndexCache,
         registrations: &[Registration],
         cancel: &AtomicBool,
-        until: Option<std::time::Instant>,
+        until: Option<Instant>,
     ) -> Result<bool> {
+        let started = Instant::now();
         let stable_epoch = self
             .verified_meta_epoch
             .ok_or(Error::ArchiveHistoryChanged)?;
-        if self.locator.is_none() {
-            self.locator = Some(Rc::new(ScratchSqlite::open(root, CACHE_KIB, SCHEMA_SQL)?));
-        }
-        let start = self.registrations.len();
-        for (slot, registration) in registrations.iter().enumerate().skip(start) {
-            if self.pending.is_none() {
-                let (epoch, snapshot) = store.database().read_meta_snapshot();
-                if epoch != stable_epoch {
-                    return Err(Error::ArchiveHistoryChanged);
-                }
-                validate_seal(&snapshot, &registration.seal)?;
-                self.pending = Some(build::PendingArchive::new(
-                    registration.clone(),
-                    snapshot,
-                    verified.contains(epoch, &registration.seal),
-                    self.filters.reserve(registration.seal.count),
-                ));
+        let mut reused = 0usize;
+        let mut indexed = 0usize;
+        let mut scanned_families = 0u64;
+        let mut logical_kv_bytes = 0u64;
+        let mut filter_slots = 0usize;
+        for registration in registrations {
+            if self.has_verified_slot(&registration.seal) {
+                reused += 1;
+                continue;
             }
-            let complete = match self.advance_slot(slot, cancel, until) {
-                Ok(complete) => complete,
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.registration != *registration)
+            {
+                self.pending = None;
+            }
+            if self.pending.is_none() {
+                self.pending =
+                    Some(self.start_pending_slot(store, verified, stable_epoch, registration)?);
+            }
+            let done = match self.pending.as_mut().expect("active archive").advance(
+                &mut self.references,
+                cancel,
+                until,
+            ) {
+                Ok(done) => done,
                 Err(error) => {
-                    self.discard_pending()?;
+                    self.pending = None;
                     return Err(error);
                 }
             };
-            if !complete {
+            if !done {
                 return Ok(false);
             }
             if store.database().meta_mutation_epoch() != stable_epoch {
-                self.discard_pending()?;
+                self.pending = None;
                 return Err(Error::ArchiveHistoryChanged);
             }
-            // Committed scratch rows for the current slot stay outside every
-            // lookup's prefix until both the index digest and Merkle root pass.
-            verified.record(stable_epoch, &registration.seal);
-            self.registrations.push(registration.clone());
-            self.filters
-                .commit(self.pending.take().expect("verified archive").filter);
-            if until.is_some_and(|end| std::time::Instant::now() >= end) {
-                break;
+            let finished = self.pending.take().expect("verified archive");
+            scanned_families += finished.scanned_families;
+            logical_kv_bytes += finished.logical_kv_bytes;
+            let scanned_refs = finished.scanned_references;
+            let filter = finished.finish();
+            filter_slots += usize::from(filter.is_some());
+            verified.record(stable_epoch, &registration.seal, filter.clone());
+            self.insert_verified_slot(
+                stable_epoch,
+                registration.seal.clone(),
+                filter,
+                scanned_refs,
+            )?;
+            indexed += 1;
+            if until.is_some_and(|end| Instant::now() >= end) {
+                emit_locator_trace(
+                    reused,
+                    indexed,
+                    scanned_families,
+                    logical_kv_bytes,
+                    self.slots.len(),
+                    filter_slots,
+                    started.elapsed().as_nanos() as u64,
+                );
+                return Ok(false);
             }
         }
-        self.warned_live_fallback = false;
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveExactLocator",
-            reused_archives = start, indexed_archives = self.registrations.len() - start,
-            "prepared exact archive locations");
-        Ok(self.registrations.len() == registrations.len())
+        emit_locator_trace(
+            reused,
+            indexed,
+            scanned_families,
+            logical_kv_bytes,
+            self.slots.len(),
+            filter_slots,
+            started.elapsed().as_nanos() as u64,
+        );
+        Ok(true)
     }
 
-    fn advance_slot(
-        &mut self,
-        slot: usize,
-        cancel: &AtomicBool,
-        until: Option<std::time::Instant>,
-    ) -> Result<bool> {
-        let locator = self.locator.as_ref().expect("archive locator");
-        let tx = locator.connection.unchecked_transaction()?;
-        let pending = self.pending.as_mut().expect("current archive");
-        let done = pending.advance(
-            &tx,
-            slot,
-            &mut self.records,
-            &mut self.references,
-            cancel,
-            until,
-        )?;
-        check_cancel(cancel)?;
-        if done {
-            tx.execute("INSERT INTO slots VALUES(?1)", [slot])?;
-        }
-        tx.commit()?;
-        Ok(done)
-    }
-
-    fn discard_pending(&mut self) -> Result<()> {
-        if let Some(locator) = &self.locator {
-            for sql in [
-                "DELETE FROM locations WHERE archive=?1",
-                "DELETE FROM inspection WHERE archive=?1",
-                "DELETE FROM slots WHERE archive=?1",
-            ] {
-                locator
-                    .connection
-                    .execute(sql, [self.registrations.len()])?;
-            }
-        }
-        self.pending = None;
-        self.records = records::RecordWindow::default();
-        Ok(())
-    }
-
-    fn lookup(
-        &mut self,
+    fn start_pending_slot(
+        &self,
         store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        serial: u64,
-        count: usize,
-        id: &str,
-    ) -> Result<Option<(u64, NativeRecord)>> {
-        if self.serial != serial || self.registrations.len() < count {
-            return Err(Error::ArchiveHistoryChanged);
-        }
-        if count == 0 {
-            return Ok(None);
-        }
-        let code = family_code(Index::Version).expect("version family code");
-        let location: Option<(usize, u64)> = self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection
-            .prepare_cached(
-                "SELECT s.archive,l.ordinal FROM slots s CROSS JOIN locations l
-                 WHERE s.archive<?3 AND l.archive=s.archive AND l.family=?1 AND l.id=?2
-                 ORDER BY s.archive,l.ordinal LIMIT 1",
-            )?
-            .query_row(params![code, id, count], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .optional()?;
-        let Some((slot, ordinal)) = location else {
-            return Ok(None);
-        };
-        let sequence = self.registrations[slot].sequence;
-        let record = self.read_record(store, view, slot, Index::Version, id, ordinal)?;
-        Ok(Some((sequence, record)))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn scan(
-        &mut self,
-        store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        serial: u64,
-        count: usize,
+        verified: &VerifiedIndexCache,
+        stable_epoch: u64,
         registration: &Registration,
-        index: Index,
-        key: &str,
-        after: Option<u64>,
-        limit: usize,
-        reverse: bool,
-    ) -> Result<Option<Vec<IndexedRecord>>> {
-        if self.serial != serial || self.registrations.len() < count {
+    ) -> Result<build::PendingArchive> {
+        let (epoch, snapshot) = store.database().read_meta_snapshot();
+        if epoch != stable_epoch {
             return Err(Error::ArchiveHistoryChanged);
         }
-        let Some(slot) = self.registrations[..count]
-            .iter()
-            .position(|entry| entry == registration)
-        else {
-            return Ok(None);
-        };
-        if limit == 0 || limit > persistence_fjall::MAX_SCAN_PAGE_ENTRIES {
-            return Err(Error::Invalid("archive scan limit"));
-        }
-        if (!reverse && after.is_some_and(|cursor| cursor >= registration.seal.count))
-            || (reverse && after == Some(0))
-        {
-            return Ok(Some(Vec::new()));
-        }
-        let Some(code) = family_code(index) else {
-            return Ok(None);
-        };
-        let after = after.filter(|cursor| *cursor <= registration.seal.count);
-        let conn = &self
-            .locator
-            .as_ref()
-            .expect("prepared archive locator")
-            .connection;
-        let ordinals = match (reverse, after) {
-            (true, Some(cursor)) => conn
-                .prepare_cached(
-                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-                     AND ordinal<?4 ORDER BY ordinal DESC LIMIT ?5",
-                )?
-                .query_map(params![code, key, slot, cursor, limit], |row| {
-                    row.get::<_, u64>(0)
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?,
-            (true, None) => conn
-                .prepare_cached(
-                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-                     ORDER BY ordinal DESC LIMIT ?4",
-                )?
-                .query_map(params![code, key, slot, limit], |row| row.get::<_, u64>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?,
-            (false, Some(cursor)) => conn
-                .prepare_cached(
-                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-                     AND ordinal>?4 ORDER BY ordinal LIMIT ?5",
-                )?
-                .query_map(params![code, key, slot, cursor, limit], |row| {
-                    row.get::<_, u64>(0)
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?,
-            (false, None) => conn
-                .prepare_cached(
-                    "SELECT ordinal FROM locations WHERE family=?1 AND id=?2 AND archive=?3
-                     ORDER BY ordinal LIMIT ?4",
-                )?
-                .query_map(params![code, key, slot, limit], |row| row.get::<_, u64>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?,
-        };
-        let records = ordinals
-            .into_iter()
-            .map(|ordinal| {
-                Ok(IndexedRecord {
-                    ordinal,
-                    record: self.read_record(store, view, slot, index, key, ordinal)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Some(records))
+        validate_seal(&snapshot, &registration.seal)?;
+        let cached = verified
+            .contains(epoch, &registration.seal)
+            .then(|| verified.filter(epoch, &registration.seal));
+        let allocated = cached
+            .is_none()
+            .then(|| filters::reserve(registration.seal.count, self.filters_used_words))
+            .flatten();
+        Ok(build::PendingArchive::new(
+            registration.clone(),
+            snapshot,
+            cached,
+            allocated,
+        ))
     }
+}
 
-    fn read_record(
-        &mut self,
-        store: &SourceStore,
-        view: &RefCell<Option<ReadView>>,
-        slot: usize,
-        index: Index,
-        id: &str,
-        ordinal: u64,
-    ) -> Result<NativeRecord> {
-        if self.is_cache_valid(store) {
-            if let Some(bytes) = self.records.get(slot, ordinal) {
-                let seal = &self.registrations[slot].seal;
-                let record = super::super::scan::decode_record(seal, bytes)?;
-                if !super::super::matches_index(&record, index, id)? {
-                    return Err(Error::Conflict("archive index identity"));
-                }
-                return Ok(record);
-            }
-        }
-        let seal = &self.registrations[slot].seal;
-        let mut slot_view = view.borrow_mut();
-        let view = slot_view.get_or_insert_with(|| ReadView::new(store));
-        view.check_seal(store, seal)?;
-        let key = super::super::index_key(&seal.storage_key, index, id, Some(ordinal))?;
-        if view
-            .snapshot
-            .get(KeyspaceName::Meta, &key)
-            .map_err(super::storage_error)?
-            .as_deref()
-            != Some(ordinal.to_be_bytes().as_slice())
-        {
-            return Err(Error::Conflict("archive index location"));
-        }
-        read_verified_record(
-            &view.snapshot,
-            &mut view.proof_nodes,
-            seal,
-            index,
-            id,
-            ordinal,
-        )
-    }
+fn emit_locator_trace(
+    reused_archives: usize,
+    indexed_archives: usize,
+    scanned_families: u64,
+    logical_kv_bytes: u64,
+    verified_slots: usize,
+    filter_slots: usize,
+    elapsed_ns: u64,
+) {
+    tracing::trace!(
+        target: "meow_import_postprocess",
+        stage = "lineageArchiveExactLocator",
+        reused_archives,
+        indexed_archives,
+        scanned_families,
+        logical_kv_bytes,
+        verified_slots,
+        filter_slots,
+        scratch_bytes = 0u64,
+        elapsed_ns,
+        "prepared direct Fjall archive index slots"
+    );
 }

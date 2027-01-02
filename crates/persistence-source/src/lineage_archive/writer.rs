@@ -28,6 +28,7 @@ pub struct ArchiveWriter {
     prepared: Option<Prepared>,
     sealing: Option<progress::Sealing>,
     lookups: PendingLookups,
+    sealed_targets: Option<super::reader::verification::demand::TargetDemand>,
     tree: merkle::Frontier,
     buffer: Buffer,
     lookup_ns: u128,
@@ -46,7 +47,9 @@ struct Buffer {
     action_limit_flushes: u64,
     byte_limit_flushes: u64,
     flush_ns: u128,
+    max_flush_ns: u128,
     sync_ns: u128,
+    max_sync_ns: u128,
     scope: String,
     prepared_key: Vec<u8>,
     scope_is_fresh: bool,
@@ -65,7 +68,9 @@ impl Buffer {
             action_limit_flushes: 0,
             byte_limit_flushes: 0,
             flush_ns: 0,
+            max_flush_ns: 0,
             sync_ns: 0,
+            max_sync_ns: 0,
             scope,
             prepared_key,
             scope_is_fresh,
@@ -123,7 +128,9 @@ impl Buffer {
                 .map_err(storage_error)?
         };
         if let Some(started) = started {
-            self.flush_ns += started.elapsed().as_nanos();
+            let elapsed = started.elapsed().as_nanos();
+            self.flush_ns += elapsed;
+            self.max_flush_ns = self.max_flush_ns.max(elapsed);
         }
         self.actions_written += receipt.operation_count as u64;
         self.batches += 1;
@@ -139,7 +146,9 @@ impl Buffer {
             .persist(PersistMode::SyncAll)
             .map_err(storage_error)?;
         if let Some(started) = started {
-            self.sync_ns += started.elapsed().as_nanos();
+            let elapsed = started.elapsed().as_nanos();
+            self.sync_ns += elapsed;
+            self.max_sync_ns = self.max_sync_ns.max(elapsed);
         }
         self.syncs += 1;
         self.unsynced = 0;
@@ -176,6 +185,8 @@ impl ArchiveWriter {
         };
         let keys = ScopeKeyEncoder::new(&scope)?;
         let profile = tracing::enabled!(target: "meow_import_postprocess", tracing::Level::TRACE);
+        let sealed_targets = (prepared.is_none() && kind == "native-processing")
+            .then(|| super::reader::verification::demand::TargetDemand::for_writer(receipt));
         Ok(Self {
             store,
             scope: scope.clone(),
@@ -187,6 +198,7 @@ impl ArchiveWriter {
             prepared,
             sealing: None,
             lookups,
+            sealed_targets,
             tree: merkle::Frontier::default(),
             buffer: Buffer::new(scope, prepared_key, scope_is_fresh, profile),
             lookup_ns: 0,
@@ -298,6 +310,11 @@ impl ArchiveWriter {
             buffer.put(store, keys.node_key(level, position), value.to_vec())
         })?;
         self.lookups.record(record, ordinal, slot, buffer.batches);
+        if let Some(targets) = &mut self.sealed_targets {
+            if !targets.push_native(record) || targets.overflowed() {
+                self.sealed_targets = None;
+            }
+        }
         if let Some(started) = started {
             self.write_record_ns += started
                 .elapsed()
@@ -309,6 +326,7 @@ impl ArchiveWriter {
 
     fn rebuild_verified_prefix(&mut self) -> Result<()> {
         let prepared = self.prepared.take().expect("replaying a prepared archive");
+        self.sealed_targets = None;
         let verified = std::mem::take(&mut self.tree).count;
         self.scope = fresh_scope(&self.manifest)?;
         require_fresh_scope(&self.store, &self.scope)?;
@@ -352,16 +370,22 @@ impl ArchiveWriter {
         reader: &dyn persistence_sqlite::repositories::ArchiveRead,
     ) -> Result<ArchiveSeal> {
         let store = Arc::clone(&self.store);
-        let (seal, epoch) = self.finish_seal(receipt, kind)?;
-        super::reader::remember_sealed_index(reader, &store, epoch, &seal)?;
+        let (seal, epoch, filter, targets) = self.finish_seal(receipt, kind)?;
+        super::reader::remember_sealed_index(reader, &store, epoch, &seal, filter, targets)?;
         Ok(seal)
     }
 
+    #[allow(clippy::type_complexity)]
     fn finish_seal(
         mut self,
         receipt: &domain::evidence_lineage::ReceiptRef,
         kind: &str,
-    ) -> Result<(ArchiveSeal, u64)> {
+    ) -> Result<(
+        ArchiveSeal,
+        u64,
+        Option<std::rc::Rc<super::history::HistoryKeys>>,
+        Option<super::reader::verification::demand::TargetDemand>,
+    )> {
         if receipt != &self.receipt || kind != self.kind {
             return Err(Error::Binding("archive seal identity"));
         }
@@ -371,14 +395,18 @@ impl ArchiveWriter {
                 return Err(Error::Binding("archive replay count"));
             }
             self.buffer.sync(&self.store)?;
-            return Ok((prepared.seal, prepared.epoch));
+            return Ok((prepared.seal, prepared.epoch, None, None));
         }
         self.advance_seal(&std::sync::atomic::AtomicBool::new(false), None)?;
-        let (root, index_digest, epoch) = self
+        let (root, index_digest, epoch, filter) = self
             .sealing
             .take()
             .ok_or(Error::Binding("archive sealing progress"))?
             .finish()?;
+        let targets = self
+            .sealed_targets
+            .take()
+            .filter(|t| !t.overflowed() && t.count == self.tree.count);
         let seal = ArchiveSeal {
             manifest: self.manifest,
             root,
@@ -407,9 +435,10 @@ impl ArchiveWriter {
             byte_limit_flushes=self.buffer.byte_limit_flushes,
             lookup_ns=self.lookup_ns as u64, encode_ns=self.encode_ns as u64,
             record_and_index_ns=self.write_record_ns as u64,
-            flush_ns=self.buffer.flush_ns as u64, sync_ns=self.buffer.sync_ns as u64,
+            flush_ns=self.buffer.flush_ns as u64, max_flush_ns=self.buffer.max_flush_ns as u64,
+            sync_ns=self.buffer.sync_ns as u64, max_sync_ns=self.buffer.max_sync_ns as u64,
             "sealed native records");
-        Ok((seal, epoch))
+        Ok((seal, epoch, filter, targets))
     }
 }
 

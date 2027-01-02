@@ -1,8 +1,11 @@
-use std::{sync::atomic::AtomicBool, time::Instant};
+use std::{rc::Rc, sync::atomic::AtomicBool, time::Instant};
 
 use persistence_fjall::SourceReadSnapshot;
 
-use super::super::{reader::scratch::check_cancel, scan::IndexVerification};
+use super::super::{
+    history::HistoryKeys, reader::prepared_lookup::filters, reader::scratch::check_cancel,
+    scan::IndexVerification, Index,
+};
 use super::{ArchiveWriter, Error, Result};
 
 pub(super) struct Sealing {
@@ -10,15 +13,16 @@ pub(super) struct Sealing {
     snapshot: SourceReadSnapshot,
     epoch: u64,
     scan: IndexVerification,
+    filter: Option<HistoryKeys>,
     digest: Option<String>,
 }
 
 impl Sealing {
-    pub(super) fn finish(self) -> Result<(String, String, u64)> {
+    pub(super) fn finish(self) -> Result<(String, String, u64, Option<Rc<HistoryKeys>>)> {
         let digest = self
             .digest
             .ok_or(Error::Binding("incomplete archive indexes"))?;
-        Ok((self.root, digest, self.epoch))
+        Ok((self.root, digest, self.epoch, self.filter.map(Rc::new)))
     }
 }
 
@@ -63,17 +67,33 @@ impl ArchiveWriter {
                 snapshot,
                 epoch,
                 scan: IndexVerification::default(),
+                filter: filters::reserve(self.tree.count, 0),
                 digest: None,
             });
         }
         let progress = self.sealing.as_mut().expect("started sealing");
+        let is_namespace = self.kind == "namespace";
         if progress.digest.is_none() {
-            progress.digest = progress.scan.advance_digest(
+            progress.digest = progress.scan.advance_digest_with(
                 &progress.snapshot,
                 &self.scope,
                 self.tree.count,
                 until,
                 &|| check_cancel(cancel),
+                |index, id, _| {
+                    if is_namespace && index == Index::BySubject {
+                        return Ok(());
+                    }
+                    if let Some(filter) = &mut progress.filter {
+                        if matches!(
+                            index,
+                            Index::Version | Index::Head | Index::Reference | Index::BySubject
+                        ) {
+                            filter.remember(index, id);
+                        }
+                    }
+                    Ok(())
+                },
             )?;
         }
         Ok(progress.digest.is_some())

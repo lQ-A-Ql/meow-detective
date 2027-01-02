@@ -235,6 +235,50 @@ impl RegistrationWriter {
             _ => None,
         };
         row::encode(&mut self.row, record, historical_parents, archived)?;
+        self.write_encoded_row()
+    }
+
+    pub(super) fn set_execution(&mut self, execution: ExecutionEvidenceLink) -> Result<()> {
+        if self.execution.is_some() {
+            return Err(Error::Conflict("archive execution binding"));
+        }
+        self.execution = Some(execution);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn push_compact_row(
+        &mut self,
+        generation: &domain::evidence_lineage::GenerationRef,
+        exec_key: &str,
+        exec_ver: &str,
+        subject_kind: u8,
+        subject_local: &str,
+        slots: &[super::verification::demand::InputSlot],
+        parents: &[super::verification::demand::UniqueParent],
+        other_inputs: &[EvidenceRef],
+        historical_parents: Vec<bool>,
+        archived: Option<&[super::verification::demand_outputs::CompactOutput]>,
+        output_gens: &[domain::evidence_lineage::GenerationRef],
+    ) -> Result<()> {
+        row::encode_compact(
+            &mut self.row,
+            generation,
+            exec_key,
+            exec_ver,
+            subject_kind,
+            subject_local,
+            slots,
+            parents,
+            other_inputs,
+            historical_parents,
+            archived,
+            output_gens,
+        )?;
+        self.write_encoded_row()
+    }
+
+    fn write_encoded_row(&mut self) -> Result<()> {
         if self.row.len() > MAX_ROW_BYTES {
             return Err(Error::Limit("archive registration row"));
         }

@@ -8,6 +8,8 @@ mod reference_filter;
 mod register;
 mod register_support;
 mod required_inputs;
+mod session;
+mod validate;
 pub(super) use cache::{ProjectionArchives, RegistrationCache};
 pub(super) use merge::Lookup;
 pub use preparation::ArchiveRegistrationPreparation;
@@ -21,7 +23,7 @@ use domain::evidence_lineage::{
 use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::OnceLock};
 
-use super::{support, EvidenceSupportLink, LineageRepoError, LineageRepoResult, SealedLineageFact};
+use super::{support, EvidenceSupportLink, LineageRepoError, LineageRepoResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -187,6 +189,10 @@ pub trait PreparedArchiveLookup {
         source: &domain::structure::SourceRevisionRef,
         ids: &[String],
     ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>>;
+    fn take_missing_slots(&self) -> Vec<Registration> {
+        Vec::new()
+    }
+
     fn scan(
         &self,
         registration: &Registration,
@@ -206,11 +212,33 @@ pub trait ArchiveRead: std::any::Any {
         until: std::time::Instant,
     ) -> LineageRepoResult<bool>;
 
+    fn advance_scoped_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &std::sync::atomic::AtomicBool,
+        until: std::time::Instant,
+    ) -> LineageRepoResult<bool>;
+
     fn prepare_lookup(
         &self,
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
     ) -> LineageRepoResult<std::rc::Rc<dyn PreparedArchiveLookup>>;
+
+    fn prepare_scoped_lookup(
+        &self,
+        case_registrations: &[Registration],
+        verified_scope: &[Registration],
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> LineageRepoResult<std::rc::Rc<dyn PreparedArchiveLookup>>;
+
+    fn start_processing_verification(
+        &self,
+        seal: &ArchiveSeal,
+        case: &str,
+        history: &std::rc::Rc<dyn PreparedArchiveLookup>,
+        source_registrations: &[Registration],
+    ) -> LineageRepoResult<Box<dyn ArchiveRecordVerification>>;
 
     fn prepare_assertion_history(
         &self,
@@ -224,6 +252,10 @@ pub trait ArchiveRead: std::any::Any {
         key: &str,
         changes_only: bool,
     ) -> LineageRepoResult<Option<IndexedRecord>>;
+
+    fn take_missing_slots(&self) -> Vec<Registration> {
+        Vec::new()
+    }
 
     fn scan(
         &self,
@@ -322,21 +354,26 @@ impl PreparedArchiveRegistration {
             .ok_or(LineageRepoError::Binding("archive execution"))?;
         let case = execution.subject().case_id();
         let repo = super::EvidenceLineageRepo::new(connection);
-        if !session.advance_archive_lookup(connection, cancel, until)? {
-            return Ok(false);
-        }
+        filter.require_current(&repo, case, &self.seal)?;
         let registrations = session.archive_registrations(connection)?;
         let reader = session.archive_reader_for(connection)?;
-        filter.require_current(&repo, case, &self.seal)?;
         let history = self
             .lookup
             .as_mut()
             .ok_or(LineageRepoError::Binding("archive lookup preparation"))?;
-        history.lookup.require_verified_epoch()?;
         if !registrations.starts_with(&history.registrations) {
             return Err(LineageRepoError::ArchiveHistoryChanged);
         }
-        history.lookup = reader.prepare_lookup(&registrations, cancel)?;
+        let missing = history.lookup.take_missing_slots();
+        if !missing.is_empty() {
+            if !reader.advance_scoped_lookup(&missing, cancel, until)? {
+                return Ok(false);
+            }
+            history.lookup = reader.prepare_scoped_lookup(&registrations, &missing, cancel)?;
+            history.registrations = registrations;
+            return Ok(true);
+        }
+        history.lookup = reader.prepare_scoped_lookup(&registrations, &[], cancel)?;
         history.registrations = registrations;
         Ok(true)
     }
@@ -374,127 +411,4 @@ pub(super) fn open_reader(conn: &rusqlite::Connection) -> LineageRepoResult<Box<
     READER
         .get()
         .ok_or(LineageRepoError::NotFound("archive reader"))?(&root)
-}
-
-impl<M: crate::CaseAccessMode> super::EvidenceLineageRepo<'_, M> {
-    pub fn validate_archive_record(
-        &self,
-        fact: &SealedLineageFact,
-        execution: &ExecutionEvidenceLink,
-        evidence: &super::SnapshotExecutionEvidence,
-        object_version: Option<&domain::structure::StorageObjectVersion>,
-    ) -> LineageRepoResult<()> {
-        let definition = fact.version.definition();
-        use domain::evidence_lineage::EvidenceKind;
-        let generation = execution.verification().receipt().generation();
-        let object_version = (definition.subject.kind() == EvidenceKind::Artifact)
-            .then_some(object_version)
-            .flatten();
-        if !definition.support_groups.is_empty()
-            || definition.subject.generation() != Some(generation)
-            || definition.fixed_inputs.is_empty()
-            || definition.fixed_inputs.iter().any(|input| {
-                if let Some(id) = input.object_version_id() {
-                    input.case_id() != generation.case_id()
-                        || object_version.is_none_or(|version| &version.id != id)
-                } else {
-                    input.source() != Some(generation.source_revision())
-                        || input.generation().is_some_and(|g| g != generation)
-                }
-            })
-            || execution.subject().assertion_identity() != Some(fact.version.identity())
-            || execution.verification().scope() != &definition.scope
-            || definition.policy_version != evidence.receipt.policy_version
-            || definition.parser_id != evidence.receipt.verifier_id
-            || execution.verification().receipt().id() != evidence.receipt.id
-        {
-            return Err(LineageRepoError::Binding("archive record scope"));
-        }
-        validate_archive_object_version(definition, object_version)?;
-        validate_archive_fact_shape(definition, fact.relation, evidence)?;
-        self.require_snapshot_member(
-            execution,
-            &definition.subject,
-            evidence,
-            Some(&fact.version),
-        )
-    }
-}
-
-fn validate_archive_object_version(
-    definition: &domain::evidence_lineage::AssertionDefinition,
-    object_version: Option<&domain::structure::StorageObjectVersion>,
-) -> LineageRepoResult<()> {
-    let inputs = &definition.fixed_inputs;
-    let mapping_matches = match object_version {
-        Some(version) => {
-            inputs
-                .iter()
-                .filter(|input| input.object_version_id().is_some())
-                .count()
-                == 1
-                && definition.native_versions.len() == version.native_versions.len()
-                && version
-                    .native_versions
-                    .iter()
-                    .all(|native| definition.native_versions.contains(native))
-        }
-        None => definition.native_versions.is_empty(),
-    };
-    if !mapping_matches {
-        return Err(LineageRepoError::Binding("archive object version"));
-    }
-    Ok(())
-}
-
-fn validate_archive_fact_shape(
-    definition: &domain::evidence_lineage::AssertionDefinition,
-    relation: LineageRelationKind,
-    evidence: &super::SnapshotExecutionEvidence,
-) -> LineageRepoResult<()> {
-    use domain::evidence_lineage::EvidenceKind;
-    let inputs = &definition.fixed_inputs;
-    let valid = match (
-        definition.subject.kind(),
-        definition.predicate.as_str(),
-        relation,
-    ) {
-        (EvidenceKind::File, "native-namespace-record", LineageRelationKind::Observation) => {
-            inputs.len() == 1 && inputs[0].kind() == EvidenceKind::SourceRevision
-        }
-        (
-            EvidenceKind::Artifact,
-            "native-parser-record",
-            LineageRelationKind::ContentDependency,
-        ) => {
-            inputs
-                .iter()
-                .filter(|i| i.kind() == EvidenceKind::SourceRevision)
-                .count()
-                == 1
-                && inputs.iter().all(|i| {
-                    matches!(
-                        i.kind(),
-                        EvidenceKind::SourceRevision
-                            | EvidenceKind::File
-                            | EvidenceKind::ObjectVersion
-                    )
-                })
-                && inputs
-                    .iter()
-                    .filter(|i| i.kind() == EvidenceKind::File)
-                    .count()
-                    <= 1
-        }
-        (
-            EvidenceKind::Timeline,
-            "native-timeline-record",
-            LineageRelationKind::ContentDependency,
-        ) => inputs.len() == 1 && evidence.analysis_profile.as_deref() == Some("native-processing"),
-        _ => false,
-    };
-    if !valid {
-        return Err(LineageRepoError::Binding("archive fact type"));
-    }
-    Ok(())
 }

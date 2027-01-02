@@ -33,22 +33,28 @@ fn history_keeps_a_fixed_budget_past_the_old_limit() {
 #[test]
 fn history_index_key_must_match_scope_family_and_ordinal() {
     let name = family(Index::Head);
+    let prefix =
+        persistence_fjall::encode_key(name, &[persistence_fjall::KeyPart::Text("archive".into())])
+            .unwrap();
     let key = index_key("archive", Index::Head, "head", Some(2)).unwrap();
     assert_eq!(
-        history_id(name, "archive", 2, &key, &2u64.to_be_bytes()).unwrap(),
-        "head"
+        parse_index_entry(&prefix, 2, &key, &2u64.to_be_bytes()).unwrap(),
+        ("head", 2)
     );
-    assert!(history_id(name, "different", 2, &key, &2u64.to_be_bytes()).is_err());
-    assert!(history_id(name, "archive", 1, &key, &2u64.to_be_bytes()).is_err());
-    assert!(history_id(name, "archive", 2, &key, &1u64.to_be_bytes()).is_err());
-    assert!(history_id(
-        family(Index::Version),
-        "archive",
-        2,
-        &key,
-        &2u64.to_be_bytes()
+    let other_prefix = persistence_fjall::encode_key(
+        name,
+        &[persistence_fjall::KeyPart::Text("different".into())],
     )
-    .is_err());
+    .unwrap();
+    assert!(parse_index_entry(&other_prefix, 2, &key, &2u64.to_be_bytes()).is_err());
+    assert!(parse_index_entry(&prefix, 1, &key, &2u64.to_be_bytes()).is_err());
+    assert!(parse_index_entry(&prefix, 2, &key, &1u64.to_be_bytes()).is_err());
+    let ver_prefix = persistence_fjall::encode_key(
+        family(Index::Version),
+        &[persistence_fjall::KeyPart::Text("archive".into())],
+    )
+    .unwrap();
+    assert!(parse_index_entry(&ver_prefix, 2, &key, &2u64.to_be_bytes()).is_err());
 }
 
 #[test]
@@ -168,9 +174,14 @@ fn verified_history_reuses_slots_and_isolates_rewinds_and_failed_extensions() {
     let old_heads = reader
         .prepare_assertion_history(vec![first.clone()], &cancel)
         .unwrap();
+    // P0-1 index-only history preparation verifies index digests without reading
+    // every record body; reading the missing record fails with Conflict.
+    let damaged_history = reader
+        .prepare_assertion_history(vec![first.clone(), second.clone(), third], &cancel)
+        .unwrap();
     assert!(matches!(
-        reader.prepare_assertion_history(vec![first.clone(), second.clone(), third], &cancel),
-        Err(Error::Conflict("archive content"))
+        damaged_history.lookup(Index::Head, "k4"),
+        Err(Error::Conflict(_))
     ));
     let extended = reader
         .prepare_assertion_history(vec![first.clone(), second], &cancel)
@@ -186,8 +197,16 @@ fn verified_history_reuses_slots_and_isolates_rewinds_and_failed_extensions() {
     assert!(extended.lookup(Index::Version, &v2).unwrap().is_some());
     let stats = persistence_fjall::instrumentation::snapshot();
     persistence_fjall::instrumentation::disable();
-    assert_eq!(stats.scan_calls, 0);
-    assert_eq!(stats.point_reads, 0);
+    assert!(stats.scan_calls > 0);
+    assert_eq!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp"))
+            .count(),
+        0,
+        "direct Fjall history must not create SQLite scratch files"
+    );
 
     let rewound = reader
         .prepare_assertion_history(vec![first.clone()], &cancel)
@@ -371,8 +390,15 @@ fn assertion_history_batches_share_verified_locations_and_reject_stale_handles()
     let by_version = history.lookup_many(Index::Version, &versions).unwrap();
     let stats = persistence_fjall::instrumentation::snapshot();
     persistence_fjall::instrumentation::disable();
-    assert_eq!(stats.scan_calls, 0);
-    assert_eq!(stats.point_reads, 0);
+    assert!(stats.scan_calls > 0);
+    assert_eq!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp"))
+            .count(),
+        0
+    );
     assert_eq!(heads.len(), expected.len());
     assert_eq!(by_version.len(), expected.len());
     for (logical_key, version_id, content_sha256) in &expected {

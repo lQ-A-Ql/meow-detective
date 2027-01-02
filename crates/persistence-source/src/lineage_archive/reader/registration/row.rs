@@ -11,7 +11,7 @@ use super::{budget, Error, PreparedRow, RegistrationInput, Result};
 
 // The execution receipt owns the common generation. Keep the full identity for
 // references outside that generation, including cross-generation dependencies.
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 enum Reference<'a> {
     File(Cow<'a, str>),
     Artifact(Cow<'a, str>),
@@ -94,8 +94,27 @@ pub(super) fn encode(
 ) -> Result<()> {
     let link = record.execution();
     let generation = link.verification().receipt().generation();
-    let inputs = record
-        .fixed_inputs()
+    encode_prepared(
+        bytes,
+        generation,
+        link.subject(),
+        record.subject(),
+        record.fixed_inputs(),
+        historical_parents,
+        archived,
+    )
+}
+
+pub(super) fn encode_prepared(
+    bytes: &mut Vec<u8>,
+    generation: &GenerationRef,
+    execution_subject: &EvidenceRef,
+    subject: &EvidenceRef,
+    fixed_inputs: &[EvidenceRef],
+    historical_parents: Vec<bool>,
+    archived: Option<&[ArchivedOutputAssertion]>,
+) -> Result<()> {
+    let inputs = fixed_inputs
         .iter()
         .map(|input| Reference::from_ref(input, generation))
         .collect();
@@ -103,13 +122,13 @@ pub(super) fn encode(
         .map(|rows| {
             rows.iter()
                 .map(|prior| {
-                    if prior.subject != *record.subject() {
+                    if prior.subject != *subject {
                         return Err(Error::Conflict("archive output subject"));
                     }
                     Ok(PriorOutput {
-                        assertion: (prior.assertion != *link.subject())
+                        assertion: (prior.assertion != *execution_subject)
                             .then(|| Reference::from_ref(&prior.assertion, generation)),
-                        inputs: (prior.fixed_inputs != record.fixed_inputs()).then(|| {
+                        inputs: (prior.fixed_inputs != fixed_inputs).then(|| {
                             prior
                                 .fixed_inputs
                                 .iter()
@@ -124,8 +143,8 @@ pub(super) fn encode(
         })
         .transpose()?;
     let row = Row(
-        Reference::from_ref(link.subject(), generation),
-        Reference::from_ref(record.subject(), generation),
+        Reference::from_ref(execution_subject, generation),
+        Reference::from_ref(subject, generation),
         inputs,
         historical_parents,
         prior,
@@ -133,6 +152,147 @@ pub(super) fn encode(
     bytes.clear();
     serde_json::to_writer(bytes, &row)?;
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn encode_compact(
+    bytes: &mut Vec<u8>,
+    generation: &GenerationRef,
+    exec_key: &str,
+    exec_ver: &str,
+    subject_kind: u8,
+    subject_local: &str,
+    slots: &[super::super::verification::demand::InputSlot],
+    parents: &[super::super::verification::demand::UniqueParent],
+    other_inputs: &[EvidenceRef],
+    historical_parents: Vec<bool>,
+    archived: Option<&[super::super::verification::demand_outputs::CompactOutput]>,
+    output_gens: &[GenerationRef],
+) -> Result<()> {
+    use super::super::verification::demand::InputSlot;
+
+    let exec_ref = Reference::Assertion(Cow::Borrowed(exec_key), Cow::Borrowed(exec_ver));
+    let subj_ref = if subject_kind == 0 {
+        Reference::Artifact(Cow::Borrowed(subject_local))
+    } else {
+        Reference::Timeline(Cow::Borrowed(subject_local))
+    };
+    let inputs: Vec<Reference<'_>> = slots
+        .iter()
+        .map(|slot| match *slot {
+            InputSlot::Parent(idx) => Reference::File(Cow::Borrowed(
+                parents[idx as usize].file_entry_id.0.as_str(),
+            )),
+            InputSlot::Other(idx) => Reference::from_ref(&other_inputs[idx as usize], generation),
+        })
+        .collect();
+    let prior = archived
+        .map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    let assertion_ref = match &row.assertion_other {
+                        Some(other) => Reference::from_ref(other, generation),
+                        None if row.assertion_case == generation.case_id() => Reference::Assertion(
+                            Cow::Borrowed(row.assertion_key.as_str()),
+                            Cow::Borrowed(row.assertion_ver.as_str()),
+                        ),
+                        None => Reference::Other(Cow::Owned(EvidenceRef::assertion(
+                            AssertionIdentity::new(
+                                row.assertion_case.as_str(),
+                                row.assertion_key.as_str(),
+                                row.assertion_ver.as_str(),
+                            )?,
+                        )?)),
+                    };
+                    let decoded_inputs: Vec<Reference<'_>> = row
+                        .fixed_inputs
+                        .iter()
+                        .map(|r| compact_to_reference(r, generation, output_gens))
+                        .collect::<Result<_>>()?;
+                    Ok(PriorOutput {
+                        assertion: (assertion_ref != exec_ref).then_some(assertion_ref),
+                        inputs: (decoded_inputs != inputs).then_some(decoded_inputs),
+                        relation: row.relation,
+                        sequence: row.ledger_sequence,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
+    let row = Row(exec_ref, subj_ref, inputs, historical_parents, prior);
+    bytes.clear();
+    serde_json::to_writer(bytes, &row)?;
+    Ok(())
+}
+
+fn compact_to_reference<'a>(
+    input: &'a super::super::verification::demand_outputs::CompactRef,
+    generation: &GenerationRef,
+    output_gens: &'a [GenerationRef],
+) -> Result<Reference<'a>> {
+    use super::super::verification::demand_outputs::CompactRef;
+    Ok(match input {
+        CompactRef::File(g, id) => {
+            let gen = output_gens
+                .get(usize::from(*g))
+                .ok_or(Error::Conflict("archive output spill"))?;
+            if gen == generation {
+                Reference::File(Cow::Borrowed(id.as_str()))
+            } else {
+                Reference::Other(Cow::Owned(EvidenceRef::file(
+                    gen.clone(),
+                    FileEntryId(id.clone()),
+                )?))
+            }
+        }
+        CompactRef::Artifact(g, id) => {
+            let gen = output_gens
+                .get(usize::from(*g))
+                .ok_or(Error::Conflict("archive output spill"))?;
+            if gen == generation {
+                Reference::Artifact(Cow::Borrowed(id.as_str()))
+            } else {
+                Reference::Other(Cow::Owned(EvidenceRef::artifact(
+                    gen.clone(),
+                    ArtifactId(id.clone()),
+                )?))
+            }
+        }
+        CompactRef::Timeline(g, id) => {
+            let gen = output_gens
+                .get(usize::from(*g))
+                .ok_or(Error::Conflict("archive output spill"))?;
+            if gen == generation {
+                Reference::Timeline(Cow::Borrowed(id.as_str()))
+            } else {
+                Reference::Other(Cow::Owned(EvidenceRef::timeline(
+                    gen.clone(),
+                    TimelineEventId(id.clone()),
+                )?))
+            }
+        }
+        CompactRef::SourceRevision(case_id, source_id, revision) => {
+            let src = generation.source_revision();
+            if case_id == &src.case_id && source_id == &src.source_id && *revision == src.revision {
+                Reference::Source
+            } else {
+                Reference::Other(Cow::Owned(EvidenceRef::source_revision(
+                    domain::structure::SourceRevisionRef {
+                        case_id: case_id.clone(),
+                        source_id: source_id.clone(),
+                        revision: *revision,
+                    },
+                )?))
+            }
+        }
+        CompactRef::ObjectVersion(case_id, id) => {
+            Reference::Other(Cow::Owned(EvidenceRef::object_version(
+                case_id.clone(),
+                domain::structure::ObjectVersionId(id.clone()),
+            )?))
+        }
+        CompactRef::Other(json) => Reference::Other(Cow::Owned(serde_json::from_slice(json)?)),
+    })
 }
 
 pub(super) fn decode(bytes: &[u8], generation: &GenerationRef) -> Result<(PreparedRow, usize)> {

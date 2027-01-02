@@ -48,20 +48,51 @@ fn record_refs_handles_field_order_skips_non_file_and_checks_receipt() {
         }
     });
     let bytes = serde_json::to_vec(&payload).unwrap();
-    let mut fields = Vec::new();
-    let mut assertion = Vec::new();
-    super::super::inspect::project(&bytes, receipt.id(), &mut fields, &mut assertion).unwrap();
+    let seal = ArchiveSeal {
+        manifest: "m".into(),
+        storage_key: "k".into(),
+        root: "r".into(),
+        index_digest: "d".into(),
+        receipt_id: receipt.id().to_owned(),
+        count: 1,
+        source_id: source.source_id.clone(),
+        revision: source.revision,
+        kind: "native-processing".into(),
+        prior_sequence: 0,
+    };
     let file = EvidenceRef::file(generation, FileEntryId("file-1".into())).unwrap();
     let id = file.canonical_id_str();
-    assert!(file_from_inspection(&fields, &source, id)
+    let found = extract_files_for_record(&seal, &source, &bytes, &[id]).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].1.matches(&file));
+    assert!(extract_files_for_record(&seal, &source, &bytes, &["other"]).is_err());
+    let mut other = source.clone();
+    other.case_id = "another-case".into();
+    assert!(extract_files_for_record(&seal, &other, &bytes, &[id]).is_err());
+    let mut wrong_seal = seal.clone();
+    wrong_seal.receipt_id = "other".into();
+    assert!(matches!(
+        extract_files_for_record(&wrong_seal, &source, &bytes, &[id]),
+        Err(Error::Conflict("archive execution receipt"))
+    ));
+    let ns_payload = serde_json::json!({
+        "version": { "definition": { "subject": &file } },
+        "execution": { "verification": { "receipt": &receipt } }
+    });
+    let ns_bytes = serde_json::to_vec(&ns_payload).unwrap();
+    let ns_seal = ArchiveSeal {
+        kind: "namespace".into(),
+        ..seal
+    };
+    assert!(extract_namespace_file(&ns_seal, &source, &ns_bytes, id)
         .unwrap()
         .matches(&file));
-    assert!(file_from_inspection(&fields, &source, "other").is_err());
-    let mut other = source;
-    other.case_id = "another-case".into();
-    assert!(file_from_inspection(&fields, &other, id).is_err());
+    assert!(extract_namespace_file(&ns_seal, &source, &ns_bytes, "other").is_err());
+    assert!(extract_namespace_file(&ns_seal, &other, &ns_bytes, id).is_err());
+    let mut wrong_ns = ns_seal;
+    wrong_ns.receipt_id = "other".into();
     assert!(matches!(
-        super::super::inspect::project(&bytes, "other", &mut fields, &mut assertion),
+        extract_namespace_file(&wrong_ns, &source, &ns_bytes, id),
         Err(Error::Conflict("archive execution receipt"))
     ));
 }

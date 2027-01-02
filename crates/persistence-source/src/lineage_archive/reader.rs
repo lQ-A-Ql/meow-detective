@@ -1,8 +1,10 @@
 mod cache;
-mod prepared_lookup;
-mod registration;
+mod fjall_body;
+mod fjall_lookup;
+pub(in crate::lineage_archive) mod prepared_lookup;
+pub(in crate::lineage_archive::reader) mod registration;
 pub(super) mod scratch;
-mod verification;
+pub(in crate::lineage_archive) mod verification;
 pub(in crate::lineage_archive) mod verified_cache;
 
 use super::{
@@ -42,12 +44,15 @@ pub(super) fn open(root: &Path) -> Result<Box<dyn ArchiveRead>> {
     }))
 }
 
-/// Only the writer of this exact store can supply the completed index scan.
+/// Only the writer of this exact store can supply the completed index scan
+/// and bounded typed targets from the same write scope.
 pub(super) fn remember_sealed_index(
     reader: &dyn ArchiveRead,
     store: &Arc<SourceStore>,
     epoch: u64,
     seal: &ArchiveSeal,
+    filter: Option<Rc<super::history::HistoryKeys>>,
+    targets: Option<verification::demand::TargetDemand>,
 ) -> Result<()> {
     let reader = (reader as &dyn std::any::Any)
         .downcast_ref::<Reader>()
@@ -58,7 +63,9 @@ pub(super) fn remember_sealed_index(
         return Err(Error::Conflict("archive changed during sealing"));
     }
     validate_seal(&snapshot, seal)?;
-    reader.verified_indexes.remember(epoch, seal, true);
+    reader
+        .verified_indexes
+        .remember(epoch, seal, true, filter, targets);
     Ok(())
 }
 
@@ -289,6 +296,21 @@ impl ArchiveRead for Reader {
             .advance_window(self, registrations, cancel, until)
     }
 
+    fn advance_scoped_lookup(
+        &self,
+        registrations: &[Registration],
+        cancel: &AtomicBool,
+        until: std::time::Instant,
+    ) -> Result<bool> {
+        self.lookup.borrow_mut().advance_scoped(
+            &self.store,
+            &self.verified_indexes,
+            registrations,
+            cancel,
+            Some(until),
+        )
+    }
+
     fn prepare_lookup(
         &self,
         registrations: &[Registration],
@@ -297,12 +319,45 @@ impl ArchiveRead for Reader {
         prepared_lookup::prepare(
             &self.lookup,
             &self.view,
-            &self.root,
             Arc::clone(&self.store),
             &self.verified_indexes,
             registrations,
             cancel,
         )
+    }
+
+    fn prepare_scoped_lookup(
+        &self,
+        case_registrations: &[Registration],
+        verified_scope: &[Registration],
+        cancel: &AtomicBool,
+    ) -> Result<Rc<dyn persistence_sqlite::repositories::PreparedArchiveLookup>> {
+        prepared_lookup::prepare_scoped(
+            &self.lookup,
+            &self.view,
+            Arc::clone(&self.store),
+            &self.verified_indexes,
+            case_registrations,
+            verified_scope,
+            cancel,
+        )
+    }
+
+    fn start_processing_verification(
+        &self,
+        seal: &ArchiveSeal,
+        case: &str,
+        _history: &Rc<dyn persistence_sqlite::repositories::PreparedArchiveLookup>,
+        source_registrations: &[Registration],
+    ) -> Result<Box<dyn persistence_sqlite::repositories::ArchiveRecordVerification>> {
+        Ok(Box::new(
+            verification::processing::ProcessingVerification::start(
+                self,
+                seal,
+                case,
+                source_registrations,
+            )?,
+        ))
     }
 
     fn prepare_assertion_history(

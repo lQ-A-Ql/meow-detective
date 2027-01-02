@@ -1,6 +1,7 @@
-use std::{path::PathBuf, sync::atomic::AtomicBool, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool, time::Instant};
 
 use domain::{structure::SourceRevisionRef, CaseId};
+use persistence_fjall::instrumentation;
 use persistence_sqlite::{
     repositories::{DataSourceRepo, EvidenceLineageRepo},
     CaseReadSession,
@@ -36,83 +37,83 @@ fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
     assert_eq!(history.len(), 5);
     assert!(history.iter().all(|entry| entry.sequence < target.sequence));
 
+    let tmp_count_before = count_tmp_files(&root);
     let reader = super::open(&root).unwrap();
     let cancel = AtomicBool::new(false);
+    instrumentation::enable();
+    instrumentation::reset();
     let started = Instant::now();
-    let lookup = reader.prepare_lookup(&history, &cancel).unwrap();
+    let lookup = reader
+        .prepare_scoped_lookup(&history, &[], &cancel)
+        .unwrap();
     let prepared = started.elapsed();
+    let tmp_after_prepare = count_tmp_files(&root);
+    assert_eq!(
+        tmp_after_prepare, tmp_count_before,
+        "prepare_scoped_lookup must create zero scratch SQLite files"
+    );
     let started = Instant::now();
-    let (_, mut files) = lookup
+    let (_, _) = lookup
         .prepare_reference_lookup(&source, &history, &cancel)
         .unwrap();
     let scope_time = started.elapsed();
-    let mut parent_time = std::time::Duration::ZERO;
-    let mut subject_time = std::time::Duration::ZERO;
-    let mut verified_parents = 0;
-    let mut verified_subjects = 0;
     let start = Instant::now();
     let records = reader
-        .start_verification(&target.seal)
+        .start_processing_verification(&target.seal, &source.case_id, &lookup, &history)
         .unwrap()
         .advance(
             &cancel,
             None,
-            &mut |parents| {
-                let start = Instant::now();
-                let ids = parents
-                    .iter()
-                    .map(|parent| parent.canonical_id_str().to_owned())
-                    .collect::<Vec<_>>();
-                let found = files(&ids)?;
-                let answers = parents
-                    .iter()
-                    .map(|parent| found[parent.canonical_id_str()].matches(parent))
-                    .collect::<Vec<_>>();
-                assert!(answers.iter().all(|&matched| matched));
-                verified_parents += parents.len();
-                parent_time += start.elapsed();
-                Ok(answers)
-            },
-            &mut |subjects| {
-                let start = Instant::now();
-                let ids = subjects
-                    .iter()
-                    .map(|subject| subject.canonical_id_str().to_owned())
-                    .collect::<Vec<_>>();
-                let found = lookup.inspect_subjects(&source.case_id, &source, &ids)?;
-                for &subject in subjects {
-                    let inspected = &found[subject.canonical_id_str()];
-                    assert_eq!(inspected.matched_reference.as_ref(), Some(subject));
-                    assert!(inspected
-                        .outputs
-                        .iter()
-                        .all(|output| output.ledger_sequence < target.sequence));
-                }
-                verified_subjects += subjects.len();
-                subject_time += start.elapsed();
-                Ok(found)
-            },
+            &mut |_| panic!("demand-driven verification must not call per-batch parent callback"),
+            &mut |_| panic!("demand-driven verification must not call per-batch subject callback"),
         )
         .unwrap()
         .unwrap();
     let verification = start.elapsed();
+    let fjall_stats = instrumentation::snapshot();
+    instrumentation::disable();
     let records = records.processing.unwrap();
-    let mut visited = 0;
+    let mut visited = 0u64;
+    let mut by_seq: BTreeMap<u64, u64> = BTreeMap::new();
     records
         .visit_batches(&mut |rows| {
             for record in rows {
                 assert_eq!(record.historical_parents, &[true]);
-                assert!(record.historical_outputs.is_some());
+                let outputs = record
+                    .historical_outputs
+                    .expect("all RBD subjects exist in history");
+                for out in outputs {
+                    assert!(out.ledger_sequence < target.sequence);
+                    *by_seq.entry(out.ledger_sequence).or_default() += 1;
+                }
                 visited += 1;
             }
             Ok(())
         })
         .unwrap();
     assert_eq!(visited, target.seal.count);
-    assert_eq!(verified_parents, visited as usize);
-    assert_eq!(verified_subjects, visited as usize);
+    assert_eq!(by_seq.get(&801).copied().unwrap_or(0), target.seal.count);
+    assert_eq!(by_seq.get(&1353).copied().unwrap_or(0), target.seal.count);
+    assert_eq!(
+        by_seq.len(),
+        2,
+        "outputs must come strictly from 801 and 1353"
+    );
     eprintln!(
         "PVE RBD facts={visited} prepare={prepared:?} scope={scope_time:?} \
-         verification={verification:?} parents={parent_time:?} subjects={subject_time:?}"
+         verification={verification:?} scan_calls={} scan_entries={} \
+         point_reads={} bytes_read={} outputs_by_seq={by_seq:?}",
+        fjall_stats.scan_calls,
+        fjall_stats.scan_entries,
+        fjall_stats.point_reads,
+        fjall_stats.bytes_read,
     );
+}
+
+fn count_tmp_files(root: &std::path::Path) -> usize {
+    std::fs::read_dir(root)
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(".tmp"))
+        .count()
 }

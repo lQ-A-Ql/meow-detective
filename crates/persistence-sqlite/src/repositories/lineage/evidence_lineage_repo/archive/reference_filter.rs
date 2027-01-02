@@ -22,6 +22,7 @@ pub(super) struct RegistrationReferenceFilter {
 pub struct HistoricalReferenceKeys {
     hasher: RandomState,
     words: Vec<u64>,
+    uncovered: bool,
 }
 
 impl Default for HistoricalReferenceKeys {
@@ -29,6 +30,7 @@ impl Default for HistoricalReferenceKeys {
         Self {
             hasher: RandomState::new(),
             words: Vec::new(),
+            uncovered: false,
         }
     }
 }
@@ -104,7 +106,17 @@ impl RegistrationReferenceFilter {
 }
 
 impl HistoricalReferenceKeys {
+    pub fn uncovered() -> Self {
+        Self {
+            uncovered: true,
+            ..Self::default()
+        }
+    }
+
     pub fn remember(&mut self, source: &str, revision: u64, id: &str) {
+        if self.uncovered {
+            return;
+        }
         if self.words.is_empty() {
             self.words.resize(WORDS, 0);
         }
@@ -114,6 +126,9 @@ impl HistoricalReferenceKeys {
     }
 
     fn missing(&self, scope: &SourceRevisionRef, id: &str) -> bool {
+        if self.uncovered {
+            return false;
+        }
         self.words.is_empty()
             || self
                 .positions(&scope.source_id, scope.revision, id)
