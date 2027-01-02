@@ -43,15 +43,15 @@ V2 长期执行总计划见：
 
 - 仓库已经使用 `testdata/fixtures/public-medium/` 承载可公开的 email、Linux journal
   和镜像适配器 fixture；Windows parser 的 medium fixture 仍按链路逐项补齐。
-- 同一 `public-medium/` 根目录下按链路拆分：
-  - `public-medium/e01/`
+- 同一 `public-medium/` 根目录下按链路拆分（未标注“已提交”者为规划中目录）：
+  - `public-medium/e01/`（planned）
   - `public-medium/iso/`（已提交）
   - `public-medium/vmdk/`（已提交）
-  - `public-medium/ntfs/`
-  - `public-medium/prefetch/`
-  - `public-medium/lnk/`
-  - `public-medium/registry/`
-  - `public-medium/recycle-bin/`
+  - `public-medium/ntfs/`（planned）
+  - `public-medium/prefetch/`（planned）
+  - `public-medium/lnk/`（planned）
+  - `public-medium/registry/`（planned）
+  - `public-medium/recycle-bin/`（planned）
 
 ISO9660/Joliet 与 flat VMDK 已有可公开复验的 medium fixture：
 
@@ -152,7 +152,7 @@ Remove-Item Env:FORENSICS_ISO_FIXTURE -ErrorAction SilentlyContinue
 | 适配器 | 必测断言 | 当前验证入口 | 公开承诺边界 |
 |---|---|---|---|
 | RAW/dd/img | `Read + Seek`、EOF、独立 cursor、长度与 OS metadata 一致 | `cargo test -p evidence-core --lib` | 单文件原始字节透传；不合并分卷 |
-| monolithic-flat VMDK | descriptor 解析、`sector_count * 512` 逻辑容量、extent 截断/溢出、相对路径安全、跨扇区读取 | `cargo test -p evidence-core --test public_medium_images`、`cargo test -p evidence-core --lib`、`cargo test -p evidence-block`、`cargo test -p app-services hash_evidence_vmdk_covers_descriptor_and_flat_extent --lib` | 仅 UTF-8、单个零偏移 `FLAT` extent；descriptor 与 extent 都计入证据身份；不等同于可启动 VMDK |
+| monolithic-flat VMDK | descriptor 解析、`sector_count * 512` 逻辑容量、extent 截断/溢出、相对路径安全、跨扇区读取 | `cargo test -p evidence-core --test public_medium_images`、`cargo test -p evidence-core --lib`、`cargo test -p evidence-block`、`cargo test -p evidence-access hash_evidence_vmdk_covers_descriptor_and_flat_extent --lib` | 仅 UTF-8、单个零偏移 `FLAT` extent；descriptor 与 extent 都计入证据身份；不等同于可启动 VMDK |
 | ISO9660/Joliet | PVD/终止描述符、Joliet 优先、目录递归上限、both-endian 一致性、文件/目录 extent 卷边界、seekable preview | `cargo test -p evidence-core --test public_medium_images`、`cargo test -p evidence-core --lib`；真实 ISO 使用 `FORENSICS_ISO_FIXTURE` ignored 测试 | 可叠加任意 `EvidenceReader`，包括 RAW、E01 和受支持 flat VMDK；不支持 UDF/Rock Ridge/交错或 multi-extent |
 
 适配器组合测试还必须覆盖非零分区窗口：先用 `PartitionWindowReader` 将分区变为零起点，
@@ -257,7 +257,7 @@ Linux 单盘真实样本通过 `FORENSICS_LINUX_E01_FIXTURE` opt-in 注入，默
   - Linux extraction run 返回 9 个独立板块进度：`LinuxJournal`、`LinuxLogin`、`LinuxCommands`、`LinuxPackages`、`LinuxCron`、`LinuxSudo`、`LinuxSystemConfig`、`LinuxWebServices`、`LinuxMysqlServices`
 - 基准：
   - `crates/app-services/tests/linux_e01_integration.rs` 中被 `#[ignore]` 标记的真实样本回归
-  - `docs/pve-cluster-parsing-design.md` 的 Stage 0 单盘验收口径
+  - 本文件第 4.7 节的 Stage 0 单盘验收口径
 - 运行：设置环境变量后执行 `cargo test -p app-services --test linux_e01_integration -- --ignored --nocapture`；单项测试名称以该 integration test 文件为准。
 - 验收指标：
   - LVM pool 分区在 persisted partition metadata 中保留为 `Expanded` / `redirected`，但不得成为可展开可见 root。
@@ -281,7 +281,7 @@ Linux 单盘真实样本通过 `FORENSICS_LINUX_E01_FIXTURE` opt-in 注入，默
 - EXT4：JBD2 descriptor/commit/revoke、v1/v2/v3 tag、CRC32C 与 direct extent depth-0 候选已覆盖；complete 候选要求所有 content range 连续、allocation 为 `free`、每段 SHA-256 与完整内容 digest 均匹配。partial 候选只允许读取后端验证的连续 range。
 - XFS：internal log checkpoint、ring wrap、transaction provenance 和显式 `nlink=0` 删除证据已覆盖；当前候选默认为 metadata-only，除非后端建立完整 allocation 与 digest 证据，不提供内容读取或导出。
 - 私有真实样本只通过环境变量注入；candidate 数量、issue 数量、耗时和 snapshot digest 作为 CI/工作站 artifact 保存，不写入版本库文档。
-- 服务回归命令：`cargo test -p app-services deleted_recovery --lib -- --test-threads=1`。
+- 服务回归命令：`cargo test -p source-reconstruction deleted_recovery --lib -- --test-threads=1`。
 - 前端回归覆盖：未扫描状态、EXT4/XFS 分区筛选、已验证 range 读取、metadata-only 禁止读取/导出、complete 候选经 platform save adapter 导出。
 
 当前不保证：间接 extent、目录内容恢复、XFS 未验证文件内容、Btrfs 删除恢复、全盘 carving，以及所有 journal/log 损坏和 filesystem feature 组合。
@@ -319,10 +319,7 @@ The Windows path is currently a deleted-entry visibility path, not a
 forensic recovery path. The following defects are recorded from the current
 source implementation:
 
-- `app-services::deleted_recovery::source::recovery_filesystem` and
-  `scan_target` only admit EXT4 and XFS. NTFS is rejected before a recovery
-  scan can be created, so the Linux recovery DTOs and range/export commands
-  must not be presented as Windows recovery support.
+- `source-reconstruction::deleted_recovery::{source,scan}`（`crates/source-reconstruction/src/deleted_recovery/{source,scan}.rs`）现已接纳 EXT4、XFS、NTFS 与 Btrfs 分区扫描；下文记录的 MFT 序列号与读取边界历史缺陷仍需逐项关闭，不能将未验证结果等同于完整恢复保证。
 - `fs-ntfs::mft_scanner` maps an inactive MFT record (`FILE` flags without
   `in-use`) to `file_entries.deleted`, but the persisted `mft:<partition>:<record>`
   identity discards the MFT sequence number. A reused record number can

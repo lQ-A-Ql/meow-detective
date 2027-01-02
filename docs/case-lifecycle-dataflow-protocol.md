@@ -1374,7 +1374,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - `crates/domain/src/structure/binding.rs`
 - `crates/source-kernel/src/source_runtime/read_scope/binding.rs`
 - `crates/transport/src/binding.rs`
-- `crates/domain/tests/source_binding.rs`
+- `crates/domain/tests/structure_binding.rs`
 - `crates/app-services/tests/binding_match.rs`
 
 修改文件：
@@ -1421,7 +1421,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 
 - `crates/app-services/src/lib.rs`
 - `apps/desktop/src-tauri/src/commands/import/schedule/request.rs`
-- `apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs`
+- `crates/structure-runtime/src/structure_run_control_service/schedule.rs`
 - `apps/desktop/src-tauri/src/commands/file_commands/viewer.rs`
 - `apps/desktop/src-tauri/src/commands/file_commands/browse.rs`
 - `apps/desktop/src-tauri/src/evidence_task_jobs/worker.rs`
@@ -1431,7 +1431,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - `crates/transport/src/lib.rs`
 - `apps/desktop/src-tauri/src/emulation_registry.rs`
 - `crates/emulation-services/src/emulation_registry/media.rs`
-- `apps/desktop/src-tauri/src/physical_mount_registry.rs`
+- `crates/mount-services/src/physical_mount_registry.rs`
 
 删除文件：
 
@@ -1722,7 +1722,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - 修改 `crates/source-kernel/src/source_runtime/namespace_snapshot.rs`、`read_scope/binding.rs`：从现有目录快照派生 `GenerationRef`，提供来源修订与目录代次比对，文件会话 fingerprint 比对保持独立。
 - 修改 `crates/evidence-access/src/file_service/metadata/source_routing/{browse,file_page,shared}.rs`、`metadata/preview_sessions/open.rs`：按已验证引用读取目录与文件，复用现有路由和 reader 所有权。
 - 修改 `crates/app-services/src/evidence/service.rs`、`apps/desktop/src-tauri/src/commands/file_commands/{browse,viewer}.rs`：能力入口接收完整文件引用，删除只传文件 ID 的打开入口。
-- 修改 `crates/transport/src/dto/files.rs`，将迁移消息转为 Schema 生成类型并删除重复手写类型。
+- 修改 `crates/transport/src/catalog.rs`，将迁移消息转为 Schema 生成类型并删除重复手写类型。
 - 修改 `frontend/src/lib/api/files.ts`、`types/{files,viewer}.ts`、`features/files/hooks/{use-file-preview,use-file-viewer,use-file-extraction}.ts`，传递生成引用类型并按目录版本隔离查询与会话。
 - 扩充 `crates/transport/tests/viewer_proto.rs`、`crates/app-services/tests/evidence_capability.rs` 与浏览定向测试，验证引用转换、过期拒绝与会话释放。
 
@@ -1732,14 +1732,14 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - 修改 `crates/persistence-source/src/runtime/search_marker.rs`：增加 `catalog_generation: GenerationRef`，保留独立索引代次与输入修订，信封版本升到 2。
 - 修改 `crates/import-core/src/import_analysis/search_phase.rs`、`search_metadata_projection.rs`：固定构建实际目录引用并传到发布记录，发布前验证原输入。
 - 修改 `crates/app-services/src/search_service/publication.rs`、`case_search.rs` 与 `case_search/{source,buffer,cursor}.rs`：读取已验证发布输入，比较实际查询 session 身份，按相同目录引用构造命中和游标。
-- 修改 `crates/transport/src/dto/search.rs`，迁移后删除重复手写消息；生成类型只在适配与前端 API 边界使用。
+- 修改 `crates/transport/src/search.rs`，迁移后删除重复手写消息；生成类型只在适配与前端 API 边界使用。
 - 修改 `frontend/src/lib/api/search.ts`、`types/search.ts`、`features/search/{use-search-preview-model,use-search-workspace-model}.ts`：保留并传递命中引用，不通过文件 ID 查询当前版本补全引用。
 - 扩充索引发布、搜索覆盖、游标及搜索到 Viewer 的真实文件定向测试。
 
 **图谱**
 
 - `crates/app-services/src/infrastructure_graph_service/provenance.rs`
-- `crates/transport/src/dto/infrastructure_graph.rs`
+- `crates/transport/src/infrastructure_graph.rs`
 - `frontend/src/features/infrastructure/model/use-cluster-workspace-model.ts`
 
 **挂载与仿真**
@@ -1748,7 +1748,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - `crates/mount-services/src/mount_service/filesystem_factory.rs`
 - `crates/mount-services/src/mount_service/physical.rs`
 - `crates/emulation-services/src/emulation_plan/emulation_resources.rs`
-- `apps/desktop/src-tauri/src/physical_mount_registry.rs`
+- `crates/mount-services/src/physical_mount_registry.rs`
 - `crates/emulation-services/src/emulation_registry/media.rs`
 - `crates/emulation-services/src/emulation_registry/media_materials.rs`
 
@@ -1758,22 +1758,22 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - 修改 `crates/structure-runtime/src/native_processing_service/{execution,artifacts,android,search,search_content,record_sets}.rs`：从 `ProcessingInput` 使用已验证的案件与来源身份，复用其 scope 和 publication lease。
 - 修改 `crates/structure-runtime/src/structure_runtime/native_processing/execute.rs`：同一范围同时进入处理器与 `snapshot_session`，保留后置修订、输出预算与 proof 校验。
 - 修改 `crates/structure-runtime/src/native_processing_service/publication.rs`、`crates/import-core/src/import_pipeline/capability.rs`：将 `NativeProcessingResult.manifest.generation` 写入现有能力结果，沿用 `completion_fence::commit_success` 的成功事务。
-- 修改 `crates/persistence-sqlite/src/repositories/source_capability_repo.rs`，新增 `crates/persistence-sqlite/src/migrations/scripts/0093_capability_result_generation.sql` 并登记到 `migrations/runner.rs`：增加 `result_generation_name`，结果回执与制品代次字段一起保存和查询。
-- 修改 `crates/persistence-sqlite/src/repositories/structure_receipt_repo`、`structure_activity_repo.rs` 与 `evidence_lineage_repo/receipts.rs`：提供正式报告需要的成功活动关联查询，复用精确回执解析。
-- 修改 `crates/persistence-sqlite/src/repositories/evidence_lineage_repo/snapshot_evidence/analysis.rs` 与所属公开入口：复用 collection 验证器，提供单独验证制品集合的必要接口。
+- 修改 `crates/persistence-sqlite/src/repositories/analysis/source_capability_repo.rs`，新增 `crates/persistence-sqlite/src/migrations/scripts/evidence/capability.sql` 并登记到 `migrations/runner.rs`：增加 `result_generation_name`，结果回执与制品代次字段一起保存和查询。
+- 修改 `crates/persistence-sqlite/src/repositories/structure/structure_receipt_repo.rs`、`structure_activity_repo.rs` 与 `evidence_lineage_repo/receipts.rs`：提供正式报告需要的成功活动关联查询，复用精确回执解析。
+- 修改 `crates/persistence-sqlite/src/repositories/lineage/evidence_lineage_repo/snapshot_evidence/analysis.rs` 与所属公开入口：复用 collection 验证器，提供单独验证制品集合的必要接口。
 - 修改 `crates/persistence-source/src/runtime/mod.rs`、`control/generation.rs`：增加来源所属的按代次只读打开，复用现有路径校验、连接和 storage handle。
 - 修改 `crates/persistence-source/src/publication/analysis_gc.rs` 与 `analysis_gc/retired.rs`：既有回收流程保护能力已发布结果引用的代次，检查回收意图继续执行时的保留条件。
 - 修改 `crates/app-services/src/report/{mod,document,lineage,export,error}.rs`：能力输入接收领域 `ReceiptRef`，固定已确认结果，按其 `manifest.generation` 读取，单次扫描验证制品集合，封存所选回执与实际代次。
 - 新增 `proto/meow/report/v1/report.proto`，在 `proto/meow/evidence/v1/reference.proto` 中补齐共享 `ReceiptRef`。报告请求使用 `analysis_receipts`；生成 `crates/transport/src/proto/meow/report/v1.rs` 与 `frontend/src/gen/proto/meow/report/v1/report_pb.ts`，更新共享引用生成文件和模块登记。
-- 修改 `crates/transport/src/commands/report_export.rs`、`dto/{reports,report_export,report_document}.rs` 及报告适配入口，迁移后删除重复手写传输消息；前端 `lib/api/reports.ts`、`types/reports.ts` 与 `features/reports/use-reports-workspace-model.ts` 传递生成引用。
+- 修改 `crates/transport/src/report.rs`、`dto/{reports,report_export,report_document}.rs` 及报告适配入口，迁移后删除重复手写传输消息；前端 `lib/api/reports.ts`、`types/reports.ts` 与 `features/reports/use-reports-workspace-model.ts` 传递生成引用。
 - 修改 `apps/desktop/src-tauri/src/commands/report_commands.rs`：转换生成请求后调用报告能力，内部业务操作保持 Rust 类型传递。
-- 扩充 `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`、`crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/persistence-sqlite/tests/source_capability_repo.rs` 及分析 GC 定向测试。Runtime 私有实现验证使用 `--lib` 和对应测试名称过滤。
+- 扩充 `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`、`crates/persistence-source/tests/unit/contracts/snapshot_analysis_results.rs`、`crates/persistence-sqlite/tests/source_capability_repo.rs` 及分析 GC 定向测试。Runtime 私有实现验证使用 `--lib` 和对应测试名称过滤。
 - 修改 `crates/app-services/tests/unit/report/{mod,lineage}.rs` 与 `tests/report_export_acceptance.rs`：夹具通过真实 Runtime 成功事务发布分析结果；覆盖未确认代次不可见、所选回执、记录摘要和来源变化。
 - 保留并运行 `crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` 的代次切换、控制提交与失败清理用例。
 
 **能力矩阵**
 
-- `crates/transport/src/dto/capability.rs`
+- `crates/transport/src/capability.rs`
 - `crates/app-services/src/capability_service.rs`
 
 **控制命令与事件**
@@ -1781,7 +1781,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - 按案件、来源、导入、能力、分析、搜索、图谱和报告的业务边界补齐 Schema；生成消息只在桌面适配层与前端 API 层使用。
 - 每个 Tauri 业务命令分别接收 Raw 请求并返回 Protobuf 结果或错误消息，删除对应 Serde 输入输出。
 - `subscribe_events` 注册 `Channel<InvokeResponseBody>`，`unsubscribe_events` 释放对应订阅；同一个频道发送生成的 Protobuf 事件。`EventStreams` 只有一个主窗口订阅所有者，替换订阅、发送失败、显式取消订阅和应用退出均释放原所有者。前端 EventBus 负责一次解码；回调异常结束当前订阅并交付原错误。
-- 修改 `crates/transport/src/events`、桌面事件发送器、`frontend/src/lib/events/bus.ts` 及各能力 API；保留业务主题名称及案件、来源、attempt 归属。
+- 修改 `crates/transport/src/proto/meow/events/v1.rs`、桌面事件发送器、`frontend/src/lib/events/bus.ts` 及各能力 API；保留业务主题名称及案件、来源、attempt 归属。
 - 每个消息迁移同时删除重复 Rust DTO、TypeScript interface 及旧 JSON 路径。
 
 **派生来源**
@@ -1897,24 +1897,24 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 
 | 改动 | 测试位置 |
 |---|---|
-| 绑定结构与校验 | `crates/domain/tests/source_binding.rs` |
+| 绑定结构与校验 | `crates/domain/tests/structure_binding.rs` |
 | Protobuf 往返 | `crates/transport/tests/proto_roundtrip.rs` |
 | 绑定比对 | `crates/app-services/tests/binding_match.rs` |
 | 校验分级 | `crates/source-kernel/tests/unit/source_runtime_lease.rs` |
 | 预览范围读取 | `crates/evidence-access/tests/unit/file_service` |
 | Viewer 二进制 | `crates/transport/tests/viewer_proto.rs`、`apps/desktop/src-tauri/tests/unit/commands/file_commands/viewer_proto.rs` |
-| MCP 会话 | `crates/app-services/tests/mcp_host_files.rs`、`crates/app-services/tests/mcp_host_files/session.rs` |
+| MCP 会话 | `crates/mcp-adapter/tests/mcp_host_files.rs`、`crates/mcp-adapter/tests/mcp_host_files/session.rs` |
 | 搜索标记 | `crates/app-services/tests/content_index.rs` |
 | 分析执行前绑定 | `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`（`--lib` 过滤） |
 | 分析基线身份与集合完整性 | `crates/app-services/tests/analysis_baseline_identity.rs`、`crates/app-services/tests/plugin_runtime_confirmation/integrity.rs`（由 `plugin_runtime_confirmation` 测试入口登记） |
 | 固定快照与目录身份 | `crates/persistence-fjall/tests/verified_generation_clone.rs` |
 | 插件运行确认与资源 | `crates/app-services/tests/plugin_runtime_confirmation.rs`、`crates/app-services/tests/plugin_runtime_confirmation/empty_generation.rs`、`crates/app-services/tests/structure_analysis_resources.rs` |
 | 确认代次与 Linux 缓存复用 | `crates/app-services/tests/analysis_generation_reuse.rs` |
-| 分析结果与代次 | `crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` |
+| 分析结果与代次 | `crates/persistence-source/tests/unit/contracts/snapshot_analysis_results.rs`、`crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` |
 | 同代次元数据发布保护 | `crates/analysis-core/tests/unit/analysis_service/extraction/native_output_{metadata,publication,snapshots,staging}.rs`（由 `--lib` 登记） |
 | 分析、时间线和搜索顺序 | `crates/structure-runtime/tests/unit/structure_native_processing_order.rs`（由 `--lib` 登记） |
 | 事务内谱系依赖验证 | `crates/persistence-sqlite/tests/support/lineage_projection_validation.rs`（由 `evidence_lineage_repo` 登记） |
-| 集合计划路径与成员身份 | `crates/source-reconstruction/tests/unit/cluster_service.rs`、`crates/persistence-sqlite/tests/linux_import_set_repo.rs` |
+| 集合计划路径与成员身份 | `crates/source-reconstruction/tests/unit/cluster_service.rs`、`crates/persistence-sqlite/tests/import_batch_repo.rs` |
 | 来源代次发布与句柄释放 | `crates/persistence-source/tests/generation_publication.rs`、`crates/persistence-source/tests/source_connections.rs` |
 | 准备请求与任务终态 | `crates/app-services/tests/evidence_task_protocol.rs`、`crates/app-services/tests/evidence_task_protocol/cancellation.rs` |
 | 案件凭证与生命周期资格 | `apps/desktop/src-tauri/tests/unit/state/case_access.rs`、`apps/desktop/src-tauri/tests/unit/state/case_database.rs`、`apps/desktop/src-tauri/tests/unit/state/case_lifecycle_admission.rs` |

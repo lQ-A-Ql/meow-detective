@@ -18,7 +18,7 @@ MCP 服务监听本机回环地址，每次请求绑定当前案件会话。所�
 
 ## 工具目录
 
-工具目录由 `crates/app-services/src/mcp_host_service/catalog.rs` 统一提供，按查询、后台任务和文件提取分类。
+工具目录由 `crates/mcp-adapter/src/catalog.rs` 统一提供，按查询、后台任务和文件提取分类。
 
 | 功能 | 工具名称，省略 `forensics.` |
 |---|---|
@@ -104,11 +104,11 @@ HTTP 审计调用者为 `http`，桌面调用者为 `desktop`。工具执行、�
 ## 验证入口
 
 - `apps/desktop/src-tauri/tests/unit/mcp_host/`：真实 HTTP 初始化、工具发现、内容读取、任务操作、导出目录、案件切换、客户端信任策略和设置持久化。
-- `crates/app-services/tests/mcp_host_files.rs`、`mcp_host_queries.rs`：应用服务读取、查询边界及结果。
+- `crates/mcp-adapter/tests/mcp_host_files.rs`、`crates/mcp-adapter/tests/mcp_host_queries.rs`：应用服务读取、查询边界及结果。
 - `crates/transport/tests/mcp_management_protocol.rs`：管理消息、参数存在性、完整整数、指标分支和工具错误分支。
 - `crates/transport/tests/mcp_proto_json.rs`：文件消息的 ProtoJSON 映射、范围位置、字节内容、摘要与来源绑定。
 - `frontend/tests/lib/api/mcp-management-protobuf.test.ts`、`mcp-job-protobuf.test.ts`：真实二进制往返、整数、可选字段、任务结果和错误信息。
 - `frontend/tests/features/mcp/components/`：本机服务和工具操作界面。
 - `scripts/check-proto-generated.ps1`：生成类型、描述符和 Schema 的一致性。
 
-私有 E01 内容测试位于 `crates/app-services/tests/mcp_host_real_file.rs`，默认忽略，需显式提供 `FORENSICS_MCP_CASE_ROOT`、`FORENSICS_MCP_FILE_ID` 和 `FORENSICS_MCP_EXPECTED_PREFIX_HEX`。WOF 校验还需要 `FORENSICS_MCP_WOF_FILE_ID` 与独立来源的 `FORENSICS_MCP_WOF_EXPECTED_SHA256`。
+私有 E01 内容测试位于 `crates/mcp-adapter/tests/mcp_host_real_file.rs`，默认忽略，需显式提供 `FORENSICS_MCP_CASE_ROOT`、`FORENSICS_MCP_FILE_ID` 和 `FORENSICS_MCP_EXPECTED_PREFIX_HEX`。WOF 校验还需要 `FORENSICS_MCP_WOF_FILE_ID` 与独立来源的 `FORENSICS_MCP_WOF_EXPECTED_SHA256`。

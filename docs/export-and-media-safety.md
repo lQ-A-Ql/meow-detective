@@ -11,7 +11,7 @@
 
 V2 安全治理与发布门禁总计划见：
 
-- `docs/design-constraints.md`
+- `docs/error-taxonomy.md`
 - `docs/documentation-index.md`
 
 ## 2. 文件提取

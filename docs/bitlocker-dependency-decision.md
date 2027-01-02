@@ -2,7 +2,7 @@
 
 **Updated**: 2026-07-27
 **Scope**: `crates/volume-bitlocker` — BitLocker (BDE) volume decryption layer
-**Related**: `docs/bitlocker-volume-layer-design.md`
+**Related**: workstation-local `docs/bitlocker-volume-layer-design.md` (not tracked in git; key rules summarized inline below)
 
 ## Resolved Decision
 
@@ -20,9 +20,11 @@ Why vendored rather than a crates.io dependency:
   `PartitionWindowReader`. That is an adaptation, not a wrapper.
 - Vendoring lets us drop the upstream `vfs` feature, its `forensic-vfs` dependency,
   and the `forensic` binary crate entirely — none of which we consume.
-- The credential-boundary rules in `docs/bitlocker-volume-layer-design.md` §2.4
-  (no `Debug`/`Clone`/`Serialize` on secret types, zeroize on drop) are stricter
-  than upstream's and must be enforced in types we own.
+- The credential-boundary rules (originally specified in the workstation-local
+  `docs/bitlocker-volume-layer-design.md` §2.4: no `Debug`/`Clone`/`Serialize`
+  on secret types, zeroize on drop, enforced by
+  `scripts/check-bitlocker-credential-guard.ps1`) are stricter than upstream's
+  and must be enforced in types we own.
 
 ## Upstream Provenance
 
@@ -98,7 +100,7 @@ Not carried into `crates/volume-bitlocker`:
   second, conflicting abstraction.
 - Upstream `fuzz/` targets, `mkdocs` documentation, and `.github` workflows.
 - Clear-key unlock. Upstream implements it; v1 only reports it as a protector
-  (see `docs/bitlocker-volume-layer-design.md` §2.2 for why).
+  (not supported under our v1 credential boundary).
 - Startup-key (`.BEK`) unlock.
 
 ## New Dependencies

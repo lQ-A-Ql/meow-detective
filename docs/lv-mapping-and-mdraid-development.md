@@ -104,10 +104,11 @@ FC 4E 2B A9 01 00 00 00 00 10 00 00 00 00 00 00
 
 以下代码已经实现跨 E01 PV 绑定：
 
-- `crates/app-services/src/cluster_service/linux_import/source_binding.rs`
-- `crates/app-services/src/cluster_service/linux_import.rs`
-- `crates/app-services/src/import_precheck/prepare.rs`
-- `crates/app-services/src/import_pipeline/phases/probe.rs`
+- `crates/evidence-access/src/datasource_service/lvm/collection.rs`
+- `crates/source-reconstruction/src/import_batch/member_binding.rs`
+- `crates/source-reconstruction/src/import_batch/plan.rs`
+- `crates/evidence-access/src/import_precheck/prepare.rs`
+- `crates/import-core/src/import_pipeline/phases/probe.rs`
 
 Linux 证据集合成员获得集合内其他成员的 `LvmDiscoverySource`。普通单数据源导入仍然使用空附加源列表。
 

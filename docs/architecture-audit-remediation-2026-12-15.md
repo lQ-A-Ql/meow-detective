@@ -1,5 +1,8 @@
 # Meow Detective 模块封装、架构健康度与数据流协议修复方案（CodeGraph 修订版）
 
+> [!NOTE]
+> 历史审计归档快照：保留审计当日路径与状态记录，最新路径以现行文档与代码树为准。
+
 > 审计对象：`lq-a-ql/meow-detective`（Rust 55 个 workspace crate；前端 `frontend/src` 与 Tauri 2 桌面壳层）
 > 审计日期：2026-12-15（经 CodeGraph 全仓符号与依赖图核验修订）
 > 交付性质：可执行重构规格与分阶段验收标准
