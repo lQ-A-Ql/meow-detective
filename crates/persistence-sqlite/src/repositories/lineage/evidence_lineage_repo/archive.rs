@@ -201,7 +201,7 @@ pub trait PreparedArchiveLookup {
 pub trait ArchiveRead {
     fn advance_lookup(
         &self,
-        registrations: &[Registration],
+        registrations: &std::rc::Rc<Vec<Registration>>,
         cancel: &std::sync::atomic::AtomicBool,
         until: std::time::Instant,
     ) -> LineageRepoResult<bool>;
@@ -322,9 +322,12 @@ impl PreparedArchiveRegistration {
             .ok_or(LineageRepoError::Binding("archive execution"))?;
         let case = execution.subject().case_id();
         let repo = super::EvidenceLineageRepo::new(connection);
+        if !session.advance_archive_lookup(connection, cancel, until)? {
+            return Ok(false);
+        }
+        let registrations = session.archive_registrations(connection)?;
         let reader = session.archive_reader_for(connection)?;
         filter.require_current(&repo, case, &self.seal)?;
-        let registrations = repo.archives(case, i64::MAX as u64)?;
         let history = self
             .lookup
             .as_mut()
@@ -333,9 +336,6 @@ impl PreparedArchiveRegistration {
         if !registrations.starts_with(&history.registrations) {
             return Err(LineageRepoError::ArchiveHistoryChanged);
         }
-        if !reader.advance_lookup(&registrations, cancel, until)? {
-            return Ok(false);
-        }
         history.lookup = reader.prepare_lookup(&registrations, cancel)?;
         history.registrations = registrations;
         Ok(true)
@@ -343,7 +343,7 @@ impl PreparedArchiveRegistration {
 }
 
 struct PreparedArchiveHistory {
-    registrations: Vec<Registration>,
+    registrations: std::rc::Rc<Vec<Registration>>,
     lookup: std::rc::Rc<dyn PreparedArchiveLookup>,
 }
 
@@ -354,7 +354,7 @@ impl PreparedArchiveHistory {
         case: &str,
     ) -> LineageRepoResult<()> {
         self.lookup.require_verified_epoch()?;
-        if self.registrations != repo.archives(case, i64::MAX as u64)? {
+        if *self.registrations != repo.archives(case, i64::MAX as u64)? {
             return Err(super::LineageRepoError::ArchiveHistoryChanged);
         }
         Ok(())

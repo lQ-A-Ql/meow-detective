@@ -154,14 +154,21 @@ impl ProjectionSession {
         cancel: &std::sync::atomic::AtomicBool,
         until: std::time::Instant,
     ) -> LineageRepoResult<bool> {
+        let registrations = self.archive_registrations(session)?;
+        self.archive_reader_for(session)?
+            .advance_lookup(&registrations, cancel, until)
+    }
+
+    pub(super) fn archive_registrations(
+        &mut self,
+        session: &crate::CaseWriteSession,
+    ) -> LineageRepoResult<Rc<Vec<super::archive::Registration>>> {
         if self.owner_identity != session.identity()
             || !crate::session::write_conn(session).is_autocommit()
         {
             return Err(LineageRepoError::Binding("archive preparation session"));
         }
-        let registrations = self.archives.current(session, &self.case_id)?;
-        self.archive_reader_for(session)?
-            .advance_lookup(&registrations, cancel, until)
+        self.archives.current(session, &self.case_id)
     }
 
     pub fn start_archive_registration(

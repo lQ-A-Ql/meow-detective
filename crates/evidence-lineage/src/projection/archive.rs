@@ -316,18 +316,29 @@ fn begin_archive(
     cancel: &AtomicBool,
     session: &mut ProjectionSession,
     until: Option<Instant>,
-) -> Result<()> {
-    if recovered.archive.is_some() || recovered.archive_finalization.is_some() {
-        return Ok(());
+) -> Result<bool> {
+    if recovered.archive_finalization.is_some() {
+        return Ok(true);
     }
-    if recovered.completed_pages != 0 || recovered.archive_page.is_some() {
-        recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
+    if recovered.archive.is_none() {
+        if recovered.completed_pages != 0 || recovered.archive_page.is_some() {
+            recover_interrupted_archive(connection, recovered, lease, policy, cancel)?;
+        }
+        if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
+            return Err(Error::Binding);
+        }
+        recovered.archive = ArchiveBuild::start(connection, session, recovered, cancel, until)?;
     }
-    if recovered.claim.is_none() && !claim(connection, recovered, lease)? {
-        return Err(Error::Binding);
+    let Some(build) = &mut recovered.archive else {
+        return Ok(false);
+    };
+    if expired(until) {
+        return Ok(false);
     }
-    recovered.archive = ArchiveBuild::start(connection, session, recovered, cancel, until)?;
-    Ok(())
+    if let Some(history) = &build.previous {
+        history.require_current()?;
+    }
+    Ok(build.writer.advance_recovery(cancel, until)?)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -342,17 +353,8 @@ pub(super) fn advance(
     one_turn: bool,
 ) -> Result<bool> {
     let until = one_turn.then(|| Instant::now() + ARCHIVE_QUANTUM);
-    begin_archive(connection, recovered, lease, policy, cancel, session, until)?;
-    if expired(until) || (recovered.archive.is_none() && recovered.archive_finalization.is_none()) {
+    if !begin_archive(connection, recovered, lease, policy, cancel, session, until)? {
         return Ok(false);
-    }
-    if let Some(build) = &mut recovered.archive {
-        if let Some(history) = &build.previous {
-            history.require_current()?;
-        }
-        if !build.writer.advance_recovery(cancel, until)? {
-            return Ok(false);
-        }
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;

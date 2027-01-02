@@ -322,7 +322,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             .ok_or(LineageRepoError::Binding("archive case root"))?;
         let verification = reader.start_verification(&seal)?;
         let processing = if seal.kind == "native-processing" {
-            let registrations = self.archives(case, i64::MAX as u64)?;
+            let registrations = std::rc::Rc::new(self.archives(case, i64::MAX as u64)?);
             let history = super::PreparedArchiveHistory {
                 lookup: reader.prepare_lookup(&registrations, cancel)?,
                 registrations,

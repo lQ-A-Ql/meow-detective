@@ -1329,12 +1329,18 @@ fn inspect_archive<const COUNT: usize>() {
     };
     let reader = open(dir.path()).unwrap();
     let mut turns = 0;
+    let mut registrations = Rc::new(vec![reg.clone()]);
+    assert!(!reader
+        .advance_lookup(&registrations, &cancel, std::time::Instant::now())
+        .unwrap());
+    Rc::make_mut(&mut registrations)[0].seal.root.push('x');
+    assert!(matches!(
+        reader.advance_lookup(&registrations, &cancel, std::time::Instant::now()),
+        Err(Error::Conflict("archive seal"))
+    ));
+    Rc::make_mut(&mut registrations)[0] = reg.clone();
     while !reader
-        .advance_lookup(
-            std::slice::from_ref(&reg),
-            &cancel,
-            std::time::Instant::now(),
-        )
+        .advance_lookup(&registrations, &cancel, std::time::Instant::now())
         .unwrap()
     {
         turns += 1;

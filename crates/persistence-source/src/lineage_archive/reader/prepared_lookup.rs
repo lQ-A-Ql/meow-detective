@@ -23,6 +23,7 @@ mod filters;
 mod inspect;
 mod records;
 mod references;
+mod resume;
 
 const CACHE_KIB: u32 = 49_152;
 const SCHEMA_SQL: &str = "
@@ -58,6 +59,7 @@ pub(super) struct PreparedIndex {
     registrations: Vec<Registration>,
     pending: Option<build::PendingArchive>,
     replacement: Option<Box<PreparedIndex>>,
+    continuing: std::rc::Weak<Vec<Registration>>,
     records: records::RecordWindow,
     filters: filters::SlotFilters,
     references: references::ReferenceViews,
@@ -161,31 +163,6 @@ pub(super) fn prepare(
 }
 
 impl PreparedIndex {
-    pub(super) fn advance(
-        &mut self,
-        root: &Path,
-        store: &SourceStore,
-        verified: &VerifiedIndexCache,
-        registrations: &[Registration],
-        cancel: &AtomicBool,
-        until: Option<std::time::Instant>,
-    ) -> Result<bool> {
-        check_cancel(cancel)?;
-        let stable_epoch = store.database().meta_mutation_epoch();
-        let epoch_matches = self.verified_meta_epoch == Some(stable_epoch);
-        if epoch_matches && self.registrations.starts_with(registrations) {
-            self.warned_live_fallback = false;
-            return Ok(true);
-        }
-        let mismatch = self.pending.as_ref().is_some_and(|pending| {
-            registrations.get(self.registrations.len()) != Some(&pending.registration)
-        });
-        if !epoch_matches || !registrations.starts_with(&self.registrations) || mismatch {
-            return self.replace_history(root, store, verified, registrations, cancel, until);
-        }
-        self.extend(root, store, verified, registrations, cancel, until)
-    }
-
     fn extend(
         &mut self,
         root: &Path,
@@ -287,40 +264,6 @@ impl PreparedIndex {
         self.pending = None;
         self.records = records::RecordWindow::default();
         Ok(())
-    }
-
-    fn replace_history(
-        &mut self,
-        root: &Path,
-        store: &SourceStore,
-        verified: &VerifiedIndexCache,
-        registrations: &[Registration],
-        cancel: &AtomicBool,
-        until: Option<std::time::Instant>,
-    ) -> Result<bool> {
-        let epoch = store.database().meta_mutation_epoch();
-        let mut next = self.replacement.take().unwrap_or_default();
-        if next.verified_meta_epoch != Some(epoch)
-            || !registrations.starts_with(&next.registrations)
-            || next.pending.as_ref().is_some_and(|pending| {
-                registrations.get(next.registrations.len()) != Some(&pending.registration)
-            })
-        {
-            *next = Self {
-                verified_meta_epoch: Some(epoch),
-                ..Self::default()
-            };
-        }
-        if !next.extend(root, store, verified, registrations, cancel, until)? {
-            self.replacement = Some(next);
-            return Ok(false);
-        }
-        next.serial = self
-            .serial
-            .checked_add(1)
-            .ok_or(Error::Limit("archive lookup history"))?;
-        *self = *next;
-        Ok(true)
     }
 
     fn lookup(
