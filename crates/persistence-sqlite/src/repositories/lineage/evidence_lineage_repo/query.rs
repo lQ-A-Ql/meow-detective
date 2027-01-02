@@ -83,20 +83,25 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .optional()?;
-        row.map(|(json, relation, ledger_sequence)| {
-            let version: AssertionSemanticVersion = storage::decode(&json)?;
-            if version.identity().case_id() != case_id
-                || version.identity().version_id() != version_id
-            {
-                return Err(LineageRepoError::Conflict("assertion identity"));
-            }
-            Ok(AssertionVersionRecord {
-                version,
-                relation: storage::decode_tag(&relation)?,
-                ledger_sequence,
-            })
+        row.map(|row| Self::decode_sql_version(case_id, version_id, row))
+            .transpose()
+    }
+
+    pub(super) fn decode_sql_version(
+        case_id: &str,
+        version_id: &str,
+        (json, relation, ledger_sequence): (String, String, u64),
+    ) -> LineageRepoResult<AssertionVersionRecord> {
+        let version: AssertionSemanticVersion = storage::decode(&json)?;
+        if version.identity().case_id() != case_id || version.identity().version_id() != version_id
+        {
+            return Err(LineageRepoError::Conflict("assertion identity"));
+        }
+        Ok(AssertionVersionRecord {
+            version,
+            relation: storage::decode_tag(&relation)?,
+            ledger_sequence,
         })
-        .transpose()
     }
 
     pub fn version(

@@ -52,7 +52,7 @@ pub(super) enum RootBinding {
 
 pub(super) enum KnownAssertion {
     Version(Box<super::AssertionVersionRecord>),
-    Archived(Box<super::archive::ArchivedOutputAssertion>),
+    Archived(Vec<EvidenceRef>),
 }
 
 enum Visit {
@@ -288,7 +288,7 @@ impl ProjectionValidation {
         subject: &EvidenceRef,
         has_sql_outputs: bool,
         proved_files: &[&EvidenceRef],
-        preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
+        preloaded_outputs: Option<super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<()> {
         let bound_root = if self.archive_case.as_deref() == Some(subject.case_id())
             && matches!(
@@ -341,7 +341,7 @@ impl ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         bound_root: RootBinding,
         proved_files: &[&EvidenceRef],
-        preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
+        preloaded_outputs: Option<super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<()> {
         let start = self.timing_clock();
         let result = self.walk_requirements(
@@ -368,7 +368,7 @@ impl ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         mut bound_root: RootBinding,
         proved_files: &[&EvidenceRef],
-        mut preloaded_outputs: Option<Vec<super::archive::ArchivedOutputAssertion>>,
+        mut preloaded_outputs: Option<super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<()> {
         let archive_subject_walk = matches!(bound_root, RootBinding::Subject { .. });
         let mut pending = vec![Visit::Enter(reference.clone(), None, None)];

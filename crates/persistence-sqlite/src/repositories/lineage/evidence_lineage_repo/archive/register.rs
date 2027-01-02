@@ -195,6 +195,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let mut probe_subjects = 0;
         let mut probe_hits = 0;
         let mut reference_hits = 0;
+        let mut stats = super::required_inputs::QueryStats::default();
         let result = records.visit_batches(&mut |batch| {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Err(LineageRepoError::Database(crate::DbError::ReadCancelled));
@@ -203,7 +204,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             let ids = archive_output_candidates(case, generation, batch)?;
             super::register_support::require_object_publications(self.conn, generation, batch)?;
             let started = profile.then(std::time::Instant::now);
-            let present = registration_batch(self.conn, case, &ids)?;
+            let mut present = registration_batch(self.conn, case, &ids)?;
             if let Some(start) = started {
                 probe_elapsed += start.elapsed();
                 probe_batches += ids.len().div_ceil(OUTPUT_QUERY_SUBJECTS);
@@ -211,6 +212,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 probe_hits += present.outputs.len();
                 reference_hits += present.references.len();
             }
+            present.preload_assertions(self, case, batch, &mut stats)?;
             for record in batch {
                 self.validate_archive_registration_record(
                     authority,
@@ -224,6 +226,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             }
             Ok(())
         });
+        stats.report();
         tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveRegistrationProbe",
             succeeded = result.is_ok(), probe_batches, probe_subjects, probe_hits, reference_hits,
             probe_ns = probe_elapsed.as_nanos() as u64, "probed file outputs in archive registration");
@@ -279,7 +282,10 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 subject,
                 current.outputs.contains(subject_id),
                 &proved_files,
-                record.historical_outputs.map(<[_]>::to_vec),
+                record
+                    .historical_outputs
+                    .map(|outputs| current.assertions.resolve(outputs))
+                    .transpose()?,
             )?;
         }
         Ok(())

@@ -71,7 +71,7 @@ impl super::ProjectionValidation {
         published: Option<&AssertionSemanticVersion>,
         bound_root: RootBinding,
         known_version: Option<super::KnownAssertion>,
-        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+        preloaded_outputs: Option<super::super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>> {
         match requirement {
             Requirement::Registered => {
@@ -116,7 +116,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         timing: Option<&mut timing::ValidationTiming>,
         bound_root: RootBinding,
         known_version: Option<super::KnownAssertion>,
-        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+        preloaded_outputs: Option<super::super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>>
     where
         M: crate::CaseWriteMode,
@@ -201,7 +201,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         &self,
         reference: &EvidenceRef,
         bound_root: RootBinding,
-        preloaded_outputs: Option<Vec<super::super::archive::ArchivedOutputAssertion>>,
+        preloaded_outputs: Option<super::super::archive::ResolvedOutputs>,
     ) -> LineageRepoResult<Vec<(EvidenceRef, Option<super::KnownAssertion>)>> {
         let include_sql = !matches!(
             bound_root,
@@ -221,11 +221,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             if outputs.len().saturating_add(archived.len()) > 4096 {
                 return Err(LineageRepoError::Limit("availability references"));
             }
-            outputs.extend(archived.into_iter().map(|out| {
-                (
-                    out.assertion.clone(),
-                    Some(super::KnownAssertion::Archived(Box::new(out))),
-                )
+            outputs.extend(archived.into_iter().map(|(assertion, children)| {
+                (assertion, Some(super::KnownAssertion::Archived(children)))
             }));
             return Ok(outputs);
         }
@@ -259,21 +256,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
             return Ok(inputs);
         }
         let record = match known_version {
-            Some(super::KnownAssertion::Archived(archived)) => {
-                if let Some(sql) = self.sql_version(identity.case_id(), identity.version_id())? {
-                    sql
-                } else {
-                    if archived.assertion.assertion_identity() != Some(identity) {
-                        return Err(LineageRepoError::Binding("assertion logical key"));
-                    }
-                    let mut inputs = vec![(archived.subject.clone(), None)];
-                    let mut required = self.sql_required_inputs(identity, &archived.subject)?;
-                    if required.is_empty() && archived.relation.requires_input() {
-                        required = archived.fixed_inputs;
-                    }
-                    inputs.extend(required.into_iter().map(|input| (input, None)));
-                    return Ok(inputs);
-                }
+            Some(super::KnownAssertion::Archived(children)) => {
+                return Ok(children.into_iter().map(|input| (input, None)).collect());
             }
             Some(super::KnownAssertion::Version(known)) => self
                 .sql_version(identity.case_id(), identity.version_id())?

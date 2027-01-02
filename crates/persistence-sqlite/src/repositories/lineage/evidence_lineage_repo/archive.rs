@@ -7,10 +7,12 @@ mod read;
 mod reference_filter;
 mod register;
 mod register_support;
+mod required_inputs;
 pub(super) use cache::{ProjectionArchives, RegistrationCache};
 pub(super) use merge::Lookup;
 pub use preparation::ArchiveRegistrationPreparation;
 pub use reference_filter::HistoricalReferenceKeys;
+pub(super) use required_inputs::ResolvedOutputs;
 
 use domain::evidence_lineage::{
     AssertionIdentity, AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink,

@@ -215,6 +215,7 @@ pub(super) fn preload_archive_subjects(
 pub(super) struct RegistrationBatch {
     pub(super) references: HashMap<String, EvidenceRef>,
     pub(super) outputs: HashSet<String>,
+    pub(super) assertions: super::required_inputs::CurrentAssertions,
 }
 
 /// Fetch mutable references and required links together, after publishing the summary.
