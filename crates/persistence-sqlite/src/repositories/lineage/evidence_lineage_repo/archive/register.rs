@@ -3,13 +3,12 @@ use super::super::{
     ProjectionExecutionAuthority,
 };
 use super::{
-    preparation::{ArchiveRegistrationPreparation, ParentProofs, Processing},
-    reference_filter::RegistrationReferenceFilter,
+    preparation::{ArchiveRegistrationPreparation, Processing},
     register_support::{
         archive_output_candidates, registration_batch, validate_archive_fixed_inputs, FileParent,
         RegistrationBatch, RegistrationLookup, OUTPUT_QUERY_SUBJECTS, PARENT_MEMO_ENTRIES,
     },
-    ArchiveSeal, PreparedArchiveRegistration, Registration,
+    ArchiveSeal, PreparedArchiveRegistration, Registration, SourceHistoryScope,
 };
 use crate::repositories::AuditAction;
 use rusqlite::params;
@@ -40,8 +39,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         M: crate::CaseWriteMode,
     {
         self.require_transaction(tx.transaction())?;
-        if let Some((_, filter)) = &prepared.validation {
-            filter.require_current(self, case, &prepared.seal)?;
+        if let Some((_, source_scope)) = &prepared.validation {
+            source_scope.require_current(self, case, &prepared.seal)?;
         }
         if let Some(lookup) = &prepared.lookup {
             lookup.require_current(self, case)?;
@@ -65,8 +64,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let claim = authority.claim.clone();
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
         drop(prepared.hold_for_commit()?);
-        if let Some((records, filter)) = &prepared.validation {
-            filter.require_current(self, &claim.case_id, seal)?;
+        if let Some((records, source_scope)) = &prepared.validation {
+            source_scope.require_current(self, &claim.case_id, seal)?;
             let lookup = prepared
                 .lookup
                 .as_ref()
@@ -328,30 +327,18 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 lookup: reader.prepare_scoped_lookup(&registrations, &[], cancel)?,
                 registrations,
             };
-            let (filter, ref_lookup) = RegistrationReferenceFilter::prepare(
-                self,
-                history.lookup.as_ref(),
-                case,
-                &seal,
-                cancel,
-            )?;
-            let verification = reader.start_processing_verification(
-                &seal,
-                case,
-                &history.lookup,
-                &source_registrations,
-            )?;
+            let source_scope = SourceHistoryScope::new(case, &seal, source_registrations.clone());
+            let verification =
+                reader.start_processing_verification(&seal, case, &source_registrations)?;
             (
                 verification,
                 Some(Processing {
                     history,
-                    filter,
-                    lookup: ref_lookup,
-                    proofs: ParentProofs::new(),
+                    source_scope,
                 }),
             )
         } else if seal.kind == "namespace" {
-            (reader.start_verification(&seal)?, None)
+            (reader.start_namespace_verification(&seal)?, None)
         } else {
             return Err(LineageRepoError::Binding("archive kind"));
         };

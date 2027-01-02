@@ -11,16 +11,16 @@ use persistence_sqlite::repositories::{
 };
 use persistence_sqlite::DbError;
 
-use super::super::super::{Error, Result};
+use super::super::super::{check_cancel, Error, Result};
 use super::super::{
     cache::ReadView,
     fjall_body::{choose_body_mode, read_archive_records, BodyMode, DenseRecordReader},
-    prepared_lookup::{inspect, references},
     registration::{self, RegistrationRecord},
 };
 use super::demand::TargetDemand;
 use super::demand_outputs::CompactOutputStore;
 use super::processing_merge::{HitTag, ProcStats};
+use super::record_decode::{decode_inspect_record, extract_namespace_file, InspectRecord};
 
 pub(super) const DECODE_BATCH_ROWS: usize = 256;
 pub(super) const DECODE_BATCH_BYTES: usize = 1024 * 1024;
@@ -57,7 +57,7 @@ pub(super) fn decode_registration_batch(
             &raw_batch[idx],
         ));
     });
-    super::super::scratch::check_cancel(cancel)?;
+    check_cancel(cancel)?;
     let mut out = Vec::with_capacity(slots.len());
     for slot in slots {
         out.push(
@@ -179,7 +179,7 @@ fn drive_body_source(
             return apply_namespace_group(reg, demand, raw, &body.hits[start..end], parent_matched);
         }
         if !parallel {
-            let decoded = inspect::decode_inspect_record(&reg.seal, raw)?;
+            let decoded = decode_inspect_record(&reg.seal, raw)?;
             return apply_decoded_group(
                 reg,
                 case,
@@ -255,12 +255,12 @@ fn flush_body_batch(
     if pending.is_empty() {
         return Ok(());
     }
-    let slots: Vec<OnceLock<Result<inspect::InspectRecord>>> =
+    let slots: Vec<OnceLock<Result<InspectRecord>>> =
         (0..pending.len()).map(|_| OnceLock::new()).collect();
     runner.run_indexed(pending.len(), cancel, &|idx| {
-        let _ = slots[idx].set(inspect::decode_inspect_record(&reg.seal, &pending[idx].raw));
+        let _ = slots[idx].set(decode_inspect_record(&reg.seal, &pending[idx].raw));
     });
-    super::super::scratch::check_cancel(cancel)?;
+    check_cancel(cancel)?;
     for (entry, slot) in pending.drain(..).zip(slots) {
         let _ = entry.ordinal;
         let decoded = slot
@@ -330,12 +330,7 @@ fn apply_namespace_group(
             return Err(Error::Conflict("archive reference identity"));
         };
         let expected = &demand.parents[p_idx as usize];
-        let found = references::extract_namespace_file(
-            &reg.seal,
-            &demand.scope,
-            raw,
-            &expected.canonical_id,
-        )?;
+        let found = extract_namespace_file(&reg.seal, &demand.scope, raw, &expected.canonical_id)?;
         if found.generation != demand.generation || found.file_entry_id != expected.file_entry_id {
             return Err(Error::Conflict("reference body"));
         }
@@ -349,7 +344,7 @@ fn apply_decoded_group(
     reg: &Registration,
     case: &str,
     demand: &TargetDemand,
-    decoded: &inspect::InspectRecord,
+    decoded: &InspectRecord,
     group: &[(u64, HitTag)],
     parent_matched: &mut [bool],
     subject_matched: &mut [bool],

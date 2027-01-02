@@ -49,28 +49,6 @@ pub(super) fn compact_ref_to_evidence(
     })
 }
 
-pub(super) fn estimate_record_cost(
-    exec: &EvidenceRef,
-    subject: &EvidenceRef,
-    fixed_inputs: &[EvidenceRef],
-    historical_parents: &[bool],
-    archived: Option<&[ArchivedOutputAssertion]>,
-) -> Result<usize> {
-    let mut expanded = budget::reference(exec)
-        .saturating_add(budget::reference(subject))
-        .saturating_add(fixed_inputs.iter().map(budget::reference).sum::<usize>());
-    budget::charge(&mut expanded, historical_parents.len())?;
-    if let Some(rows) = archived {
-        if rows.len() > MAX_OUTPUTS_PER_SUBJECT {
-            return Err(Error::Limit("availability references"));
-        }
-        for row in rows {
-            budget::charge(&mut expanded, budget::output(row))?;
-        }
-    }
-    Ok(expanded)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn estimate_compact_cost(
     generation: &GenerationRef,

@@ -1,9 +1,7 @@
 use super::super::{Error, NativeRecord, Result};
 use blake3::Hasher;
-use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
-use persistence_sqlite::repositories::{
-    ArchiveRegistrationInput, ArchiveSubjectLookup, ArchivedOutputAssertion, ArchivedSubjectInspect,
-};
+use domain::evidence_lineage::{EvidenceRef, ExecutionEvidenceLink};
+use persistence_sqlite::repositories::ArchiveRegistrationInput;
 use persistence_sqlite::DbError;
 use serde::Deserialize;
 use std::{
@@ -106,7 +104,7 @@ pub(super) struct PreparedRow {
     subject: EvidenceRef,
     fixed_inputs: Vec<EvidenceRef>,
     historical_parents: Vec<bool>,
-    historical_outputs: Option<Vec<ArchivedOutputAssertion>>,
+    historical_outputs: Option<Vec<persistence_sqlite::repositories::ArchivedOutputAssertion>>,
 }
 
 impl PreparedRow {
@@ -165,119 +163,6 @@ impl RegistrationWriter {
             raw_ref_uses: 0,
             execution: None,
         })
-    }
-
-    pub(super) fn push_batch<R: RegistrationInput>(
-        &mut self,
-        records: &[R],
-        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
-        inspect: &mut ArchiveSubjectLookup<'_>,
-    ) -> Result<()> {
-        if records.is_empty() {
-            return Ok(());
-        }
-        let subjects: Vec<_> = records.iter().map(RegistrationInput::subject).collect();
-        let inspections = match inspect(&subjects) {
-            Err(Error::Limit(budget::EXPANSION_LIMIT)) if records.len() > 1 => {
-                let (left, right) = records.split_at(records.len() / 2);
-                self.push_batch(left, published_parents, inspect)?;
-                return self.push_batch(right, published_parents, inspect);
-            }
-            result => result?,
-        };
-        let parents = records
-            .iter()
-            .flat_map(|record| {
-                let generation = record.execution().verification().receipt().generation();
-                record.fixed_inputs().iter().filter(move |parent| {
-                    parent.kind() == EvidenceKind::File && parent.generation() == Some(generation)
-                })
-            })
-            .collect::<Vec<_>>();
-        let answers = published_parents(&parents)?;
-        if answers.len() != parents.len() {
-            return Err(Error::Conflict("archive parent proof count"));
-        }
-        let mut answers = answers.into_iter();
-        for record in records {
-            let inspected = inspections.get(record.subject().canonical_id_str());
-            self.push(record, inspected, &mut |_| {
-                answers
-                    .next()
-                    .ok_or(Error::Conflict("archive parent proof count"))
-            })?;
-        }
-        Ok(())
-    }
-
-    fn push<R: RegistrationInput>(
-        &mut self,
-        record: &R,
-        inspected: Option<&ArchivedSubjectInspect>,
-        published_parent: &mut dyn FnMut(&EvidenceRef) -> Result<bool>,
-    ) -> Result<()> {
-        let link = record.execution();
-        self.bind_execution(link)?;
-        let subject = record.subject();
-        let fixed_inputs = record.fixed_inputs();
-        if !matches!(
-            subject.kind(),
-            EvidenceKind::Artifact | EvidenceKind::Timeline
-        ) {
-            return Err(Error::Binding("processing archive evidence"));
-        }
-        let generation = link.verification().receipt().generation();
-        let historical_parents = fixed_inputs
-            .iter()
-            .map(|parent| {
-                if parent.kind() == EvidenceKind::File && parent.generation() == Some(generation) {
-                    published_parent(parent)
-                } else {
-                    Ok(false)
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let archived = match inspected {
-            Some(ArchivedSubjectInspect {
-                matched_reference: Some(previous),
-                outputs,
-            }) => {
-                if previous != subject {
-                    return Err(Error::Conflict("reference body"));
-                }
-                Some(outputs.as_slice())
-            }
-            _ => None,
-        };
-        if !self
-            .builder
-            .try_push_record(record, &historical_parents, archived)?
-        {
-            self.flush_builder()?;
-            let pushed = self
-                .builder
-                .try_push_record(record, &historical_parents, archived)?;
-            debug_assert!(pushed);
-        }
-        self.count += 1;
-        Ok(())
-    }
-
-    fn bind_execution(&mut self, link: &ExecutionEvidenceLink) -> Result<()> {
-        if let Some(expected) = &self.execution {
-            // A record's assertion is row-specific; the execution authority is not.
-            if link.subject().case_id() != expected.subject().case_id()
-                || link.run_id() != expected.run_id()
-                || link.work_key() != expected.work_key()
-                || link.attempt() != expected.attempt()
-                || link.verification().receipt() != expected.verification().receipt()
-            {
-                return Err(Error::Conflict("archive execution binding"));
-            }
-        } else {
-            self.execution = Some(link.clone());
-        }
-        Ok(())
     }
 
     pub(super) fn set_execution(&mut self, execution: ExecutionEvidenceLink) -> Result<()> {

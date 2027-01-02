@@ -1,6 +1,17 @@
 use super::{Error, Index, Result};
 use std::{collections::hash_map::RandomState, hash::BuildHasher};
 
+// Keep the shared negative-filter budget at 16 MiB across all verified slots.
+// Uncovered archives always use exact Fjall index queries.
+const FILTER_MAX_WORDS: usize = 16 * 1024 * 1024 / size_of::<u64>();
+
+pub(in crate::lineage_archive) fn reserve_filter(count: u64, used: usize) -> Option<HistoryKeys> {
+    let words = count.saturating_mul(40).div_ceil(64).max(1);
+    let words = usize::try_from(words).ok()?;
+    let remaining = FILTER_MAX_WORDS.saturating_sub(used);
+    (words <= remaining).then(|| HistoryKeys::with_words(words))
+}
+
 pub(super) struct HistoryKeys {
     hasher: RandomState,
     entries: Vec<u64>,

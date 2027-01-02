@@ -4,7 +4,6 @@ mod merge;
 mod preparation;
 mod prepared_lookup;
 mod read;
-mod reference_filter;
 mod register;
 mod register_support;
 mod required_inputs;
@@ -13,7 +12,6 @@ mod validate;
 pub(super) use cache::{ProjectionArchives, RegistrationCache};
 pub(super) use merge::Lookup;
 pub use preparation::ArchiveRegistrationPreparation;
-pub use reference_filter::HistoricalReferenceKeys;
 pub(super) use required_inputs::ResolvedOutputs;
 
 use domain::evidence_lineage::{
@@ -99,30 +97,6 @@ pub struct IndexedRecord {
     pub record: NativeRecord,
 }
 
-/// Compact historical File reference avoiding JSON round-trips and re-hashing on lookup.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoricalFileReference {
-    pub generation: domain::evidence_lineage::GenerationRef,
-    pub file_entry_id: domain::FileEntryId,
-}
-
-impl HistoricalFileReference {
-    pub fn matches(&self, reference: &EvidenceRef) -> bool {
-        reference.kind() == domain::evidence_lineage::EvidenceKind::File
-            && reference.generation() == Some(&self.generation)
-            && reference.local_id() == Some(self.file_entry_id.0.as_str())
-    }
-
-    pub fn into_evidence_ref(self) -> LineageRepoResult<EvidenceRef> {
-        Ok(EvidenceRef::file(self.generation, self.file_entry_id)?)
-    }
-}
-
-pub type HistoricalReferenceLookup =
-    dyn FnMut(
-        &[String],
-    ) -> LineageRepoResult<std::collections::HashMap<String, HistoricalFileReference>>;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoricalAssertion {
     pub identity: AssertionIdentity,
@@ -153,42 +127,9 @@ pub struct ArchivedOutputAssertion {
     pub ledger_sequence: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ArchivedSubjectInspect {
-    pub matched_reference: Option<EvidenceRef>,
-    pub outputs: Vec<ArchivedOutputAssertion>,
-}
-
 pub trait PreparedArchiveLookup {
     fn require_verified_epoch(&self) -> LineageRepoResult<()>;
     fn lookup_version(&self, id: &str) -> LineageRepoResult<Option<(u64, NativeRecord)>>;
-    fn prepare_reference_lookup(
-        &self,
-        scope: &domain::structure::SourceRevisionRef,
-        registrations: &[Registration],
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<(
-        std::rc::Rc<HistoricalReferenceKeys>,
-        Box<HistoricalReferenceLookup>,
-    )>;
-    fn inspect_subject(
-        &self,
-        case: &str,
-        source: &domain::structure::SourceRevisionRef,
-        id: &str,
-    ) -> LineageRepoResult<ArchivedSubjectInspect> {
-        self.inspect_subjects(case, source, &[id.to_owned()])?
-            .remove(id)
-            .ok_or(LineageRepoError::Conflict(
-                "incomplete archive subject lookup",
-            ))
-    }
-    fn inspect_subjects(
-        &self,
-        case: &str,
-        source: &domain::structure::SourceRevisionRef,
-        ids: &[String],
-    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>>;
     fn take_missing_slots(&self) -> Vec<Registration> {
         Vec::new()
     }
@@ -205,25 +146,12 @@ pub trait PreparedArchiveLookup {
 }
 
 pub trait ArchiveRead: std::any::Any {
-    fn advance_lookup(
-        &self,
-        registrations: &std::rc::Rc<Vec<Registration>>,
-        cancel: &std::sync::atomic::AtomicBool,
-        until: std::time::Instant,
-    ) -> LineageRepoResult<bool>;
-
     fn advance_scoped_lookup(
         &self,
         registrations: &[Registration],
         cancel: &std::sync::atomic::AtomicBool,
         until: std::time::Instant,
     ) -> LineageRepoResult<bool>;
-
-    fn prepare_lookup(
-        &self,
-        registrations: &[Registration],
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> LineageRepoResult<std::rc::Rc<dyn PreparedArchiveLookup>>;
 
     fn prepare_scoped_lookup(
         &self,
@@ -236,7 +164,6 @@ pub trait ArchiveRead: std::any::Any {
         &self,
         seal: &ArchiveSeal,
         case: &str,
-        history: &std::rc::Rc<dyn PreparedArchiveLookup>,
         source_registrations: &[Registration],
     ) -> LineageRepoResult<Box<dyn ArchiveRecordVerification>>;
 
@@ -253,10 +180,6 @@ pub trait ArchiveRead: std::any::Any {
         changes_only: bool,
     ) -> LineageRepoResult<Option<IndexedRecord>>;
 
-    fn take_missing_slots(&self) -> Vec<Registration> {
-        Vec::new()
-    }
-
     fn scan(
         &self,
         registration: &Registration,
@@ -267,7 +190,7 @@ pub trait ArchiveRead: std::any::Any {
     ) -> LineageRepoResult<Vec<IndexedRecord>>;
 
     fn verify(&self, registration: &Registration) -> LineageRepoResult<()>;
-    fn start_verification(
+    fn start_namespace_verification(
         &self,
         seal: &ArchiveSeal,
     ) -> LineageRepoResult<Box<dyn ArchiveRecordVerification>>;
@@ -317,19 +240,15 @@ pub trait ArchiveRecordVerification {
         &mut self,
         cancel: &std::sync::atomic::AtomicBool,
         until: Option<std::time::Instant>,
-        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
-        subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> LineageRepoResult<Option<VerifiedArchive>>;
 
     fn advance_with_runner(
         &mut self,
         cancel: &std::sync::atomic::AtomicBool,
         until: Option<std::time::Instant>,
-        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
-        subjects: &mut ArchiveSubjectLookup<'_>,
         _runner: &dyn ArchiveWorkRunner,
     ) -> LineageRepoResult<Option<VerifiedArchive>> {
-        self.advance(cancel, until, published_parents, subjects)
+        self.advance(cancel, until)
     }
 }
 
@@ -341,11 +260,6 @@ pub struct VerifiedArchive {
     pub proof: Box<dyn ArchiveCommitProof>,
     pub processing: Option<Box<dyn VerifiedArchiveRecords>>,
 }
-
-pub type ArchiveSubjectLookup<'a> = dyn FnMut(
-        &[&EvidenceRef],
-    ) -> LineageRepoResult<std::collections::HashMap<String, ArchivedSubjectInspect>>
-    + 'a;
 
 /// Inputs needed for current-case validation, extracted during archive preflight.
 pub struct ArchiveRegistrationInput<'a> {
@@ -366,14 +280,51 @@ pub trait VerifiedArchiveRecords {
     ) -> LineageRepoResult<()>;
 }
 
+pub(super) struct SourceHistoryScope {
+    scope: domain::structure::SourceRevisionRef,
+    registrations: Vec<Registration>,
+}
+
+impl SourceHistoryScope {
+    pub(super) fn new(case: &str, seal: &ArchiveSeal, registrations: Vec<Registration>) -> Self {
+        Self {
+            scope: domain::structure::SourceRevisionRef {
+                case_id: case.to_owned(),
+                source_id: seal.source_id.clone(),
+                revision: seal.revision,
+            },
+            registrations,
+        }
+    }
+
+    pub(super) fn require_current<M: crate::CaseAccessMode>(
+        &self,
+        repo: &super::EvidenceLineageRepo<'_, M>,
+        case: &str,
+        seal: &ArchiveSeal,
+    ) -> LineageRepoResult<()> {
+        if self.scope.case_id != case
+            || self.scope.source_id != seal.source_id
+            || self.scope.revision != seal.revision
+            || self.registrations
+                != repo.archives_for_source(
+                    case,
+                    &seal.source_id,
+                    seal.revision,
+                    i64::MAX as u64,
+                )?
+        {
+            return Err(LineageRepoError::ArchiveHistoryChanged);
+        }
+        Ok(())
+    }
+}
+
 pub struct PreparedArchiveRegistration {
     case_root: std::path::PathBuf,
     seal: ArchiveSeal,
     proof: Box<dyn ArchiveCommitProof>,
-    validation: Option<(
-        Box<dyn VerifiedArchiveRecords>,
-        reference_filter::RegistrationReferenceFilter,
-    )>,
+    validation: Option<(Box<dyn VerifiedArchiveRecords>, SourceHistoryScope)>,
     lookup: Option<PreparedArchiveHistory>,
 }
 
@@ -389,16 +340,16 @@ impl PreparedArchiveRegistration {
         cancel: &std::sync::atomic::AtomicBool,
         until: std::time::Instant,
     ) -> LineageRepoResult<bool> {
-        let (records, filter) = self
+        let (records, source_scope) = self
             .validation
             .as_ref()
-            .ok_or(LineageRepoError::Binding("archive reference filter"))?;
+            .ok_or(LineageRepoError::Binding("archive source history scope"))?;
         let execution = records
             .execution()
             .ok_or(LineageRepoError::Binding("archive execution"))?;
         let case = execution.subject().case_id();
         let repo = super::EvidenceLineageRepo::new(connection);
-        filter.require_current(&repo, case, &self.seal)?;
+        source_scope.require_current(&repo, case, &self.seal)?;
         let registrations = session.archive_registrations(connection)?;
         let reader = session.archive_reader_for(connection)?;
         let history = self

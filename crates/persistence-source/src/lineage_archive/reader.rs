@@ -1,9 +1,9 @@
+mod binary;
 mod cache;
 mod fjall_body;
 mod fjall_lookup;
 pub(in crate::lineage_archive) mod prepared_lookup;
 pub(in crate::lineage_archive::reader) mod registration;
-pub(super) mod scratch;
 pub(in crate::lineage_archive) mod verification;
 pub(in crate::lineage_archive) mod verified_cache;
 
@@ -285,17 +285,6 @@ pub(super) fn scan_index(
 }
 
 impl ArchiveRead for Reader {
-    fn advance_lookup(
-        &self,
-        registrations: &Rc<Vec<Registration>>,
-        cancel: &AtomicBool,
-        until: std::time::Instant,
-    ) -> Result<bool> {
-        self.lookup
-            .borrow_mut()
-            .advance_window(self, registrations, cancel, until)
-    }
-
     fn advance_scoped_lookup(
         &self,
         registrations: &[Registration],
@@ -308,21 +297,6 @@ impl ArchiveRead for Reader {
             registrations,
             cancel,
             Some(until),
-        )
-    }
-
-    fn prepare_lookup(
-        &self,
-        registrations: &[Registration],
-        cancel: &AtomicBool,
-    ) -> Result<Rc<dyn persistence_sqlite::repositories::PreparedArchiveLookup>> {
-        prepared_lookup::prepare(
-            &self.lookup,
-            &self.view,
-            Arc::clone(&self.store),
-            &self.verified_indexes,
-            registrations,
-            cancel,
         )
     }
 
@@ -347,7 +321,6 @@ impl ArchiveRead for Reader {
         &self,
         seal: &ArchiveSeal,
         case: &str,
-        _history: &Rc<dyn persistence_sqlite::repositories::PreparedArchiveLookup>,
         source_registrations: &[Registration],
     ) -> Result<Box<dyn persistence_sqlite::repositories::ArchiveRecordVerification>> {
         Ok(Box::new(
@@ -439,11 +412,13 @@ impl ArchiveRead for Reader {
         super::scan::verify_full_indexes_checked(&snapshot, seal, &|| Ok(()))
     }
 
-    fn start_verification(
+    fn start_namespace_verification(
         &self,
         seal: &ArchiveSeal,
     ) -> Result<Box<dyn persistence_sqlite::repositories::ArchiveRecordVerification>> {
-        Ok(Box::new(verification::Verification::start(self, seal)?))
+        Ok(Box::new(verification::NamespaceVerification::start(
+            self, seal,
+        )?))
     }
 
     fn verify_records(

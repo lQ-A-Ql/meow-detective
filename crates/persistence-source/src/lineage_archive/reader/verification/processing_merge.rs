@@ -3,11 +3,12 @@ use std::{cell::RefCell, rc::Rc, sync::atomic::AtomicBool, time::Instant};
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
 
-use super::super::super::{history::HistoryKeys, scan::IndexVerification, Error, Index, Result};
+use super::super::super::{
+    check_cancel, history::HistoryKeys, scan::IndexVerification, Error, Index, Result,
+};
 use super::super::{
     fjall_lookup::{DenseIndexMerger, FeedCursor, HitPolicy, SortedMergeFeed},
     prepared_lookup::PreparedIndex,
-    scratch::check_cancel,
     verified_cache::VerifiedIndexCache,
 };
 use super::demand::TargetDemand;
@@ -323,10 +324,9 @@ fn finish_verifying_state(
     remove_matched(pending_subject_refs, matched_s, demand.subjects.len());
     let rc_filter = filter.take().map(Rc::new);
     verified.record(epoch, &reg.seal, rc_filter.clone());
-    // scanned_references=false because HistoricalReferenceKeys is not updated here.
     lookup
         .borrow_mut()
-        .insert_verified_slot(epoch, reg.seal.clone(), rc_filter, false)
+        .insert_verified_slot(epoch, reg.seal.clone(), rc_filter)
 }
 
 #[allow(clippy::too_many_arguments)]

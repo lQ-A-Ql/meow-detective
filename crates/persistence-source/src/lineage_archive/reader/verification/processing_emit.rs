@@ -2,8 +2,8 @@ use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool, time::Inst
 
 use persistence_sqlite::repositories::VerifiedArchiveRecords;
 
-use super::super::super::{Error, Result};
-use super::super::{registration, scratch::check_cancel};
+use super::super::super::{check_cancel, Error, Result};
+use super::super::registration;
 use super::demand::{InputSlot, TargetDemand};
 use super::demand_outputs::{CompactOutput, CompactOutputStore, OUTPUT_BUCKETS};
 use super::demand_spill::TargetRowReader;

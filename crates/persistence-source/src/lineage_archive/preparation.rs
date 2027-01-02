@@ -69,7 +69,7 @@ impl Prepared {
     }
 
     pub(super) fn advance(&mut self, cancel: &AtomicBool, until: Option<Instant>) -> Result<bool> {
-        let check = || reader::scratch::check_cancel(cancel);
+        let check = || super::check_cancel(cancel);
         check()?;
         if let Some(records) = &mut self.records {
             if !records.advance(&self.snapshot, &self.seal, until, |_, _| check())? {

@@ -6,28 +6,23 @@ use persistence_sqlite::repositories::ArchiveSeal;
 use super::super::super::{history::parse_index_entry, index_key, storage_error};
 use super::super::fjall_lookup::{family_prefix, query_archive_index, HitPolicy};
 use super::super::{read_verified_record, Error, Index, IndexedRecord, NativeRecord, ReadView};
-use super::{PreparedIndex, Registration, Result, VerifiedIndexCache};
+use super::{PreparedIndex, Registration, Result};
 
 impl PreparedIndex {
     pub(super) fn lookup(
         &mut self,
         store: &SourceStore,
         view_slot: &RefCell<Option<ReadView>>,
-        verified: &VerifiedIndexCache,
         registrations: &[Registration],
-        strict_no_tx_scan: bool,
         id: &str,
     ) -> Result<Option<(u64, NativeRecord)>> {
         let cancel = AtomicBool::new(false);
         for reg in registrations {
             if !self.has_verified_slot(&reg.seal) {
-                if strict_no_tx_scan {
-                    if !self.missing_case_slots.contains(reg) {
-                        self.missing_case_slots.push(reg.clone());
-                    }
-                    return Err(Error::ArchiveHistoryChanged);
+                if !self.missing_case_slots.contains(reg) {
+                    self.missing_case_slots.push(reg.clone());
                 }
-                self.ensure_slots(store, verified, std::slice::from_ref(reg), &cancel, None)?;
+                return Err(Error::ArchiveHistoryChanged);
             }
             let slot = self
                 .verified_slot(&reg.seal)

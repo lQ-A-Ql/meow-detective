@@ -432,15 +432,10 @@ fn processing_verification_skips_namespace_when_covered_and_resolves_namespace_o
             PersistMode::SyncAll,
         )
         .unwrap();
-    let lookup = reader
-        .prepare_scoped_lookup(&history, &[], &cancel)
-        .unwrap();
     let verified = reader
-        .start_processing_verification(&p2_seal, &src.case_id, &lookup, &history)
+        .start_processing_verification(&p2_seal, &src.case_id, &history)
         .unwrap()
-        .advance(&cancel, None, &mut |_| panic!("no callback"), &mut |_| {
-            panic!("no callback")
-        })
+        .advance(&cancel, None)
         .unwrap()
         .unwrap();
     let mut visited = 0;
@@ -476,13 +471,10 @@ fn processing_verification_skips_namespace_when_covered_and_resolves_namespace_o
     );
     let t2_seal = write_archive(dir.path(), 5, 0, &r_t2, "native-processing", vec![rec_t2]);
     let hist2 = vec![ns2_reg];
-    let lookup2 = reader.prepare_scoped_lookup(&hist2, &[], &cancel).unwrap();
     let verified2 = reader
-        .start_processing_verification(&t2_seal, &src2.case_id, &lookup2, &hist2)
+        .start_processing_verification(&t2_seal, &src2.case_id, &hist2)
         .unwrap()
-        .advance(&cancel, None, &mut |_| panic!("no callback"), &mut |_| {
-            panic!("no callback")
-        })
+        .advance(&cancel, None)
         .unwrap()
         .unwrap();
     let mut visited2 = 0;
@@ -530,16 +522,12 @@ fn processing_seal_handoff_reuses_index_once_and_rejects_missing_record() {
         .seal_for_publication(&receipt, "native-processing", reader.as_ref())
         .unwrap();
     let cancel = AtomicBool::new(false);
-    let lookup = reader.prepare_scoped_lookup(&[], &[], &cancel).unwrap();
-
     persistence_fjall::instrumentation::enable();
     persistence_fjall::instrumentation::reset();
     let verified = reader
-        .start_processing_verification(&seal, &src.case_id, &lookup, &[])
+        .start_processing_verification(&seal, &src.case_id, &[])
         .unwrap()
-        .advance(&cancel, None, &mut |_| panic!("no callback"), &mut |_| {
-            panic!("no callback")
-        })
+        .advance(&cancel, None)
         .unwrap()
         .unwrap();
     let fresh_scans = persistence_fjall::instrumentation::snapshot().scan_calls;
@@ -589,11 +577,9 @@ fn processing_seal_handoff_reuses_index_once_and_rejects_missing_record() {
         )
         .unwrap();
     assert!(reader
-        .start_processing_verification(&seal2, &src.case_id, &lookup, &[])
+        .start_processing_verification(&seal2, &src.case_id, &[])
         .unwrap()
-        .advance(&cancel, None, &mut |_| Ok(vec![]), &mut |_| Ok(
-            Default::default()
-        ))
+        .advance(&cancel, None)
         .is_err());
 }
 
@@ -736,12 +722,71 @@ fn exhausted_filter_budget_still_finds_exact_fjall_entries() {
     typed
         .lookup
         .borrow_mut()
-        .insert_verified_slot(epoch, reg.seal.clone(), None, false)
+        .insert_verified_slot(epoch, reg.seal.clone(), None)
         .unwrap();
     let cancel = AtomicBool::new(false);
     let lookup = reader
-        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .prepare_scoped_lookup(
+            std::slice::from_ref(&reg),
+            std::slice::from_ref(&reg),
+            &cancel,
+        )
         .unwrap();
     assert_eq!(lookup.lookup_version(&version_id).unwrap().unwrap().0, 9);
     assert!(lookup.lookup_version("absent").unwrap().is_none());
+}
+
+#[test]
+fn extract_namespace_file_handles_field_order_and_rejects_wrong_receipt() {
+    let src = source("ns-decode");
+    let (receipt, rec, file) = make_namespace_record(&src, "a", "ns-rcpt", "file-42", 0);
+    let seal = persistence_sqlite::repositories::ArchiveSeal {
+        manifest: "m".into(),
+        storage_key: "s".into(),
+        root: "r".into(),
+        index_digest: "i".into(),
+        receipt_id: receipt.id().to_owned(),
+        count: 1,
+        source_id: src.source_id.clone(),
+        revision: src.revision,
+        kind: "namespace".into(),
+        prior_sequence: 0,
+    };
+    let encoded = serde_json::to_vec(&rec).unwrap();
+    let found = super::super::verification::record_decode::extract_namespace_file(
+        &seal,
+        &src,
+        &encoded,
+        file.canonical_id_str(),
+    )
+    .unwrap();
+    assert_eq!(found.file_entry_id, FileEntryId("file-42".into()));
+    assert_eq!(&found.generation, file.generation().unwrap());
+    let reordered = serde_json::json!({
+        "execution": serde_json::to_value(&rec.execution).unwrap(),
+        "version": {
+            "definition": {
+                "subject": serde_json::to_value(&file).unwrap(),
+            }
+        }
+    });
+    let found2 = super::super::verification::record_decode::extract_namespace_file(
+        &seal,
+        &src,
+        &serde_json::to_vec(&reordered).unwrap(),
+        file.canonical_id_str(),
+    )
+    .unwrap();
+    assert_eq!(found2.file_entry_id, found.file_entry_id);
+    let mut wrong_seal = seal;
+    wrong_seal.receipt_id = "wrong".into();
+    assert!(matches!(
+        super::super::verification::record_decode::extract_namespace_file(
+            &wrong_seal,
+            &src,
+            &encoded,
+            file.canonical_id_str(),
+        ),
+        Err(Error::Conflict("archive execution receipt"))
+    ));
 }

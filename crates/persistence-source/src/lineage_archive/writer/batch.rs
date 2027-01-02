@@ -6,9 +6,7 @@ use std::{
 
 use persistence_sqlite::repositories::{ArchiveWorkRunner, HistoricalAssertion};
 
-use super::super::{
-    merkle, reader::scratch::check_cancel, visit_indexes, Error, Index, NativeRecord, Result,
-};
+use super::super::{check_cancel, merkle, visit_indexes, Error, Index, NativeRecord, Result};
 use super::ArchiveWriter;
 
 struct EncodedRecord {

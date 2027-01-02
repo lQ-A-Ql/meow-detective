@@ -3,8 +3,8 @@ use std::{sync::atomic::AtomicBool, time::Instant};
 use persistence_fjall::SourceReadSnapshot;
 use persistence_sqlite::repositories::ArchiveSeal;
 
-use super::super::{scan::RecordScan, Error, Result};
-use super::{cache::ProofNodes, scratch::check_cancel, verified_record_with};
+use super::super::{check_cancel, scan::RecordScan, Error, Result};
+use super::{cache::ProofNodes, verified_record_with};
 
 const DENSE_BODY_RATIO: usize = 16;
 

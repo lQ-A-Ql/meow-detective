@@ -141,20 +141,13 @@ fn collect_processing_outputs(
     cancel: &AtomicBool,
     runner: &dyn ArchiveWorkRunner,
 ) -> Vec<VerifiedRow> {
-    let history = reader.prepare_scoped_lookup(regs, &[], cancel).unwrap();
     let mut verification = reader
-        .start_processing_verification(seal, case, &history, regs)
+        .start_processing_verification(seal, case, regs)
         .unwrap();
     let mut out = Vec::new();
     let verified = loop {
         if let Some(done) = verification
-            .advance_with_runner(
-                cancel,
-                None,
-                &mut |_| panic!("unexpected parent callback"),
-                &mut |_| panic!("unexpected subject callback"),
-                runner,
-            )
+            .advance_with_runner(cancel, None, runner)
             .unwrap()
         {
             break done;
@@ -451,9 +444,8 @@ fn parallel_verification_stops_on_cancellation() {
 
     let reader = open(dir.path()).unwrap();
     let cancel = AtomicBool::new(false);
-    let history = reader.prepare_scoped_lookup(&[], &[], &cancel).unwrap();
     let mut verification = reader
-        .start_processing_verification(&seal, &src.case_id, &history, &[])
+        .start_processing_verification(&seal, &src.case_id, &[])
         .unwrap();
     struct CancellingRunner<'a>(&'a AtomicBool, Mutex<usize>);
     impl ArchiveWorkRunner for CancellingRunner<'_> {
@@ -478,13 +470,7 @@ fn parallel_verification_stops_on_cancellation() {
         }
     }
     let runner = CancellingRunner(&cancel, Mutex::new(0));
-    let outcome = verification.advance_with_runner(
-        &cancel,
-        None,
-        &mut |_| Ok(vec![]),
-        &mut |_| Ok(Default::default()),
-        &runner,
-    );
+    let outcome = verification.advance_with_runner(&cancel, None, &runner);
     assert!(matches!(
         outcome,
         Err(Error::Database(persistence_sqlite::DbError::ReadCancelled))

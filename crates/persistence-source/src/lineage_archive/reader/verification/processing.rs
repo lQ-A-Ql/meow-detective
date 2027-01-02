@@ -6,15 +6,16 @@ use std::{
     time::Instant,
 };
 
-use domain::evidence_lineage::{EvidenceRef, GenerationRef};
+use domain::evidence_lineage::GenerationRef;
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRecordVerification, ArchiveSeal, ArchiveSubjectLookup, ArchiveWorkRunner,
+    ArchiveRecordVerification, ArchiveSeal, ArchiveWorkRunner,
     LineageArchiveRegistration as Registration, SerialArchiveWorkRunner, VerifiedArchive,
     VerifiedArchiveRecords,
 };
 
 use super::super::super::{
+    check_cancel,
     scan::{IndexVerification, RecordScan},
     Error, Result,
 };
@@ -22,7 +23,6 @@ use super::super::{
     cache::ReadView,
     prepared_lookup::PreparedIndex,
     registration::{self, RegistrationInput},
-    scratch::check_cancel,
     validate_seal,
     verified_cache::VerifiedIndexCache,
     Reader,
@@ -377,7 +377,7 @@ impl ProcessingVerification {
 fn push_decoded_record(
     root: &std::path::Path,
     seal: &ArchiveSeal,
-    generation: &mut Option<GenerationRef>,
+    generation: &mut Option<domain::evidence_lineage::GenerationRef>,
     demand: &mut Option<Box<TargetDemand>>,
     record: &registration::RegistrationRecord,
 ) -> Result<()> {
@@ -397,7 +397,7 @@ fn push_decoded_record(
 fn push_decoded_records(
     root: &std::path::Path,
     seal: &ArchiveSeal,
-    generation: &mut Option<GenerationRef>,
+    generation: &mut Option<domain::evidence_lineage::GenerationRef>,
     demand: &mut Option<Box<TargetDemand>>,
     decoded: &[registration::RegistrationRecord],
 ) -> Result<()> {
@@ -412,18 +412,14 @@ impl ArchiveRecordVerification for ProcessingVerification {
         &mut self,
         cancel: &AtomicBool,
         until: Option<Instant>,
-        published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
-        subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> Result<Option<VerifiedArchive>> {
-        self.advance_with_runner(cancel, until, published, subjects, &SerialArchiveWorkRunner)
+        self.advance_with_runner(cancel, until, &SerialArchiveWorkRunner)
     }
 
     fn advance_with_runner(
         &mut self,
         cancel: &AtomicBool,
         until: Option<Instant>,
-        _published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
-        _subjects: &mut ArchiveSubjectLookup<'_>,
         runner: &dyn ArchiveWorkRunner,
     ) -> Result<Option<VerifiedArchive>> {
         let turn_started = Instant::now();

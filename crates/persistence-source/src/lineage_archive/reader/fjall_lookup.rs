@@ -4,11 +4,10 @@ use persistence_fjall::{encode_key, KeyPart, KeyspaceName, ScanDirection, Source
 use persistence_sqlite::repositories::ArchiveSeal;
 
 use super::super::{
-    family,
+    check_cancel, family,
     history::{cmp_encoded_id, parse_index_entry},
     index_key, storage_error, Error, Index, Result,
 };
-use super::scratch::check_cancel;
 
 const SPARSE_INDEX_PAGE_LIMIT: usize = 256;
 const SPARSE_INDEX_PAGE_BYTES: usize = 8 * 1024 * 1024;

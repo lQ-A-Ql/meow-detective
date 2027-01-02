@@ -9,24 +9,6 @@ use domain::{
 };
 use persistence_sqlite::repositories::VerifiedArchiveRecords;
 
-struct TestInput {
-    execution: ExecutionEvidenceLink,
-    subject: EvidenceRef,
-    fixed_inputs: Vec<EvidenceRef>,
-}
-
-impl RegistrationInput for TestInput {
-    fn execution(&self) -> &ExecutionEvidenceLink {
-        &self.execution
-    }
-    fn subject(&self) -> &EvidenceRef {
-        &self.subject
-    }
-    fn fixed_inputs(&self) -> &[EvidenceRef] {
-        &self.fixed_inputs
-    }
-}
-
 fn test_gen(case_id: &str, source_id: &str, rev: u64, digest_byte: u8) -> GenerationRef {
     GenerationRef::new(
         SourceRevisionRef {
@@ -83,54 +65,73 @@ fn write_sample_records(
     VerifiedRegistration,
     Vec<(EvidenceRef, Vec<EvidenceRef>)>,
 ) {
+    use super::super::verification::demand::{InputSlot, UniqueParent};
+    use super::super::verification::demand_outputs::{CompactOutput, CompactRef};
+
     let gen = test_gen("case", "source", 1, 0xaa);
     let other_gen = test_gen("case", "other-src", 2, 0xbb);
     let file_shared = EvidenceRef::file(gen.clone(), FileEntryId("shared-file".into())).unwrap();
     let cross_file = EvidenceRef::file(other_gen, FileEntryId("cross-file".into())).unwrap();
     let obj_ver = EvidenceRef::object_version("case", ObjectVersionId("obj-v1".into())).unwrap();
     let src_ref = EvidenceRef::source_revision(gen.source_revision().clone()).unwrap();
+    let parents = [UniqueParent {
+        canonical_id: file_shared.canonical_id_str().to_owned(),
+        file_entry_id: FileEntryId("shared-file".into()),
+    }];
+    let other_inputs = [cross_file.clone(), obj_ver.clone(), src_ref.clone()];
+    let slots = [
+        InputSlot::Parent(0),
+        InputSlot::Other(0),
+        InputSlot::Other(1),
+        InputSlot::Other(2),
+    ];
+    let exec_ver = format!("evidence-assertion-version-v1-{:064x}", 0);
     let mut writer = RegistrationWriter::with_budget(root, budget).unwrap();
+    writer.set_execution(make_exec(&gen, 0)).unwrap();
     let mut expected = Vec::new();
+    let output_gens = [gen.clone()];
     for i in 0..8usize {
-        let exec = make_exec(&gen, 0);
-        let subj = EvidenceRef::artifact(gen.clone(), ArtifactId(format!("art-{i}"))).unwrap();
+        let local_id = format!("art-{i}");
+        let subj = EvidenceRef::artifact(gen.clone(), ArtifactId(local_id.clone())).unwrap();
         let fixed_inputs = vec![
             file_shared.clone(),
             cross_file.clone(),
             obj_ver.clone(),
             src_ref.clone(),
         ];
-        let rec = TestInput {
-            execution: exec,
-            subject: subj.clone(),
-            fixed_inputs: fixed_inputs.clone(),
+        let out_inputs = if i % 2 == 0 {
+            vec![
+                CompactRef::File(0, "shared-file".into()),
+                CompactRef::Other(serde_json::to_vec(&cross_file).unwrap()),
+                CompactRef::ObjectVersion("case".into(), "obj-v1".into()),
+                CompactRef::SourceRevision("case".into(), "source".into(), 1),
+            ]
+        } else {
+            vec![CompactRef::File(0, "shared-file".into())]
         };
-        let prior_assertion = EvidenceRef::assertion(
-            AssertionIdentity::new(
-                "case",
-                "prior-k",
-                format!("evidence-assertion-version-v1-{:064x}", 100 + i),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        let outputs = vec![ArchivedOutputAssertion {
-            assertion: prior_assertion,
-            subject: subj.clone(),
-            fixed_inputs: if i % 2 == 0 {
-                fixed_inputs.clone()
-            } else {
-                vec![file_shared.clone()]
-            },
+        let outputs = [CompactOutput {
+            assertion_case: "case".into(),
+            assertion_key: "prior-k".into(),
+            assertion_ver: format!("evidence-assertion-version-v1-{:064x}", 100 + i),
+            assertion_other: None,
+            fixed_inputs: out_inputs,
             relation: LineageRelationKind::ContentDependency,
             ledger_sequence: (i + 1) as u64,
         }];
-        let inspected = ArchivedSubjectInspect {
-            matched_reference: Some(subj.clone()),
-            outputs,
-        };
         writer
-            .push(&rec, Some(&inspected), &mut |_| Ok(true))
+            .push_compact_row(
+                &gen,
+                "exec-k-0",
+                &exec_ver,
+                0,
+                &local_id,
+                &slots,
+                &parents,
+                &other_inputs,
+                vec![true, true, true, true],
+                Some(&outputs),
+                &output_gens,
+            )
             .unwrap();
         expected.push((subj, fixed_inputs));
     }
@@ -142,26 +143,7 @@ fn write_sample_records(
 fn expanded_history_is_charged_for_every_restored_reference() {
     let generation = test_gen("case", "source", 1, 0xaa);
     let file = EvidenceRef::file(generation, FileEntryId("f".repeat(4096))).unwrap();
-    let output = ArchivedOutputAssertion {
-        assertion: EvidenceRef::assertion(
-            AssertionIdentity::new(
-                "case",
-                "archive",
-                format!("evidence-assertion-version-v1-{}", "b".repeat(64)),
-            )
-            .unwrap(),
-        )
-        .unwrap(),
-        subject: EvidenceRef::artifact(
-            file.generation().unwrap().clone(),
-            ArtifactId("result".into()),
-        )
-        .unwrap(),
-        fixed_inputs: vec![file],
-        relation: LineageRelationKind::ContentDependency,
-        ledger_sequence: 1,
-    };
-    let cost = budget::output(&output);
+    let cost = budget::reference(&file);
     assert!(cost > 4096);
     let mut bytes = 0;
     for _ in 0..MAX_ROW_BYTES / cost {
@@ -285,14 +267,12 @@ fn spilled_registration_round_trips_and_rejects_corrupt_dict_bounds_and_duplicat
         Err(Error::Conflict("archive registration spill"))
     ));
 
-    // Duplicate dictionary entry (two identical Source tags).
     let dup = [1u8, 2, 0, 0, 0, 1, 0, 0, 0, 3, 3];
     assert!(matches!(
         codec::decode_frame(&dup, &gen),
         Err(Error::Conflict("archive registration dictionary duplicate"))
     ));
 
-    // Out-of-bounds exec dictionary index.
     let mut oob = Vec::new();
     oob.push(1u8);
     oob.extend_from_slice(&2u32.to_le_bytes());
@@ -310,7 +290,6 @@ fn spilled_registration_round_trips_and_rejects_corrupt_dict_bounds_and_duplicat
         Err(Error::Conflict("archive registration dictionary bounds"))
     ));
 
-    // Invalid historical_parents flag byte (2 instead of 0/1).
     let mut bad_bool = Vec::new();
     bad_bool.push(1u8);
     bad_bool.extend_from_slice(&2u32.to_le_bytes());
@@ -330,7 +309,6 @@ fn spilled_registration_round_trips_and_rejects_corrupt_dict_bounds_and_duplicat
         Err(Error::Conflict("archive registration spill"))
     ));
 
-    // Invalid relation byte in output.
     let mut bad_rel = Vec::new();
     bad_rel.push(1u8);
     bad_rel.extend_from_slice(&2u32.to_le_bytes());
@@ -362,14 +340,12 @@ fn decode_frame_rejects_dictionary_amplification_above_4mib() {
     amp.push(1u8);
     amp.extend_from_slice(&2u32.to_le_bytes());
     amp.extend_from_slice(&1u32.to_le_bytes());
-    // dict[0] = File(4096-byte local id), dict[1] = Artifact("a")
     amp.push(0u8);
     amp.extend_from_slice(&(big_id.len() as u32).to_le_bytes());
     amp.extend_from_slice(big_id.as_bytes());
     amp.push(1u8);
     amp.extend_from_slice(&1u32.to_le_bytes());
     amp.extend_from_slice(b"a");
-    // 1 row referencing dict[0] 1200 times (> 4 MiB materialized while dict is ~8 KiB)
     amp.extend_from_slice(&1u32.to_le_bytes());
     amp.extend_from_slice(&1u32.to_le_bytes());
     amp.extend_from_slice(&1200u16.to_le_bytes());

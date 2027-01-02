@@ -3,16 +3,12 @@ use std::collections::HashMap;
 use domain::evidence_lineage::{
     AssertionIdentity, EvidenceKind, EvidenceRef, GenerationRef, LineageRelationKind,
 };
-use persistence_sqlite::repositories::ArchivedOutputAssertion;
 
 use super::super::verification::demand::{InputSlot, UniqueParent};
 use super::super::verification::demand_outputs::{CompactOutput, CompactRef};
-use super::batch_cost::{
-    compact_ref_to_evidence, estimate_compact_cost, estimate_record_cost, MAX_OUTPUTS_PER_SUBJECT,
-};
+use super::batch_cost::{compact_ref_to_evidence, estimate_compact_cost, MAX_OUTPUTS_PER_SUBJECT};
 use super::{
-    budget, Error, RegistrationInput, Result, MAX_ROW_BYTES, REGISTRATION_BATCH_BYTES,
-    REGISTRATION_BATCH_ROWS,
+    budget, Error, Result, MAX_ROW_BYTES, REGISTRATION_BATCH_BYTES, REGISTRATION_BATCH_ROWS,
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -192,82 +188,6 @@ impl BatchBuilder {
 
     fn intern_ref(&mut self, generation: &GenerationRef, reference: &EvidenceRef) -> Result<u32> {
         self.intern_entry(generation, DictEntry::from_ref(generation, reference))
-    }
-
-    /// Returns `Ok(false)` without mutating state if the current batch must be flushed first.
-    pub(super) fn try_push_record(
-        &mut self,
-        record: &impl RegistrationInput,
-        historical_parents: &[bool],
-        archived: Option<&[ArchivedOutputAssertion]>,
-    ) -> Result<bool> {
-        let fixed_inputs = record.fixed_inputs();
-        if fixed_inputs.len() != historical_parents.len() {
-            return Err(Error::Conflict("archive parent proof count"));
-        }
-        let subject = record.subject();
-        if !matches!(
-            subject.kind(),
-            EvidenceKind::Artifact | EvidenceKind::Timeline
-        ) {
-            return Err(Error::Binding("processing archive evidence"));
-        }
-        let exec = record.execution().subject();
-        let generation = record.execution().verification().receipt().generation();
-        let row_cost =
-            estimate_record_cost(exec, subject, fixed_inputs, historical_parents, archived)?;
-        if !self.has_room(row_cost)? {
-            return Ok(false);
-        }
-        let exec_idx = self.intern_ref(generation, exec)?;
-        let subject_idx = self.intern_ref(generation, subject)?;
-        let inputs: Vec<u32> = fixed_inputs
-            .iter()
-            .map(|r| self.intern_ref(generation, r))
-            .collect::<Result<_>>()?;
-        let mut raw_uses = 2u64 + inputs.len() as u64;
-        let outputs = archived
-            .map(|rows| {
-                let mut out = Vec::with_capacity(rows.len());
-                for prior in rows {
-                    if prior.subject != *subject {
-                        return Err(Error::Conflict("archive output subject"));
-                    }
-                    let assertion_idx = self.intern_ref(generation, &prior.assertion)?;
-                    let prior_inputs = if prior.fixed_inputs == fixed_inputs {
-                        None
-                    } else {
-                        Some(
-                            prior
-                                .fixed_inputs
-                                .iter()
-                                .map(|r| self.intern_ref(generation, r))
-                                .collect::<Result<Vec<_>>>()?,
-                        )
-                    };
-                    raw_uses += 2 + prior.fixed_inputs.len() as u64;
-                    out.push(DictOutput {
-                        assertion_idx,
-                        relation: prior.relation,
-                        ledger_sequence: prior.ledger_sequence,
-                        inputs: prior_inputs,
-                    });
-                }
-                Ok::<_, Error>(out)
-            })
-            .transpose()?;
-        self.commit_row(
-            DictRow {
-                exec_idx,
-                subject_idx,
-                inputs,
-                historical_parents: historical_parents.to_vec(),
-                outputs,
-            },
-            row_cost,
-            raw_uses,
-        );
-        Ok(true)
     }
 
     /// Returns `Ok(false)` without mutating state if the current batch must be flushed first.

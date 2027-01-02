@@ -2,9 +2,8 @@ use std::{rc::Rc, sync::atomic::AtomicBool, time::Instant};
 
 use persistence_fjall::SourceReadSnapshot;
 
-use super::super::super::{history::HistoryKeys, scan};
-use super::references::ReferenceViews;
-use super::{check_cancel, Error, Index, Registration, Result};
+use super::super::super::{check_cancel, history::HistoryKeys, scan};
+use super::{Error, Index, Registration, Result};
 
 pub(super) struct PendingArchive {
     pub(super) registration: Registration,
@@ -14,7 +13,6 @@ pub(super) struct PendingArchive {
     reused_filter: Option<Rc<HistoryKeys>>,
     pub(super) scanned_families: u64,
     pub(super) logical_kv_bytes: u64,
-    pub(super) scanned_references: bool,
 }
 
 impl PendingArchive {
@@ -33,7 +31,6 @@ impl PendingArchive {
                 reused_filter,
                 scanned_families: 0,
                 logical_kv_bytes: 0,
-                scanned_references: false,
             },
             None => Self {
                 registration,
@@ -43,17 +40,11 @@ impl PendingArchive {
                 reused_filter: None,
                 scanned_families: 0,
                 logical_kv_bytes: 0,
-                scanned_references: true,
             },
         }
     }
 
-    pub(super) fn advance(
-        &mut self,
-        references: &mut ReferenceViews,
-        cancel: &AtomicBool,
-        until: Option<Instant>,
-    ) -> Result<bool> {
+    pub(super) fn advance(&mut self, cancel: &AtomicBool, until: Option<Instant>) -> Result<bool> {
         let Some(verifier) = &mut self.verifier else {
             return Ok(true);
         };
@@ -75,9 +66,6 @@ impl PendingArchive {
                 }
                 if is_namespace && index == Index::BySubject {
                     return Ok(());
-                }
-                if index == Index::Reference {
-                    references.remember(seal, id);
                 }
                 if let Some(filter) = &mut self.filter {
                     filter.remember(index, id);

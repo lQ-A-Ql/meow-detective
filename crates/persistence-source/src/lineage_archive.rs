@@ -17,6 +17,16 @@ pub use writer::ArchiveWriter;
 
 pub(crate) const DIRECTORY_NAME: &str = "lineage.fjall";
 
+pub(in crate::lineage_archive) fn check_cancel(
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        Err(Error::Database(persistence_sqlite::DbError::ReadCancelled))
+    } else {
+        Ok(())
+    }
+}
+
 pub fn install_reader() {
     install_lineage_archive_reader(reader::open);
 }

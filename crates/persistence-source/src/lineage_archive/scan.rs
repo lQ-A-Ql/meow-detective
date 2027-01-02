@@ -282,40 +282,14 @@ type RecordVisitor<'a> = dyn FnMut(&NativeRecord) -> Result<()> + 'a;
 pub(super) fn records(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
-    visit: Option<&mut RecordVisitor<'_>>,
-) -> Result<()> {
-    verify_records_checked(snapshot, seal, || Ok(()), visit)
-}
-
-pub(super) fn verify_records_checked(
-    snapshot: &SourceReadSnapshot,
-    seal: &ArchiveSeal,
-    mut check: impl FnMut() -> Result<()>,
     mut visit: Option<&mut RecordVisitor<'_>>,
 ) -> Result<()> {
-    verify_record_bytes(snapshot, seal, |value| {
-        check()?;
+    RecordScan::default().advance(snapshot, seal, None, |_, value| {
         if let Some(visit) = visit.as_mut() {
             visit(&decode_record(seal, value)?)?;
         }
         Ok(())
-    })
-}
-
-pub(super) fn verify_record_bytes(
-    snapshot: &SourceReadSnapshot,
-    seal: &ArchiveSeal,
-    mut visit: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<()> {
-    verify_record_bytes_with_ordinal(snapshot, seal, |_, value| visit(value))
-}
-
-pub(super) fn verify_record_bytes_with_ordinal(
-    snapshot: &SourceReadSnapshot,
-    seal: &ArchiveSeal,
-    visit: impl FnMut(u64, &[u8]) -> Result<()>,
-) -> Result<()> {
-    RecordScan::default().advance(snapshot, seal, None, visit)?;
+    })?;
     Ok(())
 }
 

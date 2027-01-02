@@ -177,40 +177,6 @@ pub(super) fn require_object_publications(
     Ok(())
 }
 
-pub(super) fn preload_archive_subjects(
-    lookup: &dyn super::PreparedArchiveLookup,
-    filter: &super::reference_filter::RegistrationReferenceFilter,
-    subjects: &[&EvidenceRef],
-) -> LineageRepoResult<HashMap<String, super::ArchivedSubjectInspect>> {
-    lookup.require_verified_epoch()?;
-    let source = filter.scope();
-    let mut seen = HashSet::new();
-    let mut candidates = Vec::new();
-    for &subject in subjects {
-        if !matches!(
-            subject.kind(),
-            EvidenceKind::Artifact | EvidenceKind::Timeline
-        ) || subject.source() != Some(source)
-        {
-            return Err(LineageRepoError::Binding("archive subject scope"));
-        }
-        let id = subject.canonical_id_str();
-        if !filter.excludes(subject, id) && seen.insert(id) {
-            candidates.push(id.to_owned());
-        }
-    }
-    if candidates.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let answers = lookup.inspect_subjects(&source.case_id, source, &candidates)?;
-    if candidates.iter().any(|id| !answers.contains_key(id)) {
-        return Err(LineageRepoError::Conflict(
-            "incomplete archive subject lookup",
-        ));
-    }
-    Ok(answers)
-}
-
 #[derive(Default)]
 pub(super) struct RegistrationBatch {
     pub(super) references: HashMap<String, EvidenceRef>,

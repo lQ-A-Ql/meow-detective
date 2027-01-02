@@ -10,7 +10,10 @@ use domain::evidence_lineage::{EvidenceKind, EvidenceRef, GenerationRef, Lineage
 use persistence_sqlite::DbError;
 
 use super::super::super::{Error, Result};
-use super::demand_outputs_codec::{decode_output_stream, relation_to_byte, write_bytes, write_str};
+use super::super::binary::{relation_to_byte, write_bytes, write_str};
+use super::demand_outputs_codec::decode_output_stream;
+
+const FIELD_LIMIT_CTX: &str = "archive output field";
 
 const OUTPUT_MEM_LIMIT: usize = 24 * 1024 * 1024;
 pub(super) const OUTPUT_BUCKETS: usize = 8;
@@ -152,13 +155,13 @@ impl CompactOutputStore {
         body.push(relation_to_byte(relation));
         if let Some(id) = assertion.assertion_identity() {
             body.push(0);
-            write_str(&mut body, id.case_id())?;
-            write_str(&mut body, id.logical_key())?;
-            write_str(&mut body, id.version_id())?;
+            write_str(&mut body, id.case_id(), FIELD_LIMIT_CTX)?;
+            write_str(&mut body, id.logical_key(), FIELD_LIMIT_CTX)?;
+            write_str(&mut body, id.version_id(), FIELD_LIMIT_CTX)?;
         } else {
             body.push(1);
             let json = serde_json::to_vec(assertion)?;
-            write_bytes(&mut body, &json)?;
+            write_bytes(&mut body, &json, FIELD_LIMIT_CTX)?;
         }
         let inputs_len =
             u16::try_from(fixed_inputs.len()).map_err(|_| Error::Limit("archive fixed inputs"))?;
@@ -186,14 +189,14 @@ impl CompactOutputStore {
                     let gen_idx = self.intern_gen(gen)?;
                     out.push(tag);
                     out.extend_from_slice(&gen_idx.to_le_bytes());
-                    return write_str(out, local);
+                    return write_str(out, local, FIELD_LIMIT_CTX);
                 }
             }
             EvidenceKind::SourceRevision => {
                 if let Some(src) = input.source() {
                     out.push(3);
-                    write_str(out, &src.case_id)?;
-                    write_str(out, &src.source_id)?;
+                    write_str(out, &src.case_id, FIELD_LIMIT_CTX)?;
+                    write_str(out, &src.source_id, FIELD_LIMIT_CTX)?;
                     out.extend_from_slice(&src.revision.to_le_bytes());
                     return Ok(());
                 }
@@ -201,14 +204,14 @@ impl CompactOutputStore {
             EvidenceKind::ObjectVersion => {
                 if let Some(id) = input.object_version_id() {
                     out.push(4);
-                    write_str(out, input.case_id())?;
-                    return write_str(out, &id.0);
+                    write_str(out, input.case_id(), FIELD_LIMIT_CTX)?;
+                    return write_str(out, &id.0, FIELD_LIMIT_CTX);
                 }
             }
             _ => {}
         }
         out.push(5);
-        write_bytes(out, &serde_json::to_vec(input)?)
+        write_bytes(out, &serde_json::to_vec(input)?, FIELD_LIMIT_CTX)
     }
 
     fn spill_all(&mut self) -> Result<()> {

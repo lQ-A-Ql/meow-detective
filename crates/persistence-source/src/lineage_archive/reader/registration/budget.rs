@@ -1,5 +1,5 @@
 use domain::evidence_lineage::EvidenceRef;
-use persistence_sqlite::repositories::{ArchivedOutputAssertion, MAX_LINEAGE_PAGE_BYTES};
+use persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES;
 
 use super::{Error, Result};
 
@@ -32,11 +32,4 @@ pub(in crate::lineage_archive) fn reference(value: &EvidenceRef) -> usize {
         bytes += version.0.len();
     }
     bytes
-}
-
-pub(in crate::lineage_archive) fn output(value: &ArchivedOutputAssertion) -> usize {
-    size_of::<ArchivedOutputAssertion>() - 2 * size_of::<EvidenceRef>()
-        + reference(&value.subject)
-        + reference(&value.assertion)
-        + value.fixed_inputs.iter().map(reference).sum::<usize>()
 }

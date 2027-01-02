@@ -43,7 +43,7 @@ fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
     instrumentation::enable();
     instrumentation::reset();
     let started = Instant::now();
-    let lookup = reader
+    let _lookup = reader
         .prepare_scoped_lookup(&history, &[], &cancel)
         .unwrap();
     let prepared = started.elapsed();
@@ -52,21 +52,11 @@ fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
         tmp_after_prepare, tmp_count_before,
         "prepare_scoped_lookup must create zero scratch SQLite files"
     );
-    let started = Instant::now();
-    let (_, _) = lookup
-        .prepare_reference_lookup(&source, &history, &cancel)
-        .unwrap();
-    let scope_time = started.elapsed();
     let start = Instant::now();
     let records = reader
-        .start_processing_verification(&target.seal, &source.case_id, &lookup, &history)
+        .start_processing_verification(&target.seal, &source.case_id, &history)
         .unwrap()
-        .advance(
-            &cancel,
-            None,
-            &mut |_| panic!("demand-driven verification must not call per-batch parent callback"),
-            &mut |_| panic!("demand-driven verification must not call per-batch subject callback"),
-        )
+        .advance(&cancel, None)
         .unwrap()
         .unwrap();
     let verification = start.elapsed();
@@ -100,7 +90,7 @@ fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
         "outputs must come strictly from 801 and 1353"
     );
     eprintln!(
-        "PVE RBD facts={visited} prepare={prepared:?} scope={scope_time:?} \
+        "PVE RBD facts={visited} prepare={prepared:?} \
          verification={verification:?} scan_calls={} scan_entries={} \
          point_reads={} bytes_read={} outputs_by_seq={by_seq:?}",
         fjall_stats.scan_calls,

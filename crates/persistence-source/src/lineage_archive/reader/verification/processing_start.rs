@@ -3,12 +3,16 @@ use std::{cell::RefCell, rc::Rc, sync::atomic::AtomicBool};
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{ArchiveSeal, LineageArchiveRegistration as Registration};
 
-use super::super::super::{history::HistoryKeys, scan::IndexVerification, Error, Index, Result};
+use super::super::super::{
+    history::{reserve_filter, HistoryKeys},
+    scan::IndexVerification,
+    Error, Index, Result,
+};
 use super::super::{
     fjall_lookup::{
         choose_index_mode, query_archive_index, DenseIndexMerger, FeedCursor, HitPolicy, QueryMode,
     },
-    prepared_lookup::{filters, PreparedIndex},
+    prepared_lookup::PreparedIndex,
     validate_seal,
     verified_cache::VerifiedIndexCache,
 };
@@ -123,7 +127,7 @@ fn start_verifying_merge(
     need_subjects: bool,
 ) -> Result<MergeState> {
     validate_seal(&snapshot, &reg.seal)?;
-    let filter = filters::reserve(reg.seal.count, lookup.borrow().filters_used_words());
+    let filter = reserve_filter(reg.seal.count, lookup.borrow().filters_used_words());
     let ref_keys = build_ref_keys(
         demand,
         pending_parents,

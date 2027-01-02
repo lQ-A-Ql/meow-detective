@@ -34,17 +34,6 @@ impl ProjectionSession {
             .expect("initialized archive reader"))
     }
 
-    pub fn advance_archive_lookup(
-        &mut self,
-        session: &crate::CaseWriteSession,
-        cancel: &std::sync::atomic::AtomicBool,
-        until: std::time::Instant,
-    ) -> LineageRepoResult<bool> {
-        let registrations = self.archive_registrations(session)?;
-        self.archive_reader_for(session)?
-            .advance_lookup(&registrations, cancel, until)
-    }
-
     pub fn advance_source_archive_lookup(
         &mut self,
         session: &crate::CaseWriteSession,

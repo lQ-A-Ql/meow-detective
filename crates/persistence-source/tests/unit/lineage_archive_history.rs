@@ -376,7 +376,11 @@ fn assertion_history_batches_share_verified_locations_and_reject_stale_handles()
     let store = open_store(dir.path(), false).unwrap();
     let cancel = AtomicBool::new(false);
     reader
-        .prepare_lookup(std::slice::from_ref(&reg), &cancel)
+        .prepare_scoped_lookup(
+            std::slice::from_ref(&reg),
+            std::slice::from_ref(&reg),
+            &cancel,
+        )
         .unwrap();
     persistence_fjall::instrumentation::enable();
     persistence_fjall::instrumentation::reset();
@@ -441,14 +445,9 @@ fn check_index_reuse(
         persistence_fjall::instrumentation::enable();
         persistence_fjall::instrumentation::reset();
         let verified = reader
-            .start_verification(seal)
+            .start_namespace_verification(seal)
             .unwrap()
-            .advance(
-                &AtomicBool::new(false),
-                None,
-                &mut |_| panic!("namespace parents"),
-                &mut |_| panic!("namespace subjects"),
-            )
+            .advance(&AtomicBool::new(false), None)
             .unwrap()
             .unwrap();
         drop(verified.proof.hold_for_commit().unwrap());

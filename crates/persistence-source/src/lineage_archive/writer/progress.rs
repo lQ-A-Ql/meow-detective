@@ -2,10 +2,7 @@ use std::{rc::Rc, sync::atomic::AtomicBool, time::Instant};
 
 use persistence_fjall::SourceReadSnapshot;
 
-use super::super::{
-    history::HistoryKeys, reader::prepared_lookup::filters, reader::scratch::check_cancel,
-    scan::IndexVerification, Index,
-};
+use super::super::{check_cancel, history::HistoryKeys, scan::IndexVerification, Index};
 use super::{ArchiveWriter, Error, Result};
 
 pub(super) struct Sealing {
@@ -67,7 +64,7 @@ impl ArchiveWriter {
                 snapshot,
                 epoch,
                 scan: IndexVerification::default(),
-                filter: filters::reserve(self.tree.count, 0),
+                filter: super::super::history::reserve_filter(self.tree.count, 0),
                 digest: None,
             });
         }
