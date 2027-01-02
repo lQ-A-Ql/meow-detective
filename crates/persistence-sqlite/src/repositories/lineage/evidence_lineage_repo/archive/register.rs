@@ -64,6 +64,7 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         let seal = &prepared.seal;
         let claim = authority.claim.clone();
         self.validate_archive_registration_header(tx, authority, prepared, &claim, seal)?;
+        drop(prepared.hold_for_commit()?);
         if let Some((records, filter)) = &prepared.validation {
             filter.require_current(self, &claim.case_id, seal)?;
             let lookup = prepared
@@ -297,12 +298,8 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 "archive verification requires no case transaction",
             ));
         }
-        let reader = if seal.kind == "native-processing" {
-            Some(self.reader()?)
-        } else {
-            None
-        };
-        let mut preparation = self.start_archive_registration(case, seal, cancel, reader)?;
+        let mut preparation =
+            self.start_archive_registration(case, seal, cancel, self.reader()?)?;
         preparation.advance(cancel, None)?;
         preparation.finish()
     }
@@ -312,13 +309,12 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
         case: &str,
         seal: ArchiveSeal,
         cancel: &std::sync::atomic::AtomicBool,
-        reader: Option<&dyn super::ArchiveRead>,
+        reader: &dyn super::ArchiveRead,
     ) -> LineageRepoResult<ArchiveRegistrationPreparation> {
         let case_root = crate::connection::case_root_from_connection(self.conn)?
             .ok_or(LineageRepoError::Binding("archive case root"))?;
-        let mut lookup = None;
+        let verification = reader.start_verification(&seal)?;
         let processing = if seal.kind == "native-processing" {
-            let reader = reader.ok_or(LineageRepoError::Binding("archive preparation reader"))?;
             let registrations = self.archives(case, i64::MAX as u64)?;
             let history = super::PreparedArchiveHistory {
                 lookup: reader.prepare_lookup(&registrations, cancel)?,
@@ -331,23 +327,22 @@ impl<M: crate::CaseAccessMode> EvidenceLineageRepo<'_, M> {
                 &seal,
                 cancel,
             )?;
-            lookup = Some(history);
             Some(Processing {
-                verification: reader.start_verification(&seal)?,
+                history,
                 filter,
                 lookup: ref_lookup,
                 proofs: ParentProofs::new(),
             })
-        } else {
+        } else if seal.kind == "namespace" {
             None
+        } else {
+            return Err(LineageRepoError::Binding("archive kind"));
         };
         Ok(ArchiveRegistrationPreparation {
-            registration: PreparedArchiveRegistration {
-                case_root,
-                seal,
-                validation: None,
-                lookup,
-            },
+            case_root,
+            seal,
+            verification,
+            verified: None,
             processing,
         })
     }

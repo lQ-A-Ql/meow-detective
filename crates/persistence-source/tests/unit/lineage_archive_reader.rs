@@ -576,6 +576,7 @@ fn archive_history_appends_verified_suffix_and_preserves_scope_and_versions() {
         )
         .unwrap()
         .unwrap();
+    let prepared = prepared.processing.unwrap();
     assert_eq!(prepared.execution(), Some(original));
     prepared
         .visit_batches(&mut |rows| {
@@ -1308,7 +1309,7 @@ fn inspect_archive<const COUNT: usize>() {
         steps += 1;
         assert!(steps < COUNT);
         if let Some(spill) = next {
-            break spill;
+            break spill.processing.unwrap();
         }
     };
     assert!(steps > COUNT / 32);

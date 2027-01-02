@@ -96,6 +96,7 @@ fn retained_pve_rbd_replay_proves_file_parents_from_the_verified_prefix() {
         .unwrap()
         .unwrap();
     let verification = start.elapsed();
+    let records = records.processing.unwrap();
     let mut visited = 0;
     records
         .visit_batches(&mut |rows| {

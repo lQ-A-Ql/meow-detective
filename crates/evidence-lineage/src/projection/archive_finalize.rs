@@ -124,7 +124,8 @@ fn commit_archive_registration(
     let source = manifest.binding.receipt.generation().source_revision();
     let catalog_snapshot = catalog.map(|handle| handle.snapshot());
     connection.with_durable_publication(|connection| {
-        session.commit(connection, |session, tx| -> Result<_> {
+        let mut guard = None;
+        let result = session.commit(connection, |session, tx| -> Result<_> {
             evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
             let repo = EvidenceLineageRepo::new(tx);
             if repo.archive_sequence(
@@ -162,15 +163,20 @@ fn commit_archive_registration(
                     })
             })?;
             evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-            super::canonical_batch::complete_canonical_page(
+            let page = super::canonical_batch::complete_canonical_page(
                 tx,
                 authority,
                 claim,
                 progress,
                 manifest.page_count,
                 lease.duration_ms,
-            )
-        })
+            )?;
+            // All Meta reads and SQLite writes precede the guard. Hold it until COMMIT returns.
+            guard = Some(prepared.hold_for_commit()?);
+            Ok(page)
+        });
+        drop(guard);
+        result
     })
 }
 

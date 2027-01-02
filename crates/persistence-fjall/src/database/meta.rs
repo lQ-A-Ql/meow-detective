@@ -22,6 +22,14 @@ impl DatabaseState {
 }
 
 impl SourceDatabase {
+    /// Hold the mutable Meta generation stable across an external commit.
+    pub fn hold_meta_epoch(&self) -> Result<std::sync::RwLockReadGuard<'_, u64>> {
+        self.inner
+            .meta_mutation_epoch
+            .read()
+            .map_err(|_| FjallStorageError::LockPoisoned)
+    }
+
     pub fn meta_mutation_epoch(&self) -> u64 {
         *self.inner.meta_mutation_epoch.read().expect("meta epoch")
     }

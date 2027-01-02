@@ -250,7 +250,16 @@ pub trait ArchiveRecordVerification {
         until: Option<std::time::Instant>,
         published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
         subjects: &mut ArchiveSubjectLookup<'_>,
-    ) -> LineageRepoResult<Option<Box<dyn VerifiedArchiveRecords>>>;
+    ) -> LineageRepoResult<Option<VerifiedArchive>>;
+}
+
+pub trait ArchiveCommitProof {
+    fn hold_for_commit(&self) -> LineageRepoResult<std::sync::RwLockReadGuard<'_, u64>>;
+}
+
+pub struct VerifiedArchive {
+    pub proof: Box<dyn ArchiveCommitProof>,
+    pub processing: Option<Box<dyn VerifiedArchiveRecords>>,
 }
 
 pub type ArchiveSubjectLookup<'a> = dyn FnMut(
@@ -280,6 +289,7 @@ pub trait VerifiedArchiveRecords {
 pub struct PreparedArchiveRegistration {
     case_root: std::path::PathBuf,
     seal: ArchiveSeal,
+    proof: Box<dyn ArchiveCommitProof>,
     validation: Option<(
         Box<dyn VerifiedArchiveRecords>,
         reference_filter::RegistrationReferenceFilter,
@@ -288,6 +298,10 @@ pub struct PreparedArchiveRegistration {
 }
 
 impl PreparedArchiveRegistration {
+    pub fn hold_for_commit(&self) -> LineageRepoResult<std::sync::RwLockReadGuard<'_, u64>> {
+        self.proof.hold_for_commit()
+    }
+
     pub fn refresh_lookup(
         &mut self,
         session: &mut super::ProjectionSession,

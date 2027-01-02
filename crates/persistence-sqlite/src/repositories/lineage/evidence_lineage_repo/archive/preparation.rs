@@ -5,17 +5,20 @@ use domain::evidence_lineage::EvidenceRef;
 use super::{
     reference_filter::RegistrationReferenceFilter,
     register_support::{RegistrationLookup, PARENT_MEMO_ENTRIES},
-    ArchiveRecordVerification, HistoricalReferenceLookup, LineageRepoError, LineageRepoResult,
-    PreparedArchiveRegistration,
+    ArchiveRecordVerification, ArchiveSeal, HistoricalReferenceLookup, LineageRepoError,
+    LineageRepoResult, PreparedArchiveHistory, PreparedArchiveRegistration, VerifiedArchive,
 };
 
 pub struct ArchiveRegistrationPreparation {
-    pub(super) registration: PreparedArchiveRegistration,
+    pub(super) case_root: std::path::PathBuf,
+    pub(super) seal: ArchiveSeal,
+    pub(super) verification: Box<dyn ArchiveRecordVerification>,
+    pub(super) verified: Option<VerifiedArchive>,
     pub(super) processing: Option<Processing>,
 }
 
 pub(super) struct Processing {
-    pub(super) verification: Box<dyn ArchiveRecordVerification>,
+    pub(super) history: PreparedArchiveHistory,
     pub(super) filter: RegistrationReferenceFilter,
     pub(super) lookup: Box<HistoricalReferenceLookup>,
     pub(super) proofs: ParentProofs,
@@ -101,46 +104,58 @@ impl ArchiveRegistrationPreparation {
         cancel: &AtomicBool,
         until: Option<Instant>,
     ) -> LineageRepoResult<bool> {
-        let Some(processing) = &mut self.processing else {
+        if self.verified.is_some() {
             return Ok(true);
+        }
+        self.verified = if let Some(processing) = &mut self.processing {
+            self.verification.advance(
+                cancel,
+                until,
+                &mut |batch| {
+                    processing
+                        .proofs
+                        .verify(batch, &processing.filter, &mut *processing.lookup)
+                },
+                &mut |subjects| {
+                    super::register_support::preload_archive_subjects(
+                        processing.history.lookup.as_ref(),
+                        &processing.filter,
+                        subjects,
+                    )
+                },
+            )?
+        } else {
+            self.verification.advance(
+                cancel,
+                until,
+                &mut |_| Err(LineageRepoError::Binding("namespace analysis parents")),
+                &mut |_| Err(LineageRepoError::Binding("namespace analysis subjects")),
+            )?
         };
-        let history = self
-            .registration
-            .lookup
-            .as_ref()
-            .ok_or(LineageRepoError::Binding("archive history"))?;
-        let records = processing.verification.advance(
-            cancel,
-            until,
-            &mut |batch| {
-                processing
-                    .proofs
-                    .verify(batch, &processing.filter, &mut *processing.lookup)
-            },
-            &mut |subjects| {
-                super::register_support::preload_archive_subjects(
-                    history.lookup.as_ref(),
-                    &processing.filter,
-                    subjects,
-                )
-            },
-        )?;
-        let Some(records) = records else {
-            return Ok(false);
-        };
-        let done = self.processing.take().expect("active archive verification");
-        tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
-            references=done.proofs.references, cache_misses=done.proofs.misses,
-            archive_candidates=done.proofs.candidates, query_batches=done.proofs.batches,
-            proof_ns=done.proofs.elapsed as u64, "prepared archive parent proofs before the write transaction");
-        self.registration.validation = Some((records, done.filter));
-        Ok(true)
+        Ok(self.verified.is_some())
     }
 
     pub fn finish(self) -> LineageRepoResult<PreparedArchiveRegistration> {
-        if self.processing.is_some() {
-            return Err(LineageRepoError::Binding("incomplete archive registration"));
-        }
-        Ok(self.registration)
+        let verified = self
+            .verified
+            .ok_or(LineageRepoError::Binding("incomplete archive registration"))?;
+        let (validation, lookup) = match (self.processing, verified.processing) {
+            (Some(done), Some(records)) => {
+                tracing::trace!(target: "meow_import_postprocess", stage = "lineageArchiveParentProofs",
+                    references=done.proofs.references, cache_misses=done.proofs.misses,
+                    archive_candidates=done.proofs.candidates, query_batches=done.proofs.batches,
+                    proof_ns=done.proofs.elapsed as u64, "prepared archive parent proofs before the write transaction");
+                (Some((records, done.filter)), Some(done.history))
+            }
+            (None, None) if self.seal.kind == "namespace" => (None, None),
+            _ => return Err(LineageRepoError::Binding("archive verification type")),
+        };
+        Ok(PreparedArchiveRegistration {
+            case_root: self.case_root,
+            seal: self.seal,
+            proof: verified.proof,
+            validation,
+            lookup,
+        })
     }
 }

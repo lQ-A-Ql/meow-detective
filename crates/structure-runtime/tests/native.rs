@@ -36,6 +36,8 @@ mod sealed;
 #[path = "support/native_operation_trace.rs"]
 mod trace;
 
+#[path = "native/archive_publication.rs"]
+mod archive_publication;
 #[path = "native/evidence_analysis_parent_lineage.rs"]
 mod evidence_analysis_parent_lineage;
 #[path = "native/evidence_timeline_parent_lineage.rs"]

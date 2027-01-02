@@ -169,11 +169,7 @@ impl ProjectionSession {
             return Err(LineageRepoError::Binding("archive preparation session"));
         }
         let case = self.case_id.clone();
-        let reader = if seal.kind == "native-processing" {
-            Some(self.archive_reader_for(session)?)
-        } else {
-            None
-        };
+        let reader = self.archive_reader_for(session)?;
         EvidenceLineageRepo::new(session).start_archive_registration(&case, seal, cancel, reader)
     }
 
