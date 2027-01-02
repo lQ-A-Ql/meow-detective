@@ -65,26 +65,6 @@ export function useAnalysisWorkspaceModel() {
   const [analysisRefreshError, setAnalysisRefreshError] = useState<unknown>();
   const [eventLogView, setEventLogView] = useState<EvtxEventView>('boot');
 
-  const systemInfo = useAnalysisSystemInfo(selectedDataSource);
-  const evidenceSummary = useEvidenceClassificationSummary(selectedDataSource);
-  const registrySummary = useRegistryExtractionSummary({ source: selectedDataSource, limit: 200 });
-  const registryStructured = useRegistryStructuredSummary(selectedDataSource);
-  const browserSummary = useBrowserHistorySummary({ source: selectedDataSource, limit: 200 });
-  const emailSummary = useEmailExtractionSummary({ source: selectedDataSource, limit: 200 });
-  const eventLogSummary = useEvtxEventSummary({
-    source: selectedDataSource,
-    view: eventLogView,
-  });
-  const linuxSummary = useLinuxArtifactSummary({ source: selectedDataSource, limit: 200 });
-  const androidDeviceInfo = useAndroidDeviceInfo(selectedDataSource);
-  const androidPackages = useAndroidPackageSummary({ source: selectedDataSource, limit: 100 });
-  const pluginModulesQuery = usePluginModules(selectedDataSource);
-  const classificationBoard = useFileClassificationBoard(selectedDataSource, 300);
-  const summaryMutation = useExportReport();
-  const saveReportMutation = useSaveReport();
-  const resetSummaryMutation = summaryMutation.reset;
-  const resetSaveReportMutation = saveReportMutation.reset;
-
   const extractionProgress = useAnalysisStore((state) => state.extractionProgress);
   const extractionRunning = useAnalysisStore((state) => state.extractionRunning);
   const activeTab = useAnalysisStore((state) => state.activeTab);
@@ -98,6 +78,43 @@ export function useAnalysisWorkspaceModel() {
   const setActiveAndroidTab = useAnalysisStore((state) => state.setActiveAndroidTab);
   const activePluginId = useAnalysisStore((state) => state.activePluginId);
   const setActivePluginId = useAnalysisStore((state) => state.setActivePluginId);
+
+  const systemInfo = useAnalysisSystemInfo(selectedDataSource, activeTab === 'system' || activeTab === 'report');
+  const evidenceSummary = useEvidenceClassificationSummary(selectedDataSource, activeTab === 'evidence');
+  const registrySummary = useRegistryExtractionSummary({
+    source: selectedDataSource,
+    limit: 200,
+    enabled: activeTab === 'registry',
+  });
+  const registryStructured = useRegistryStructuredSummary(selectedDataSource, activeTab === 'registry');
+  const browserSummary = useBrowserHistorySummary({
+    source: selectedDataSource,
+    limit: 200,
+    enabled: activeTab === 'browser',
+  });
+  const emailSummary = useEmailExtractionSummary({
+    source: selectedDataSource,
+    limit: 200,
+    enabled: activeTab === 'email',
+  });
+  const eventLogSummary = useEvtxEventSummary({
+    source: selectedDataSource,
+    view: eventLogView,
+    enabled: activeTab === 'eventlogs',
+  });
+  const linuxSummary = useLinuxArtifactSummary({ source: selectedDataSource, limit: 200 });
+  const androidDeviceInfo = useAndroidDeviceInfo(selectedDataSource, activeAndroidTab === 'device');
+  const androidPackages = useAndroidPackageSummary({
+    source: selectedDataSource,
+    limit: 100,
+    enabled: activeAndroidTab === 'packages',
+  });
+  const pluginModulesQuery = usePluginModules(selectedDataSource, true);
+  const classificationBoard = useFileClassificationBoard(selectedDataSource, 300, activeTab === 'files');
+  const summaryMutation = useExportReport();
+  const saveReportMutation = useSaveReport();
+  const resetSummaryMutation = summaryMutation.reset;
+  const resetSaveReportMutation = saveReportMutation.reset;
   const deletedRecovery = useDeletedRecoveryModel(
     selectedDataSource,
     (selectedPlatform === 'windows' && activeTab === 'deletedRecovery') ||
@@ -316,23 +333,20 @@ export function useAnalysisWorkspaceModel() {
   async function refresh() {
     try {
       if (selectedPlatform === 'android') {
-        await Promise.all([androidDeviceInfo.refetch(), androidPackages.refetch()]);
+        await (activeAndroidTab === 'device' ? androidDeviceInfo.refetch() : androidPackages.refetch());
       } else {
-        await refreshAnalysisQueries(
-          selectedPlatform,
-          [
-            systemInfo.refetch,
-            evidenceSummary.refetch,
-            registrySummary.refetch,
-            registryStructured.refetch,
-            browserSummary.refetch,
-            emailSummary.refetch,
-            eventLogSummary.refetch,
-            classificationBoard.refetch,
-            pluginModulesQuery.refetch,
-          ],
-          [linuxSummary.refetch, pluginModulesQuery.refetch],
-        );
+        const windowsQueries: Array<() => Promise<unknown>> = [pluginModulesQuery.refetch];
+        if (activeTab === 'system' || activeTab === 'report') windowsQueries.push(systemInfo.refetch);
+        if (activeTab === 'evidence') windowsQueries.push(evidenceSummary.refetch);
+        if (activeTab === 'registry') windowsQueries.push(registrySummary.refetch, registryStructured.refetch);
+        if (activeTab === 'browser') windowsQueries.push(browserSummary.refetch);
+        if (activeTab === 'email') windowsQueries.push(emailSummary.refetch);
+        if (activeTab === 'eventlogs') windowsQueries.push(eventLogSummary.refetch);
+        if (activeTab === 'files') windowsQueries.push(classificationBoard.refetch);
+        await refreshAnalysisQueries(selectedPlatform, windowsQueries, [
+          linuxSummary.refetch,
+          pluginModulesQuery.refetch,
+        ]);
       }
       setAnalysisRefreshError(undefined);
     } catch (error) {
@@ -433,7 +447,7 @@ export function useAnalysisWorkspaceModel() {
     retryLinuxSummaryLoad: () => linuxSummary.refetch(),
     androidDeviceInfo: androidDeviceInfo.data,
     androidPackages: androidPackages.data,
-    androidLoading: androidDeviceInfo.isLoading || androidPackages.isLoading,
+    androidLoading: activeAndroidTab === 'device' ? androidDeviceInfo.isLoading : androidPackages.isLoading,
     androidPackagesHasMore: Boolean(androidPackages.hasNextPage),
     androidPackagesLoadingMore: androidPackages.isFetchingNextPage,
     loadMoreAndroidPackages: () => {

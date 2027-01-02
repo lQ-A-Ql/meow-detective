@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getGraphSnapshot, getNodeNeighborhood, getProvenanceChain, queryGraph } from '@/lib/api/graph';
+import { PROJECTION_QUERY_OPTIONS } from '@/lib/query/query-options';
 import type { GraphQuery } from '@/types/models';
 
 export function useGraphSnapshot(caseId: string) {
@@ -8,6 +9,7 @@ export function useGraphSnapshot(caseId: string) {
     queryFn: () => getGraphSnapshot(caseId),
     enabled: Boolean(caseId),
     retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
 }
 

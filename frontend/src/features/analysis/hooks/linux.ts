@@ -93,6 +93,7 @@ export function useLinuxArtifactSummary(request: OptionalAnalysisPageRequest = {
       return hasUnloadedEntries(pages) ? (request.offset ?? 0n) + BigInt(pages.length * limit) : undefined;
     },
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&

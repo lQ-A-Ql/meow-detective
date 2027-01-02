@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useDataSources } from '@/lib/query/case-session';
+import { PROJECTION_QUERY_OPTIONS } from '@/lib/query/query-options';
 import { useFileNavigation } from '@/features/files';
 import { getInfrastructureGraph } from '@/lib/api/infrastructure';
 import { getImportBatchSummary, listImportBatches } from '@/lib/api/analysis';
@@ -35,17 +36,23 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
     queryKey: ['infrastructure', 'batches', caseId],
     queryFn: () => listImportBatches(caseId!),
     enabled: Boolean(caseId) && panel === 'graph',
+    retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
   const selectedBatch = batches.data?.find((item) => item.batchId === batchId)?.batchId;
   const summary = useQuery({
     queryKey: ['infrastructure', 'batch', caseId, selectedBatch],
     queryFn: () => getImportBatchSummary(caseId!, selectedBatch!),
     enabled: Boolean(caseId && selectedBatch) && panel === 'graph',
+    retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
   const graph = useQuery({
     queryKey: ['infrastructure', 'graph', caseId ?? null],
     queryFn: () => getInfrastructureGraph(caseId!),
     enabled: Boolean(caseId) && panel === 'graph',
+    retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
   const allSources = useMemo(() => sources.data ?? [], [sources.data]);
   const sourceNames = useMemo(

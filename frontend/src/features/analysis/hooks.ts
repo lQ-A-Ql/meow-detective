@@ -43,7 +43,7 @@ function mergeEvtxPages(pages: EvtxEventSummary[]): EvtxEventSummary | undefined
   };
 }
 
-export function useAnalysisSystemInfo(source?: AnalysisSource) {
+export function useAnalysisSystemInfo(source?: AnalysisSource, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -57,13 +57,17 @@ export function useAnalysisSystemInfo(source?: AnalysisSource) {
     ],
     queryFn: () => getSystemInfo(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
-      currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
+      enabled &&
+      currentCase.isSuccess &&
+      Boolean(currentCase.data) &&
+      Boolean(dataSourceId) &&
+      source?.platform === 'windows',
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
 }
 
-export function useFileClassificationBoard(source?: AnalysisSource, magicLimit = 300) {
+export function useFileClassificationBoard(source?: AnalysisSource, magicLimit = 300, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -78,13 +82,17 @@ export function useFileClassificationBoard(source?: AnalysisSource, magicLimit =
     ],
     queryFn: () => getFileClassificationBoard(currentCase.data!.id, dataSourceId ?? '', magicLimit),
     enabled:
-      currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
+      enabled &&
+      currentCase.isSuccess &&
+      Boolean(currentCase.data) &&
+      Boolean(dataSourceId) &&
+      source?.platform === 'windows',
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
 }
 
-export function useEvidenceClassificationSummary(source?: AnalysisSource) {
+export function useEvidenceClassificationSummary(source?: AnalysisSource, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -98,7 +106,11 @@ export function useEvidenceClassificationSummary(source?: AnalysisSource) {
     ],
     queryFn: () => getEvidenceClassificationSummary(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
-      currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
+      enabled &&
+      currentCase.isSuccess &&
+      Boolean(currentCase.data) &&
+      Boolean(dataSourceId) &&
+      source?.platform === 'windows',
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
@@ -129,6 +141,7 @@ export function useRegistryExtractionSummary(request: OptionalAnalysisPageReques
         result: request.source?.result,
       }),
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&
@@ -138,7 +151,7 @@ export function useRegistryExtractionSummary(request: OptionalAnalysisPageReques
   });
 }
 
-export function useRegistryStructuredSummary(source?: AnalysisSource) {
+export function useRegistryStructuredSummary(source?: AnalysisSource, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -152,7 +165,11 @@ export function useRegistryStructuredSummary(source?: AnalysisSource) {
     ],
     queryFn: () => getRegistryStructuredSummary(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
-      currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
+      enabled &&
+      currentCase.isSuccess &&
+      Boolean(currentCase.data) &&
+      Boolean(dataSourceId) &&
+      source?.platform === 'windows',
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
@@ -183,6 +200,7 @@ export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = 
         result: request.source?.result,
       }),
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&
@@ -217,6 +235,7 @@ export function useEmailExtractionSummary(request: OptionalAnalysisPageRequest =
         result: request.source?.result,
       }),
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&
@@ -261,6 +280,7 @@ export function useEvtxEventSummary(request: OptionalAnalysisPageRequest & { vie
       return BigInt(loaded) < lastPage.pageTotal ? (request.offset ?? 0n) + BigInt(loaded) : undefined;
     },
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&
@@ -284,7 +304,7 @@ function mergePluginFamilyPages(pages: PluginFamilyEntries[]): PluginFamilyEntri
   };
 }
 
-export function usePluginModules(source?: AnalysisSource) {
+export function usePluginModules(source?: AnalysisSource, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -298,6 +318,7 @@ export function usePluginModules(source?: AnalysisSource) {
     ],
     queryFn: () => listPluginModules(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
+      enabled &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&

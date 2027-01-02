@@ -913,14 +913,30 @@ describe('DataAnalysis page', () => {
     fireEvent.click(screen.getByRole('button', { name: /刷新/ }));
 
     await waitFor(() => expect(systemRefetch).toHaveBeenCalledTimes(1));
-    expect(evidenceRefetch).toHaveBeenCalledTimes(1);
-    expect(registryRefetch).toHaveBeenCalledTimes(1);
-    expect(registryStructuredRefetch).toHaveBeenCalledTimes(1);
-    expect(browserRefetch).toHaveBeenCalledTimes(1);
-    expect(emailRefetch).toHaveBeenCalledTimes(1);
-    expect(eventLogRefetch).toHaveBeenCalledTimes(1);
-    expect(classificationsRefetch).toHaveBeenCalledTimes(1);
+    expect(evidenceRefetch).not.toHaveBeenCalled();
+    expect(registryRefetch).not.toHaveBeenCalled();
+    expect(registryStructuredRefetch).not.toHaveBeenCalled();
+    expect(browserRefetch).not.toHaveBeenCalled();
+    expect(emailRefetch).not.toHaveBeenCalled();
+    expect(eventLogRefetch).not.toHaveBeenCalled();
+    expect(classificationsRefetch).not.toHaveBeenCalled();
     expect(linuxRefetch).not.toHaveBeenCalled();
+  });
+
+  it('enables only active-tab Windows queries on mount and activates files board on switch', async () => {
+    renderPage();
+
+    expect(mocks.systemInfo).toHaveBeenLastCalledWith(windowsDataSource, true);
+    expect(mocks.evidenceSummary).toHaveBeenLastCalledWith(windowsDataSource, false);
+    expect(mocks.registrySummary).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mocks.registryStructured).toHaveBeenLastCalledWith(windowsDataSource, false);
+    expect(mocks.browserSummary).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mocks.emailSummary).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mocks.eventLogSummary).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mocks.classifications).toHaveBeenLastCalledWith(windowsDataSource, 300, false);
+
+    fireEvent.click(screen.getByLabelText('Windows Evidence / 文件分类'));
+    await waitFor(() => expect(mocks.classifications).toHaveBeenLastCalledWith(windowsDataSource, 300, true));
   });
 
   it('refreshes and displays only Linux analysis for a persisted Linux source', async () => {

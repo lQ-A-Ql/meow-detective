@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { selectedResultPublication } from '@/lib/result-publication';
 import { sameEvidenceReference } from '@/lib/evidence-reference';
-import {
-  useArtifactById,
-  useArtifactFamilies,
-  useArtifactFamilyCounts,
-  useInfiniteArtifactRows,
-} from '@/features/artifacts/hooks';
+import { useArtifactById, useArtifactFamilyCounts, useInfiniteArtifactRows } from '@/features/artifacts/hooks';
 import { useArtifactsSelectionModel } from '@/features/artifacts/use-artifacts-page-model';
 import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability';
 import { selectCapabilityProgressRows } from '@/features/capability';
@@ -25,7 +20,6 @@ export function useArtifactsWorkspaceModel() {
     selectedArtifactReference,
     selectArtifact,
   } = useArtifactsSelectionModel();
-  const artifactFamilies = useArtifactFamilies();
   const artifactFamilyCounts = useArtifactFamilyCounts();
   const artifactRowsQuery = useInfiniteArtifactRows(selectedArtifactFamily);
   const rows = useMemo(
@@ -86,13 +80,19 @@ export function useArtifactsWorkspaceModel() {
       return counts;
     }, {});
   }, [selectedArtifactFamily, tableRows]);
-  const families = useMemo(() => {
-    const counts = new Map(artifactFamilyCounts.data?.map((entry) => [entry.family, entry.count]));
-    return (artifactFamilies.data ?? []).map((family) => ({
-      family,
-      count: counts.get(family) ?? tableRows.length,
-    }));
-  }, [artifactFamilies.data, artifactFamilyCounts.data, tableRows.length]);
+  const families = useMemo(
+    () => (artifactFamilyCounts.data ?? []).map((entry) => ({ family: entry.family, count: entry.count })),
+    [artifactFamilyCounts.data],
+  );
+  useEffect(() => {
+    if (
+      families.length > 0 &&
+      !selectedArtifactReference &&
+      !families.some((entry) => entry.family === selectedArtifactFamily)
+    ) {
+      setSelectedArtifactFamily(families[0].family);
+    }
+  }, [families, selectedArtifactFamily, selectedArtifactReference, setSelectedArtifactFamily]);
   const onArtifactRowClick = useCallback(
     (artifact: ArtifactRow) => selectArtifact(artifact.evidenceRef),
     [selectArtifact],

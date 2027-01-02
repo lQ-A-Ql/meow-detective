@@ -141,6 +141,7 @@ describe('Artifacts page', () => {
     expect(screen.getAllByText(/Prefetch/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/JumpList/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /LNK/ })).toBeDefined();
+    expect(mocks.artifactFamilies).not.toHaveBeenCalled();
   });
 
   it('shows artifact table rows', () => {

@@ -14,4 +14,5 @@ export function analysisResultQueryKey(result?: ReceiptRef) {
 
 export type OptionalAnalysisPageRequest = Omit<Partial<AnalysisExtractionPageRequest>, 'dataSourceId'> & {
   source?: AnalysisSource;
+  enabled?: boolean;
 };

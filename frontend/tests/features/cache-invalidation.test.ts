@@ -8,7 +8,7 @@ import {
   invalidatePostJobProjectionQueries,
   timelineQueryKeys,
 } from '@/lib/query/cache-invalidation';
-import type { PartialResult } from '@/types/models';
+import { CapabilityKind, CapabilityState, type PartialResult } from '@/types/models';
 
 function createClient() {
   const queryClient = new QueryClient();
@@ -147,5 +147,44 @@ describe('projection cache invalidation', () => {
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'graph')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'capability')).toHaveLength(3);
     expect(keys.filter((key) => Array.isArray(key) && key[0] === 'infrastructure')).toHaveLength(3);
+  });
+
+  it('scopes infrastructure invalidation to topology-affecting capabilities and matching caseId', () => {
+    const { queryClient, invalidateSpy } = createClient();
+    queryClient.setQueryData(['infrastructure', 'graph', 'case-a'], {});
+    queryClient.setQueryData(['infrastructure', 'graph', 'case-b'], {});
+
+    invalidateEventProjectionQueries(queryClient, 'capability-status-changed', {
+      caseId: 'case-a',
+      capability: CapabilityKind.SEARCH,
+      state: CapabilityState.READY,
+    });
+    invalidateEventProjectionQueries(queryClient, 'capability-status-changed', {
+      caseId: 'case-a',
+      capability: CapabilityKind.TIMELINE,
+      state: CapabilityState.READY,
+    });
+    const nonTopoPredicates = invalidateSpy.mock.calls
+      .map(([filters]) => filters?.predicate)
+      .filter((predicate): predicate is NonNullable<typeof predicate> => Boolean(predicate));
+    for (const predicate of nonTopoPredicates) {
+      expect(predicate({ queryKey: ['infrastructure', 'graph', 'case-a'] } as never)).toBe(false);
+    }
+
+    invalidateSpy.mockClear();
+    invalidateEventProjectionQueries(queryClient, 'capability-status-changed', {
+      caseId: 'case-a',
+      capability: CapabilityKind.CATALOG,
+      state: CapabilityState.READY,
+    });
+    const topoPredicates = invalidateSpy.mock.calls
+      .map(([filters]) => filters?.predicate)
+      .filter((predicate): predicate is NonNullable<typeof predicate> => Boolean(predicate));
+    expect(
+      topoPredicates.some((predicate) => predicate({ queryKey: ['infrastructure', 'graph', 'case-a'] } as never)),
+    ).toBe(true);
+    expect(
+      topoPredicates.some((predicate) => predicate({ queryKey: ['infrastructure', 'graph', 'case-b'] } as never)),
+    ).toBe(false);
   });
 });

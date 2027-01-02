@@ -36,7 +36,7 @@ export function V3DashboardWorkspace({ model, graphVisualization }: V3DashboardW
               variant="forensicsGhost"
               size="iconSm"
               onClick={model.refresh}
-              disabled={!model.hasCase || model.loading}
+              disabled={!model.hasCase || model.refreshing}
             >
               <ActionIcon name="refresh" />
             </Button>
@@ -49,7 +49,13 @@ export function V3DashboardWorkspace({ model, graphVisualization }: V3DashboardW
         ) : (
           <ScrollArea className="min-h-0 flex-1" viewportClassName="workspace-scroll-viewport min-h-full space-y-3 p-3">
             {model.error ? <AnalysisErrorBanner message={errorMessage(model.error)} onRetry={model.refresh} /> : null}
-            <GraphStatsSection data={model.graph.data} graphVisualization={graphVisualization} />
+            <GraphStatsSection
+              data={model.graph.data}
+              graphVisualization={graphVisualization}
+              isLoading={model.graph.isLoading}
+              isError={model.graph.isError}
+              error={model.graph.error}
+            />
             <div className="grid gap-3 xl:grid-cols-2">
               <DataSourceCoverageSection
                 dataSources={model.overview.data?.dataSources}

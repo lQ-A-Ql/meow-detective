@@ -11,7 +11,8 @@ export function useV3DashboardModel() {
   const refresh = useCallback(async () => {
     await Promise.all([graph.refetch(), overview.refetch()]);
   }, [graph, overview]);
-  const loading = currentCase.isLoading || graph.isLoading || overview.isLoading;
+  const loading = currentCase.isLoading;
+  const refreshing = currentCase.isLoading || graph.isFetching || overview.isFetching;
   const error = useMemo(
     () => currentCase.error ?? graph.error ?? overview.error,
     [currentCase.error, graph.error, overview.error],
@@ -25,6 +26,7 @@ export function useV3DashboardModel() {
     loading,
     overview,
     refresh,
+    refreshing,
   };
 }
 

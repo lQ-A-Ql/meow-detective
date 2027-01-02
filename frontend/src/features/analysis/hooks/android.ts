@@ -17,7 +17,7 @@ function mergeAndroidPackagePages(pages: AndroidPackageSummary[]): AndroidPackag
   };
 }
 
-export function useAndroidDeviceInfo(source?: AnalysisSource) {
+export function useAndroidDeviceInfo(source?: AnalysisSource, enabled = true) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
@@ -30,7 +30,11 @@ export function useAndroidDeviceInfo(source?: AnalysisSource) {
     ],
     queryFn: () => getAndroidDeviceInfo(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
-      currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'android',
+      enabled &&
+      currentCase.isSuccess &&
+      Boolean(currentCase.data) &&
+      Boolean(dataSourceId) &&
+      source?.platform === 'android',
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
@@ -64,6 +68,7 @@ export function useAndroidPackageSummary(request: OptionalAnalysisPageRequest = 
       return BigInt(loaded) < lastPage.totalCount ? (request.offset ?? 0n) + BigInt(loaded) : undefined;
     },
     enabled:
+      (request.enabled ?? true) &&
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
       Boolean(dataSourceId) &&

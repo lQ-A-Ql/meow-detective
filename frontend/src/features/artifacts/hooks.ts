@@ -6,6 +6,7 @@ import {
   getArtifactFamilyCounts,
 } from '@/lib/api/artifacts';
 import { useCurrentCase } from '@/lib/query/case-session';
+import { PROJECTION_QUERY_OPTIONS } from '@/lib/query/query-options';
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import { evidenceReferenceKey } from '@/lib/evidence-reference';
 
@@ -19,6 +20,8 @@ export function useArtifactFamilies() {
     queryKey: scopeKey(['artifacts', 'families'], currentCase.data?.id),
     queryFn: () => getArtifactFamilies(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
+    retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
 }
 
@@ -28,6 +31,8 @@ export function useArtifactFamilyCounts() {
     queryKey: scopeKey(['artifacts', 'counts'], currentCase.data?.id),
     queryFn: () => getArtifactFamilyCounts(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
+    retry: false,
+    ...PROJECTION_QUERY_OPTIONS,
   });
 }
 

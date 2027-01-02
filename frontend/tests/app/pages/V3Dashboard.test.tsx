@@ -341,4 +341,19 @@ describe('V3Dashboard', () => {
     expect(screen.getAllByText('overview query failed').length).toBeGreaterThan(1);
     expect(screen.queryByText('当前案件没有数据源。')).toBeNull();
   });
+
+  it('renders ready overview sections while the graph snapshot is still loading', () => {
+    mocks.useGraphSnapshot.mockReturnValue({
+      ...queryState(undefined),
+      isLoading: true,
+      isSuccess: false,
+      isFetching: true,
+    });
+
+    render(<V3Dashboard />);
+
+    expect(screen.getByText('sample.e01')).toBeDefined();
+    expect(screen.getByText(3200n.toLocaleString())).toBeDefined();
+    expect(screen.queryByText('正在加载总览...')).toBeNull();
+  });
 });

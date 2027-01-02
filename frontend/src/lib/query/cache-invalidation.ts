@@ -171,6 +171,13 @@ const capabilityProjectionKeys: Record<CapabilityKind, ProjectionKey[]> = {
   [CapabilityKind.ARTIFACTS]: ['artifacts', 'analysis', 'timeline', 'graph', 'caseMetrics', 'caseRecentObjects'],
 };
 
+const INFRASTRUCTURE_CAPABILITIES = new Set<CapabilityKind>([
+  CapabilityKind.CATALOG,
+  CapabilityKind.PLATFORM_FACTS,
+  CapabilityKind.GRAPH,
+  CapabilityKind.ARTIFACTS,
+]);
+
 function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload: CapabilityStatusChangedPayload) {
   const { caseId, dataSourceId, capability, state } = payload;
   if (!caseId) return;
@@ -181,7 +188,11 @@ function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload:
     [CapabilityState.PENDING, CapabilityState.QUEUED, CapabilityState.RUNNING].includes(state)
   )
     return;
-  void queryClient.invalidateQueries({ queryKey: projectionQueryKeys.infrastructure });
+  if (INFRASTRUCTURE_CAPABILITIES.has(capability)) {
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'infrastructure' && (queryKey.length < 3 || queryKey[2] === caseId),
+    });
+  }
   const roots = new Set<string>(capabilityProjectionKeys[capability].map((key) => projectionQueryKeys[key][0]));
   const filters: QueryFilters = {
     predicate: ({ queryKey }) => {
