@@ -6,29 +6,30 @@ use std::{
 use domain::structure::StructureResourcePolicy;
 use persistence_source::ArchiveWriter;
 use persistence_sqlite::repositories::{
-    EvidenceLineageRepo, LineageArchiveRecord as NativeRecord, PreparedSnapshotPage,
-    ProjectionProgress, ProjectionSession, SnapshotProjectionEvidence, VerifiedLineagePage,
+    ArchiveWorkRunner, EvidenceLineageRepo, ProjectionProgress, ProjectionSession,
+    SerialArchiveWorkRunner, SnapshotProjectionEvidence, VerifiedLineagePage,
 };
 use persistence_sqlite::CaseWriteSession;
 use source_kernel::resources::ResourcePermit;
 
 use super::super::{
+    record_batch::{ComputeLanes, ComputeLanesRunner},
     LineageManifest, LineageOrigin, LineagePublicationError as Error,
     LineagePublicationResult as Result, RecoveredLineage,
 };
 use super::{claim, load_current_page, measure_wall, now_ms, ProjectionLease};
 
 mod history;
+mod parallel;
 mod start;
-use history::HistoryBatch;
 
 const ARCHIVE_QUANTUM: Duration = Duration::from_millis(25);
 
 pub(in super::super) struct ArchivePage {
     verified: VerifiedLineagePage,
-    membership: PreparedSnapshotPage,
+    membership: persistence_sqlite::repositories::PreparedSnapshotPage,
     remaining: usize,
-    history: Option<HistoryBatch>,
+    history: Option<history::HistoryBatch>,
     _permit: Option<ResourcePermit>,
 }
 
@@ -183,8 +184,14 @@ impl ArchiveFinalization {
             }
         }
         let preparation = self.preparation.as_mut().ok_or(Error::Binding)?;
+        let lanes = ComputeLanes::try_acquire_worker(256, 0)?;
+        let runner_owned = lanes.as_ref().map(ComputeLanesRunner);
+        let runner: &dyn ArchiveWorkRunner = match &runner_owned {
+            Some(r) => r,
+            None => &SerialArchiveWorkRunner,
+        };
         let done = measure_wall("lineageArchiveVerify", || {
-            preparation.advance(cancel, until)
+            preparation.advance_with_runner(cancel, until, runner)
         })?;
         if done {
             self.prepared = Some(self.preparation.take().ok_or(Error::Binding)?.finish()?);
@@ -254,53 +261,9 @@ impl ArchiveBuild {
         policy: &StructureResourcePolicy,
         until: Option<Instant>,
     ) -> Result<()> {
-        let verified = &current.verified;
-        let remaining = &mut current.remaining;
-        let membership = snapshot.resume_page(&mut current.membership)?;
-        let evidence = membership.evidence();
-        let repo = EvidenceLineageRepo::new(connection);
-        let page = verified.page();
-        if current.history.is_none() {
-            current.history = Some(measure_wall("lineageArchiveHistoryBatch", || {
-                HistoryBatch::prepare(verified, *remaining, self.previous.as_deref())
-            })?);
-        }
-        let history = current.history.as_ref().ok_or(Error::Binding)?;
-        while *remaining > history.start {
-            evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-            let pos = *remaining - 1;
-            // The single summary fact is the target/analysis receipt used by ordinary reports.
-            if page.index == 0 && pos == 0 {
-                *remaining = 0;
-                break;
-            }
-            let fact = &page.facts[pos];
-            let link = super::super::publication::execution_link(&manifest.binding, fact)?;
-            repo.validate_archive_record(fact, &link, evidence, self.object_version.as_ref())?;
-            self.writer.append_with_assertion_history(
-                NativeRecord {
-                    version: fact.version.clone(),
-                    relation: fact.relation,
-                    execution: link,
-                    page: verified.cursor().page_blake3.clone(),
-                    position: pos.try_into().map_err(|_| Error::Binding)?,
-                    previous: None,
-                    first_publication: false,
-                },
-                |index, key| history.get(index, key),
-            )?;
-            *remaining = pos;
-            if expired(until) {
-                break;
-            }
-        }
-        if *remaining == history.start {
-            current.history = None;
-        }
-        if *remaining == 0 {
-            self.writer.complete_page()?;
-        }
-        Ok(())
+        parallel::append_archive_chunk(
+            self, connection, manifest, current, snapshot, cancel, policy, until,
+        )
     }
 }
 

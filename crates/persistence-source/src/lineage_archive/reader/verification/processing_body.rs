@@ -1,17 +1,29 @@
-use std::{cell::RefCell, rc::Rc, sync::atomic::AtomicBool, time::Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{atomic::AtomicBool, OnceLock},
+    time::Instant,
+};
 
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
-use persistence_sqlite::repositories::LineageArchiveRegistration as Registration;
+use persistence_sqlite::repositories::{
+    ArchiveSeal, ArchiveWorkRunner, LineageArchiveRegistration as Registration,
+};
+use persistence_sqlite::DbError;
 
 use super::super::super::{Error, Result};
 use super::super::{
     cache::ReadView,
     fjall_body::{choose_body_mode, read_archive_records, BodyMode, DenseRecordReader},
     prepared_lookup::{inspect, references},
+    registration::{self, RegistrationRecord},
 };
 use super::demand::TargetDemand;
 use super::demand_outputs::CompactOutputStore;
 use super::processing_merge::{HitTag, ProcStats};
+
+pub(super) const DECODE_BATCH_ROWS: usize = 256;
+pub(super) const DECODE_BATCH_BYTES: usize = 1024 * 1024;
 
 pub(super) struct BodyState {
     reg_idx: usize,
@@ -19,6 +31,41 @@ pub(super) struct BodyState {
     hits: Vec<(u64, HitTag)>,
     pos: usize,
     dense: Option<(SourceReadSnapshot, DenseRecordReader)>,
+}
+
+struct PendingBody {
+    ordinal: u64,
+    raw: Vec<u8>,
+    group_start: usize,
+    group_end: usize,
+}
+
+pub(super) fn decode_registration_batch(
+    seal: &ArchiveSeal,
+    raw_batch: &[Vec<u8>],
+    cancel: &AtomicBool,
+    runner: &dyn ArchiveWorkRunner,
+) -> Result<Vec<RegistrationRecord>> {
+    if raw_batch.is_empty() {
+        return Ok(Vec::new());
+    }
+    let slots: Vec<OnceLock<Result<RegistrationRecord>>> =
+        (0..raw_batch.len()).map(|_| OnceLock::new()).collect();
+    runner.run_indexed(raw_batch.len(), cancel, &|idx| {
+        let _ = slots[idx].set(registration::decode_registration_record(
+            seal,
+            &raw_batch[idx],
+        ));
+    });
+    super::super::scratch::check_cancel(cancel)?;
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in slots {
+        out.push(
+            slot.into_inner()
+                .ok_or(Error::Database(DbError::ReadCancelled))??,
+        );
+    }
+    Ok(out)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -38,6 +85,7 @@ pub(super) fn step_bodies(
     stats: &mut ProcStats,
     cancel: &AtomicBool,
     until: Option<Instant>,
+    runner: &dyn ArchiveWorkRunner,
 ) -> Result<bool> {
     while *reg_idx < source_regs.len() {
         if active.is_none() {
@@ -57,50 +105,37 @@ pub(super) fn step_bodies(
         }
         let body = active.as_mut().expect("active body");
         let reg = &source_regs[body.reg_idx];
-        let done = if let Some((snap, reader)) = &mut body.dense {
-            reader.advance(snap, &body.ordinals, cancel, until, |ord, raw| {
-                apply_body_record(
-                    reg,
-                    case,
-                    demand,
-                    ord,
-                    raw,
-                    &body.hits,
-                    &mut body.pos,
-                    parent_matched,
-                    subject_matched,
-                    outputs,
-                )
-            })?
-        } else {
-            let mut guard = view_slot.borrow_mut();
-            let view = guard.get_or_insert_with(|| ReadView::new(store));
-            if view.sequence_mismatch(store) {
-                *view = ReadView::new(store);
-            }
-            read_archive_records(
-                &view.snapshot,
-                &reg.seal,
-                &body.ordinals,
-                &mut view.proof_nodes,
-                cancel,
-                |ord, raw| {
-                    apply_body_record(
-                        reg,
-                        case,
-                        demand,
-                        ord,
-                        raw,
-                        &body.hits,
-                        &mut body.pos,
-                        parent_matched,
-                        subject_matched,
-                        outputs,
-                    )
-                },
-            )?;
-            true
-        };
+        let mut pending: Vec<PendingBody> = Vec::new();
+        let mut pending_bytes = 0usize;
+        let done = drive_body_source(
+            store,
+            view_slot,
+            reg,
+            case,
+            demand,
+            body,
+            &mut pending,
+            &mut pending_bytes,
+            parent_matched,
+            subject_matched,
+            outputs,
+            cancel,
+            until,
+            runner,
+        )?;
+        flush_body_batch(
+            reg,
+            case,
+            demand,
+            &body.hits,
+            &mut pending,
+            &mut pending_bytes,
+            parent_matched,
+            subject_matched,
+            outputs,
+            cancel,
+            runner,
+        )?;
         if !done {
             return Ok(false);
         }
@@ -114,6 +149,136 @@ pub(super) fn step_bodies(
         }
     }
     Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive_body_source(
+    store: &SourceStore,
+    view_slot: &Rc<RefCell<Option<ReadView>>>,
+    reg: &Registration,
+    case: &str,
+    demand: &TargetDemand,
+    body: &mut BodyState,
+    pending: &mut Vec<PendingBody>,
+    pending_bytes: &mut usize,
+    parent_matched: &mut [bool],
+    subject_matched: &mut [bool],
+    outputs: &mut CompactOutputStore,
+    cancel: &AtomicBool,
+    until: Option<Instant>,
+    runner: &dyn ArchiveWorkRunner,
+) -> Result<bool> {
+    let parallel = runner.is_parallel();
+    let on_record = |ord: u64, raw: &[u8]| {
+        let start = body.pos;
+        while body.pos < body.hits.len() && body.hits[body.pos].0 == ord {
+            body.pos += 1;
+        }
+        let end = body.pos;
+        if reg.seal.kind == "namespace" {
+            return apply_namespace_group(reg, demand, raw, &body.hits[start..end], parent_matched);
+        }
+        if !parallel {
+            let decoded = inspect::decode_inspect_record(&reg.seal, raw)?;
+            return apply_decoded_group(
+                reg,
+                case,
+                demand,
+                &decoded,
+                &body.hits[start..end],
+                parent_matched,
+                subject_matched,
+                outputs,
+            );
+        }
+        if !pending.is_empty()
+            && (pending.len() >= DECODE_BATCH_ROWS
+                || pending_bytes.saturating_add(raw.len()) > DECODE_BATCH_BYTES)
+        {
+            flush_body_batch(
+                reg,
+                case,
+                demand,
+                &body.hits,
+                pending,
+                pending_bytes,
+                parent_matched,
+                subject_matched,
+                outputs,
+                cancel,
+                runner,
+            )?;
+        }
+        *pending_bytes = pending_bytes.saturating_add(raw.len());
+        pending.push(PendingBody {
+            ordinal: ord,
+            raw: raw.to_vec(),
+            group_start: start,
+            group_end: end,
+        });
+        Ok(())
+    };
+    if let Some((snap, reader)) = &mut body.dense {
+        reader.advance(snap, &body.ordinals, cancel, until, on_record)
+    } else {
+        let mut guard = view_slot.borrow_mut();
+        let view = guard.get_or_insert_with(|| ReadView::new(store));
+        if view.sequence_mismatch(store) {
+            *view = ReadView::new(store);
+        }
+        read_archive_records(
+            &view.snapshot,
+            &reg.seal,
+            &body.ordinals,
+            &mut view.proof_nodes,
+            cancel,
+            on_record,
+        )?;
+        Ok(true)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush_body_batch(
+    reg: &Registration,
+    case: &str,
+    demand: &TargetDemand,
+    hits: &[(u64, HitTag)],
+    pending: &mut Vec<PendingBody>,
+    pending_bytes: &mut usize,
+    parent_matched: &mut [bool],
+    subject_matched: &mut [bool],
+    outputs: &mut CompactOutputStore,
+    cancel: &AtomicBool,
+    runner: &dyn ArchiveWorkRunner,
+) -> Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let slots: Vec<OnceLock<Result<inspect::InspectRecord>>> =
+        (0..pending.len()).map(|_| OnceLock::new()).collect();
+    runner.run_indexed(pending.len(), cancel, &|idx| {
+        let _ = slots[idx].set(inspect::decode_inspect_record(&reg.seal, &pending[idx].raw));
+    });
+    super::super::scratch::check_cancel(cancel)?;
+    for (entry, slot) in pending.drain(..).zip(slots) {
+        let _ = entry.ordinal;
+        let decoded = slot
+            .into_inner()
+            .ok_or(Error::Database(DbError::ReadCancelled))??;
+        apply_decoded_group(
+            reg,
+            case,
+            demand,
+            &decoded,
+            &hits[entry.group_start..entry.group_end],
+            parent_matched,
+            subject_matched,
+            outputs,
+        )?;
+    }
+    *pending_bytes = 0;
+    Ok(())
 }
 
 fn open_body_state(
@@ -153,46 +318,43 @@ fn open_body_state(
     })
 }
 
+fn apply_namespace_group(
+    reg: &Registration,
+    demand: &TargetDemand,
+    raw: &[u8],
+    group: &[(u64, HitTag)],
+    parent_matched: &mut [bool],
+) -> Result<()> {
+    for &(_, tag) in group {
+        let HitTag::Parent(p_idx) = tag else {
+            return Err(Error::Conflict("archive reference identity"));
+        };
+        let expected = &demand.parents[p_idx as usize];
+        let found = references::extract_namespace_file(
+            &reg.seal,
+            &demand.scope,
+            raw,
+            &expected.canonical_id,
+        )?;
+        if found.generation != demand.generation || found.file_entry_id != expected.file_entry_id {
+            return Err(Error::Conflict("reference body"));
+        }
+        parent_matched[p_idx as usize] = true;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-fn apply_body_record(
+fn apply_decoded_group(
     reg: &Registration,
     case: &str,
     demand: &TargetDemand,
-    ordinal: u64,
-    raw: &[u8],
-    hits: &[(u64, HitTag)],
-    pos: &mut usize,
+    decoded: &inspect::InspectRecord,
+    group: &[(u64, HitTag)],
     parent_matched: &mut [bool],
     subject_matched: &mut [bool],
     outputs: &mut CompactOutputStore,
 ) -> Result<()> {
-    let start = *pos;
-    while *pos < hits.len() && hits[*pos].0 == ordinal {
-        *pos += 1;
-    }
-    let group = &hits[start..*pos];
-    if reg.seal.kind == "namespace" {
-        for &(_, tag) in group {
-            let HitTag::Parent(p_idx) = tag else {
-                return Err(Error::Conflict("archive reference identity"));
-            };
-            let expected = &demand.parents[p_idx as usize];
-            let found = references::extract_namespace_file(
-                &reg.seal,
-                &demand.scope,
-                raw,
-                &expected.canonical_id,
-            )?;
-            if found.generation != demand.generation
-                || found.file_entry_id != expected.file_entry_id
-            {
-                return Err(Error::Conflict("reference body"));
-            }
-            parent_matched[p_idx as usize] = true;
-        }
-        return Ok(());
-    }
-    let decoded = inspect::decode_inspect_record(&reg.seal, raw)?;
     for &(_, tag) in group {
         match tag {
             HitTag::Parent(p_idx) => {

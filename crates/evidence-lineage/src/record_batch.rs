@@ -112,8 +112,12 @@ impl ComputeLanes {
         if records.is_empty() {
             return Ok(Vec::new());
         }
-        let convert = |record| {
-            evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+        let convert = |index: usize, record| {
+            if index.is_multiple_of(32) {
+                evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+            } else {
+                evidence_core::reader::check_read_control(cancel, None)?;
+            }
             transform(record)
         };
         let lanes = self.lanes().get();
@@ -133,7 +137,8 @@ impl ComputeLanes {
                 .map(|batch| {
                     batch
                         .into_iter()
-                        .map(&convert)
+                        .enumerate()
+                        .map(|(index, record)| convert(index, record))
                         .collect::<LineagePublicationResult<Vec<_>>>()
                 })
                 .collect::<Vec<_>>()
@@ -145,7 +150,8 @@ impl ComputeLanes {
                     let _scope = pool.enter();
                     batch
                         .into_iter()
-                        .map(&convert)
+                        .enumerate()
+                        .map(|(index, record)| convert(index, record))
                         .collect::<LineagePublicationResult<Vec<_>>>()
                 })
                 .collect::<Vec<_>>()
@@ -186,6 +192,82 @@ fn acquire_extra(
         }
     }
     Ok(permits)
+}
+
+const CLOCK_CHECK_ROWS: usize = 32;
+const CLOCK_CHECK_BYTES: usize = 256 * 1024;
+
+/// Checks cancel on every item, and checks deadline + scheduler yield every
+/// 32 rows or 256 KiB (whichever comes first).
+pub(super) struct YieldThrottle {
+    rows: usize,
+    bytes: usize,
+}
+
+impl YieldThrottle {
+    pub(super) fn new() -> Self {
+        Self { rows: 0, bytes: 0 }
+    }
+
+    pub(super) fn tick(
+        &mut self,
+        bytes: usize,
+        cancel: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
+        until: Option<std::time::Instant>,
+    ) -> LineagePublicationResult<bool> {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(super::LineagePublicationError::Io(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "evidence read cancelled",
+            )));
+        }
+        self.rows += 1;
+        self.bytes = self.bytes.saturating_add(bytes);
+        if self.rows >= CLOCK_CHECK_ROWS || self.bytes >= CLOCK_CHECK_BYTES {
+            self.rows = 0;
+            self.bytes = 0;
+            evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
+            return Ok(until.is_some_and(|end| std::time::Instant::now() >= end));
+        }
+        Ok(false)
+    }
+}
+
+pub(super) struct ComputeLanesRunner<'a>(pub(super) &'a ComputeLanes);
+
+impl persistence_sqlite::repositories::ArchiveWorkRunner for ComputeLanesRunner<'_> {
+    fn is_parallel(&self) -> bool {
+        self.0.lanes().get() > 1
+    }
+
+    fn run_indexed(&self, count: usize, cancel: &AtomicBool, work: &(dyn Fn(usize) + Sync)) {
+        let lanes = self.0.lanes().get();
+        if lanes <= 1 || count <= 1 {
+            for idx in 0..count {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    break;
+                }
+                work(idx);
+            }
+            return;
+        }
+        let chunk = count.div_ceil(lanes);
+        let ranges: Vec<_> = (0..count)
+            .step_by(chunk)
+            .map(|start| start..(start + chunk).min(count))
+            .collect();
+        let pool = &self.0.pool;
+        ranges.into_par_iter().for_each(|range| {
+            let _scope = pool.enter();
+            for idx in range {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    break;
+                }
+                work(idx);
+            }
+        });
+    }
 }
 
 pub fn prepare<Input: Send, Output: Send>(

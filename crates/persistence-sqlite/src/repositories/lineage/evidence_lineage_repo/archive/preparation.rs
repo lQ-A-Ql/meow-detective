@@ -104,11 +104,20 @@ impl ArchiveRegistrationPreparation {
         cancel: &AtomicBool,
         until: Option<Instant>,
     ) -> LineageRepoResult<bool> {
+        self.advance_with_runner(cancel, until, &super::SerialArchiveWorkRunner)
+    }
+
+    pub fn advance_with_runner(
+        &mut self,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+        runner: &dyn super::ArchiveWorkRunner,
+    ) -> LineageRepoResult<bool> {
         if self.verified.is_some() {
             return Ok(true);
         }
         self.verified = if let Some(processing) = &mut self.processing {
-            self.verification.advance(
+            self.verification.advance_with_runner(
                 cancel,
                 until,
                 &mut |batch| {
@@ -123,13 +132,15 @@ impl ArchiveRegistrationPreparation {
                         subjects,
                     )
                 },
+                runner,
             )?
         } else {
-            self.verification.advance(
+            self.verification.advance_with_runner(
                 cancel,
                 until,
                 &mut |_| Err(LineageRepoError::Binding("namespace analysis parents")),
                 &mut |_| Err(LineageRepoError::Binding("namespace analysis subjects")),
+                runner,
             )?
         };
         Ok(self.verified.is_some())

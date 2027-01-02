@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "lineage_archive_reader/p0.rs"]
 mod p0;
+#[path = "lineage_archive_reader/p1.rs"]
+mod p1;
 #[path = "lineage_archive_reader/pve.rs"]
 mod pve;
 

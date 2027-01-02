@@ -8,6 +8,7 @@ use persistence_fjall::{KeyspaceName, PersistMode, SourceStore, WriteAction};
 use persistence_sqlite::repositories::ArchiveSeal;
 use std::{path::Path, sync::Arc, time::Instant};
 
+mod batch;
 mod keys;
 pub(in crate::lineage_archive) use self::keys::ScopeKeyEncoder;
 mod lookup;

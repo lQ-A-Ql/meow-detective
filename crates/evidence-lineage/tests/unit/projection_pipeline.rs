@@ -1375,3 +1375,65 @@ fn cancelled_second_page_rolls_back_batch_and_reopens_at_prior_checkpoint() {
     assert_eq!(fact_count(&conn), 6);
     assert!(LedgerRepo::new(&conn).verify(Some("case-a")).unwrap().valid);
 }
+
+#[test]
+fn compute_lanes_runner_matches_between_single_and_multi_cpu_and_honors_cancel() {
+    use persistence_sqlite::repositories::ArchiveWorkRunner;
+    use std::sync::OnceLock;
+
+    let count = 129usize;
+    let cancel = AtomicBool::new(false);
+    let run_with_pool = |cpu: u64| -> Vec<usize> {
+        let pool = test_pool(cpu, cpu, 16 * 1024 * 1024);
+        let _guard = pool.enter();
+        let lanes = super::super::record_batch::ComputeLanes::acquire(count, 0, &cancel).unwrap();
+        let runner = super::super::record_batch::ComputeLanesRunner(&lanes);
+        let slots: Vec<OnceLock<usize>> = (0..count).map(|_| OnceLock::new()).collect();
+        runner.run_indexed(count, &cancel, &|idx| {
+            let _ = slots[idx].set(idx.wrapping_mul(31).wrapping_add(7));
+        });
+        slots.into_iter().map(|s| s.into_inner().unwrap()).collect()
+    };
+    let single = run_with_pool(1);
+    let multi = run_with_pool(4);
+    assert_eq!(multi, single);
+
+    let stop = AtomicBool::new(true);
+    let pool = test_pool(4, 4, 16 * 1024 * 1024);
+    let _guard = pool.enter();
+    let lanes =
+        super::super::record_batch::ComputeLanes::acquire(count, 0, &AtomicBool::new(false))
+            .unwrap();
+    let runner = super::super::record_batch::ComputeLanesRunner(&lanes);
+    let calls = AtomicUsize::new(0);
+    runner.run_indexed(count, &stop, &|_| {
+        calls.fetch_add(1, Ordering::Relaxed);
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    // YieldThrottle checks cancel on every item, and deadline/yield every 32 rows or 256 KiB.
+    let mut throttle = super::super::record_batch::YieldThrottle::new();
+    let past = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
+    for _ in 0..31 {
+        assert!(!throttle
+            .tick(1, &AtomicBool::new(false), None, Some(past))
+            .unwrap());
+    }
+    assert!(throttle
+        .tick(1, &AtomicBool::new(false), None, Some(past))
+        .unwrap());
+    assert!(!throttle
+        .tick(128 * 1024, &AtomicBool::new(false), None, Some(past))
+        .unwrap());
+    assert!(throttle
+        .tick(128 * 1024, &AtomicBool::new(false), None, Some(past))
+        .unwrap());
+    assert!(throttle
+        .tick(1, &AtomicBool::new(true), None, None)
+        .is_err());
+    assert!(throttle
+        .tick(256 * 1024, &AtomicBool::new(false), Some(0), None)
+        .is_err());
+}

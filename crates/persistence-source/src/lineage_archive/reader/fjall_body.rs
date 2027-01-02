@@ -112,14 +112,10 @@ impl DenseRecordReader {
         until: Option<Instant>,
         mut on_record: impl FnMut(u64, &[u8]) -> Result<()>,
     ) -> Result<bool> {
-        let mut rows = 0usize;
         let done = self
             .scan
             .advance(snapshot, &self.seal, until, |ordinal, bytes| {
-                if rows.is_multiple_of(32) {
-                    check_cancel(cancel)?;
-                }
-                rows += 1;
+                check_cancel(cancel)?;
                 self.stats.read_records += 1;
                 self.stats.logical_bytes =
                     self.stats.logical_bytes.saturating_add(bytes.len() as u64);

@@ -23,6 +23,7 @@ mod demand_outputs_codec;
 mod demand_spill;
 pub(super) mod processing;
 mod processing_body;
+mod processing_emit;
 mod processing_merge;
 mod processing_start;
 

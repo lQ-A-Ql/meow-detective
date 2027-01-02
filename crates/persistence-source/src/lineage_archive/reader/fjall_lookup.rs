@@ -15,6 +15,8 @@ const SPARSE_INDEX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 const DENSE_KEY_THRESHOLD: usize = 2_048;
 const DENSE_RATIO: u64 = 64;
 const MAX_ENTRY_BYTES: usize = 8 * 1024 * 1024;
+const YIELD_CHECK_ROWS: usize = 32;
+const YIELD_CHECK_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HitPolicy {
@@ -230,6 +232,7 @@ impl DenseIndexMerger {
             return Ok(true);
         }
         let mut rows = 0usize;
+        let mut bytes = 0usize;
         let prefix = std::mem::take(&mut self.prefix);
         let after = self.after.take();
         let outcome = snapshot.visit_prefix_from(
@@ -238,17 +241,14 @@ impl DenseIndexMerger {
             after.as_deref(),
             |error| Stop::Failed(storage_error(error)),
             |key, value| {
-                if rows.is_multiple_of(32) {
-                    check_cancel(cancel).map_err(Stop::Failed)?;
-                }
-                if key.len().saturating_add(value.len()) > MAX_ENTRY_BYTES {
+                check_cancel(cancel).map_err(Stop::Failed)?;
+                let entry_bytes = key.len().saturating_add(value.len());
+                if entry_bytes > MAX_ENTRY_BYTES {
                     return Err(Stop::Failed(Error::Limit("archive scan entry bytes")));
                 }
                 self.stats.scanned_entries += 1;
-                self.stats.logical_bytes = self
-                    .stats
-                    .logical_bytes
-                    .saturating_add((key.len() + value.len()) as u64);
+                self.stats.logical_bytes =
+                    self.stats.logical_bytes.saturating_add(entry_bytes as u64);
                 let (id, ordinal) =
                     parse_index_entry(&prefix, self.count, key, value).map_err(Stop::Failed)?;
                 if self
@@ -258,8 +258,13 @@ impl DenseIndexMerger {
                     return Err(Stop::EarlyDone);
                 }
                 rows += 1;
-                if rows.is_multiple_of(32) && until.is_some_and(|end| Instant::now() >= end) {
-                    return Err(Stop::Yield(key.to_vec()));
+                bytes = bytes.saturating_add(entry_bytes);
+                if rows >= YIELD_CHECK_ROWS || bytes >= YIELD_CHECK_BYTES {
+                    rows = 0;
+                    bytes = 0;
+                    if until.is_some_and(|end| Instant::now() >= end) {
+                        return Err(Stop::Yield(key.to_vec()));
+                    }
                 }
                 Ok(())
             },

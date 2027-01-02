@@ -20,6 +20,9 @@ enum Stop {
     Failed(Error),
 }
 
+const YIELD_CHECK_ROWS: usize = 32;
+const YIELD_CHECK_BYTES: usize = 256 * 1024;
+
 pub(super) fn scan_until(
     snapshot: &SourceReadSnapshot,
     family: &str,
@@ -29,20 +32,27 @@ pub(super) fn scan_until(
     mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
 ) -> Result<bool> {
     let prefix = encode_key(family, &[KeyPart::Text(scope.to_owned())]).map_err(storage_error)?;
-    let mut rows = 0;
+    let mut rows = 0usize;
+    let mut bytes = 0usize;
     let outcome = snapshot.visit_prefix_from(
         KeyspaceName::Meta,
         &prefix,
         after.as_deref(),
         |error| Stop::Failed(storage_error(error)),
         |key, value| {
-            if key.len().saturating_add(value.len()) > 8 * 1024 * 1024 {
+            let entry_bytes = key.len().saturating_add(value.len());
+            if entry_bytes > 8 * 1024 * 1024 {
                 return Err(Stop::Failed(Error::Limit("archive scan entry bytes")));
             }
             visit(key, value).map_err(Stop::Failed)?;
             rows += 1;
-            if rows % 32 == 0 && until.is_some_and(|end| Instant::now() >= end) {
-                return Err(Stop::Yield(key.to_vec()));
+            bytes = bytes.saturating_add(entry_bytes);
+            if rows >= YIELD_CHECK_ROWS || bytes >= YIELD_CHECK_BYTES {
+                rows = 0;
+                bytes = 0;
+                if until.is_some_and(|end| Instant::now() >= end) {
+                    return Err(Stop::Yield(key.to_vec()));
+                }
             }
             Ok(())
         },
@@ -229,20 +239,27 @@ pub(super) fn scan_prefix_until(
     until: Option<Instant>,
     mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
 ) -> Result<bool> {
-    let mut rows = 0;
+    let mut rows = 0usize;
+    let mut bytes = 0usize;
     let outcome = snapshot.visit_prefix_from(
         KeyspaceName::Meta,
         prefix,
         after.as_deref(),
         |error| Stop::Failed(storage_error(error)),
         |key, value| {
-            if key.len().saturating_add(value.len()) > 8 * 1024 * 1024 {
+            let entry_bytes = key.len().saturating_add(value.len());
+            if entry_bytes > 8 * 1024 * 1024 {
                 return Err(Stop::Failed(Error::Limit("archive scan entry bytes")));
             }
             visit(key, value).map_err(Stop::Failed)?;
             rows += 1;
-            if rows % 32 == 0 && until.is_some_and(|end| Instant::now() >= end) {
-                return Err(Stop::Yield(key.to_vec()));
+            bytes = bytes.saturating_add(entry_bytes);
+            if rows >= YIELD_CHECK_ROWS || bytes >= YIELD_CHECK_BYTES {
+                rows = 0;
+                bytes = 0;
+                if until.is_some_and(|end| Instant::now() >= end) {
+                    return Err(Stop::Yield(key.to_vec()));
+                }
             }
             Ok(())
         },

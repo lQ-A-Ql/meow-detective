@@ -47,6 +47,7 @@ pub(super) struct ProcStats {
     pub(super) body_ns: u128,
     pub(super) emit_ns: u128,
     pub(super) target_index_ns: u128,
+    pub(super) max_turn_ns: u128,
 }
 
 pub(super) enum MergeState {
@@ -414,6 +415,7 @@ pub(super) fn emit_trace(
         overflow_spill_bytes, record_scan_and_proof_ns = s.scan_ns as u64,
         merge_ns = s.merge_ns as u64, body_ns = s.body_ns as u64,
         emit_ns = s.emit_ns as u64, index_scan_ns = s.target_index_ns as u64,
+        max_turn_ns = s.max_turn_ns as u64,
         "verified native-processing archive via direct Fjall demand merge"
     );
 }

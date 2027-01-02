@@ -279,6 +279,39 @@ pub trait ArchiveRead: std::any::Any {
     ) -> LineageRepoResult<()>;
 }
 
+/// Pure compute runner supplied by callers (e.g. backed by `ComputeLanes`).
+/// Must never touch SQLite connections, `!Send` state, or Meta epoch guards.
+pub trait ArchiveWorkRunner {
+    fn is_parallel(&self) -> bool {
+        false
+    }
+
+    fn run_indexed(
+        &self,
+        count: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+        work: &(dyn Fn(usize) + Sync),
+    );
+}
+
+pub struct SerialArchiveWorkRunner;
+
+impl ArchiveWorkRunner for SerialArchiveWorkRunner {
+    fn run_indexed(
+        &self,
+        count: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+        work: &(dyn Fn(usize) + Sync),
+    ) {
+        for idx in 0..count {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
+            work(idx);
+        }
+    }
+}
+
 pub trait ArchiveRecordVerification {
     fn advance(
         &mut self,
@@ -287,6 +320,17 @@ pub trait ArchiveRecordVerification {
         published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
         subjects: &mut ArchiveSubjectLookup<'_>,
     ) -> LineageRepoResult<Option<VerifiedArchive>>;
+
+    fn advance_with_runner(
+        &mut self,
+        cancel: &std::sync::atomic::AtomicBool,
+        until: Option<std::time::Instant>,
+        published_parents: &mut dyn FnMut(&[&EvidenceRef]) -> LineageRepoResult<Vec<bool>>,
+        subjects: &mut ArchiveSubjectLookup<'_>,
+        _runner: &dyn ArchiveWorkRunner,
+    ) -> LineageRepoResult<Option<VerifiedArchive>> {
+        self.advance(cancel, until, published_parents, subjects)
+    }
 }
 
 pub trait ArchiveCommitProof {

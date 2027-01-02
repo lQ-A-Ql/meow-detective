@@ -1,6 +1,5 @@
 use std::{
     cell::RefCell,
-    collections::HashMap,
     path::PathBuf,
     rc::Rc,
     sync::{atomic::AtomicBool, Arc},
@@ -10,8 +9,9 @@ use std::{
 use domain::evidence_lineage::{EvidenceRef, GenerationRef};
 use persistence_fjall::{SourceReadSnapshot, SourceStore};
 use persistence_sqlite::repositories::{
-    ArchiveRecordVerification, ArchiveSeal, ArchiveSubjectLookup,
-    LineageArchiveRegistration as Registration, VerifiedArchive, VerifiedArchiveRecords,
+    ArchiveRecordVerification, ArchiveSeal, ArchiveSubjectLookup, ArchiveWorkRunner,
+    LineageArchiveRegistration as Registration, SerialArchiveWorkRunner, VerifiedArchive,
+    VerifiedArchiveRecords,
 };
 
 use super::super::super::{
@@ -28,21 +28,14 @@ use super::super::{
     Reader,
 };
 use super::demand::TargetDemand;
-use super::demand_outputs::{CompactOutput, CompactOutputStore, OUTPUT_BUCKETS};
-use super::demand_spill::TargetRowReader;
-use super::processing_body::{step_bodies, BodyState};
+use super::demand_outputs::CompactOutputStore;
+use super::processing_body::{
+    decode_registration_batch, step_bodies, BodyState, DECODE_BATCH_BYTES, DECODE_BATCH_ROWS,
+};
+use super::processing_emit::EmitState;
 use super::processing_merge::{advance_merge_state, emit_trace, HitTag, MergeState, ProcStats};
 use super::processing_start::start_merge_for;
 use super::CommitProof;
-
-struct EmitState {
-    rows: TargetRowReader,
-    ordinal: u64,
-    total: u64,
-    active_bucket: Option<usize>,
-    loaded: HashMap<u32, Vec<CompactOutput>>,
-    writer: registration::RegistrationWriter,
-}
 
 enum Phase {
     ScanTarget {
@@ -143,7 +136,12 @@ impl ProcessingVerification {
         Ok(())
     }
 
-    fn step_scan(&mut self, cancel: &AtomicBool, until: Option<Instant>) -> Result<bool> {
+    fn step_scan(
+        &mut self,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+        runner: &dyn ArchiveWorkRunner,
+    ) -> Result<bool> {
         let started = Instant::now();
         let Phase::ScanTarget {
             scan,
@@ -154,6 +152,9 @@ impl ProcessingVerification {
         else {
             return Ok(true);
         };
+        let parallel = runner.is_parallel();
+        let mut raw_batch: Vec<Vec<u8>> = Vec::new();
+        let mut raw_bytes = 0usize;
         let done = scan.advance(&self.snapshot, &self.seal, until, |_, value| {
             check_cancel(cancel)?;
             self.stats.raw_record_bytes = self
@@ -163,22 +164,30 @@ impl ProcessingVerification {
             if reused_targets.is_some() {
                 return Ok(());
             }
-            let record = registration::decode_registration_record(&self.seal, value)?;
-            self.stats.decoded_records += 1;
-            if generation.is_none() {
-                let gen = record
-                    .execution()
-                    .verification()
-                    .receipt()
-                    .generation()
-                    .clone();
-                *demand = Some(Box::new(TargetDemand::for_verification(
-                    &self.root, &self.seal, &gen,
-                )));
-                *generation = Some(gen);
+            if !parallel {
+                let record = registration::decode_registration_record(&self.seal, value)?;
+                self.stats.decoded_records += 1;
+                return push_decoded_record(&self.root, &self.seal, generation, demand, &record);
             }
-            demand.as_mut().expect("target demand").push_input(&record)
+            if !raw_batch.is_empty()
+                && (raw_batch.len() >= DECODE_BATCH_ROWS
+                    || raw_bytes.saturating_add(value.len()) > DECODE_BATCH_BYTES)
+            {
+                let decoded = decode_registration_batch(&self.seal, &raw_batch, cancel, runner)?;
+                self.stats.decoded_records += decoded.len() as u64;
+                push_decoded_records(&self.root, &self.seal, generation, demand, &decoded)?;
+                raw_batch.clear();
+                raw_bytes = 0;
+            }
+            raw_bytes = raw_bytes.saturating_add(value.len());
+            raw_batch.push(value.to_vec());
+            Ok(())
         })?;
+        if !raw_batch.is_empty() {
+            let decoded = decode_registration_batch(&self.seal, &raw_batch, cancel, runner)?;
+            self.stats.decoded_records += decoded.len() as u64;
+            push_decoded_records(&self.root, &self.seal, generation, demand, &decoded)?;
+        }
         self.stats.scan_ns += started.elapsed().as_nanos();
         if !done {
             return Ok(false);
@@ -285,7 +294,12 @@ impl ProcessingVerification {
         result
     }
 
-    fn step_bodies_phase(&mut self, cancel: &AtomicBool, until: Option<Instant>) -> Result<bool> {
+    fn step_bodies_phase(
+        &mut self,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+        runner: &dyn ArchiveWorkRunner,
+    ) -> Result<bool> {
         let started = Instant::now();
         let demand = self.demand.as_ref().expect("demand initialized");
         let outputs = self.outputs.as_mut().expect("outputs initialized");
@@ -308,6 +322,7 @@ impl ProcessingVerification {
             &mut self.stats,
             cancel,
             until,
+            runner,
         );
         self.stats.body_ns += started.elapsed().as_nanos();
         if !done? {
@@ -319,31 +334,15 @@ impl ProcessingVerification {
     fn begin_emit(&mut self) -> Result<bool> {
         self.stats.matched_parents = self.parent_matched.iter().filter(|&&m| m).count();
         self.stats.matched_subjects = self.subject_matched.iter().filter(|&&m| m).count();
-        let mut writer = registration::RegistrationWriter::open(&self.root)?;
-        let execution = self
-            .demand
-            .as_ref()
-            .expect("demand")
-            .execution
-            .clone()
-            .ok_or(Error::Conflict("archive execution binding"))?;
-        writer.set_execution(execution)?;
-        let rows = self.demand.take().expect("demand").into_reader()?;
+        let demand = self.demand.take().expect("demand");
         let outputs = self.outputs.as_mut().expect("outputs");
-        let loaded = if outputs.is_spilled() {
-            HashMap::new()
-        } else {
-            outputs.load_all()?
-        };
         self.phase = Phase::Emit {
-            state: Some(Box::new(EmitState {
-                rows,
-                ordinal: 0,
-                total: self.seal.count,
-                active_bucket: None,
-                loaded,
-                writer,
-            })),
+            state: Some(EmitState::begin(
+                &self.root,
+                self.seal.count,
+                demand,
+                outputs,
+            )?),
         };
         Ok(true)
     }
@@ -357,67 +356,16 @@ impl ProcessingVerification {
         let Phase::Emit { state } = &mut self.phase else {
             unreachable!();
         };
-        let emit = state.as_mut().expect("emit state");
         let outputs = self.outputs.as_mut().expect("outputs");
-        let spilled = outputs.is_spilled();
-        let res = (|| -> Result<bool> {
-            loop {
-                if emit.ordinal.is_multiple_of(32) {
-                    check_cancel(cancel)?;
-                    if until.is_some_and(|end| Instant::now() >= end) {
-                        return Ok(false);
-                    }
-                }
-                if spilled {
-                    let b = ((emit.ordinal.saturating_mul(OUTPUT_BUCKETS as u64))
-                        / emit.total.max(1))
-                    .min((OUTPUT_BUCKETS - 1) as u64) as usize;
-                    if emit.active_bucket != Some(b) {
-                        emit.loaded = outputs.load_bucket(b)?;
-                        emit.active_bucket = Some(b);
-                    }
-                }
-                let Some(row) = emit.rows.next_row()? else {
-                    break;
-                };
-                let hist_parents = row
-                    .slots
-                    .iter()
-                    .map(|slot| {
-                        matches!(
-                            *slot,
-                            super::demand::InputSlot::Parent(idx)
-                                if self.parent_matched[idx as usize]
-                        )
-                    })
-                    .collect();
-                let archived = self.subject_matched[row.subject_idx as usize].then(|| {
-                    emit.loaded
-                        .get(&row.subject_idx)
-                        .map_or(&[][..], Vec::as_slice)
-                });
-                let subj = &emit.rows.subjects()[row.subject_idx as usize];
-                emit.writer.push_compact_row(
-                    emit.rows.generation(),
-                    &row.exec_key,
-                    &row.exec_ver,
-                    subj.kind,
-                    &subj.local_id,
-                    &row.slots,
-                    emit.rows.parents(),
-                    emit.rows.other_inputs(),
-                    hist_parents,
-                    archived,
-                    outputs.generations(),
-                )?;
-                emit.ordinal += 1;
-            }
-            Ok(true)
-        })();
-        let out = match res {
-            Ok(true) => Ok(Some(Box::new(
-                state.take().expect("emit").writer.finish(self.seal.count)?,
-            ) as Box<dyn VerifiedArchiveRecords>)),
+        let done = state.as_mut().expect("emit state").advance(
+            &self.parent_matched,
+            &self.subject_matched,
+            outputs,
+            cancel,
+            until,
+        );
+        let out = match done {
+            Ok(true) => Ok(Some(state.take().expect("emit").finish(self.seal.count)?)),
             Ok(false) => Ok(None),
             Err(error) => Err(error),
         };
@@ -426,24 +374,87 @@ impl ProcessingVerification {
     }
 }
 
+fn push_decoded_record(
+    root: &std::path::Path,
+    seal: &ArchiveSeal,
+    generation: &mut Option<GenerationRef>,
+    demand: &mut Option<Box<TargetDemand>>,
+    record: &registration::RegistrationRecord,
+) -> Result<()> {
+    if generation.is_none() {
+        let gen = record
+            .execution()
+            .verification()
+            .receipt()
+            .generation()
+            .clone();
+        *demand = Some(Box::new(TargetDemand::for_verification(root, seal, &gen)));
+        *generation = Some(gen);
+    }
+    demand.as_mut().expect("target demand").push_input(record)
+}
+
+fn push_decoded_records(
+    root: &std::path::Path,
+    seal: &ArchiveSeal,
+    generation: &mut Option<GenerationRef>,
+    demand: &mut Option<Box<TargetDemand>>,
+    decoded: &[registration::RegistrationRecord],
+) -> Result<()> {
+    for record in decoded {
+        push_decoded_record(root, seal, generation, demand, record)?;
+    }
+    Ok(())
+}
+
 impl ArchiveRecordVerification for ProcessingVerification {
     fn advance(
         &mut self,
         cancel: &AtomicBool,
         until: Option<Instant>,
+        published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
+        subjects: &mut ArchiveSubjectLookup<'_>,
+    ) -> Result<Option<VerifiedArchive>> {
+        self.advance_with_runner(cancel, until, published, subjects, &SerialArchiveWorkRunner)
+    }
+
+    fn advance_with_runner(
+        &mut self,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
         _published: &mut dyn FnMut(&[&EvidenceRef]) -> Result<Vec<bool>>,
         _subjects: &mut ArchiveSubjectLookup<'_>,
+        runner: &dyn ArchiveWorkRunner,
+    ) -> Result<Option<VerifiedArchive>> {
+        let turn_started = Instant::now();
+        let outcome = self.advance_turn(cancel, until, runner);
+        self.stats.max_turn_ns = self
+            .stats
+            .max_turn_ns
+            .max(turn_started.elapsed().as_nanos());
+        outcome
+    }
+}
+
+impl ProcessingVerification {
+    fn advance_turn(
+        &mut self,
+        cancel: &AtomicBool,
+        until: Option<Instant>,
+        runner: &dyn ArchiveWorkRunner,
     ) -> Result<Option<VerifiedArchive>> {
         check_cancel(cancel)?;
         self.require_epoch()?;
-        if matches!(self.phase, Phase::ScanTarget { .. }) && !self.step_scan(cancel, until)? {
+        if matches!(self.phase, Phase::ScanTarget { .. })
+            && !self.step_scan(cancel, until, runner)?
+        {
             return Ok(None);
         }
         if matches!(self.phase, Phase::MergeHistory { .. }) && !self.step_merge(cancel, until)? {
             return Ok(None);
         }
         if matches!(self.phase, Phase::ReadBodies { .. })
-            && !self.step_bodies_phase(cancel, until)?
+            && !self.step_bodies_phase(cancel, until, runner)?
         {
             return Ok(None);
         }
