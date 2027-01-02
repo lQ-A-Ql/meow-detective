@@ -1562,6 +1562,9 @@
   },
   "clusterWorkspace": {
     "allSources": "All sources",
+    "detailsToggle": "Show details",
+    "detailsToggleCount": "Show details (+{{count}})",
+    "hideDetails": "Hide details",
     "evidenceSet": "Import batch",
     "timeline": "Timeline",
     "sources": "Members and derived sources ({{count}})",
@@ -1679,7 +1682,7 @@
       "openFiles": "Open file browser"
     },
     "networkTopology": {
-      "hint": "Scroll through layers and select objects for relationship evidence. Arrow keys select objects.",
+      "hint": "Drag to pan, scroll to zoom, and select objects for relationship evidence. Arrow keys cycle objects.",
       "canvasLabel": "Cluster evidence graph"
     }
   },

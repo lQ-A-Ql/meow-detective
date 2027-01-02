@@ -5,6 +5,7 @@ import { Input } from '@/app/components/ui/input';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { StatusNotice } from '@/app/components/ui/status-notice';
+import { Tooltip } from '@/app/components/ui/tooltip';
 import { EmptyState } from '@/components/data-display';
 import { StatusBadge } from '@/components/status/StatusBadge';
 import { GitBranch, Network, ZoomIn, ZoomOut } from '@/components/icons';
@@ -117,6 +118,21 @@ export function ClusterGraphPanel({
               </SelectContent>
             </Select>
             <Button
+              size="xs"
+              shape="pill"
+              variant="solid"
+              aria-pressed={model.showDetails}
+              className={model.showDetails ? undefined : 'opacity-75 hover:opacity-100'}
+              onClick={model.toggleShowDetails}
+            >
+              <ActionIcon name={model.showDetails ? 'eye' : 'eye-off'} />
+              {model.showDetails
+                ? t('clusterWorkspace.hideDetails')
+                : model.hiddenDetailCount > 0
+                  ? t('clusterWorkspace.detailsToggleCount', { count: model.hiddenDetailCount })
+                  : t('clusterWorkspace.detailsToggle')}
+            </Button>
+            <Button
               size="iconSm"
               variant="forensicsGhost"
               onClick={model.zoomOut}
@@ -135,8 +151,18 @@ export function ClusterGraphPanel({
             >
               <ZoomIn size={12} />
             </Button>
+            <Tooltip content={t('graph.controls.fit')}>
+              <Button
+                size="iconSm"
+                variant="forensicsGhost"
+                onClick={model.fitView}
+                aria-label={t('graph.controls.fit')}
+              >
+                <ActionIcon name="fit" />
+              </Button>
+            </Tooltip>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
             {model.loading ? (
               <EmptyState>{t('common.loading')}</EmptyState>
             ) : model.nodes.length ? (

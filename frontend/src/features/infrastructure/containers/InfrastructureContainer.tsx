@@ -38,6 +38,8 @@ function CaseInfrastructure({ caseId }: { caseId: string | undefined }) {
             t={t}
             view={model.view}
             zoom={model.zoom}
+            onZoomChange={model.setZoom}
+            fitVersion={model.fitVersion}
           />
         }
       />

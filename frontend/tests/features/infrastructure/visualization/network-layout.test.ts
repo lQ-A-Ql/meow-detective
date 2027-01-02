@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeNetworkBounds,
+  fitCameraToBounds,
   hitNetworkNode,
   layoutNetworkNodes,
+  NETWORK_HEADER_HEIGHT,
+  NETWORK_ZOOM_BOUNDS,
   networkCanvasHeight,
   networkCanvasMetrics,
+  screenToWorld,
+  zoomCameraAtPoint,
   type NetworkPoint,
 } from '@/features/infrastructure/visualization/network-layout';
 import type { InfrastructureGraphNode } from '@/types/models';
@@ -119,5 +125,42 @@ describe('hitNetworkNode', () => {
     ]);
 
     expect(hitNetworkNode(overlapping, 100, 100)).toBe('first');
+  });
+});
+
+describe('network camera math', () => {
+  const points = new Map<string, NetworkPoint>([
+    ['a', { x: 100, y: 100, width: 200, height: 50 }],
+    ['b', { x: 700, y: 500, width: 200, height: 50 }],
+  ]);
+
+  it('computes graph bounds including node half-extents', () => {
+    expect(computeNetworkBounds(new Map())).toBeNull();
+    expect(computeNetworkBounds(points)).toEqual({
+      minX: 0,
+      minY: 75,
+      maxX: 800,
+      maxY: 525,
+      width: 800,
+      height: 450,
+    });
+  });
+
+  it('fits graph bounds inside the clipped viewport and preserves cursor anchor on zoom', () => {
+    const fitted = fitCameraToBounds(points, 800, 600);
+    expect(fitted.zoom).toBeGreaterThanOrEqual(NETWORK_ZOOM_BOUNDS.min);
+    expect(fitted.zoom).toBeLessThanOrEqual(1.25);
+    const centerScreenY = (400 - 0) * fitted.zoom + fitted.panX;
+    expect(centerScreenY).toBeCloseTo(400, 2);
+    const topWorldY = 75 * fitted.zoom + fitted.panY;
+    expect(topWorldY).toBeGreaterThanOrEqual(NETWORK_HEADER_HEIGHT);
+
+    const anchorX = 320;
+    const anchorY = 260;
+    const before = screenToWorld(anchorX, anchorY, fitted);
+    const zoomed = zoomCameraAtPoint(fitted, anchorX, anchorY, fitted.zoom * 1.5);
+    const after = screenToWorld(anchorX, anchorY, zoomed);
+    expect(after.x).toBeCloseTo(before.x, 5);
+    expect(after.y).toBeCloseTo(before.y, 5);
   });
 });

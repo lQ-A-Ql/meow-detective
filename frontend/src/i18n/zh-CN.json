@@ -1557,6 +1557,9 @@
   },
   "clusterWorkspace": {
     "allSources": "全部来源",
+    "detailsToggle": "显示细节",
+    "detailsToggleCount": "显示细节 (+{{count}})",
+    "hideDetails": "隐藏细节",
     "evidenceSet": "导入批次",
     "timeline": "时间线",
     "sources": "成员与派生来源（{{count}}）",
@@ -1674,7 +1677,7 @@
       "openFiles": "打开文件浏览"
     },
     "networkTopology": {
-      "hint": "滚动查看层级；选择对象查看关系依据。方向键可以选择对象。",
+      "hint": "拖拽平移画布，滚轮缩放，点击对象查看关系依据。方向键可切换对象。",
       "canvasLabel": "集群证据关系图"
     }
   },

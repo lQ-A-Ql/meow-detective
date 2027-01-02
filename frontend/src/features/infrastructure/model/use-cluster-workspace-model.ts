@@ -29,8 +29,10 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
   const [view, setView] = useState<ClusterGraphView>('structure');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [zoom, setZoom] = useState(1);
+  const [fitVersion, setFitVersion] = useState(0);
   const fileNavigation = useFileNavigation(caseId);
   const batches = useQuery({
     queryKey: ['infrastructure', 'batches', caseId],
@@ -68,8 +70,8 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
     [allSources, selectedBatch, summary.data],
   );
   const visible = useMemo(
-    () => clusterGraphView(activeGraph, sourceIds, view, query, status),
-    [activeGraph, sourceIds, view, query, status],
+    () => clusterGraphView(activeGraph, sourceIds, view, query, status, { showDetails }),
+    [activeGraph, sourceIds, view, query, status, showDetails],
   );
   const selected = useMemo(
     () =>
@@ -118,7 +120,7 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
       },
     },
     hasCase: Boolean(caseId),
-    loading: graph.isLoading || batches.isLoading || Boolean(selectedBatch && summary.isLoading),
+    loading: graph.isLoading,
     error: [graph.error, batches.error, summary.error, fileNavigation.errorText]
       .filter(Boolean)
       .map((error) => errorMessage(error))
@@ -137,12 +139,21 @@ export function useClusterWorkspaceModel(caseId: string | undefined) {
     setQuery,
     status,
     setStatus,
+    showDetails,
+    toggleShowDetails: () => setShowDetails((value) => !value),
+    hiddenDetailCount: visible.hiddenDetailCount,
     selectedId,
     setSelectedId,
     zoom,
-    zoomIn: () => setZoom((value) => Math.min(2, value + 0.2)),
-    zoomOut: () => setZoom((value) => Math.max(0.4, value - 0.2)),
-    resetZoom: () => setZoom(1),
+    setZoom,
+    fitVersion,
+    fitView: () => setFitVersion((value) => value + 1),
+    zoomIn: () => setZoom((value) => Math.min(2.5, Number((value + 0.2).toFixed(2)))),
+    zoomOut: () => setZoom((value) => Math.max(0.25, Number((value - 0.2).toFixed(2)))),
+    resetZoom: () => {
+      setZoom(1);
+      setFitVersion((value) => value + 1);
+    },
     nodes: visible.nodes,
     edges: visible.edges,
     sourceRows,

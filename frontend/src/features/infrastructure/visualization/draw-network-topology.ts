@@ -2,8 +2,10 @@ import type { TFunction } from 'i18next';
 import type { InfrastructureGraphEdge, InfrastructureGraphNode } from '@/types/models';
 import { resolveInfrastructureVisualizationPalette } from '@/design/visualization-tokens';
 import { kindLabel, stateLabel } from '../logic/labels';
-import type { NetworkPoint } from './network-layout';
+import { NETWORK_HEADER_HEIGHT, type NetworkCamera, type NetworkPoint } from './network-layout';
 import type { ClusterGraphView } from '../logic/cluster-workspace';
+
+const CULL_MARGIN = 64;
 
 export function drawNetworkTopology(
   context: CanvasRenderingContext2D,
@@ -15,8 +17,11 @@ export function drawNetworkTopology(
   selectedId: string | undefined,
   t: TFunction,
   view: ClusterGraphView = 'network',
+  camera: NetworkCamera = { panX: 0, panY: 0, zoom: 1 },
+  dpr = 1,
 ) {
   const palette = resolveInfrastructureVisualizationPalette(element);
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
   context.clearRect(0, 0, size.width, size.height);
   context.fillStyle = palette.canvas;
   context.fillRect(0, 0, size.width, size.height);
@@ -28,27 +33,40 @@ export function drawNetworkTopology(
   context.fillText(t('infrastructure.networkTopology.hint'), 18, 46);
   context.save();
   context.beginPath();
-  context.rect(0, 58, size.width, size.height - 58);
+  context.rect(0, NETWORK_HEADER_HEIGHT, size.width, Math.max(0, size.height - NETWORK_HEADER_HEIGHT));
   context.clip();
+  context.setTransform(dpr * camera.zoom, 0, 0, dpr * camera.zoom, dpr * camera.panX, dpr * camera.panY);
+
+  const minWorldX = (0 - camera.panX) / camera.zoom - CULL_MARGIN;
+  const maxWorldX = (size.width - camera.panX) / camera.zoom + CULL_MARGIN;
+  const minWorldY = (NETWORK_HEADER_HEIGHT - camera.panY) / camera.zoom - CULL_MARGIN;
+  const maxWorldY = (size.height - camera.panY) / camera.zoom + CULL_MARGIN;
 
   for (const edge of edges) {
     const source = points.get(edge.sourceId);
     const target = points.get(edge.targetId);
     if (!source || !target) continue;
+    const sameColumn = source.x === target.x;
+    const edgeMinX = Math.min(source.x - source.width / 2, target.x - target.width / 2);
+    const edgeMaxX = Math.max(source.x + source.width / 2, target.x + target.width / 2) + (sameColumn ? 48 : 0);
+    const edgeMinY = Math.min(source.y - source.height / 2, target.y - target.height / 2);
+    const edgeMaxY = Math.max(source.y + source.height / 2, target.y + target.height / 2);
+    if (edgeMaxX < minWorldX || edgeMinX > maxWorldX || edgeMaxY < minWorldY || edgeMinY > maxWorldY) continue;
+
     context.strokeStyle = palette.edge;
     const networkLink = ['candidate', 'missing', 'conflict', 'conflicted'].includes(edge.confidence);
     context.lineWidth = networkLink ? 2 : 1.6;
     context.setLineDash(networkLink ? [3, 3] : []);
     const direction = target.x >= source.x ? 1 : -1;
-    const startX = source.x + (direction * source.width) / 2;
-    const endX = target.x - (direction * target.width) / 2;
-    const bend = source.x === target.x ? source.x + source.width : (source.x + target.x) / 2;
+    const startX = sameColumn ? source.x + source.width / 2 : source.x + (direction * source.width) / 2;
+    const endX = sameColumn ? target.x + target.width / 2 : target.x - (direction * target.width) / 2;
+    const bend = sameColumn ? startX + 36 : (source.x + target.x) / 2;
     context.beginPath();
     context.moveTo(startX, source.y);
     context.bezierCurveTo(bend, source.y, bend, target.y, endX, target.y);
     context.stroke();
     context.setLineDash([]);
-    const angle = Math.atan2(0, endX - bend);
+    const angle = sameColumn ? Math.PI : Math.atan2(0, endX - bend);
     context.fillStyle = palette.edge;
     context.beginPath();
     context.moveTo(endX, target.y);
@@ -60,7 +78,15 @@ export function drawNetworkTopology(
 
   for (const node of nodes) {
     const point = points.get(node.id);
-    if (!point || point.y + point.height < 58 || point.y - point.height > size.height) continue;
+    if (
+      !point ||
+      point.x + point.width / 2 < minWorldX ||
+      point.x - point.width / 2 > maxWorldX ||
+      point.y + point.height / 2 < minWorldY ||
+      point.y - point.height / 2 > maxWorldY
+    ) {
+      continue;
+    }
     const selected = selectedId === node.id;
     context.fillStyle = palette[node.domain];
     context.strokeStyle = selected ? palette.selected : palette.border;

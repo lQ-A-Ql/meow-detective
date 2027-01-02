@@ -8,6 +8,24 @@ export interface NetworkPoint {
   height: number;
 }
 
+export interface NetworkCamera {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+export interface NetworkBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+export const NETWORK_HEADER_HEIGHT = 58;
+export const NETWORK_ZOOM_BOUNDS = { min: 0.25, max: 2.5 } as const;
+
 export const networkCanvasMetrics = {
   minimumWidth: 760,
   minimumHeight: 460,
@@ -15,6 +33,68 @@ export const networkCanvasMetrics = {
   columnGap: 28,
   rowGap: 18,
 } as const;
+
+export function computeNetworkBounds(points: Map<string, NetworkPoint>): NetworkBounds | null {
+  if (points.size === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points.values()) {
+    minX = Math.min(minX, point.x - point.width / 2);
+    maxX = Math.max(maxX, point.x + point.width / 2);
+    minY = Math.min(minY, point.y - point.height / 2);
+    maxY = Math.max(maxY, point.y + point.height / 2);
+  }
+  return { minX, minY, maxX, maxY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
+
+export function fitCameraToBounds(
+  points: Map<string, NetworkPoint>,
+  viewportWidth: number,
+  viewportHeight: number,
+): NetworkCamera {
+  const bounds = computeNetworkBounds(points);
+  if (!bounds) return { panX: 0, panY: 0, zoom: 1 };
+  const padX = 24;
+  const padTop = NETWORK_HEADER_HEIGHT + 20;
+  const padBottom = 20;
+  const availW = Math.max(1, viewportWidth - padX * 2);
+  const availH = Math.max(1, viewportHeight - padTop - padBottom);
+  const rawZoom = Math.min(availW / bounds.width, availH / bounds.height, 1.25);
+  const zoom = Math.max(NETWORK_ZOOM_BOUNDS.min, Math.min(NETWORK_ZOOM_BOUNDS.max, rawZoom));
+  const centerX = bounds.minX + bounds.width / 2;
+  const centerY = bounds.minY + bounds.height / 2;
+  const viewCenterX = viewportWidth / 2;
+  const viewCenterY = padTop + availH / 2;
+  return {
+    zoom,
+    panX: viewCenterX - centerX * zoom,
+    panY: viewCenterY - centerY * zoom,
+  };
+}
+
+export function screenToWorld(screenX: number, screenY: number, camera: NetworkCamera) {
+  return {
+    x: (screenX - camera.panX) / camera.zoom,
+    y: (screenY - camera.panY) / camera.zoom,
+  };
+}
+
+export function zoomCameraAtPoint(
+  camera: NetworkCamera,
+  screenX: number,
+  screenY: number,
+  nextZoom: number,
+): NetworkCamera {
+  const zoom = Math.max(NETWORK_ZOOM_BOUNDS.min, Math.min(NETWORK_ZOOM_BOUNDS.max, nextZoom));
+  const world = screenToWorld(screenX, screenY, camera);
+  return {
+    zoom,
+    panX: screenX - world.x * zoom,
+    panY: screenY - world.y * zoom,
+  };
+}
 
 export function networkCanvasHeight(nodes: InfrastructureGraphNode[], view: ClusterGraphView = 'network') {
   const rows = Math.max(

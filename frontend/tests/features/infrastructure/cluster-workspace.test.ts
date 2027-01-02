@@ -232,4 +232,50 @@ describe('cluster workspace projections', () => {
       expect(selectedClusterNode(different, 'host').evidence).toHaveLength(2);
     }
   });
+
+  it('folds detail and noise nodes by default while keeping search and explicit missing filter intact', () => {
+    const denseGraph: InfrastructureGraph = {
+      nodes: [
+        { ...node('cluster', 'environment', 'a'), kind: 'pve' },
+        { ...node('host', 'environment', 'a'), kind: 'os_instance' },
+        { ...node('part', 'storage', 'a'), kind: 'partition' },
+        { ...node('fs', 'storage', 'a'), kind: 'filesystem' },
+        { ...node('log', 'analysis', 'a'), kind: 'container_log' },
+        { ...node('orphan-storage', 'storage', 'a'), kind: 'storage_object' },
+        { ...node('lo', 'network', 'a'), kind: 'network_interface', name: 'lo' },
+        { ...node('loopback-ip', 'network', 'a'), kind: 'ip_address', name: '127.0.0.1/8' },
+        { ...node('missing-ip', 'network', 'a'), kind: 'ip_address', name: '192.0.2.99', status: 'missing' },
+        { ...node('ens33', 'network', 'a'), kind: 'network_interface', name: 'ens33' },
+        { ...node('ep', 'network', 'a'), kind: 'kubernetes_endpoint_slice' },
+        { ...node('orphan-ip', 'network', 'a'), kind: 'ip_address', name: '10.0.0.9' },
+      ],
+      edges: [
+        { sourceId: 'cluster', targetId: 'host', relationKind: 'contains', confidence: 'observed', evidence: [] },
+        { sourceId: 'host', targetId: 'ens33', relationKind: 'contains', confidence: 'observed', evidence: [] },
+        { sourceId: 'host', targetId: 'lo', relationKind: 'contains', confidence: 'observed', evidence: [] },
+      ],
+      networkFacts: [],
+      networkDiagnostics: [],
+    };
+    const sources = new Set(['a']);
+
+    const structureCompact = clusterGraphView(denseGraph, sources, 'structure', '', '', { showDetails: false });
+    expect(structureCompact.nodes.map((item) => item.id)).toEqual(['cluster', 'host']);
+    expect(structureCompact.hiddenDetailCount).toBe(4);
+    expect(clusterGraphView(denseGraph, sources, 'structure', '', '', { showDetails: true }).nodes).toHaveLength(6);
+    expect(
+      clusterGraphView(denseGraph, sources, 'structure', 'part', '', { showDetails: false }).nodes.map(
+        (item) => item.id,
+      ),
+    ).toEqual(['part']);
+
+    const networkCompact = clusterGraphView(denseGraph, sources, 'network', '', '', { showDetails: false });
+    expect(networkCompact.nodes.map((item) => item.id)).toEqual(['cluster', 'host', 'ens33']);
+    expect(networkCompact.hiddenDetailCount).toBe(5);
+    expect(
+      clusterGraphView(denseGraph, sources, 'network', '', 'missing', { showDetails: false }).nodes.map(
+        (item) => item.id,
+      ),
+    ).toEqual(['missing-ip']);
+  });
 });
