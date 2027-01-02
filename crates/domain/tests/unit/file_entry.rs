@@ -27,6 +27,13 @@ fn only_explicitly_clear_content_is_readable() {
     assert!(!FileEncryptionStatus::Encrypted.content_is_readable());
 }
 
+#[test]
+fn blocks_content_matches_inverse_of_content_is_readable() {
+    assert!(!FileEncryptionStatus::Clear.blocks_content());
+    assert!(FileEncryptionStatus::Unknown.blocks_content());
+    assert!(FileEncryptionStatus::Encrypted.blocks_content());
+}
+
 fn make_file(name: &str) -> FileEntry {
     FileEntry {
         id: FileEntryId("test".to_string()),

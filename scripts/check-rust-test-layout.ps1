@@ -1093,8 +1093,7 @@ function Test-IsRustTestLayoutRepositoryPath {
   if (-not (Test-RustGuardNormalizedRepositoryPath -Path $Path)) {
     return $false
   }
-  if ($Path -ceq 'crates/evtx-patched/build.rs' -or
-      $Path.StartsWith('crates/evtx-patched/src/', [System.StringComparison]::Ordinal)) {
+  if ($Path.StartsWith('crates/evtx-patched/src/', [System.StringComparison]::Ordinal)) {
     return $false
   }
   return $true

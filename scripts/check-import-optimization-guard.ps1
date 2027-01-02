@@ -181,4 +181,6 @@ foreach ($pattern in @(
   }
 }
 
+& (Join-Path $PSScriptRoot 'tests/import-optimization-contracts.ps1')
+
 Write-Host "Import optimization guard passed: sample path, bounded Timeline primitives, DB pragmas, and profile harness are locked"
