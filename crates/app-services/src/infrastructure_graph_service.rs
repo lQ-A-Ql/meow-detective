@@ -59,8 +59,28 @@ pub fn get_infrastructure_graph(
     case_root: &std::path::Path,
     case_id: &CaseId,
 ) -> Result<InfrastructureGraph, persistence_sqlite::DbError> {
-    use crate::case_projection_service::publication::visibility;
-    let publication = visibility(connection, case_root, &case_id.0)?.require_readable()?;
+    use crate::case_projection_service::{cache, publication};
+    let (vis, stamp) = publication::published_stamp(connection, case_root, &case_id.0)?;
+    vis.require_readable()?;
+    if let Some(stamp) = &stamp {
+        let fingerprint = cache::infrastructure_topology_fingerprint(connection, &case_id.0)?;
+        if let Some(cached) =
+            cache::read_infrastructure_graph_cache(case_root, &case_id.0, stamp, &fingerprint)
+        {
+            vis.require_same(publication::visibility(connection, case_root, &case_id.0)?)?;
+            return Ok(cached);
+        }
+    }
+    let graph = compute_infrastructure_graph_live(connection, case_root, case_id)?;
+    vis.require_same(publication::visibility(connection, case_root, &case_id.0)?)?;
+    Ok(graph)
+}
+
+pub(crate) fn compute_infrastructure_graph_live(
+    connection: &(impl CaseReadAccess + ?Sized),
+    case_root: &std::path::Path,
+    case_id: &CaseId,
+) -> Result<InfrastructureGraph, persistence_sqlite::DbError> {
     let mut network_diagnostics = Vec::new();
     let repo = InfrastructureGraphRepo::new(connection);
     let mut nodes = repo
@@ -122,7 +142,6 @@ pub fn get_infrastructure_graph(
         &mut network_diagnostics,
     )?;
     provenance::normalize(&mut nodes, &mut edges)?;
-    publication.require_same(visibility(connection, case_root, &case_id.0)?)?;
     Ok(InfrastructureGraph {
         nodes,
         edges,

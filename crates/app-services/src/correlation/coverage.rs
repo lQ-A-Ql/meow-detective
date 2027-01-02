@@ -71,6 +71,33 @@ impl Default for Coverage {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LeadCoverageItem {
+    #[serde(default)]
+    pub families: Vec<String>,
+    #[serde(default)]
+    pub provenance: Vec<CorrelationProvenance>,
+    #[serde(default)]
+    pub match_signals: Vec<String>,
+    pub confidence: CorrelationConfidence,
+    #[serde(default)]
+    pub supporting_node_ids: Vec<serde::de::IgnoredAny>,
+    pub title: String,
+    #[serde(default)]
+    pub caveats: Vec<serde::de::IgnoredAny>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ClusterCoverageItem {
+    #[serde(default)]
+    pub families: Vec<String>,
+    #[serde(default)]
+    pub provenance: Vec<CorrelationProvenance>,
+    pub summary: String,
+}
+
 impl Coverage {
     pub(super) fn add(&mut self, leads: &[CorrelationLead], clusters: &[CorrelationCluster]) {
         for family in &mut self.0 {
@@ -81,7 +108,45 @@ impl Coverage {
                         .iter()
                         .any(|signal| family.matches(signal))
                 {
-                    family.add_lead(lead);
+                    family.add_lead_fields(
+                        &lead.confidence,
+                        lead.supporting_node_ids.len(),
+                        &lead.title,
+                        !lead.caveats.is_empty(),
+                        &lead.match_signals,
+                    );
+                }
+            }
+            for cluster in clusters {
+                if family.related(&cluster.families, &cluster.provenance)
+                    || family.matches(&cluster.summary)
+                {
+                    family.clusters += 1;
+                }
+            }
+        }
+    }
+
+    pub(super) fn add_overview_items(
+        &mut self,
+        leads: &[LeadCoverageItem],
+        clusters: &[ClusterCoverageItem],
+    ) {
+        for family in &mut self.0 {
+            for lead in leads {
+                if family.related(&lead.families, &lead.provenance)
+                    || lead
+                        .match_signals
+                        .iter()
+                        .any(|signal| family.matches(signal))
+                {
+                    family.add_lead_fields(
+                        &lead.confidence,
+                        lead.supporting_node_ids.len(),
+                        &lead.title,
+                        !lead.caveats.is_empty(),
+                        &lead.match_signals,
+                    );
                 }
             }
             for cluster in clusters {
@@ -138,16 +203,27 @@ impl Family {
         })
     }
 
-    fn add_lead(&mut self, lead: &CorrelationLead) {
+    fn add_lead_fields(
+        &mut self,
+        confidence: &CorrelationConfidence,
+        support: usize,
+        title: &str,
+        has_caveats: bool,
+        match_signals: &[String],
+    ) {
         self.leads += 1;
         let high = matches!(
-            lead.confidence,
+            confidence,
             CorrelationConfidence::Direct | CorrelationConfidence::Strong
         );
         self.high += u32::from(high);
-        self.review += u32::from(!high || !lead.caveats.is_empty());
-        let order = lead_order(lead);
-        for signal in &lead.match_signals {
+        self.review += u32::from(!high || has_caveats);
+        let order = (
+            Reverse(confidence_rank(confidence)),
+            Reverse(support),
+            title,
+        );
+        for signal in match_signals {
             if self.matches(signal) {
                 if !self.preferred {
                     self.samples.clear();

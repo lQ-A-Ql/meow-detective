@@ -5,6 +5,7 @@ use rusqlite::Connection;
 mod browse;
 mod browse_paging;
 mod browse_partition;
+mod fact_lookup;
 mod indexing;
 mod lookup;
 pub(crate) mod mapping;

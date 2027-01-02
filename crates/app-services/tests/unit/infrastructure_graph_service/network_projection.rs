@@ -230,3 +230,38 @@ fn duplicate_configured_owners_show_conflict_without_selecting_a_host() {
     assert!(!route.target_id.starts_with("os:"));
     assert_eq!(diagnostics.len(), 1);
 }
+
+#[test]
+fn loopback_and_link_local_network_noise_is_omitted_from_projection() {
+    let mut graph = projection();
+    let facts = vec![
+        fact("a", "interface_address", "lo", "127.0.0.1/8"),
+        fact("a", "interface_address", "ens33", "127.0.0.1/8"),
+        fact("a", "interface_address", "ens33", "::1/128"),
+        fact("a", "interface_address", "ens33", "fe80::1/64"),
+        fact("a", "interface_address", "ens33", "169.254.1.2/16"),
+        fact("a", "interface_address", "ens33", "192.0.2.10/24"),
+        fact("a", "gateway", "ens33", "127.0.0.1"),
+        fact("a", "bridge_member", "vmbr0", "lo"),
+    ];
+    for fact in &facts {
+        graph.project_fact(fact);
+    }
+    crate::infrastructure_graph_service::network_relations::append(
+        &mut graph,
+        &facts,
+        &mut Vec::new(),
+    );
+    assert!(!graph.nodes.values().any(|node| node.name == "lo"));
+    assert!(graph
+        .nodes
+        .values()
+        .any(|node| node.kind == "network_interface" && node.name == "ens33"));
+    let addresses = graph
+        .nodes
+        .values()
+        .filter(|node| node.kind == "ip_address")
+        .map(|node| node.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(addresses, vec!["192.0.2.10/24"]);
+}

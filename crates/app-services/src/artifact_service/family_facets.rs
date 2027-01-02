@@ -54,6 +54,37 @@ pub(crate) fn get_source_attributed_artifact_family_counts_for_case(
     case_root: &Path,
     case_id: &CaseId,
 ) -> Result<Vec<SourceArtifactFamilyCount>, ArtifactServiceError> {
+    if let Ok((vis, Some(stamp))) = crate::case_projection_service::publication::published_stamp(
+        case_conn, case_root, &case_id.0,
+    ) {
+        if let Some(cached) = crate::case_projection_service::cache::read_case_overview_cache(
+            case_root, &case_id.0, &stamp,
+        ) {
+            if let Ok(current) = crate::case_projection_service::publication::visibility(
+                case_conn, case_root, &case_id.0,
+            ) {
+                if vis.require_same(current).is_ok() {
+                    let counts = cached
+                        .source_artifact_family_counts
+                        .into_iter()
+                        .map(|entry| {
+                            let platform = DataSourcePlatform::parse_explicit(&entry.platform)
+                                .map_err(|error| {
+                                    ArtifactServiceError::Unsupported(error.to_string())
+                                })?;
+                            Ok(SourceArtifactFamilyCount {
+                                data_source_id: DataSourceId(entry.data_source_id),
+                                platform,
+                                family: entry.family,
+                                count: entry.count,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, ArtifactServiceError>>()?;
+                    return Ok(counts);
+                }
+            }
+        }
+    }
     let mut counts = Vec::new();
     for (source, storage) in
         source_db::verified_ready_sources(case_conn, case_root, case_id, |_| true)?

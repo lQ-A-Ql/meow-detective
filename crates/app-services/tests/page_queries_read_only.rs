@@ -446,7 +446,20 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
     .unwrap();
     assert!(report.graph_rebuilt && report.correlation_rebuilt && report.infrastructure_rebuilt);
     assert!(active.case_root.join("indexes/case-graph.db").is_file());
+    assert!(active
+        .case_root
+        .join("indexes/case-graph-snapshot.cache.json")
+        .is_file());
+    assert!(active
+        .case_root
+        .join("indexes/case-overview.cache.json")
+        .is_file());
+    assert!(active
+        .case_root
+        .join("indexes/infrastructure-graph.cache.json")
+        .is_file());
 
+    let case_before = std::fs::read(&case_path).unwrap();
     let read_case = CaseReadSession::open(&case_path).unwrap();
     let ready = graph_service::get_graph_snapshot_for_case_read_only(
         &read_case,
@@ -455,6 +468,21 @@ fn projection_builder_publishes_ready_then_reports_stale_generation() {
     )
     .unwrap();
     assert_eq!(ready.projection_status, "ready");
+    let cached_overview = app_services::analysis::get_case_overview_snapshot_for_case_read_only(
+        &read_case,
+        &active.case_root,
+        &active.meta.id.0,
+    )
+    .unwrap();
+    let cached_infra = infrastructure_graph_service::get_infrastructure_graph(
+        &read_case,
+        &active.case_root,
+        &active.meta.id,
+    )
+    .unwrap();
+    assert_eq!(cached_overview.data_sources.len(), 1);
+    assert!(!cached_infra.nodes.is_empty());
+    assert_eq!(std::fs::read(&case_path).unwrap(), case_before);
 
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &id).unwrap();

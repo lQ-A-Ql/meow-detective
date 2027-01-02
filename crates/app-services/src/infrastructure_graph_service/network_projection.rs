@@ -180,6 +180,9 @@ impl NetworkProjection {
         }
         match fact.fact_kind.as_str() {
             "interface_address" | "gateway" | "bridge_member" => {
+                if is_noise_interface(&fact.subject) {
+                    return;
+                }
                 let interface = key(&fact.environment_object_id, "interface", &fact.subject);
                 self.node(
                     &interface,
@@ -190,7 +193,7 @@ impl NetworkProjection {
                     Some(fact),
                 );
                 self.edge(&fact.environment_object_id, &interface, "contains", fact);
-                if fact.fact_kind == "interface_address" {
+                if fact.fact_kind == "interface_address" && !is_noise_address(&fact.value) {
                     let address = key(&fact.environment_object_id, "address", &fact.value);
                     self.node(
                         &address,
@@ -236,6 +239,24 @@ impl NetworkProjection {
             }
             _ => {}
         }
+    }
+}
+
+pub(super) fn is_noise_interface(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("lo")
+}
+
+pub(super) fn is_noise_address(value: &str) -> bool {
+    let Some(ip) = value
+        .split('/')
+        .next()
+        .and_then(|part| part.trim().parse::<std::net::IpAddr>().ok())
+    else {
+        return false;
+    };
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xffc0) == 0xfe80,
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::evidence_lineage::EvidenceRef;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InfrastructureGraphNode {
     pub id: String,
     pub domain: String,
@@ -14,7 +15,7 @@ pub struct InfrastructureGraphNode {
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InfrastructureGraphEdge {
     pub source_id: String,
     pub target_id: String,
@@ -24,7 +25,7 @@ pub struct InfrastructureGraphEdge {
     pub evidence: Vec<InfrastructureEvidence>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfrastructureEvidence {
     pub data_source_id: String,
     pub evidence_ref: Option<EvidenceRef>,
@@ -34,7 +35,7 @@ pub struct InfrastructureEvidence {
     pub assertion_kind: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InfrastructureGraph {
     pub nodes: Vec<InfrastructureGraphNode>,
     pub edges: Vec<InfrastructureGraphEdge>,
@@ -42,7 +43,7 @@ pub struct InfrastructureGraph {
     pub network_diagnostics: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InfrastructureNetworkFact {
     pub id: String,
     pub data_source_id: String,

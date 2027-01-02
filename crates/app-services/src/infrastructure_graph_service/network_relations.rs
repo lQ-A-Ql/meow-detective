@@ -23,6 +23,9 @@ pub(super) fn append(graph: &mut NetworkProjection, facts: &[Fact], diagnostics:
                     &fact.value
                 };
                 if let Some(ip) = address(value) {
+                    if super::network_projection::is_noise_address(value) {
+                        continue;
+                    }
                     let remote = key(&fact.environment_object_id, "address", &ip.to_string());
                     let candidates = owners
                         .get(&ip)
@@ -78,23 +81,30 @@ pub(super) fn append(graph: &mut NetworkProjection, facts: &[Fact], diagnostics:
                     }
                 }
             }
-            "bridge_member" => {
-                let bridge = key(&fact.environment_object_id, "interface", &fact.subject);
-                let port = key(&fact.environment_object_id, "interface", &fact.value);
-                graph.node(
-                    &port,
-                    "network",
-                    "network_interface",
-                    &fact.value,
-                    &fact.data_source_id,
-                    Some(fact),
-                );
-                graph.edge(&bridge, &port, "contains", fact);
-            }
+            "bridge_member" => append_bridge_member(graph, fact),
             "kubernetes_endpoint_slice" | "kubernetes_ingress" => resource_edge(graph, fact),
             _ => {}
         }
     }
+}
+
+fn append_bridge_member(graph: &mut NetworkProjection, fact: &Fact) {
+    if super::network_projection::is_noise_interface(&fact.subject)
+        || super::network_projection::is_noise_interface(&fact.value)
+    {
+        return;
+    }
+    let bridge = key(&fact.environment_object_id, "interface", &fact.subject);
+    let port = key(&fact.environment_object_id, "interface", &fact.value);
+    graph.node(
+        &port,
+        "network",
+        "network_interface",
+        &fact.value,
+        &fact.data_source_id,
+        Some(fact),
+    );
+    graph.edge(&bridge, &port, "contains", fact);
 }
 
 fn resource_edge(graph: &mut NetworkProjection, fact: &Fact) {

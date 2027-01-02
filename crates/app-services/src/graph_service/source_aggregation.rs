@@ -41,11 +41,26 @@ pub fn get_graph_snapshot_for_case_read_only(
     let case = CaseId(case_id.to_string());
     source_db::ready_data_sources(case_conn, &case)?;
     let overlay = super::case_graph::open_case_graph_if_current(case_conn, case_root, case_id)?;
-    let sources = source_db::ready_source_reads(case_conn, case_root, &case)?;
     let mut merged = empty_snapshot();
-    for item in sources {
-        let (_, source_conn) = item?;
-        merge_snapshot(&mut merged, get_graph_snapshot(&source_conn, case_id)?);
+    let cached_totals = overlay.as_ref().and_then(|case_graph| {
+        crate::case_projection_service::cache::read_case_graph_snapshot_cache(
+            case_root,
+            case_id,
+            super::case_graph::CASE_GRAPH_PROJECTION_VERSION,
+            &case_graph.projection.source_manifest,
+        )
+    });
+    if let Some(totals) = cached_totals {
+        merged.total_nodes = totals.total_nodes;
+        merged.total_edges = totals.total_edges;
+        merged.node_count_by_type = totals.node_count_by_type;
+        merged.edge_count_by_type = totals.edge_count_by_type;
+    } else {
+        let sources = source_db::ready_source_reads(case_conn, case_root, &case)?;
+        for item in sources {
+            let (_, source_conn) = item?;
+            merge_snapshot(&mut merged, get_graph_snapshot(&source_conn, case_id)?);
+        }
     }
     let mut projection_status = if super::case_graph::case_graph_exists(case_root) {
         "stale"

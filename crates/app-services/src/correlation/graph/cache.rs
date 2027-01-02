@@ -13,6 +13,49 @@ pub(super) enum SnapshotLookup {
     Unbound,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CachedOverviewSummary {
+    #[serde(default)]
+    pub nodes: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    pub edges: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    pub leads: Vec<super::super::coverage::LeadCoverageItem>,
+    #[serde(default)]
+    pub clusters: Vec<super::super::coverage::ClusterCoverageItem>,
+}
+
+pub(super) enum OverviewLookup {
+    Cached(CachedOverviewSummary),
+    Missing,
+    Unbound,
+}
+
+pub(super) fn lookup_overview(
+    conn: &(impl SourceReadAccess + ?Sized),
+) -> Result<OverviewLookup, CorrelationError> {
+    if persistence_source::control::source_id(conn)?.is_none() {
+        return Ok(OverviewLookup::Unbound);
+    }
+    let Some(case_id) = correlation_repo::resolve_case_id(conn)
+        .map_err(|error| CorrelationError::Other(format!("resolve case_id: {error}")))?
+    else {
+        return Ok(OverviewLookup::Unbound);
+    };
+    let artifact_hash = artifact_generation_key(conn)?;
+    let cached = correlation_repo::get_correlation_snapshot_cache(conn, &case_id)
+        .map_err(|error| CorrelationError::Other(error.to_string()))?;
+    let Some(row) = cached.filter(|row| row.artifact_hash == artifact_hash) else {
+        return Ok(OverviewLookup::Missing);
+    };
+    let summary: CachedOverviewSummary =
+        serde_json::from_str(&row.snapshot_json).map_err(|error| {
+            CorrelationError::Other(format!("deserialize cached overview: {error}"))
+        })?;
+    Ok(OverviewLookup::Cached(summary))
+}
+
 pub(super) fn lookup(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<SnapshotLookup, CorrelationError> {

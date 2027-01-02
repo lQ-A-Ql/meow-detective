@@ -1,13 +1,13 @@
-use std::path::Path;
-
 use domain::analysis_query::CorrelationOverviewDto;
-use persistence_sqlite::CaseReadAccess;
+use persistence_source::SourceReadAccess;
 
 use super::super::{coverage::Coverage, CorrelationError};
-use super::snapshot::read_case_sources;
+use super::cache::{lookup_overview, OverviewLookup};
+use super::snapshot::get_correlation_snapshot_read_only;
+use crate::case_projection_service::publication::Visibility;
 
 #[derive(Default)]
-struct Totals {
+pub(crate) struct CorrelationOverviewAccumulator {
     nodes: usize,
     edges: usize,
     leads: usize,
@@ -15,30 +15,41 @@ struct Totals {
     coverage: Coverage,
 }
 
-pub(crate) fn case_correlation_overview(
-    connection: &(impl CaseReadAccess + ?Sized),
-    root: &Path,
-    case_id: &domain::CaseId,
-) -> Result<CorrelationOverviewDto, CorrelationError> {
-    read_case_sources(
-        connection,
-        root,
-        case_id,
-        Totals::default(),
-        |totals, source, _| {
-            // Local IDs are scoped by source in the full graph. Every row contributes once.
-            totals.nodes += source.nodes.len();
-            totals.edges += source.edges.len();
-            totals.leads += source.leads.len();
-            totals.clusters += source.clusters.len();
-            totals.coverage.add(&source.leads, &source.clusters);
-        },
-        |totals| CorrelationOverviewDto {
-            node_count: totals.nodes as u32,
-            edge_count: totals.edges as u32,
-            lead_count: totals.leads as u32,
-            cluster_count: totals.clusters as u32,
-            family_coverage: totals.coverage.finish(),
-        },
-    )
+impl CorrelationOverviewAccumulator {
+    pub(crate) fn add_source(
+        &mut self,
+        source_conn: &(impl SourceReadAccess + ?Sized),
+        visibility: Visibility,
+    ) -> Result<(), CorrelationError> {
+        match lookup_overview(source_conn)? {
+            OverviewLookup::Cached(summary) => {
+                self.nodes += summary.nodes.len();
+                self.edges += summary.edges.len();
+                self.leads += summary.leads.len();
+                self.clusters += summary.clusters.len();
+                self.coverage
+                    .add_overview_items(&summary.leads, &summary.clusters);
+            }
+            OverviewLookup::Missing if matches!(visibility, Visibility::Published(_)) => {}
+            OverviewLookup::Unbound | OverviewLookup::Missing => {
+                let snapshot = get_correlation_snapshot_read_only(source_conn)?;
+                self.nodes += snapshot.nodes.len();
+                self.edges += snapshot.edges.len();
+                self.leads += snapshot.leads.len();
+                self.clusters += snapshot.clusters.len();
+                self.coverage.add(&snapshot.leads, &snapshot.clusters);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> CorrelationOverviewDto {
+        CorrelationOverviewDto {
+            node_count: self.nodes as u32,
+            edge_count: self.edges as u32,
+            lead_count: self.leads as u32,
+            cluster_count: self.clusters as u32,
+            family_coverage: self.coverage.finish(),
+        }
+    }
 }

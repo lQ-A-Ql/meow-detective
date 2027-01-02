@@ -163,19 +163,22 @@ fn project_files(
     evidence: &Evidence,
     graph: &mut FactProjection,
 ) -> Result<(), StructureFactError> {
-    let mut files = Vec::new();
-    FileRepo::new(source_conn).visit_all(Some(&source.id.0), |entry| {
-        if entry.entry_type == EntryType::File && candidate(&entry.path) {
-            if files.len() >= MAX_FILES {
-                return Err(DbError::System(
-                    "structure evidence file bound exceeded".into(),
-                ));
+    let files = FileRepo::new(source_conn)
+        .find_fact_candidates_or_visit_all(
+            &source.id.0,
+            &["product_uuid", "board_serial", "boot_id"],
+            &["audit.log"],
+            &["etc/kubernetes/"],
+            MAX_FILES,
+            |entry| entry.entry_type == EntryType::File && candidate(&entry.path),
+        )
+        .map_err(|error| {
+            if error.to_string().contains("fact candidate bound exceeded") {
+                DbError::System("structure evidence file bound exceeded".into())
+            } else {
+                error
             }
-            files.push(entry);
-        }
-        Ok(())
-    })?;
-    files.sort_by(|left, right| left.path.cmp(&right.path).then(left.id.0.cmp(&right.id.0)));
+        })?;
     let mut total = 0;
     let mut host_files = Vec::new();
     for entry in files {

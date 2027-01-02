@@ -15,12 +15,34 @@ pub(crate) enum Visibility {
     Published(i64),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PublishedStamp {
+    pub generation: i64,
+    pub input_identity: String,
+}
+
 pub(crate) fn visibility(
     connection: &(impl CaseReadAccess + ?Sized),
     root: &Path,
     case_id: &str,
 ) -> DbResult<Visibility> {
     Ok(inspect(connection, root, case_id)?.0)
+}
+
+pub(crate) fn published_stamp(
+    connection: &(impl CaseReadAccess + ?Sized),
+    root: &Path,
+    case_id: &str,
+) -> DbResult<(Visibility, Option<PublishedStamp>)> {
+    let (vis, inputs) = inspect(connection, root, case_id)?;
+    let stamp = match (vis, inputs.as_ref()) {
+        (Visibility::Published(generation), Some(inputs)) => Some(PublishedStamp {
+            generation,
+            input_identity: followups::identity(inputs)?,
+        }),
+        _ => None,
+    };
+    Ok((vis, stamp))
 }
 
 fn inspect(

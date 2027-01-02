@@ -13,9 +13,7 @@ pub use family_facets::{get_artifact_families_for_case, get_artifact_family_coun
 pub use query::get_artifact_family_counts;
 pub use source_routing::get_artifact_row_by_id_for_case;
 
-pub(crate) use family_facets::{
-    get_source_attributed_artifact_family_counts_for_case, SourceArtifactFamilyCount,
-};
+pub(crate) use family_facets::SourceArtifactFamilyCount;
 pub(crate) use query::artifact_to_row;
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod cache;
 mod followups;
 pub(crate) mod publication;
 mod scheduler;
@@ -115,12 +116,64 @@ pub fn rebuild_case_projections(
         repo.publish_case_projection(case_id, generation)?;
         Ok(())
     })?;
+    let stamp = publication::PublishedStamp {
+        generation,
+        input_identity: identity,
+    };
+    write_derived_caches(case_conn, &writer, &case, &stamp, cancel_token)?;
     Ok(CaseProjectionBuildReport {
         graph_rebuilt: true,
         correlation_rebuilt: true,
         infrastructure_rebuilt: true,
         completed_at: chrono::Utc::now().to_rfc3339(),
     })
+}
+
+fn write_derived_caches(
+    case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    writer: &publication::ProjectionWriter<'_>,
+    case_id: &domain::CaseId,
+    stamp: &publication::PublishedStamp,
+    cancel_token: &AtomicBool,
+) -> Result<(), CaseProjectionError> {
+    ensure_not_cancelled(cancel_token)?;
+    match crate::case_overview::collect_cacheable_overview(case_conn, writer.root(), &case_id.0) {
+        Ok(overview) => {
+            if let Err(error) =
+                cache::write_case_overview_cache(writer, &case_id.0, stamp, &overview)
+            {
+                tracing::warn!(case_id = %case_id.0, %error, "failed to persist case overview cache");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(case_id = %case_id.0, %error, "failed to prepare case overview cache");
+        }
+    }
+    ensure_not_cancelled(cancel_token)?;
+    match (
+        cache::infrastructure_topology_fingerprint(case_conn, &case_id.0),
+        crate::infrastructure_graph_service::compute_infrastructure_graph_live(
+            case_conn,
+            writer.root(),
+            case_id,
+        ),
+    ) {
+        (Ok(fingerprint), Ok(graph)) => {
+            if let Err(error) = cache::write_infrastructure_graph_cache(
+                writer,
+                &case_id.0,
+                stamp,
+                &fingerprint,
+                &graph,
+            ) {
+                tracing::warn!(case_id = %case_id.0, %error, "failed to persist infrastructure graph cache");
+            }
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            tracing::warn!(case_id = %case_id.0, %error, "failed to prepare infrastructure graph cache");
+        }
+    }
+    Ok(())
 }
 
 fn map_infrastructure(

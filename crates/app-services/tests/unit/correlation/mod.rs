@@ -248,7 +248,17 @@ fn case_correlation_scopes_duplicate_local_ids_by_data_source() {
     let snapshot =
         get_correlation_snapshot_read_only_for_case(&case_conn, tmp.path(), &case_id).unwrap();
 
-    let overview = case_correlation_overview(&case_conn, tmp.path(), &case_id).unwrap();
+    let visibility =
+        crate::case_projection_service::publication::visibility(&case_conn, tmp.path(), &case_id.0)
+            .unwrap();
+    let mut totals = CorrelationOverviewAccumulator::default();
+    for source in
+        source_kernel::source_db::ready_source_reads(&case_conn, tmp.path(), &case_id).unwrap()
+    {
+        let (_, source_conn) = source.unwrap();
+        totals.add_source(&source_conn, visibility).unwrap();
+    }
+    let overview = totals.finish();
     assert_eq!(overview.node_count, snapshot.node_count);
     assert_eq!(overview.edge_count, snapshot.edge_count);
     assert_eq!(overview.cluster_count, snapshot.cluster_count);

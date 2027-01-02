@@ -49,12 +49,13 @@ fn case_family_facets_use_type_counts_and_preserve_source_platforms() {
     let families =
         get_artifact_families_for_case(&case_conn, root.path(), &domain::CaseId("case-1".into()))
             .unwrap();
-    let sources = crate::artifact_service::get_source_attributed_artifact_family_counts_for_case(
-        &case_conn,
-        root.path(),
-        &domain::CaseId("case-1".into()),
-    )
-    .unwrap();
+    let sources =
+        super::super::family_facets::get_source_attributed_artifact_family_counts_for_case(
+            &case_conn,
+            root.path(),
+            &domain::CaseId("case-1".into()),
+        )
+        .unwrap();
     let counters = instrumentation::snapshot();
     instrumentation::disable();
     assert_eq!(observed, expected.into_iter().collect::<Vec<_>>());

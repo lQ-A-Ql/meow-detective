@@ -17,7 +17,7 @@ pub use self::graph::{
     get_correlation_snapshot, get_correlation_snapshot_read_only,
     get_correlation_snapshot_read_only_for_case,
 };
-pub(crate) use graph::{case_correlation_overview, rebuild_correlation_snapshot_for_case};
+pub(crate) use graph::{rebuild_correlation_snapshot_for_case, CorrelationOverviewAccumulator};
 
 pub(crate) use helpers::{
     artifact_family, confidence_rank, dedup_vec, edge_kind_token, first_string_attr, has_family,

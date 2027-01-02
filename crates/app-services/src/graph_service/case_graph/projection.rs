@@ -55,6 +55,7 @@ struct ProjectedOverlay {
     edges: Vec<GraphEdge>,
     seed_ids: Vec<String>,
     hub_count: u64,
+    totals: crate::case_projection_service::cache::CachedSourceGraphTotals,
 }
 
 pub(crate) fn build_case_graph(
@@ -66,8 +67,16 @@ pub(crate) fn build_case_graph(
     let path = case_graph_path(case_root);
     for _ in 0..2 {
         let manifest = collect_case_graph_manifest(case_conn, case_root, case_id)?;
-        let mut writer = CaseWriteSession::open_or_create_case_graph(&path)?;
-        if current_projection(&writer, case_id, &manifest.digest)?.is_some() {
+        let mut graph_writer = CaseWriteSession::open_or_create_case_graph(&path)?;
+        if current_projection(&graph_writer, case_id, &manifest.digest)?.is_some()
+            && crate::case_projection_service::cache::read_case_graph_snapshot_cache(
+                case_root,
+                case_id,
+                CASE_GRAPH_PROJECTION_VERSION,
+                &manifest.digest,
+            )
+            .is_some()
+        {
             return Ok(());
         }
 
@@ -86,13 +95,22 @@ pub(crate) fn build_case_graph(
             cross_source_edge_count: overlay.edges.len() as u64,
             seed_ids: overlay.seed_ids,
         };
-        writer.with_immediate_tx(|transaction| {
+        graph_writer.with_immediate_tx(|transaction| {
             CaseGraphRepo::new(transaction).replace_projection(
                 &projection,
                 &overlay.nodes,
                 &overlay.edges,
             )
         })?;
+        if let Err(error) = crate::case_projection_service::cache::write_case_graph_snapshot_cache(
+            writer,
+            case_id,
+            CASE_GRAPH_PROJECTION_VERSION,
+            &projection.source_manifest,
+            &overlay.totals,
+        ) {
+            tracing::warn!(case_id, %error, "failed to persist case graph snapshot cache");
+        }
         return Ok(());
     }
     Err(GraphServiceError::Other(
@@ -155,8 +173,23 @@ fn build_overlay(
 ) -> Result<ProjectedOverlay, GraphServiceError> {
     let mut groups = BTreeMap::<(String, String), Vec<EntityMember>>::new();
     let mut entity_count = 0usize;
+    let mut totals = crate::case_projection_service::cache::CachedSourceGraphTotals {
+        total_nodes: 0,
+        total_edges: 0,
+        node_count_by_type: std::collections::HashMap::new(),
+        edge_count_by_type: std::collections::HashMap::new(),
+    };
     for source in &manifest.sources {
         let connection = SourceReadSession::open_at_path(&source.database_path)?;
+        let snapshot = super::super::snapshot::get_graph_snapshot(&connection, case_id)?;
+        totals.total_nodes = totals.total_nodes.saturating_add(snapshot.total_nodes);
+        totals.total_edges = totals.total_edges.saturating_add(snapshot.total_edges);
+        for (kind, count) in snapshot.node_count_by_type {
+            *totals.node_count_by_type.entry(kind).or_default() += count;
+        }
+        for (kind, count) in snapshot.edge_count_by_type {
+            *totals.edge_count_by_type.entry(kind).or_default() += count;
+        }
         let remaining = MAX_ENTITY_NODES.saturating_sub(entity_count);
         let nodes = GraphRepo::new(&connection).list_nodes_by_type_for_case_bounded(
             case_id,
@@ -169,7 +202,9 @@ fn build_overlay(
         entity_count = entity_count.saturating_add(nodes.len());
         collect_entity_groups(&mut groups, &source.data_source_id, nodes);
     }
-    project_groups(case_id, groups)
+    let mut overlay = project_groups(case_id, groups)?;
+    overlay.totals = totals;
+    Ok(overlay)
 }
 
 fn entity_limit_error() -> GraphServiceError {
@@ -294,6 +329,12 @@ fn project_groups(
         edges,
         seed_ids,
         hub_count,
+        totals: crate::case_projection_service::cache::CachedSourceGraphTotals {
+            total_nodes: 0,
+            total_edges: 0,
+            node_count_by_type: std::collections::HashMap::new(),
+            edge_count_by_type: std::collections::HashMap::new(),
+        },
     })
 }
 
