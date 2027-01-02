@@ -135,9 +135,16 @@ fn reference_locator_rejects_unverified_indexes() {
         .database()
         .write_batch(&entries, PersistMode::SyncAll)
         .unwrap();
-    let digest =
-        super::super::scan::index_digest(&store.database().read_snapshot(), &seal.storage_key)
-            .unwrap();
+    let mut scan = super::super::scan::IndexScan::new();
+    assert!(scan
+        .advance(
+            &store.database().read_snapshot(),
+            &seal.storage_key,
+            None,
+            |_, _, _| Ok(())
+        )
+        .unwrap());
+    let digest = scan.finish();
     let cancel = AtomicBool::new(false);
     assert_ne!(digest, seal.index_digest);
     store
@@ -1247,14 +1254,51 @@ fn inspect_archive<const COUNT: usize>() {
         let subject_id = subject.canonical_id().unwrap();
         entries.push((subject, subject_id, version_id, file, assertion));
     }
+    let cancel = AtomicBool::new(false);
+    let cancelled = AtomicBool::new(true);
+    assert!(matches!(
+        writer.advance_seal(&cancelled, None),
+        Err(Error::Database(persistence_sqlite::DbError::ReadCancelled))
+    ));
+    let mut sealing = 0;
+    while !writer
+        .advance_seal(&cancel, Some(std::time::Instant::now()))
+        .unwrap()
+    {
+        sealing += 1;
+        assert!(sealing < COUNT * 2);
+    }
+    assert!(sealing >= COUNT / 32);
     let seal = writer.seal(&receipt, "native-processing").unwrap();
+    let mut replay = super::super::ArchiveWriter::begin(
+        dir.path(),
+        &seal.manifest,
+        0,
+        &receipt,
+        "native-processing",
+        COUNT as u64,
+    )
+    .unwrap();
+    assert!(matches!(
+        replay.advance_recovery(&cancelled, None),
+        Err(Error::Database(persistence_sqlite::DbError::ReadCancelled))
+    ));
+    let mut recovery = 0;
+    while !replay
+        .advance_recovery(&cancel, Some(std::time::Instant::now()))
+        .unwrap()
+    {
+        recovery += 1;
+        assert!(recovery < COUNT * 2);
+    }
+    assert!(recovery >= sealing + COUNT / 32);
+    drop(replay);
     let reg = Registration {
         intent: "blk-intent".into(),
         sequence: 11,
         seal: seal.clone(),
     };
     let reader = open(dir.path()).unwrap();
-    let cancel = AtomicBool::new(false);
     let mut turns = 0;
     while !reader
         .advance_lookup(

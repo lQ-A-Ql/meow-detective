@@ -39,7 +39,7 @@ impl ScratchSqlite {
     }
 }
 
-pub(super) fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+pub(in crate::lineage_archive) fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Acquire) {
         Err(Error::Database(DbError::ReadCancelled))
     } else {

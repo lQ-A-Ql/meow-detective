@@ -346,8 +346,13 @@ pub(super) fn advance(
     if expired(until) || (recovered.archive.is_none() && recovered.archive_finalization.is_none()) {
         return Ok(false);
     }
-    if let Some(history) = recovered.archive.as_ref().and_then(|a| a.previous.as_ref()) {
-        history.require_current()?;
+    if let Some(build) = &mut recovered.archive {
+        if let Some(history) = &build.previous {
+            history.require_current()?;
+        }
+        if !build.writer.advance_recovery(cancel, until)? {
+            return Ok(false);
+        }
     }
     for _ in 0..limit.unwrap_or(u32::MAX) {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
@@ -370,6 +375,11 @@ pub(super) fn advance(
                 })?;
             }
             if last {
+                if !measure_wall("lineageArchiveSealIndex", || {
+                    build.writer.advance_seal(cancel, until)
+                })? {
+                    return Ok(false);
+                }
                 let build = recovered.archive.take().ok_or(Error::Binding)?;
                 recovered.archive_finalization = Some(build.seal(manifest)?);
                 if one_turn {

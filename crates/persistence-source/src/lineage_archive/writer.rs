@@ -11,6 +11,7 @@ use std::{path::Path, sync::Arc, time::Instant};
 mod keys;
 pub(in crate::lineage_archive) use self::keys::ScopeKeyEncoder;
 mod lookup;
+mod progress;
 
 const MAX_BUFFER: usize = 16 * 1024 * 1024;
 const MAX_ACTIONS: usize = 65_536;
@@ -23,6 +24,7 @@ pub struct ArchiveWriter {
     manifest: String,
     prior_sequence: u64,
     prepared: Option<Prepared>,
+    sealing: Option<progress::Sealing>,
     lookups: PendingLookups,
     tree: merkle::Frontier,
     buffer: Buffer,
@@ -179,6 +181,7 @@ impl ArchiveWriter {
             manifest: manifest.into(),
             prior_sequence,
             prepared,
+            sealing: None,
             lookups,
             tree: merkle::Frontier::default(),
             buffer: Buffer::new(scope, prepared_key, scope_is_fresh, profile),
@@ -198,6 +201,12 @@ impl ArchiveWriter {
             -> Result<Option<persistence_sqlite::repositories::HistoricalAssertion>>,
     ) -> Result<()> {
         use persistence_sqlite::repositories::HistoricalAssertion;
+        if self.sealing.is_some() {
+            return Err(Error::Conflict("archive already sealing"));
+        }
+        if self.prepared.as_ref().is_some_and(|p| !p.verified()) {
+            self.advance_recovery(&std::sync::atomic::AtomicBool::new(false), None)?;
+        }
         let lookup_started = self.buffer.profile.then(Instant::now);
         let identity = record.version.identity();
         let mut lookup = |index: Index, key: &str| -> Result<Option<HistoricalAssertion>> {
@@ -334,19 +343,15 @@ impl ArchiveWriter {
             self.buffer.sync(&self.store)?;
             return Ok(prepared.seal);
         }
-        let root = self.tree.finish(|level, position, value| {
-            self.buffer.put(
-                &self.store,
-                self.keys.node_key(level, position),
-                value.to_vec(),
-            )
-        })?;
-        self.buffer.flush(&self.store)?;
-        let index_digest =
-            super::scan::index_digest(&self.store.database().read_snapshot(), &self.scope)?;
+        self.advance_seal(&std::sync::atomic::AtomicBool::new(false), None)?;
+        let (root, index_digest) = self
+            .sealing
+            .take()
+            .ok_or(Error::Binding("archive sealing progress"))?
+            .finish()?;
         let seal = ArchiveSeal {
             manifest: self.manifest,
-            root: hex::encode(root),
+            root,
             index_digest,
             receipt_id: receipt.id().into(),
             count: self.tree.count,

@@ -60,20 +60,6 @@ pub(super) fn scan_until(
     }
 }
 
-/// The committed digest covers auxiliary data as well as all stored proof nodes.
-/// Verifying a large archive must never perform one random read per secondary key.
-pub(super) fn index_digest(snapshot: &SourceReadSnapshot, scope: &str) -> Result<String> {
-    index_digest_checked(snapshot, scope, || Ok(()))
-}
-
-pub(super) fn index_digest_checked(
-    snapshot: &SourceReadSnapshot,
-    scope: &str,
-    mut check: impl FnMut() -> Result<()>,
-) -> Result<String> {
-    index_digest_visit(snapshot, scope, |_, _, _| check())
-}
-
 pub(super) fn verify_full_indexes_checked(
     snapshot: &SourceReadSnapshot,
     seal: &ArchiveSeal,
@@ -128,16 +114,7 @@ impl IndexVerification {
     }
 }
 
-pub(super) fn index_digest_visit(
-    snapshot: &SourceReadSnapshot,
-    scope: &str,
-    visit: impl FnMut(&str, &[u8], &[u8]) -> Result<()>,
-) -> Result<String> {
-    let mut progress = IndexScan::new();
-    progress.advance(snapshot, scope, None, visit)?;
-    Ok(progress.finish())
-}
-
+/// The committed digest covers auxiliary data and all stored proof nodes.
 pub(super) struct IndexScan {
     digest: Sha256,
     family: usize,
